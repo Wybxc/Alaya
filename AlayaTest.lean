@@ -1,2 +1,3 @@
 import AlayaTest.Core
 import AlayaTest.Registry
+import AlayaTest.Reflection
