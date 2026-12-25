@@ -55,7 +55,7 @@ def vectorOfList {α : Type} (id : Id) (k : Nat) (xs : List α) : Result (Fin k 
   match k, xs with
   | 0, [] => .ok Fin.elim0
   | k, xs =>
-    if h : xs.length = k then .ok (fun i => xs.get (i.cast h.symm))
+    if h : xs.length = k then .ok (tabulate _ (fun i => xs.get (i.cast h.symm)))
     else .error (.arity id k xs.length)
 
 mutual
@@ -135,5 +135,19 @@ def checkAs (s : Signature) (n : Nat) (Γ : Ctx s n) (input : Raw) (ty : Ty s.ty
 
 def typeOf (s : Signature) (input : Raw) : Result RawTy := do
   return (← check s 0 [] input).ty.erase
+
+end Alaya
+
+namespace Alaya
+
+/-- Extract only on evidence of a successful check. No fallback term or panic. -/
+def readTerm (s : Signature) (n : Nat) (Γ : Ctx s n) (raw : Raw) (a : Ty s.types n)
+    (ok : (checkAs s n Γ raw a).toOption.isSome = true := by rfl) : Term s n Γ a :=
+  ((checkAs s n Γ raw a).toOption.get ok).val
+
+theorem erase_readTerm (s : Signature) (n : Nat) (Γ : Ctx s n) (raw : Raw) (a : Ty s.types n)
+    (ok : (checkAs s n Γ raw a).toOption.isSome = true) :
+    (readTerm s n Γ raw a ok).erase = raw :=
+  ((checkAs s n Γ raw a).toOption.get ok).property
 
 end Alaya

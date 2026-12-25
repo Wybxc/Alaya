@@ -1,0 +1,37 @@
+import Alaya.Examples.Inputs
+
+namespace Alaya.Examples
+open Prelude
+
+set_option maxHeartbeats 1600000
+set_option maxRecDepth 4096
+
+def mapped := readTerm sig 0 [] Inputs.sample (list bool)
+
+theorem map_even : closed I mapped = [true, false, true] := rfl
+
+def assocTerm := readTerm sig 1 [] (Inputs.assoc (.param 0)) .prop
+
+theorem assoc_correspondence (η : TyEnv 1) :
+    denote I η Env.empty assocTerm ↔
+      ∀ xs ys zs : List (η 0), (xs ++ ys) ++ zs = xs ++ (ys ++ zs) := Iff.rfl
+
+def appendAssoc : Fact I where
+  id := "List.append_assoc"
+  params := 1
+  statement := assocTerm
+  proof η := (assoc_correspondence η).mpr (@List.append_assoc (η 0))
+
+theorem assocNat : ∀ xs ys zs : List Nat, (xs ++ ys) ++ zs = xs ++ (ys ++ zs) :=
+  appendAssoc.proof (fun _ => Nat)
+theorem assocBool : ∀ xs ys zs : List Bool, (xs ++ ys) ++ zs = xs ++ (ys ++ zs) :=
+  appendAssoc.proof (fun _ => Bool)
+
+/-- An independent proof with no access to the registered fact. -/
+theorem assocByInduction {A : Type} (xs ys zs : List A) :
+    (xs ++ ys) ++ zs = xs ++ (ys ++ zs) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => exact congrArg (List.cons x) ih
+
+end Alaya.Examples

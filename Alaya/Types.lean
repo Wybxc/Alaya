@@ -22,6 +22,19 @@ inductive Ty (S : TypeSig) (n : Nat) where
 
 infixr:60 " ⇒ᵀ " => Ty.arr
 
+/-- Choose the same computational representation for extensionally equal
+argument vectors. This keeps kernel reduction through dependent casts cheap. -/
+def tabulate {α : Type} : (k : Nat) → (Fin k → α) → Fin k → α
+  | 0, _ => Fin.elim0
+  | k + 1, f => Fin.cases (f 0) (tabulate k fun i => f i.succ)
+
+@[simp] theorem tabulate_eq {α : Type} (k : Nat) (f : Fin k → α) : tabulate k f = f := by
+  induction k with
+  | zero => funext i; exact Fin.elim0 i
+  | succ k ih =>
+    funext i
+    cases i using Fin.cases <;> simp [tabulate, ih]
+
 namespace Ty
 variable {S : TypeSig} {n m : Nat}
 
@@ -47,7 +60,7 @@ instance : DecidableEq (Ty S n) := dec
 
 def inst (θ : Fin n → Ty S m) : Ty S n → Ty S m
   | .param i => θ i
-  | .con c ts => .con c (fun i => (ts i).inst θ)
+  | .con c ts => .con c (tabulate _ (fun i => (ts i).inst θ))
   | .prop => .prop
   | .arr a b => .arr (a.inst θ) (b.inst θ)
 
@@ -60,7 +73,7 @@ def lift {T : TypeSig} (h : S ⊆ T) : Ty S n → Ty T n
 theorem lift_inst {T : TypeSig} (h : S ⊆ T) (θ : Fin n → Ty S m) (t : Ty S n) :
     (t.inst θ).lift h = (t.lift h).inst (fun i => (θ i).lift h) := by
   induction t with
-  | con c ts ih => simp only [inst, lift]; exact congrArg _ (funext ih)
+  | con c ts ih => simp only [inst, lift, tabulate_eq]; exact congrArg _ (funext ih)
   | arr _ _ ha hb => simp only [inst, lift, ha, hb]
   | _ => rfl
 end Ty
@@ -78,7 +91,7 @@ theorem Ty.interp_inst {S : TypeSig} {m n : Nat} (I : TypeInterp S)
     (η : TyEnv m) (θ : Fin n → Ty S m) (t : Ty S n) :
     (t.inst θ).interp I η = t.interp I (fun i => (θ i).interp I η) := by
   induction t with
-  | con c ts ih => exact congrArg (I c) (funext ih)
+  | con c ts ih => simp only [inst, tabulate_eq]; exact congrArg (I c) (funext ih)
   | arr _ _ ha hb => simp only [inst, interp, ha, hb]
   | _ => rfl
 
