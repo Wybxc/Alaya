@@ -3,3 +3,4 @@ import Alaya.Registry
 import Alaya.Prelude
 import Alaya.Reflection
 import Alaya.Link
+import Alaya.Pattern
