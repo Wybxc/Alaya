@@ -1,0 +1,10 @@
+name = "alaya"
+version = "0.1.0"
+defaultTargets = ["Alaya"]
+testDriver = "AlayaTest"
+
+[[lean_lib]]
+name = "Alaya"
+
+[[lean_lib]]
+name = "AlayaTest"
