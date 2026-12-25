@@ -27,6 +27,19 @@ Alaya 的对象语言是开放签名上的简单类型 λ 演算，声明使用�
 
 这种需求来自策略组合。独立的 Logic IR 可以只用 Term 和 denote。Alaya 把策略作为可选模块，当前的 both 表示两份检查义务，未假定任意名为 And 的对象符号都具有逻辑合取语义。
 
+## 读 Malecha 的博士论文
+
+Gregory Michael Malecha 的 [Extensible Proof Engineering in Intensional Type Theory](https://adam.chlipala.net/theses/gmalecha.pdf) 是哈佛大学博士论文，扉页日期为 2014 年 11 月。论文第 3 章将这条路线称为 **Open Semantic Reflection**。以下页码按正文印刷页标注，链接指向对应的 PDF 页。
+
+| 设计问题 | 论文位置 | 对 Alaya 的启发 |
+| --- | --- | --- |
+| 为什么声明可新增还不够？ | [§3.2，46–56 页](https://adam.chlipala.net/theses/gmalecha.pdf#page=54) | 只针对一个固定环境的可靠性定理，可能因某些引用尚无解释而空真。应量化所有满足实际依赖约束的解释。比较显式相容性证明与用定义归约固定已知条目的办法 |
+| 怎样决定多少类型信息应留在语法里？ | [§4.2，85 页起](https://adam.chlipala.net/theses/gmalecha.pdf#page=93) | 对照原始项和索引项的构造、弱化与检查开销。论文的实验发生在 Coq，不能直接推出 Lean 的性能结论 |
+| 为什么子目标要成树？ | [§6.1，图 6.2 与 135–137 页](https://adam.chlipala.net/theses/gmalecha.pdf#page=143) | 子树共用的未知量应在共同祖先绑定。上下文记录从树根到焦点的路径，方便组合子处理整段子证明 |
+| 怎样把反射接回程序逻辑？ | [第 7 章，156 页起](https://adam.chlipala.net/theses/gmalecha.pdf#page=164) | 参考 MirrorCore 与 Rtac 在嵌入逻辑中的组合。第 5 章的 Bedrock 实验使用前身 MirrorShard，二者应区分 |
+
+一个用于检验未来目标层的最小反例是 `∃ x : Nat, x = 0 ∧ x = 1`。两支各自挑一个见证会让错误实现接受它。正确的目标树必须把同一见证传给两支。论文还区分了目标中的存在量词与上下文中的待解变量。后者在实例化前要求局部推理对任意取值都有效，求解后由等式记录选定的值。当前 Strategy 尚未实现这种共享见证。
+
 ## 长期定位
 
 可验证策略已有强先例。Meta-F* 也讨论了验证语言内的元编程与元程序验证。Candle 处理的是证明器实现的端到端保证，覆盖面又不同。[Meta-F*](https://arxiv.org/abs/1803.06547) · [Candle](https://cakeml.org/candle/)
