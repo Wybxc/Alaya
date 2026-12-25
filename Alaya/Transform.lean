@@ -80,9 +80,27 @@ theorem normalize_sound (I : Interpretation s) (η : TyEnv n) (ρ : Env I η Γ)
     | none => rfl
     | some y => exact (ih y).trans (step_sound I η ρ x y hx)
 
+theorem normal_stuck_aux {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.types n}
+    (fuel : Nat) : ∀ (x y : Term s n Γ a),
+      x.normalize fuel = .normal y → y.step = none := by
+  induction fuel with
+  | zero =>
+    intro x y h
+    rw [Term.normalize] at h
+    split at h
+    · cases h; assumption
+    · cases h
+  | succ k ih =>
+    intro x y h
+    rw [Term.normalize] at h
+    split at h
+    · cases h; assumption
+    · rename_i next _
+      exact ih next y h
+
 theorem normal_stuck (x y : Term s n Γ a) (fuel : Nat)
     (h : x.normalize fuel = .normal y) : y.step = none := by
-  sorry
+  exact normal_stuck_aux fuel x y h
 
 theorem normalization (x : Term s n Γ a) :
     ∃ k y, x.normalize k = .normal y := by
