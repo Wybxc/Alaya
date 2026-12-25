@@ -54,4 +54,38 @@ termination_by fuel
 def Reduction.term : Reduction s n Γ a → Term s n Γ a
   | .normal t | .exhausted t => t
 
+theorem strengthen_weaken (x : Term s n Γ a) :
+    (x.weaken (b := b)).strengthen = some x := by
+  sorry
+
+theorem strengthen_exact (x : Term s n (b :: Γ) a) (y : Term s n Γ a)
+    (h : x.strengthen = some y) : y.weaken = x := by
+  sorry
+
+theorem step_sound (I : Interpretation s) (η : TyEnv n) (ρ : Env I η Γ)
+    (x y : Term s n Γ a) (step : x.step = some y) :
+    denote I η ρ y = denote I η ρ x := by
+  sorry
+
+theorem normalize_sound (I : Interpretation s) (η : TyEnv n) (ρ : Env I η Γ)
+    (x : Term s n Γ a) (fuel : Nat) :
+    denote I η ρ (x.normalize fuel).term = denote I η ρ x := by
+  induction fuel generalizing x with
+  | zero =>
+    rw [Term.normalize]
+    cases x.step <;> rfl
+  | succ k ih =>
+    rw [Term.normalize]
+    cases hx : x.step with
+    | none => rfl
+    | some y => exact (ih y).trans (step_sound I η ρ x y hx)
+
+theorem normal_stuck (x y : Term s n Γ a) (fuel : Nat)
+    (h : x.normalize fuel = .normal y) : y.step = none := by
+  sorry
+
+theorem normalization (x : Term s n Γ a) :
+    ∃ k y, x.normalize k = .normal y := by
+  sorry
+
 end Alaya

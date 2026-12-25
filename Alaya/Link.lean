@@ -102,4 +102,20 @@ structure Compatible (e : Embedding s t) (I : Interpretation s) (J : Interpretat
     cast (Ty.interp_lift types η c.val.scheme.body)
       (J.value ⟨c.val.lift e.types, e.decls c⟩ η) = I.value c η
 
+theorem erase_lift {Γ : Ctx s n} {a : Ty s.types n}
+    (e : Embedding s t) (x : Term s n Γ a) :
+    (x.lift e).erase = x.erase := by
+  sorry
+
+theorem denote_lift {Γ : Ctx s n} {a : Ty s.types n}
+    (e : Embedding s t) (I : Interpretation s) (J : Interpretation t)
+    (hc : Compatible e I J) (η : TyEnv n) (ρ : Env I η Γ)
+    (δ : Env J η (Γ.map (Ty.lift e.types)))
+    (agree : ∀ {u} (v : Var Γ u),
+      cast (Ty.interp_lift hc.types η u) (δ (v.map (Ty.lift e.types))) = ρ v)
+    (x : Term s n Γ a) :
+    cast (Ty.interp_lift hc.types η a) (denote J η δ (x.lift e)) =
+      denote I η ρ x := by
+  sorry
+
 end Alaya

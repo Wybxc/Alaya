@@ -1,0 +1,1 @@
+["alaya/1",0,["app",["const","Forall",[["con","Nat",[]]]],["lam",["con","Nat",[]],["app",["app",["const","Eq",[["con","Nat",[]]]],["app",["app",["const","Nat.add",[]],["var",0]],["const","Nat.zero",[]]]],["var",0]]]]]

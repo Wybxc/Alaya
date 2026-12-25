@@ -1,0 +1,1 @@
+["alaya/1",0,["app",["app",["const","List.map",[["con","Nat",[]],["con","Bool",[]]]],["const","Nat.evenB",[]]],["app",["app",["const","List.cons",[["con","Bool",[]]]],["const","Bool.true",[]]],["const","List.nil",[["con","Bool",[]]]]]]]

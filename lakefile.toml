@@ -1,6 +1,6 @@
 name = "alaya"
 version = "0.1.0"
-defaultTargets = ["Alaya"]
+defaultTargets = ["Alaya", "alaya"]
 testDriver = "AlayaTest"
 
 [[lean_lib]]
@@ -8,3 +8,7 @@ name = "Alaya"
 
 [[lean_lib]]
 name = "AlayaTest"
+
+[[lean_exe]]
+name = "alaya"
+root = "Main"

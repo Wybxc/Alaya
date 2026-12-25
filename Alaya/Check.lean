@@ -150,4 +150,10 @@ theorem erase_readTerm (s : Signature) (n : Nat) (Γ : Ctx s n) (raw : Raw) (a :
     (readTerm s n Γ raw a ok).erase = raw :=
   ((checkAs s n Γ raw a).toOption.get ok).property
 
+theorem checker_complete {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.types n}
+    (types : (s.types.map TypeDecl.id).Nodup)
+    (consts : (s.consts.map Decl.id).Nodup) (x : Term s n Γ a) :
+    (checkAs s n Γ x.erase a).toOption.isSome := by
+  sorry
+
 end Alaya

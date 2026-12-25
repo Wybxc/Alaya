@@ -82,4 +82,12 @@ def denote {Γ : Ctx s n} {a : Ty s.types n} (I : Interpretation s) (η : TyEnv 
 def closed {a : Ty s.types 0} (I : Interpretation s) (t : Term s 0 [] a) : a.interp I.types Fin.elim0 :=
   denote I Fin.elim0 Env.empty t
 
+theorem rename_id (x : Term s n Γ a) : x.rename (fun v => v) = x := by
+  sorry
+
+theorem subst_compose {Ξ : Ctx s n} (x : Term s n Γ a)
+    (f : Sub s Γ Δ) (g : Sub s Δ Ξ) :
+    (x.subst f).subst g = x.subst (fun v => (f v).subst g) := by
+  sorry
+
 end Alaya

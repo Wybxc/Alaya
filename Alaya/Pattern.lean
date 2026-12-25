@@ -75,4 +75,16 @@ def Pattern.run (s : Signature) (n : Nat) (Γ : Ctx s n) (holes : List (Ty s.typ
   if h : p.fill σ 0 = some input then return ⟨c, σ, h⟩
   else throw .reconstruction
 
+theorem lower_shift (x : Raw) (k d : Nat) : (x.shift k d).lower k d = some x := by
+  sorry
+
+theorem lower_exact (x y : Raw) (k d : Nat) (h : x.lower k d = some y) :
+    y.shift k d = x := by
+  sorry
+
+theorem match_types (holes : List (Ty s.types n)) (p : Pattern) (raw : Raw)
+    (m : Match s n Γ p raw) (ok : Pattern.run s n Γ holes p raw = .ok m) :
+    ∀ e ∈ m.solutions, holes[e.1]? = some e.2.1 := by
+  sorry
+
 end Alaya
