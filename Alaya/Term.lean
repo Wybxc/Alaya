@@ -82,8 +82,24 @@ def denote {Γ : Ctx s n} {a : Ty s.types n} (I : Interpretation s) (η : TyEnv 
 def closed {a : Ty s.types 0} (I : Interpretation s) (t : Term s 0 [] a) : a.interp I.types Fin.elim0 :=
   denote I Fin.elim0 Env.empty t
 
+theorem Ren.up_id {α : Type} (A : List α) (b : α) :
+    @Ren.up α A A b (fun {a : α} (v : Var A a) => v) =
+      (fun {a : α} (v : Var (b :: A) a) => v) := by
+  funext a v
+  cases v <;> rfl
+
 theorem rename_id (x : Term s n Γ a) : x.rename (fun v => v) = x := by
-  sorry
+  induction x with
+  | var _ => rfl
+  | const _ _ => rfl
+  | app h y ihh ihy =>
+    simp only [Term.rename]
+    rw [ihh, ihy]
+  | lam _ ih =>
+    simp only [Term.rename]
+    change Term.lam (Term.rename (Ren.up (fun v => v)) _) = Term.lam _
+    rw [Ren.up_id]
+    exact congrArg Term.lam ih
 
 theorem subst_compose {Ξ : Ctx s n} (x : Term s n Γ a)
     (f : Sub s Γ Δ) (g : Sub s Δ Ξ) :
