@@ -76,11 +76,64 @@ def Pattern.run (s : Signature) (n : Nat) (Γ : Ctx s n) (holes : List (Ty s.typ
   else throw .reconstruction
 
 theorem lower_shift (x : Raw) (k d : Nat) : (x.shift k d).lower k d = some x := by
-  sorry
+  induction x generalizing d with
+  | var i =>
+    simp only [Raw.shift, Raw.lower]
+    split <;> simp_all <;> omega
+  | const c ts => rfl
+  | app f t ihf iht =>
+    simp [Raw.shift, Raw.lower, ihf, iht]
+  | lam a b ih =>
+    simp [Raw.shift, Raw.lower, ih]
 
 theorem lower_exact (x y : Raw) (k d : Nat) (h : x.lower k d = some y) :
     y.shift k d = x := by
-  sorry
+  induction x generalizing y d with
+  | var i =>
+    simp only [Raw.lower] at h
+    split at h
+    · rename_i hlt
+      simp only [Option.some.injEq] at h
+      subst y
+      simp [Raw.shift, hlt]
+    · rename_i hge
+      split at h
+      · rename_i hle
+        simp only [Option.some.injEq] at h
+        subst y
+        have hdiff : d + k ≤ i := hle
+        have hle' : d + k ≤ i := hle
+        have hnot : ¬ (i - k < d) := by omega
+        simp only [Raw.shift, hnot, ↓reduceIte]
+        congr 1
+        exact Nat.sub_add_cancel (by omega)
+      · contradiction
+  | const c ts =>
+    unfold Raw.lower at h
+    simp only [Option.some.injEq] at h
+    subst y
+    rfl
+  | app f t ihf iht =>
+    unfold Raw.lower at h
+    by_cases hf : (f.lower k d).isSome
+    · obtain ⟨u, hu⟩ : ∃ u, f.lower k d = some u := Option.isSome_iff_exists.mp hf
+      by_cases ht : (t.lower k d).isSome
+      · obtain ⟨v, hv⟩ : ∃ v, t.lower k d = some v := Option.isSome_iff_exists.mp ht
+        simp [hu, hv] at h
+        subst y
+        simp [Raw.shift, ihf u d hu, iht v d hv]
+      · have : t.lower k d = none := Option.not_isSome_iff_eq_none.mp ht
+        simp [hu, this] at h
+    · have : f.lower k d = none := Option.not_isSome_iff_eq_none.mp hf
+      simp [this] at h
+  | lam a b ih =>
+    unfold Raw.lower at h
+    cases hb : b.lower k (d+1) with
+    | none => simp [hb] at h
+    | some v =>
+      simp [hb] at h
+      subst y
+      simp [Raw.shift, ih v (d+1) hb]
 
 theorem match_types (holes : List (Ty s.types n)) (p : Pattern) (raw : Raw)
     (m : Match s n Γ p raw) (ok : Pattern.run s n Γ holes p raw = .ok m) :
