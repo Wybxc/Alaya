@@ -135,9 +135,142 @@ theorem lower_exact (x y : Raw) (k d : Nat) (h : x.lower k d = some y) :
       subst y
       simp [Raw.shift, ih v (d+1) hb]
 
+private theorem solve_mem (holes : List (Ty s.types n)) (p : Pattern) :
+    ∀ {Γ : Ctx s n} (depth : Nat) (σ : Solutions s n Γ) (input : Raw) (σ' : Solutions s n Γ),
+      solve holes depth σ p input = .ok σ' →
+      (∀ e : Nat × Inferred s n Γ, e ∈ σ → holes[e.1]? = some e.2.1) →
+        ∀ e : Nat × Inferred s n Γ, e ∈ σ' → holes[e.1]? = some e.2.1 := by
+  induction p using Pattern.rec with
+  | hole u =>
+    intro Γ depth σ input σ' h hσ
+    unfold solve at h
+    split at h <;> try simp_all
+    rename_i expected hu
+    split at h <;> try simp_all
+    rename_i candidate hl
+    cases old : Solutions.get σ u with
+    | some previous =>
+      simp only [old] at h
+      by_cases same : previous = candidate
+      · simp only [same, ↓reduceIte] at h
+        cases h
+        exact hσ
+      · simp only [same, ↓reduceIte] at h
+        cases h
+    | none =>
+      simp only [old] at h
+      cases hc : checkAs s n Γ candidate expected with
+      | error err =>
+        simp only [hc] at h
+        cases h
+      | ok checked =>
+        simp only [hc] at h
+        cases h
+        simp only [List.mem_cons] at *
+        intro a b he
+        rcases he with h | he
+        · injection h with ha hb
+          subst a
+          subst b
+          exact hu
+        · exact hσ a b he
+  | exactTerm a =>
+    intro Γ depth σ input σ' h hσ
+    unfold solve at h
+    split at h
+    · cases h
+      assumption
+    · simp at h
+  | app fn arg ihfn iharg =>
+    intro Γ depth σ input σ' h hσ
+    unfold solve at h
+    split at h
+    all_goals simp_all
+    · rename_i f g x y hpair
+      have hfn : fn = f := hpair.1
+      have harg : arg = g := hpair.2
+      subst fn
+      subst arg
+      change (Except.bind (solve holes depth σ f x)
+        (fun σ₁ => solve holes depth σ₁ g y)) = .ok σ' at h
+      cases hf : solve holes depth σ f x with
+      | error err =>
+        rw [hf] at h
+        have hbad := h
+        change (Except.error (ε := MatchError) err).bind _ = .ok σ' at hbad
+        rw [Except.bind] at hbad
+        cases hbad
+      | ok σ₁ =>
+        rw [hf] at h
+        have hdo := h
+        change (Except.ok (ε := MatchError) σ₁).bind
+          (fun σ₂ => solve holes depth σ₂ g y) = .ok σ' at hdo
+        rw [Except.bind] at hdo
+        have hσ₁ := ihfn depth σ x σ₁ hf hσ
+        intro a b he
+        exact iharg depth σ₁ y σ' hdo hσ₁ a b he
+
+  | lam dom body ih =>
+    intro Γ depth σ input σ' h hσ
+    unfold solve at h
+    split at h
+    all_goals simp_all
+    · rename_i pat heq
+      have hdom := heq.1
+      have hbody := heq.2
+      subst dom
+      subst body
+      -- Split on the actual type equality currently in `h`, and conditionally use the IH.
+      split at h
+      · rename_i hmatch
+        intro a b hb
+        exact ih (depth + 1) σ pat σ' h hσ a b hb
+      · rename_i hne
+        cases h
+
+
 theorem match_types (holes : List (Ty s.types n)) (p : Pattern) (raw : Raw)
     (m : Match s n Γ p raw) (ok : Pattern.run s n Γ holes p raw = .ok m) :
     ∀ e ∈ m.solutions, holes[e.1]? = some e.2.1 := by
-  sorry
+  unfold Pattern.run at ok
+  cases hc : check s n Γ raw with
+  | error err =>
+    rw [hc] at ok
+    change (Except.bind (Except.error (α := Checked s n Γ raw) (MatchError.illTyped err))
+      (fun c => solve holes 0 [] p raw >>= fun σ =>
+        if h : Pattern.fill σ 0 p = some raw then Except.ok { checked := c, solutions := σ, reconstructs := h }
+        else throw MatchError.reconstruction)) = _ at ok
+    rw [Except.bind] at ok
+    cases ok
+  | ok checked =>
+    rw [hc] at ok
+    have hok := ok
+    simp only [Except.mapError, pure, Except.pure] at hok
+    cases hs : solve holes 0 [] p raw with
+    | error err =>
+      exfalso
+      rw [hs] at hok
+      change (Except.bind (Except.ok (ε := MatchError) checked)
+        (fun c => Except.bind (Except.error (ε := MatchError) err)
+          (fun σ' => if h : Pattern.fill σ' 0 p = some raw then
+            Except.ok { checked := c, solutions := σ', reconstructs := h }
+          else throw MatchError.reconstruction))) = Except.ok m at hok
+      rw [Except.bind] at hok
+      rw [Except.bind] at hok
+      cases hok
+    | ok σ =>
+      rw [hs] at hok
+      change (Except.bind (Except.ok (ε := MatchError) checked)
+        (fun c => Except.bind (Except.ok (ε := MatchError) σ)
+          (fun σ' => if h : Pattern.fill σ' 0 p = some raw then
+            Except.ok { checked := c, solutions := σ', reconstructs := h }
+          else throw MatchError.reconstruction))) = Except.ok m at hok
+      rw [Except.bind] at hok
+      rw [Except.bind] at hok
+      split at hok
+      · simp only [Except.ok.injEq] at hok
+        subst m
+        exact solve_mem holes p 0 [] raw σ hs (by simp)
+      · simp [throw] at hok
 
 end Alaya
