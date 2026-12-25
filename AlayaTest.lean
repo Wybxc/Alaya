@@ -6,3 +6,4 @@ import AlayaTest.Transform
 import AlayaTest.Wire
 import AlayaTest.Audit
 import AlayaTest.Fact
+import AlayaTest.Strategy
