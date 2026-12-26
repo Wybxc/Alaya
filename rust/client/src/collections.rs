@@ -1,14 +1,32 @@
 //! Proofs that require a local lemma or explicit case analysis.
-use alaya::{Catalog, Certificate, Claim, Result, Rule, prove, theorem};
+use alaya::{Catalog, Certificate, Claim, ProofResult, Result, Rule, Tactic, prove, theorem};
 
 #[theorem]
-fn reverse_append<A>(xs: List<A>, ys: List<A>) -> Prop {
+pub(crate) fn reverse_append<A>(xs: List<A>, ys: List<A>) -> Prop {
     reverse(append(xs, ys)) == append(reverse(ys), reverse(xs))
 }
 
 #[theorem]
 fn reverse_reverse<A>(xs: List<A>) -> Prop {
     reverse(reverse(xs)) == xs
+}
+
+pub(crate) fn distribute(p: &mut Tactic) -> ProofResult<()> {
+    p.induction(
+        |p| {
+            p.intro_named("ys")?;
+            p.simp(["List.nil_append", "List.reverse_nil", "List.append_nil"])
+        },
+        |p, _, _, ih| {
+            p.intro_named("ys")?;
+            p.simp([
+                Rule::named("List.cons_append"),
+                Rule::named("List.reverse_cons"),
+                ih.into(),
+                Rule::named("List.append_assoc"),
+            ])
+        },
+    )
 }
 
 pub fn involution(db: &Catalog) -> Result<(Claim, Certificate)> {
@@ -23,23 +41,7 @@ pub fn involution(db: &Catalog) -> Result<(Claim, Certificate)> {
     ]);
     let helper = reverse_append()?;
     let cert = prove(db, &claim, |p| {
-        let distribute = p.lemma(&helper, |p| {
-            p.induction(
-                |p| {
-                    p.intro_named("ys")?;
-                    p.simp(["List.nil_append", "List.reverse_nil", "List.append_nil"])
-                },
-                |p, _, _, ih| {
-                    p.intro_named("ys")?;
-                    p.simp([
-                        Rule::named("List.cons_append"),
-                        Rule::named("List.reverse_cons"),
-                        ih.into(),
-                        Rule::named("List.append_assoc"),
-                    ])
-                },
-            )
-        })?;
+        let distribute = p.lemma(&helper, distribute)?;
         p.induction(
             |p| p.simp(["List.reverse_nil"]),
             |p, _, _, ih| {

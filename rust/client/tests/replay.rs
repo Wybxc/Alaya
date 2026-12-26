@@ -181,6 +181,31 @@ fn replay_from_data_files() {
         assert_eq!(check(&c, &p, &verifier)["phase"], "claim");
     }
 
+    // Each row has a single independently fixed claim. No proof style
+    // may alter its definitions, context, target or permission list.
+    use alaya_examples::styles::{STYLES, rows};
+    let comparison = rows().unwrap();
+    assert_eq!(comparison.len(), 7);
+    for row in comparison {
+        let (file, profile): (_, &[&str]) = match row.name {
+            "double_is_even" => ("integer", &[]),
+            "append_assoc" => ("induction", &[]),
+            "map_comp" => ("map-comp", &[]),
+            "reverse_reverse" => ("reverse", &[]),
+            "filter_length_le" => ("filter", &[]),
+            "simplify_sound" => ("simplify-sound", &["--expressions"]),
+            "eval_subst" => ("eval-subst", &["--expressions"]),
+            name => panic!("unexpected comparison row {name}"),
+        };
+        let fixed = claim(file);
+        assert_eq!(json!(row.claim), fixed);
+        for (style, proof) in STYLES.iter().zip(row.proofs) {
+            let reply = check_with(profile, &fixed, &json!(proof), &verifier);
+            assert_eq!(reply["ok"], true, "{} {style}: {reply}", row.name);
+            assert_eq!(reply["dependencies"], json!(proof.dependencies().unwrap()));
+        }
+    }
+
     // Freeze the client's intended problem before inspecting the proposal.
     for (name, input, expected) in alaya_examples::simplifier::examples() {
         let expected = alaya_examples::simplifier::equivalent(&input, &expected);

@@ -7,4 +7,5 @@ pub mod expressions;
 mod handwritten;
 pub mod lists;
 pub mod simplifier;
+pub mod styles;
 pub mod surface;

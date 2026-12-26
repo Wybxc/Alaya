@@ -66,28 +66,24 @@ fn induct(
     Ok((goal, cert))
 }
 
+pub(crate) const SIMPLIFY: [&[&str]; 4] = [
+    &["Expr.simplify_const"],
+    &["Expr.simplify_var"],
+    &["Expr.simplify_add", "Expr.eval_smartAdd", "Expr.eval_add"],
+    &["Expr.simplify_mul", "Expr.eval_mul"],
+];
+
+pub(crate) const SUBSTITUTE: [&[&str]; 4] = [
+    &["Expr.subst_const", "Expr.eval_const"],
+    &["Expr.subst_var", "Expr.eval_var"],
+    &["Expr.subst_add", "Expr.eval_add"],
+    &["Expr.subst_mul", "Expr.eval_mul"],
+];
+
 pub fn simplification() -> Result<(Claim, Certificate)> {
-    induct(
-        simplify_sound()?,
-        &["env"],
-        [
-            &["Expr.simplify_const"],
-            &["Expr.simplify_var"],
-            &["Expr.simplify_add", "Expr.eval_smartAdd", "Expr.eval_add"],
-            &["Expr.simplify_mul", "Expr.eval_mul"],
-        ],
-    )
+    induct(simplify_sound()?, &["env"], SIMPLIFY)
 }
 
 pub fn substitution() -> Result<(Claim, Certificate)> {
-    induct(
-        eval_subst()?,
-        &["subst", "env"],
-        [
-            &["Expr.subst_const", "Expr.eval_const"],
-            &["Expr.subst_var", "Expr.eval_var"],
-            &["Expr.subst_add", "Expr.eval_add"],
-            &["Expr.subst_mul", "Expr.eval_mul"],
-        ],
-    )
+    induct(eval_subst()?, &["subst", "env"], SUBSTITUTE)
 }
