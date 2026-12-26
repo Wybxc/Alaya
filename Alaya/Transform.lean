@@ -1,5 +1,6 @@
 import Alaya.Check
 import Alaya.MetaTheory
+import Alaya.Normalization
 
 /-! Partial renaming is useful when escaping a binder. β reduction is typed
 throughout. Exhausting a budget returns a distinct, resumable result. -/
@@ -248,8 +249,64 @@ theorem normal_stuck (x y : Term s n Γ a) (fuel : Nat)
     (h : x.normalize fuel = .normal y) : y.step = none := by
   exact normal_stuck_aux fuel x y h
 
+theorem step_to_beta {x y : Term s n Γ a} (h : x.step = some y) : BetaStep x y := by
+  induction x with
+  | var v => simp [Term.step] at h
+  | const c args => simp [Term.step] at h
+  | lam body ih =>
+      rw [Term.step.eq_3] at h
+      cases hb : body.step with
+      | none => rw [hb] at h; cases h
+      | some body' =>
+          rw [hb] at h
+          simp only [Option.map_some, Option.some.injEq] at h
+          subst y
+          exact BetaStep.lam (ih hb)
+  | app f arg ihf iharg =>
+      rename_i dom cod
+      by_cases hlam : ∃ body, f = Term.lam body
+      · obtain ⟨body, rfl⟩ := hlam
+        rw [Term.step.eq_4] at h
+        simp only [Option.some.injEq] at h
+        subst y
+        exact BetaStep.beta (Term.lam body) body arg rfl
+      · have hne : ∀ body, f ≠ Term.lam body := by
+          intro body hf
+          exact hlam ⟨body, hf⟩
+        rw [Term.step.eq_5 dom arg f hne] at h
+        cases hf : f.step with
+        | none =>
+            rw [hf] at h
+            cases ha : arg.step with
+            | none => rw [ha] at h; cases h
+            | some arg' =>
+                rw [ha] at h
+                simp only [Option.map_some, Option.some.injEq] at h
+                subst y
+                exact BetaStep.appR (iharg ha)
+        | some f' =>
+            rw [hf] at h
+            simp only [Option.some.injEq] at h
+            subst y
+            exact BetaStep.appL (ihf hf)
+
+private theorem normalizes_of_sn {x : Term s n Γ a} (hx : SN x) :
+    ∃ k y, x.normalize k = .normal y := by
+  induction hx with
+  | intro x hacc ih =>
+      cases hstep : x.step with
+      | none =>
+          refine ⟨0, x, ?_⟩
+          rw [Term.normalize, hstep]
+      | some y =>
+          have hy : BetaStep x y := step_to_beta hstep
+          obtain ⟨k, z, hk⟩ := ih y hy
+          refine ⟨k + 1, z, ?_⟩
+          rw [Term.normalize, hstep]
+          exact hk
+
 theorem normalization (x : Term s n Γ a) :
     ∃ k y, x.normalize k = .normal y := by
-  sorry
+  exact normalizes_of_sn (SN.of_term x)
 
 end Alaya

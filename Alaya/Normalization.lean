@@ -394,4 +394,222 @@ theorem Red.star {a : Ty s.types n} {t u : Term s n Γ a}
   | refl => exact h
   | tail _ hstep ih => exact ih.step hstep
 
+private theorem Red.cr {s : Signature} {n : Nat} :
+    (a : Ty s.types n) →
+      (∀ {Γ : Ctx s n} (t : Term s n Γ a), Red a t → SN t) ∧
+      (∀ {Γ : Ctx s n} (t : Term s n Γ a), t.tag ≠ 3 →
+        (∀ u, BetaStep t u → Red a u) → Red a t) := by
+  intro a
+  induction a with
+  | param _ =>
+      constructor
+      · intro Γ t h
+        exact h
+      · intro Γ t htag hred
+        constructor
+        intro u hu
+        exact hred u hu
+  | prop =>
+      constructor
+      · intro Γ t h
+        exact h
+      · intro Γ t htag hred
+        constructor
+        intro u hu
+        exact hred u hu
+  | con c args ih =>
+      constructor
+      · intro Γ t h
+        exact h
+      · intro Γ t htag hred
+        constructor
+        intro u hu
+        exact hred u hu
+  | arr A B ihA ihB =>
+      constructor
+      · intro Γ t h
+        let u0 : Term s n (A :: Γ) A := .var .here
+        have hvarTag : u0.tag ≠ 3 := by
+          simp [u0, Term.tag]
+        have hvarNoRed : ∀ u, BetaStep u0 u → Red A u := by
+          intro u hu
+          have ht := hu.source_tag
+          simp [u0, Term.tag] at ht
+        have hu0 : Red A u0 := ihA.2 u0 hvarTag hvarNoRed
+        have hredB : Red B (Term.app (t.rename Var.there) u0) :=
+          h Var.there u0 hu0
+        have hsnApp : SN (Term.app (t.rename Var.there) u0) :=
+          ihB.1 _ hredB
+        exact SN.rename_reflect Var.there (SN.app_left hsnApp)
+      · intro Γ t htag hred
+        intro Δ r v hv
+        have snv : SN v := ihA.1 (t := v) hv
+        revert hv t
+        refine Acc.rec (motive := fun v _ =>
+          ∀ (t : Term s n Γ (A ⇒ᵀ B)), t.tag ≠ 3 →
+            (∀ u, BetaStep t u → Red (A ⇒ᵀ B) u) →
+            Red A v → Red B (Term.app (t.rename r) v)) ?_ snv
+        intro v _ ihv t htag hred hv
+        apply ihB.2 (Term.app (t.rename r) v)
+        · simp [Term.tag]
+        · intro w hw
+          cases hw with
+          | beta fn body arg hf =>
+              have hft : (t.rename r).tag = 3 := by
+                have := congrArg Term.tag hf
+                simpa [Term.tag] using this
+              rw [Term.tag_rename] at hft
+              exact (htag hft).elim
+          | appL hstep =>
+              obtain ⟨t', htstep, hteq⟩ := beta_step_rename_lift (x := t) (r := r) hstep
+              have hred' : Red B (Term.app (t'.rename r) v) :=
+                (hred t' htstep) r v hv
+              rwa [hteq] at hred'
+          | appR hstep =>
+              exact ihv _ hstep t htag hred (Red.step hv hstep)
+
+theorem Red.sn {a : Ty s.types n} {t : Term s n Γ a} (h : Red a t) : SN t :=
+  (Red.cr a).1 t h
+
+theorem Red.neutral {a : Ty s.types n} {t : Term s n Γ a}
+    (htag : t.tag ≠ 3) (hred : ∀ u, BetaStep t u → Red a u) : Red a t :=
+  (Red.cr a).2 t htag hred
+
+theorem Red.var {v : Var Γ a} : Red a (Term.var v) := by
+  apply Red.neutral
+  · simp [Term.tag]
+  · intro u hu
+    have ht := hu.source_tag
+    simp [Term.tag] at ht
+
+theorem Red.const {Γ : Ctx s n} (c : ConstKey s)
+    (args : Fin c.val.scheme.params → Ty s.types n) :
+    Red (c.val.scheme.body.inst args) (Term.const (Γ := Γ) c args) := by
+  apply Red.neutral
+  · simp [Term.tag]
+  · intro u hu
+    have ht := hu.source_tag
+    simp [Term.tag] at ht
+
+theorem Red.app_lam {body : Term s n (a :: Γ) b} {arg : Term s n Γ a}
+    (hsnBody : SN body) (hsnArg : SN arg)
+    (hbeta : Red b (body.beta arg)) :
+    Red b (Term.app (Term.lam body) arg) := by
+  revert arg
+  refine Acc.rec (motive := fun body _ =>
+    ∀ {arg : Term s n Γ a}, SN arg → Red b (body.beta arg) →
+      Red b (Term.app (Term.lam body) arg)) ?_ hsnBody
+  intro body haccBody ihBody arg hsnArg
+  refine Acc.rec (motive := fun arg _ =>
+    Red b (body.beta arg) → Red b (Term.app (Term.lam body) arg)) ?_ hsnArg
+  intro arg haccArg ihArg hbeta
+  have hsnArg' : SN arg := Acc.intro arg haccArg
+  apply Red.neutral
+  · simp [Term.tag]
+  · intro w hw
+    cases hw with
+    | beta fn body' arg' hf =>
+        have hbEq : body = body' := (Term.lam.injEq _ _).mp hf
+        subst body'
+        exact hbeta
+    | appL hstep =>
+        cases hstep with
+        | lam hbody =>
+            exact ihBody _ hbody hsnArg'
+              (Red.step hbeta (BetaStep.subst hbody (Sub.single arg)))
+    | appR hstep =>
+        rename_i arg'
+        have hβstar : Star (body.beta arg) (body.beta arg') := by
+          apply Star.subst_congr (x := body) (σ := Sub.single arg) (τ := Sub.single arg')
+          intro u v
+          cases v with
+          | here => exact Star.single hstep
+          | there v => exact Star.refl _
+        exact ihArg arg' hstep (Red.star hbeta hβstar)
+
+private def SubExtend {s : Signature} {n : Nat} {Γ Δ : Ctx s n} {a : Ty s.types n}
+    (σ : Sub s Γ Δ) (u : Term s n Δ a) : Sub s (a :: Γ) Δ
+  | _, .here => u
+  | _, .there v => σ v
+
+private theorem beta_extend (body : Term s n (a :: Γ) b)
+    (σ : Sub s Γ Δ) (u : Term s n Δ a) :
+    (body.subst (Sub.up σ)).beta u = body.subst (SubExtend σ u) := by
+  unfold Term.beta
+  rw [subst_compose]
+  congr 1
+  funext ty v
+  cases v with
+  | here => rfl
+  | there v =>
+      change ((σ v).weaken).subst (Sub.single u) = σ v
+      exact weaken_subst_single (σ v) u
+
+private theorem beta_rename_subst (body : Term s n (a :: Γ) b)
+    (σ : Sub s Γ Δ) (q : Ren Δ Ξ) (v : Term s n Ξ a) :
+    ((body.subst (Sub.up (b := a) σ)).rename (Ren.up q)).beta v =
+      body.subst (SubExtend (fun {u} (x : Var Γ u) => (σ x).rename q) v) := by
+  let σq : Sub s Γ Ξ := fun {u} (x : Var Γ u) => (σ x).rename q
+  have hbody : (body.subst (Sub.up (b := a) σ)).rename (Ren.up q) =
+      body.subst (Sub.up (b := a) σq : Sub s (a :: Γ) (a :: Ξ)) := by
+    rw [rename_subst]
+    have hEq : (fun {u : Ty s.types n} (w : Var (a :: Γ) u) =>
+        (Sub.up (b := a) σ w).rename (Ren.up q)) =
+        (Sub.up (b := a) σq : Sub s (a :: Γ) (a :: Ξ)) := by
+      funext u w
+      cases w with
+      | here => rfl
+      | there w => exact weaken_rename_up (σ w) q
+    rw [hEq]
+  unfold Term.beta
+  rw [hbody]
+  exact beta_extend body _ v
+
+theorem Red.subst {t : Term s n Γ a} {Δ : Ctx s n} (σ : Sub s Γ Δ)
+    (hσ : ∀ {u} (v : Var Γ u), Red u (σ v)) :
+    Red a (t.subst σ) := by
+  induction t generalizing Δ with
+  | var v => exact hσ v
+  | const c args => exact Red.const c args
+  | app f x ihf ihx =>
+      rename_i dom cod
+      have hf : Red (dom ⇒ᵀ cod) (f.subst σ) := ihf σ hσ
+      have hx : Red dom (x.subst σ) := ihx σ hσ
+      have happ : Red cod (Term.app ((f.subst σ).rename (fun v => v)) (x.subst σ)) :=
+        hf (fun v => v) (x.subst σ) hx
+      rw [rename_id (f.subst σ)] at happ
+      simpa only [Term.subst] using happ
+  | lam body ih =>
+      rename_i dom ctx cod
+      simp only [Term.subst]
+      intro Ξ q v hv
+      have hbodyRed : Red cod (body.subst (Sub.up (b := dom) σ)) := by
+        apply ih
+        intro u w
+        cases w with
+        | here => exact Red.var
+        | there w =>
+            simpa only [Sub.up, Term.weaken] using Red.rename Var.there (hσ w)
+      have hbodyQRed : Red cod ((body.subst (Sub.up (b := dom) σ)).rename (Ren.up q)) :=
+        Red.rename (Ren.up q) hbodyRed
+      have hsnBody : SN ((body.subst (Sub.up (b := dom) σ)).rename (Ren.up q)) :=
+        Red.sn hbodyQRed
+      have hsnArg : SN v := Red.sn hv
+      let σq : Sub s ctx Ξ := fun {u} (x : Var ctx u) => (σ x).rename q
+      have hβRed : Red cod (((body.subst (Sub.up (b := dom) σ)).rename (Ren.up q)).beta v) := by
+        rw [beta_rename_subst body σ q v]
+        apply ih (SubExtend σq v)
+        intro u w
+        cases w with
+        | here => exact hv
+        | there w => exact Red.rename q (hσ w)
+      simp only [Term.rename]
+      exact Red.app_lam hsnBody hsnArg hβRed
+
+theorem SN.of_term (t : Term s n Γ a) : SN t := by
+  have hred : Red a (t.subst (fun {u} (v : Var Γ u) => Term.var v)) :=
+    Red.subst (fun {u} (v : Var Γ u) => Term.var v) (fun v => Red.var)
+  rw [subst_id t] at hred
+  exact Red.sn hred
+
 end Alaya

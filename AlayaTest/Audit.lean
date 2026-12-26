@@ -14,7 +14,8 @@ run_cmd do
     ``Examples.even_correspondence, ``Examples.even_spec, ``Examples.reified_exact,
     ``Examples.goal_exact, ``Examples.reflected_goal, ``Examples.reject_three,
     ``Examples.reject_swap, ``Examples.reject_add_one, ``Trees.leafEq, ``Trees.nodeEq,
-    ``Trees.inductionFact, ``Trees.size_fold, ``Trees.size_leaf, ``Trees.size_node]
+    ``Trees.inductionFact, ``Trees.size_fold, ``Trees.size_leaf, ``Trees.size_node,
+    ``normalization]
   for decl in checked do
     let deps ← collectAxioms decl
     for name in deps do
@@ -27,3 +28,4 @@ run_cmd do
 #print axioms Alaya.normalize_sound
 #print axioms Alaya.denote_lift
 #print axioms Alaya.Fact.lift
+#print axioms Alaya.normalization
