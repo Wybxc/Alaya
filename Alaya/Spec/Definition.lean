@@ -1,5 +1,4 @@
-import Alaya.Module.Registry
-import Alaya.Typing.Checker
+import Alaya.Module.ValidRegistry
 import Alaya.Semantics.Denotation
 
 /-! A specification function defines a new symbol in terms of a prior signature.
@@ -36,16 +35,28 @@ structure Definition (s : Signature) (f : SpecFn) where
   faithful : term.erase = f.expression
   fresh : s.consts.any (fun d => d.id == f.id) = false
 
+/-- The body checker is shared by bare signatures, indexed registries and local scopes. -/
+def SpecFn.checkBody (f : SpecFn) {s : Signature} (r : Resolver s)
+    (fresh : s.consts.any (fun d => d.id == f.id) = false) : Result (Definition s f) := do
+  let expected ← f.type.checkUsing r.types f.typeParams
+  let body ← r.checkAs f.typeParams [] f.expression expected
+  if ht : expected.erase = f.type then return ⟨expected, ht, body.val, body.property, fresh⟩
+  else throw .roundTrip
+
 /-- Reject duplicate identifiers, free variables, undeclared types and ill-typed bodies.
 Structural recursion can be expressed through an existing eliminator. -/
 def SpecFn.check (f : SpecFn) (s : Signature) : Result (Definition s f) := do
   s.validateIds
   if h : s.consts.any (fun d => d.id == f.id) = false then
-    let expected ← f.type.check s.types f.typeParams
-    let body ← checkAs s f.typeParams [] f.expression expected
-    if ht : expected.erase = f.type then return ⟨expected, ht, body.val, body.property, h⟩
-    else throw .roundTrip
+    f.checkBody (Resolver.linear s) h
   else throw (.conflict f.id)
+
+/-- Check against a previously validated signature without visiting unrelated entries. -/
+def SpecFn.checkWith {S : TypeSig} {I : TypeInterp S} (f : SpecFn) (r : ValidRegistry I) :
+    Result (Definition r.sig f) :=
+  match h : r.index.table[f.id]? with
+  | none => f.checkBody r.resolver (r.fresh h)
+  | some _ => .error (.conflict f.id)
 
 /-- Extract a checked definition when the check is known to succeed. -/
 def SpecFn.read (f : SpecFn) (s : Signature)
@@ -63,5 +74,10 @@ def Definition.entry (d : Definition s f) (I : Interpretation s) : Entry I.types
 def Library.define {S : TypeSig} {I : TypeInterp S} (L : Library I)
     (d : Definition L.sig f) : Library I :=
   ⟨d.entry L.interp :: L.entries⟩
+
+/-- Register a checked function under this snapshot's interpretation. -/
+def ValidRegistry.define {S : TypeSig} {I : TypeInterp S} (r : ValidRegistry I)
+    (d : Definition r.sig f) : Result (ValidRegistry I) :=
+  r.insert (d.entry r.interp)
 
 end Alaya

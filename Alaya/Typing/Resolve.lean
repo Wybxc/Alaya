@@ -16,17 +16,28 @@ def vectorOfList {α : Type} (id : Id) (k : Nat) (xs : List α) : Result (Fin k 
     if h : xs.length = k then .ok (tabulate _ (fun i => xs.get (i.cast h.symm)))
     else .error (.arity id k xs.length)
 
+abbrev TypeLookup (S : TypeSig) := Id → Option (TypeKey S)
+
+def TypeLookup.linear (S : TypeSig) : TypeLookup S :=
+  fun id => resolve TypeDecl.id id S
+
 mutual
-def RawTy.check (S : TypeSig) (n : Nat) : RawTy → Result (Ty S n)
+def RawTy.checkUsing {S : TypeSig} (findType : TypeLookup S) (n : Nat) : RawTy → Result (Ty S n)
   | .prop => .ok .prop
   | .param i => if h : i < n then .ok (.param ⟨i, h⟩) else .error (.typeParam i n)
-  | .arr a b => do return .arr (← a.check S n) (← b.check S n)
+  | .arr a b => do return .arr (← a.checkUsing findType n) (← b.checkUsing findType n)
   | .ctor id args => do
-    let some c := resolve TypeDecl.id id S | throw (.unknownType id)
-    return .con c (← vectorOfList id c.val.arity (← args.check S n))
-def RawArgs.check (S : TypeSig) (n : Nat) : RawArgs → Result (List (Ty S n))
+    let some c := findType id | throw (.unknownType id)
+    return .con c (← vectorOfList id c.val.arity (← args.checkUsing findType n))
+def RawArgs.checkUsing {S : TypeSig} (findType : TypeLookup S) (n : Nat) : RawArgs → Result (List (Ty S n))
   | .nil => .ok []
-  | .cons a as => do return (← a.check S n) :: (← as.check S n)
+  | .cons a as => do return (← a.checkUsing findType n) :: (← as.checkUsing findType n)
 end
+
+def RawTy.check (S : TypeSig) (n : Nat) (a : RawTy) : Result (Ty S n) :=
+  a.checkUsing (TypeLookup.linear S) n
+
+def RawArgs.check (S : TypeSig) (n : Nat) (ts : RawArgs) : Result (List (Ty S n)) :=
+  ts.checkUsing (TypeLookup.linear S) n
 
 end Alaya

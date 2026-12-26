@@ -37,9 +37,9 @@ namespace Equations
 private abbrev Lower := Except EquationError
 
 /-- Read the constructor's fields from its registered type scheme. -/
-private def fields (s : Signature) (args : List RawTy) (domain : RawTy) (id : Id) :
+private def fields {s : Signature} (r : Resolver s) (args : List RawTy) (domain : RawTy) (id : Id) :
     Lower (List RawTy) := do
-  let some c := resolve Decl.id id s.consts | throw (.typing (.unknownConst id))
+  let some c := r.consts id | throw (.typing (.unknownConst id))
   let scheme := c.val.scheme
   if args.length != scheme.params then
     throw (.typing (.arity id scheme.params args.length))
@@ -73,7 +73,7 @@ private def lowerBody (f : Equations) (recursive : List Bool) (depth : Nat) : Ra
 
 /-- Lower exhaustive, non-overlapping constructor equations to an ordinary body.
 Use `check` to also check the resulting definition against the signature. -/
-def lower (f : Equations) (s : Signature) (elim : Eliminator) : Except EquationError SpecFn := do
+def lowerUsing (f : Equations) {s : Signature} (r : Resolver s) (elim : Eliminator) : Except EquationError SpecFn := do
   let domain := RawTy.con elim.typeId f.typeArgs
   for branch in f.branches do
     unless elim.constructors.contains branch.constructor do
@@ -86,7 +86,7 @@ def lower (f : Equations) (s : Signature) (elim : Eliminator) : Except EquationE
     let [branch] := f.branches.filter (·.constructor == id)
       | if f.branches.any (·.constructor == id) then throw (.duplicateBranch id)
         else throw (.missingBranch id)
-    let args ← fields s f.typeArgs domain id
+    let args ← fields r f.typeArgs domain id
     let isRec := fun a => elim.kind == .fold && a == domain
     let body ← lowerBody f (args.reverse.map isRec) 0 branch.body
     let binders := args.map fun a => if isRec a then f.result else a
@@ -94,11 +94,20 @@ def lower (f : Equations) (s : Signature) (elim : Eliminator) : Except EquationE
   return { id := f.id, typeParams := f.typeParams, args := [domain], result := f.result,
            body := .app handlers (.var 0), transparency := f.transparency }
 
+def lower (f : Equations) (s : Signature) (elim : Eliminator) : Except EquationError SpecFn :=
+  f.lowerUsing (Resolver.linear s) elim
+
 /-- Check the generated term before admitting it as a specification function. -/
 def check (f : Equations) (s : Signature) (elim : Eliminator) :
     Except EquationError (Σ src, Definition s src) := do
   let src ← f.lower s elim
   return ⟨src, ← (src.check s).mapError EquationError.typing⟩
+
+/-- Lower and check without rescanning the global signature. -/
+def checkWith {S : TypeSig} {I : TypeInterp S} (f : Equations) (r : ValidRegistry I)
+    (elim : Eliminator) : Except EquationError (Σ src, Definition r.sig src) := do
+  let src ← f.lowerUsing r.resolver elim
+  return ⟨src, ← (src.checkWith r).mapError EquationError.typing⟩
 
 end Equations
 end Alaya

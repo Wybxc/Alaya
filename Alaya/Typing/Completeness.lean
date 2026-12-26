@@ -76,8 +76,8 @@ private theorem vectorOfList_ofFn {α : Type} (id : Id) :
 
 private theorem rawArgs_check_ofFn {S : TypeSig} {n : Nat} :
     ∀ {k : Nat} (f : Fin k → RawTy) (g : Fin k → Ty S n),
-      (∀ i, RawTy.check S n (f i) = .ok (g i)) →
-      RawArgs.check S n ((List.ofFn f).foldr RawArgs.cons .nil) = .ok (List.ofFn g)
+      (∀ i, RawTy.checkUsing (TypeLookup.linear S) n (f i) = .ok (g i)) →
+      RawArgs.checkUsing (TypeLookup.linear S) n ((List.ofFn f).foldr RawArgs.cons .nil) = .ok (List.ofFn g)
   | 0, f, g, _ => by
     rw [List.ofFn_zero, List.ofFn_zero]
     rfl
@@ -85,24 +85,24 @@ private theorem rawArgs_check_ofFn {S : TypeSig} {n : Nat} :
     rw [List.ofFn_succ, List.ofFn_succ]
     simp only [List.foldr_cons]
     change (do
-      let a ← RawTy.check S n (f 0)
-      let b ← RawArgs.check S n (List.foldr RawArgs.cons .nil (List.ofFn fun i => f i.succ))
+      let a ← RawTy.checkUsing (TypeLookup.linear S) n (f 0)
+      let b ← RawArgs.checkUsing (TypeLookup.linear S) n (List.foldr RawArgs.cons .nil (List.ofFn fun i => f i.succ))
       pure (a :: b)) = .ok (g 0 :: List.ofFn fun i => g i.succ)
     rw [h 0, rawArgs_check_ofFn (fun i => f i.succ) (fun i => g i.succ) (fun i => h i.succ)]
     rfl
 
 private theorem ty_check_erase {S : TypeSig} {n : Nat}
     (ids : (S.map TypeDecl.id).Nodup) (t : Ty S n) :
-    RawTy.check S n t.erase = .ok t := by
+    RawTy.checkUsing (TypeLookup.linear S) n t.erase = .ok t := by
   induction t with
-  | param i => simp [Ty.erase, RawTy.check, i.isLt]
+  | param i => simp [Ty.erase, RawTy.checkUsing, i.isLt]
   | prop => rfl
   | arr a b iha ihb =>
-    simp only [Ty.erase, RawTy.check, iha, ihb]
+    simp only [Ty.erase, RawTy.checkUsing, iha, ihb]
     rfl
   | con c ts ih =>
-    have hres := resolve_self (key := TypeDecl.id) ids c
-    simp only [Ty.erase, RawTy.con, RawTy.check, hres]
+    have hres : TypeLookup.linear S c.val.id = some c := resolve_self (key := TypeDecl.id) ids c
+    simp only [Ty.erase, RawTy.con, RawTy.checkUsing, hres]
     have hargs := rawArgs_check_ofFn (fun i => (ts i).erase) ts ih
     simp only [hargs, vectorOfList_ofFn, bind, Except.bind, pure, Except.pure]
 
@@ -115,15 +115,15 @@ private theorem lookupVar_get {α : Type} {Γ : List α} {a : α}
 private theorem list_mapM_check_erase {S : TypeSig} {n : Nat}
     (ids : (S.map TypeDecl.id).Nodup) :
     ∀ {k : Nat} (f : Fin k → Ty S n),
-      (List.ofFn fun i => (f i).erase).mapM (RawTy.check S n) = .ok (List.ofFn f)
+      (List.ofFn fun i => (f i).erase).mapM (RawTy.checkUsing (TypeLookup.linear S) n) = .ok (List.ofFn f)
   | 0, f => by
     rw [List.ofFn_zero]
     rfl
   | k + 1, f => by
     rw [List.ofFn_succ (f := fun i => (f i).erase), List.ofFn_succ (f := f)]
     simp only [List.mapM_cons]
-    change (do let a ← RawTy.check S n (f 0).erase
-               let b ← (List.ofFn fun i => (f i.succ).erase).mapM (RawTy.check S n)
+    change (do let a ← RawTy.checkUsing (TypeLookup.linear S) n (f 0).erase
+               let b ← (List.ofFn fun i => (f i.succ).erase).mapM (RawTy.checkUsing (TypeLookup.linear S) n)
                pure (a :: b)) = .ok (f 0 :: List.ofFn fun i => f i.succ)
     rw [ty_check_erase ids]
     rw [list_mapM_check_erase ids (fun i => f i.succ)]
@@ -132,26 +132,26 @@ private theorem list_mapM_check_erase {S : TypeSig} {n : Nat}
 private theorem infer_erase {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.types n}
     (types : (s.types.map TypeDecl.id).Nodup)
     (consts : (s.consts.map Decl.id).Nodup) (x : Term s n Γ a) :
-    infer s n Γ x.erase = .ok ⟨a, x⟩ := by
+    (Resolver.linear s).infer n Γ x.erase = .ok ⟨a, x⟩ := by
   induction x with
   | var v =>
-    simp only [Term.erase, infer]
+    simp only [Term.erase, Resolver.infer]
     rw [lookupVar_get v]
     rfl
   | const c args =>
-    simp only [Term.erase, infer]
+    simp only [Term.erase, Resolver.infer]
     have hres := resolve_self (key := Decl.id) consts c
-    simp only [hres, list_mapM_check_erase types args, vectorOfList_ofFn,
+    simp only [hres, Resolver.linear, list_mapM_check_erase types args, vectorOfList_ofFn,
       bind, Except.bind, pure, Except.pure]
   | app f y ihf ihy =>
-    simp only [Term.erase, infer]
+    simp only [Term.erase, Resolver.infer]
     rw [ihf]
     rw [ihy]
     simp only [bind, Except.bind, pure, Except.pure]
     simp
   | lam body ih =>
-    simp only [Term.erase, infer]
-    rw [ty_check_erase types]
+    simp only [Term.erase, Resolver.infer]
+    rw [show (Resolver.linear s).types = TypeLookup.linear s.types from rfl, ty_check_erase types]
     simp only [bind, Except.bind, pure, Except.pure]
     rw [ih]
 
@@ -161,7 +161,7 @@ theorem checker_complete {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.type
     (consts : (s.consts.map Decl.id).Nodup) (x : Term s n Γ a) :
     (checkAs s n Γ x.erase a).toOption.isSome := by
   have h := infer_erase types consts x
-  unfold checkAs check
+  unfold checkAs Resolver.checkAs Resolver.check
   rw [h]
   simp only [bind, Except.bind, pure, Except.pure]
   simp

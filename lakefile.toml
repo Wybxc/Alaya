@@ -20,3 +20,7 @@ needs = ["fixtures"]
 name = "fixtures"
 path = "AlayaTest/fixtures"
 text = true
+
+[[lean_exe]]
+name = "registrationBench"
+root = "Bench.Registration"
