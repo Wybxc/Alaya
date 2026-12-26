@@ -23,7 +23,6 @@ example : (Modules.source.promote Modules.intoLeft).erase = Modules.source.erase
 def liftedEven := Examples.evenTerm.lift Trees.embedding
 #guard liftedEven.erase == Inputs.even
 
-
 def leafIR : Raw := quote%[Trees.lib] (Trees.Tree.leaf 2)
 example : leafIR = .app (.const "Tree.leaf" [Inputs.N]) (Inputs.num 2) := rfl
 def leaf : Trees.Tree Nat := unquote%[Trees.lib] leafIR

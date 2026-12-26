@@ -1,5 +1,5 @@
 import Alaya.Library.HOL
-import Alaya.Spec.Equations
+import Alaya.Spec.Eliminator
 
 /-! The boolean type and its two values. -/
 

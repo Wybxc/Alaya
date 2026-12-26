@@ -42,8 +42,10 @@ def certified : ClosedCorrespondence I increment (nat ⇒ᵀ nat) generated :=
 ```
 
 `quote%` builds a syntax tree and `unquote%` generates a Lean expression.
-The first `rfl` in `ofCheck` verifies that the input checks at the requested
-type. The second proves that its meaning agrees with the generated function.
+Here `I` is the [interpretation](docs/libraries.md#where-do-constants-get-their-meaning)
+provided by the default library. The first `rfl` in `ofCheck` verifies that
+the input checks at the requested type. The second proves that its meaning
+agrees with the generated function.
 Try replacing `generated` in the last definition with `(fun n => n + 2)`.
 The type still matches, but the proof fails.
 

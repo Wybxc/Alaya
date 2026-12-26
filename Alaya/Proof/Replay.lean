@@ -9,8 +9,8 @@ namespace Alaya
 
 variable {s : Signature} {I : Interpretation s}
 
-/-- Check one closed target. The client chooses the available facts and sends a
-certificate separately, so a proof cannot select a different target. -/
+/-- Check one closed target. The caller fixes the allowed facts and target
+independently of the certificate. The facts determine the interpretation. -/
 def replay (facts : List (Fact I)) (target : Raw) (certificate : Certificate) :
     Result (Evidence I target) := do
   s.validateIds

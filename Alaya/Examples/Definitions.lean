@@ -23,4 +23,10 @@ def sizeEquations : Equations where
     [⟨"Tree.leaf", num 1⟩,
      ⟨"Tree.node", .app (.const "Nat.succ") (bin "Nat.add" (call 1) (call 0))⟩]
 
+/-- Publish the new function only if both lowering and checking succeeded. -/
+def withSize : Except EquationError (Library model) :=
+  match sizeEquations.check sig foldView with
+  | .ok ⟨_, d⟩ => .ok (lib.define d)
+  | .error e => .error e
+
 end Alaya.Trees

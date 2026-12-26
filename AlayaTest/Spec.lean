@@ -50,6 +50,12 @@ open Alaya.Trees
 #guard (sizeEquations.lower sig foldView).toOption.map SpecFn.body ==
   some (.app sizeIR (.var 0))
 #guard (sizeEquations.check sig foldView).toOption.isSome
+def boolLeaf : Raw := .app (.const "Tree.leaf" [Inputs.B]) (.const "Bool.true")
+def treeSize : Raw := .app (.const "Tree.size" [Inputs.B]) boolLeaf
+#guard (match withSize with
+  | .ok extended => (typeOf extended.sig treeSize).toOption == some Inputs.N
+  | .error _ => false)
+#guard matchesError (typeOf sig treeSize) (.unknownConst "Tree.size")
 #guard ({ sizeEquations with branches := sizeEquations.branches.reverse }.check sig foldView).toOption.isSome
 
 private def rejects (branches : List Equation) (reason : EquationError) : Bool :=

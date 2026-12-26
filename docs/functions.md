@@ -4,6 +4,43 @@ Use `SpecFn` when the implementation of a pure function can be written in
 Alaya. Use an [entry in a library](libraries.md) for an operation whose meaning
 you supply directly in Lean.
 
+## Define a function from existing operations
+
+Suppose you want `double(x) = x + x`. The arithmetic library already
+assigns a meaning to `Nat` and `Nat.add`. Supply the body once, using
+`.var 0` for the argument `x`.
+
+```lean
+import Alaya
+
+open Alaya
+
+def doubleSpec : SpecFn where
+  id := "double"
+  args := [.con "Nat"]
+  result := .con "Nat"
+  body := .app (.app (.const "Nat.add") (.var 0)) (.var 0)
+
+def base := Arithmetic.lib
+def extended := base.define (doubleSpec.read base.sig)
+def doubleTerm := readTerm extended.sig 0 [] (.const "double")
+  (Arithmetic.nat ⇒ᵀ Arithmetic.nat)
+def doubleValue : Nat → Nat := closed extended.interp doubleTerm
+
+example : doubleValue = (fun x : Nat => x + x) := rfl
+example : doubleValue 3 = 6 := rfl
+```
+
+The first example checks what the function means before you give it an
+argument. The second applies it to `3`. Both use the same definition.
+The Lean expression on the right of the first equality states what we
+expect, and the proof checks that expectation.
+
+`base.define` returns a new library. It interprets the checked body using
+`base.interp` and records the resulting function under the fresh ID
+`"double"`. The original `base` still has no such entry. Trying to define
+another function called `"Nat.add"` in that library fails the freshness check.
+
 ## Define a function once and call it at different types
 
 This identity function takes one type parameter and one value. The expression
@@ -70,7 +107,7 @@ account for the admitted theorem in your assumptions.
 
 ## Define a function by cases
 
-An [`Eliminator`](../Alaya/Spec/Equations.lean) describes a registered
+An [`Eliminator`](../Alaya/Spec/Eliminator.lean) describes a registered
 operation that takes one handler per constructor and the input value last.
 The order of the branches in the source can differ from the handler order.
 
@@ -111,8 +148,18 @@ open Alaya Alaya.Trees
 #guard (sizeEquations.lower sig foldView).toOption.map SpecFn.body ==
   some (.app sizeIR (.var 0))
 
+def leafCall : Raw := .app (.const "Tree.leaf" [Inputs.B]) (.const "Bool.true")
+def sizeCall : Raw := .app (.const "Tree.size" [Inputs.B]) leafCall
+#guard (match withSize with
+  | .ok lib => (typeOf lib.sig sizeCall).toOption == some Inputs.N
+  | .error _ => false)
+
 example : size (.node (.leaf true) (.leaf false)) = 3 := by simp
 ```
+
+`withSize` registers the checked definition in a new library. The original
+library still has no symbol named `Tree.size`. The final example uses
+the corresponding Lean function obtained by interpreting the fold.
 
 In a fold branch, a recursive call on a direct child becomes a reference to
 the result for that child. The type arguments must stay the same. Calling

@@ -15,6 +15,35 @@ All the examples below use `open Alaya`. The structure `Library` lives in
 [the registry](../Alaya/Module/Registry.lean). The modules under
 [Library](../Alaya/Library/) supply ready-to-use instances.
 
+## Where do constants get their meaning?
+
+A constant is a named global symbol. It can be a value, a function or a
+logical operator. In `fun x : Nat => x + 1`, the variable `x` is local.
+The syntax tree refers to three constants, `Nat.add`, `Nat.succ` and
+`Nat.zero`. The last two represent the number one.
+
+The [arithmetic library](../Alaya/Library/Arithmetic.lean) registers an ID
+`"Nat.add"`, the type `Nat → Nat → Nat` and the Lean implementation
+`Nat.add`. The [registry](../Alaya/Module/Registry.lean) uses this entry
+in two ways. `lib.sig` lets the checker determine which arguments the
+symbol accepts. `lib.interp` tells the evaluator which function to apply.
+
+When you see `denote I η ρ term`, the three inputs before the term have
+different roles.
+
+| Input | Provides | Example |
+| --- | --- | --- |
+| `I` | Global type constructors and constant implementations | `Prelude.I` abbreviates `Prelude.lib.interp`. |
+| `η` | A Lean type for each type parameter | In a polymorphic identity function, choose `Nat` for parameter zero. |
+| `ρ` | A value for each free term variable | In the body of the lambda above, look up the argument for `x`. |
+
+The caller picks the library. For instance, `closed Arithmetic.lib.interp t`
+uses the arithmetic library to interpret `t`. A model such as
+`Arithmetic.model` supplies only the type constructors. Adding entries
+provides the operations on those types. See how to
+[define double using addition](functions.md#define-a-function-from-existing-operations)
+without writing a second implementation in Lean.
+
 ## Register a native operation
 
 Suppose a tool uses the ID `example.flip` for boolean negation. Give the
@@ -71,6 +100,8 @@ def joined : Result (Library Prelude.model) :=
 exactly, then selects a subset of its constants in request order. Changing
 the binding of a requested constant fails validation even when the proposed
 replacement has the same type. Implementations always come from the catalog.
+Two different catalogs may expose the same descriptions. To reuse a proof
+across catalogs, establish compatibility of the interpretations.
 
 ## Add a type constructor
 

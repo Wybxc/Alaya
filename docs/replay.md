@@ -28,6 +28,12 @@ def other : Raw := .app (.app (.const "And") target) target
   | _ => false)
 ```
 
+Here the caller fixes `I` by declaring `truth : Fact HOL.lib.interp`.
+Lean infers `I` from the list `[truth]` when you call `replay`. All facts
+in that list must use the same [interpretation](libraries.md#where-do-constants-get-their-meaning).
+The certificate contains just the ID `"truth"`. It cannot set the meaning
+of `"True"` or introduce a new fact.
+
 The second proposition is true as well. Replay rejects the reference because
 the registered statement is a different expression. Each call checks one
 target, independently of other calls. The client handles search, scheduling

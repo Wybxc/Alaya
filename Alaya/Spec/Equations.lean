@@ -1,25 +1,11 @@
-import Alaya.Spec.Unfold
+import Alaya.Spec.Definition
+import Alaya.Spec.Eliminator
+import Alaya.Typing.Instantiation
 
 /-! Definitions by cases over a registered eliminator. The input names constructors.
 The library specifies their order and the eliminator's calling convention. -/
 
 namespace Alaya
-
-/-- A cases operator passes the original fields. A fold replaces direct recursive
-fields with their results. Both take handlers first and the scrutinee last. -/
-inductive Elimination where
-  | cases
-  | fold
-  deriving Repr, BEq
-
-/-- An adapter for a registered datatype. Type arguments to the eliminator are
-the datatype's arguments followed by the result type. -/
-structure Eliminator where
-  typeId : Id
-  constructors : List Id
-  operator : Id
-  kind : Elimination
-  deriving Repr
 
 /-- One branch, with the last constructor field at de Bruijn index zero. -/
 structure Equation where
