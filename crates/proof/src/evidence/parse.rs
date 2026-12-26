@@ -122,6 +122,7 @@ impl<'a> Parser<'_, 'a> {
             || self.frames.contains_key(&Some(name.clone()))
             || self.shared.contains_key(&name)
             || parent.names.facts.contains(&name)
+            || self.ctx.local_function(&name)
             || (self.ctx.explicit && parent.values.vars.iter().any(|(v, _)| *v == name))
             || self.ctx.facts.contains(&name)
         {
@@ -195,6 +196,8 @@ impl<'a> Parser<'_, 'a> {
                 || self.frames.contains_key(&Some(name.clone()))
                 || self.ctx.facts.contains(&name)
                 || f.names.facts.contains(&name)
+                || self.ctx.local_function(&name)
+                || (self.ctx.explicit && f.values.vars.iter().any(|(v, _)| *v == name))
                 || name.starts_with("_step")
             {
                 return Err(error(l, format!("duplicate or reserved proof name {name}")));

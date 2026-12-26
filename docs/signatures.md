@@ -229,6 +229,32 @@ and stale jobs. Rust placement of the masks remains outside these proofs.
 the schedule in each installed `accounted` theorem. The Rust annotations
 and their wire encoding remain part of the staging boundary.
 
+### Which declaration does a call name?
+
+For `step(ha)`, select the declaration before recovering arguments.
+A hypothesis in lexical scope, an inner proof function and an earlier
+function in this module take precedence over imported short names in
+that order. The explicit language rejects reusing a local function
+name for a value or a fact in its scope. Declarations read from a public
+interface never gain lexical priority from a matching path prefix.
+
+If both `left::step` and `right::step` are imported, write the path.
+The same applies to a registered rule and an import with the same short
+name. Import order, argument types, expected conclusions and permission
+lists cannot resolve this ambiguity. In particular, `#[using(left::step, ha)]`
+with the call `step(ha)` still fails. In the other direction, spelling
+`right::step(ha)` explicitly cannot restore a hidden rule. Two logical
+IDs with the very same qualified Rust spelling are a conflict in the
+ordinary syntax. The canonical evidence language retains exact IDs.
+
+[Resolution tests](../crates/proof/tests/resolution.rs) check both
+import orders, higher-order references and competing names. The
+[replay controls](../scripts/policies.py) use a local and a module
+function that can both establish the claim, then change which one
+the source calls. Resolution is tested Rust code. The independent
+checker consumes stable identifiers and checks the effective permission
+and the derivation again.
+
 ## Recovering arguments and composing calculations
 
 The application fragment has one chosen head and a prenex telescope

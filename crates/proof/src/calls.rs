@@ -3,7 +3,7 @@ pub(crate) use recover::Target;
 
 use crate::{
     Invocation, Law,
-    logic::{Scope, error, path, unique},
+    logic::{Scope, error, path},
 };
 use alaya::{Result, Term, Ty};
 use syn::{Expr, ExprCall, Path};
@@ -11,6 +11,8 @@ use syn::{Expr, ExprCall, Path};
 #[derive(Clone)]
 pub(crate) struct Context<'a> {
     pub scope: Scope<'a>,
+    pub imports: &'a [Law],
+    // Only declarations introduced by the current source in lexical order.
     pub laws: Vec<Law>,
     pub facts: Locals,
     pub result: Option<Ty>,
@@ -46,26 +48,69 @@ fn bind_types(pattern: &Ty, ty: &Ty, values: &mut [Option<Ty>]) -> Result<()> {
 }
 
 impl Context<'_> {
+    pub fn linked(&self) -> impl Iterator<Item = &Law> {
+        self.laws.iter().chain(self.imports)
+    }
+
+    /// Select a declaration before inspecting the arguments, the goal or
+    /// any permission mask. A qualified Rust path can still be ambiguous
+    /// if two distinct linked identifiers have that same spelling.
     pub fn rule_id(&self, p: &Path) -> Result<Option<String>> {
         let id = path(p)?;
-        let namespaced = id.replace('.', "::");
-        if let Some(law) = self
-            .laws
-            .iter()
-            .rev()
-            .find(|law| law.id == namespaced || law.id.rsplit("::").next() == Some(&id))
+        let qualified = id.contains('.');
+        // The first match from the inside wins only among lexical
+        // declarations. An imported path never acquires local priority.
+        if !qualified
+            && let Some(law) = self
+                .laws
+                .iter()
+                .rev()
+                .find(|d| d.id.rsplit("::").next() == Some(id.as_str()))
         {
             return Ok(Some(law.id.clone()));
         }
-        unique(
-            &id,
-            self.scope
-                .profile
-                .catalog
-                .rules
-                .iter()
-                .map(|r| r.id.as_str()),
-        )
+        let rust = id.replace('.', "::");
+        let mut candidates: Vec<_> = self
+            .linked()
+            .map(|d| d.id.as_str())
+            .chain(
+                self.scope
+                    .profile
+                    .catalog
+                    .rules
+                    .iter()
+                    .map(|r| r.id.as_str()),
+            )
+            .filter(|s| {
+                *s == rust
+                    || *s == id
+                    || (!qualified && s.rsplit(['.', ':']).next() == Some(id.as_str()))
+            })
+            .collect();
+        match candidates.as_slice() {
+            [] => Ok(None),
+            [name] => Ok(Some((*name).to_owned())),
+            _ => {
+                candidates.sort_unstable();
+                let help = if qualified {
+                    "conflicting linked names"
+                } else {
+                    "use a qualified path"
+                };
+                Err(error(p, format!("ambiguous {id}, {help}: {candidates:?}")))
+            }
+        }
+    }
+
+    /// Local proof functions and other lexical inputs occupy one name
+    /// space. Global names can always be qualified at their use site.
+    pub fn local_function(&self, name: &str) -> bool {
+        self.explicit
+            && self
+                .facts
+                .lemmas
+                .keys()
+                .any(|id| id.rsplit("::").next() == Some(name))
     }
 
     pub fn permission(&self, p: &Path) -> Result<String> {
@@ -280,6 +325,11 @@ impl Context<'_> {
     }
 
     pub fn push_value(&mut self, name: String, ty: Ty) -> Result<()> {
+        if self.local_function(&name) {
+            return Err(format!(
+                "scope: {name} already denotes a local proof function"
+            ));
+        }
         if self.explicit && self.facts.contains(&name) {
             return Err(format!("scope: {name} already denotes evidence"));
         }
@@ -287,6 +337,11 @@ impl Context<'_> {
     }
 
     pub fn note(&mut self, name: &str, p: Term) -> Result<()> {
+        if self.local_function(name) {
+            return Err(format!(
+                "scope: {name} already denotes a local proof function"
+            ));
+        }
         if self.explicit && !name.is_empty() && self.scope.vars.iter().any(|(x, _)| x == name) {
             return Err(format!("scope: {name} already denotes a value"));
         }
@@ -314,7 +369,7 @@ impl Context<'_> {
             return Ok(None);
         };
         let at = self.facts.lemmas.get(&id);
-        let (params, statement, shape) = if let Some(d) = self.laws.iter().find(|l| l.id == id) {
+        let (params, statement, shape) = if let Some(d) = self.linked().find(|l| l.id == id) {
             let delta = depth
                 .checked_sub(at.copied().unwrap_or(depth))
                 .ok_or("out-of-scope lemma")?;

@@ -61,7 +61,7 @@ impl Context<'_> {
                             Permission::Named(p) => self.permission(p),
                             Permission::Global(s) => {
                                 let id = s.value();
-                                if self.laws.iter().any(|law| law.id == id)
+                                if self.linked().any(|law| law.id == id)
                                     || self.scope.profile.catalog.rules.iter().any(|r| r.id == id)
                                 {
                                     Ok(id)
@@ -91,8 +91,17 @@ impl Context<'_> {
         {
             return Err(error(sig, "unsupported theorem signature"));
         }
-        if self.laws.iter().any(|d| d.id == id) {
+        if self.linked().any(|d| d.id == id) {
             return Err(error(sig, "duplicate theorem"));
+        }
+        if local && self.explicit {
+            let name = sig.ident.to_string();
+            if self.facts.contains(&name)
+                || self.scope.vars.iter().any(|(v, _)| *v == name)
+                || self.local_function(&name)
+            {
+                return Err(error(sig, format!("scope: duplicate local name {name}")));
+            }
         }
         if local && (!sig.generics.params.is_empty() || !matches!(f.vis, Visibility::Inherited)) {
             return Err(error(
@@ -278,7 +287,8 @@ pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book>
             params: vec![],
             vars: vec![],
         },
-        laws: imports.to_vec(),
+        imports,
+        laws: vec![],
         facts: Default::default(),
         result: None,
         current: String::new(),

@@ -125,12 +125,56 @@ def palette():
             "hole recovered a hidden premise")
 
 
+def priority():
+    # Both functions can prove the client's result. Only the local one
+    # is in scope after applying the function policy.
+    source = """#[svr_proof::module]
+pub mod priority {
+    fn step(p: Prop, premise: proof!(p)) -> proof!(p) {
+        premise
+    }
+
+    #[using(h)]
+    pub fn take(p: Prop, q: Prop, h: proof!(p)) -> proof!(p) {
+        fn step(local: proof!(p)) -> proof!(p) {
+            local
+        }
+        #[using(step, h)]
+        return step(h);
+    }
+}"""
+    program = lower("priority", source)
+    [_, client] = direct(program)
+    [_, plan] = json.loads(run(CHECK, "plan", program))["plans"]
+    [_, result] = plan["jobs"]
+    require(result["facts"] == ["h", "priority::take::step"]
+            and result["claim"]["allowed"] == []
+            and "priority::step" not in client["dependencies"],
+            "the lexical call reached a hidden global")
+    global_call = source.replace("return step(h)", "return priority::step(h)")
+    direct(lower("wrong_global", global_call), "permission: rule priority::step is not allowed")
+    global_only = global_call.replace("using(step, h)", "using(priority::step, h)")
+    direct(lower("restore_global", global_only), "permission: priority::step outside")
+    [_, selected] = direct(lower("qualified_global", global_only.replace(
+        "using(h)", "using(h, priority::step)")))
+    require("priority::step" in selected["dependencies"], "qualified call did not use the global")
+    for name, rhs in [("value", "p"), ("fact", "h")]:
+        lower("collision_" + name, source.replace("#[using(step, h)]", f"let step = {rhs};"),
+              "scope: step already denotes a local proof function")
+    # The same lexical rule applies in a closure, even before the
+    # first use of the new binder.
+    closure = "let f: fn(x: Prop) -> proof!(p) = |step| h; return h;"
+    lower("collision_binder", source.replace("#[using(step, h)]\n        return step(h);", closure),
+          "duplicate proof binder step")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save("profile.json", run(CHECK, "catalog"))
     locals_and_binders()
     scoped_work()
     palette()
+    priority()
     print("Lexical permissions checked across signatures, binders, fresh facts and holes")
 
 
