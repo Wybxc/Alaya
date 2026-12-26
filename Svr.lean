@@ -7,3 +7,4 @@ import Svr.Replay.Checker
 import Svr.Replay.Installed
 import Svr.Borrow.Client
 import Svr.Borrow.Traces
+import Svr.Borrow.Pointer
