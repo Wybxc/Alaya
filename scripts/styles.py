@@ -10,15 +10,21 @@ from witness import ELAB, direct, require
 CORPUS = ROOT / "corpus"
 OUT = ROOT / "out/styles"
 SOLVE = ROOT / "target/debug/svr-solve"
-SAMPLE = re.compile(r"<!-- sample (\w+) (closed|search|draft) -->.*?<!-- /sample -->", re.S)
+SAMPLE = re.compile(r"<!-- sample (\w+) (closed|search|draft|rejected) -->.*?<!-- /sample -->", re.S)
 STATUS = {
     "closed": "Replayed without search",
     "search": "Replayed with explicit holes",
     "draft": "Layout draft, rustfmt only",
+    "rejected": "Compiled and lowered, rejected by the planner",
 }
+REJECTIONS = {("trans", "rows"): "calc: missing composition rule for Eq"}
+
 # Pick an independently installed reference law before reading a candidate.
 REFERENCES = {
     "map": ("functions", [3]),
+    "trans": ("functions", [0]),
+    "unpack": ("functions", [1]),
+    "two_steps": ("functions", [4]),
     "le_chain": ("calculations", [0]),
     "reverse_reverse": ("fundamentals", [0, 1, 2]),
     "append_assoc": ("structural", [0]),
@@ -75,7 +81,8 @@ def rustc(path, output):
 
 def same_spelling(topic, folder, profile):
     pairs = {"map": ("named", "roles"), "le_chain": ("rows", "carry"),
-             "reverse_reverse": ("rows", "carry"), "eval_subst": ("calls", "forward")}
+             "reverse_reverse": ("rows", "carry"), "eval_subst": ("calls", "forward"),
+             "two_steps": ("full", "named")}
     if topic == "filter_length_le":
         def assertions(name):
             plans = json.loads((folder / (name + ".jobs.json")).read_text())["plans"]
@@ -101,6 +108,8 @@ def same_spelling(topic, folder, profile):
     text = (CORPUS / topic / (b + ".rs")).read_text()
     require((folder / (a + ".jobs.json")).read_bytes() == (folder / (b + ".jobs.json")).read_bytes(),
             f"{topic} layout changed the obligations")
+    if topic == "two_steps":
+        return
     if topic == "reverse_reverse":
         for name, old, new, diagnostic in [
             ("circular", "reverse_reverse(tail)", "reverse_reverse(xs)", "decreases:"),
@@ -145,9 +154,12 @@ def check(topic, entries):
     folder = OUT / topic
     folder.mkdir(parents=True, exist_ok=True)
     profile = folder / "profile.json"
-    profile.write_text(run(CHECK, "catalog"))
+    flags = ("--without", "Eq.trans") if topic == "trans" else ()
+    profile.write_text(run(CHECK, *flags, "catalog"))
     allowed = [r["id"] for r in json.loads(profile.read_text())["catalog"]["rules"]]
     require("List.append_assoc" not in allowed, "direct append alias")
+    if topic == "trans":
+        require("Eq.trans" not in allowed, "direct equality alias")
     for path, mode in entries:
         subprocess.run(["rustfmt", "--check", "--edition", "2024", path], check=True, cwd=ROOT)
         if mode == "draft":
@@ -158,8 +170,14 @@ def check(topic, entries):
         program.write_text(run(ELAB, profile, path))
         actual = json.loads(program.read_text())
         require([p[1] for p in actual["programs"]] == ref, (path, "different public law"))
+        rejection = REJECTIONS.get((topic, path.stem))
+        require((mode == "rejected") == bool(rejection), "incorrect negative control")
+        if rejection:
+            run(CHECK, *flags, "plan", program, reject=rejection)
+            direct(program, rejection, flags)
+            continue
         jobs = folder / (path.stem + ".jobs.json")
-        jobs.write_text(run(CHECK, "plan", program))
+        jobs.write_text(run(CHECK, *flags, "plan", program))
         plans = json.loads(jobs.read_text())["plans"]
         require(len(plans) == len(ref), "changed the number of theorems")
         earlier = []
@@ -175,17 +193,19 @@ def check(topic, entries):
             earlier.append(decl["id"])
         if mode == "closed":
             require(not holes, "unexpected automation")
-            proofs = direct(program)
+            proofs = direct(program, flags=flags)
         else:
             require(holes, "missing explicit holes")
-            direct(program, "unfilled hole")
+            direct(program, "unfilled hole", flags=flags)
             receipt = folder / (path.stem + ".answers.json")
             receipt.write_text(run(SOLVE, jobs))
             # A different process loads only the public input and answers.
-            result = json.loads(run(CHECK, "check", program, receipt))
+            result = json.loads(run(CHECK, *flags, "check", program, receipt))
             require(result["ok"], "fresh replay failed")
             proofs = result["theorems"]
         require([p["theorem"] for p in proofs] == earlier, "lost an installed declaration")
+        if topic == "trans":
+            require(not proofs[-1]["dependencies"], "unexpected equality dependency")
         if topic == "reverse_reverse":
             deps = proofs[-1]["dependencies"]
             require("List.induction" in deps and "fundamentals::reverse_append" in deps,

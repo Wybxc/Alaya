@@ -6,6 +6,9 @@ We have no reader study.
 
 | Read these together | What to look for | Current preference |
 | --- | --- | --- |
+| [trans](trans/README.md) | Do the premise names already tell the story? | Apply the equality inference directly. Check the dependency control. |
+| [unpack](unpack/README.md) | Is a witness actually needed? | Pass the whole package when the predicate stays the same. |
+| [two_steps](two_steps/README.md) | Where does discreteness enter? | Use a small block with a visible lower bound. |
 | [map](map/README.md) | Which witness survives the call? | Pair pattern, then a direct pair for a one-use proof. Keep the predicate visible in the type. |
 | [reverse_reverse](reverse_reverse/README.md) | Why does the head return to the front? | A calculation with a visible reversal of append. Carry the preceding endpoint. |
 | [le_chain](le_chain/README.md) | Where are the joins? | Complete short rows, or a named intermediate inequality if reused. |
@@ -40,6 +43,9 @@ follows from the examples.
 * **Replayed with explicit holes** also requires that search-disabled
   replay fail, that every unassigned job be an explicit hole and that a
   separate verifier accept the filled program.
+* **Compiled and lowered, rejected by the planner** is a negative
+  control. Both the planner and replay must reject the fixed program
+  for the recorded reason.
 * **Layout draft** means rustfmt can parse the file. Nothing about
   elaboration or validity follows. A procedural macro accepting a token
   stream would be particularly weak evidence here.
