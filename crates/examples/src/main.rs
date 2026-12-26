@@ -1,7 +1,7 @@
 use std::{env, fs};
 use svr_examples::{
-    calculations, composition, evidence, functions, fundamentals, simplification, structural,
-    witness,
+    calculations, composition, evidence, functions, fundamentals, induction, simplification,
+    structural, witness,
 };
 use svr_proof::Profile;
 
@@ -17,10 +17,11 @@ fn main() -> Result<(), String> {
         Some("functions") => functions::BOOK,
         Some("calculations") => calculations::BOOK,
         Some("structural") => structural::BOOK,
+        Some("induction") => induction::BOOK,
         Some("witness") => witness::BOOK,
         _ => {
             return Err(
-                "expected fundamentals, evidence, witness, composition, functions, calculations, structural or simplification"
+                "expected fundamentals, evidence, witness, composition, functions, calculations, structural, induction or simplification"
                     .to_string(),
             );
         }

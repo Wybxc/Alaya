@@ -179,6 +179,15 @@ name = "EvidenceBook"
 needs = ["authorProgram"]
 
 [[input_file]]
+name = "inductionProgram"
+path = "proofs/induction/program.json"
+text = true
+
+[[lean_lib]]
+name = "InductionBook"
+needs = ["inductionProgram"]
+
+[[input_file]]
 name = "structuralProgram"
 path = "proofs/structural/program.json"
 text = true
