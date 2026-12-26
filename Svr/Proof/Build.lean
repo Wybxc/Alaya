@@ -8,6 +8,9 @@ structure Input where
   definitions : List SpecFn := []
   /-- Contracts linked before this unit, in public signature order. -/
   imports : List Law := []
+  /-- IDs provided by the verifier's public link, held fixed as this
+  module checks and installs its own local declarations. -/
+  external : List String := []
   /-- Open, verifier-owned context for a single judgment. Modules export
   closed contracts, using their argument / precondition telescope. -/
   ambient : LocalContext := {}

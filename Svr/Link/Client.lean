@@ -17,6 +17,19 @@ def post (a b c result : Int) : Prop := cap a b result ∧ cap b c result
 def WP (v : Revision) : Prop :=
   ∀ a b c mid top, guarantee v a b mid → guarantee v mid c top → post a b c top
 
+/-- Bind each result with its postcondition at the same lexical point
+as the corresponding invocation, so an intervening proof can only
+refer to calls already made. -/
+def InOrder (v : Revision) : Prop :=
+  ∀ a b c mid, guarantee v a b mid → ∀ top, guarantee v mid c top → post a b c top
+
+theorem inOrder_iff (v : Revision) : InOrder v ↔ WP v :=
+  ⟨fun h a b c mid top first second => h a b c mid first top second,
+   fun h a b c mid first top second => h a b c mid top first second⟩
+
+theorem combined (v : Revision) (p : InOrder v) : WP v :=
+  (inOrder_iff v).mp p
+
 theorem wp_iff (v : Revision) : WP v ↔ ∀ a b c,
     (contract v).call (a,b) fun mid =>
       (contract v).call (mid,c) (post a b c) := by
@@ -79,6 +92,6 @@ theorem link {v : Revision} (checked : WP v) (f : Fn) (implementation : Implemen
   obtain ⟨last, done⟩ := implementation (f a b) c
   exact ⟨done (safe ha hb) hc, checked _ _ _ _ _ ab last⟩
 
-run_meta Svr.audit [``wp_iff, ``link]
+run_meta Svr.audit [``inOrder_iff, ``combined, ``wp_iff, ``link]
 
 end Svr.Limits.Client

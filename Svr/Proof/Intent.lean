@@ -40,6 +40,7 @@ structure Registry where
   definitions : List SpecFn
   covers : List (String × Nat × List (String × Nat))
   ambient : LocalContext
+  external : List String
   deriving Repr, Lean.ToExpr
 
 /-- An observable requirement. No solver can choose the proposition,
@@ -375,6 +376,13 @@ structure CallScope where
 def callScope (r : Registry) (g : Context) (site : Site) (name : String)
     (call : Invocation) (hint : Hint) : Except String CallScope := do
   let (s, k, returns) ← g.application r call
+  if r.external.contains call.id then
+    if let some ids := hint.usingOnly then
+      unless ids.contains call.id do throw s!"intent: public call {call.id} is not allowed"
+      let captured := g.facts.map Prod.fst ++ g.locals.map Header.name
+      unless ids.Nodup && ids.all (fun id => !id.isEmpty &&
+          (captured.contains id || (r.catalog.contains id && g.boundary.permits id))) do
+        throw "intent: invalid lexical permissions"
   unless hint.proofs.isEmpty || hint.proofs.length == k do
     throw "intent: wrong number of precondition proofs"
   let (pre, post) ← implications s k
@@ -529,7 +537,7 @@ def registry (i : Input) (p : Program) : Registry :=
   let extra := i.definitions.map fun f => (f.id, f.typeParams, f.type)
   ⟨rules, i.basis.families, i.basis.defaults, i.basis.env.rules.map Rule.id,
     i.basis.joins, extra ++ symbols, i.definitions,
-    i.basis.covers.map (fun c => (c.id, c.premises, c.cases)), i.ambient⟩
+    i.basis.covers.map (fun c => (c.id, c.premises, c.cases)), i.ambient, i.external⟩
 
 def locate (jobs : Array Obligation) (e : Requirement) :
     Except String (Nat × Obligation) := do

@@ -2,17 +2,23 @@ use std::{env, fs};
 use svr_limits::verification::Bounds;
 use svr_proof::{Interface, Profile, Requests};
 
+mod direct;
+
 fn main() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let read = |p: &str| fs::read_to_string(p).map_err(|e| e.to_string());
     match args.as_slice() {
-        [action, profile, interface] if action == "lower" => {
+        [action, profile, interface] if action == "lower" || action == "lower-explicit" => {
             let mut p: Profile =
                 serde_json::from_str(&read(profile)?).map_err(|e| e.to_string())?;
             let api: Interface =
                 serde_json::from_str(&read(interface)?).map_err(|e| e.to_string())?;
             let laws = api.import(&mut p)?;
-            let body = svr_limit_client::consumer_laws::BOOK.lower(&p, &laws)?;
+            let body = if action == "lower-explicit" {
+                direct::consumer_laws::BOOK.lower(&p, &laws)?
+            } else {
+                svr_limit_client::consumer_laws::BOOK.lower(&p, &laws)?
+            };
             println!(
                 "{}",
                 serde_json::to_string(&body).map_err(|e| e.to_string())?
@@ -35,7 +41,7 @@ fn main() -> Result<(), String> {
         }
         _ => {
             return Err(
-                "limits-client lower PROFILE PUBLIC | solve JOBS | cached JOBS STORE REPORT".into(),
+                "limits-client (lower|lower-explicit) PROFILE PUBLIC | solve JOBS | cached JOBS STORE REPORT".into(),
             );
         }
     }

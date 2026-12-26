@@ -223,9 +223,8 @@ impl Context<'_> {
         if !hint.2.is_empty() {
             return Err(error(l, "a binding supplies its own evidence"));
         }
-        let recursive =
-            self.induction_step(rhs, &p, matches!(pattern, Pat::Tuple(_)), &mut hint)?;
-        if recursive.is_none() {
+        let call = self.binding_call(rhs, &p, matches!(pattern, Pat::Tuple(_)), &mut hint)?;
+        if call.is_none() {
             hint.add_at(self, rhs, Some(&p))?;
         }
         if let Pat::Tuple(t) = pattern
@@ -238,7 +237,7 @@ impl Context<'_> {
             child.push_value(name, ty.clone())?;
             let parts = super::Pattern::bind(&mut child, &t.elems[1], post)?;
             let (fact, next) = parts.wrap(child.stmts(tail, end, default)?);
-            return Ok(match recursive {
+            return Ok(match call {
                 Some((inv, true)) => Code::Invoke(loc, fact, inv, hint, Box::new(next)),
                 Some((_, false)) => {
                     return Err(error(t, "bind a recursive proof before unpacking it"));
@@ -248,7 +247,7 @@ impl Context<'_> {
         }
         let parts = super::Pattern::bind(&mut child, pattern, &p)?;
         let (name, next) = parts.wrap(child.stmts(tail, end, default)?);
-        Ok(match recursive {
+        Ok(match call {
             Some((inv, false)) => Code::Invoke(loc, name, inv, hint, Box::new(next)),
             Some((_, true)) => {
                 return Err(error(l, "internal: expected a package pattern"));

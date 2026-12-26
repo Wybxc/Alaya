@@ -92,8 +92,21 @@ def obtain (f : Focus) (name : String) (prop : Raw) (proof : StepId)
   let usable ← f.emit (.convert target rule 4096)
   f.emit (.apply (← f.emit (.apply usable proof)) arm)
 
+/-- A public call consumes its contract directly even when there are no
+premises. The executable linker marks the imported IDs independently of
+author hints. Structural calls use the checked induction hypotheses. -/
+def checkImport (f : Focus) (inv : Invocation) (hint : Hint) : Build Unit := do
+  if f.input.external.contains inv.id then
+    if let some ids := hint.usingOnly then
+      unless ids.contains inv.id do
+        throw s!"permission: public call {inv.id} is not allowed"
+      f.checkPolicy ids
+    f.accessible inv.id
+    let _ ← liftResult (lookupRule f.input.basis.env inv.id)
+
 def call (f : Focus) (site : Site) (name : String) (inv : Invocation) (hint : Hint)
     (k : Focus → Build StepId) : Build StepId := do
+  f.checkImport inv hint
   let c ← f.resolve inv
   let (prop, h) ← f.discharge site hint c
   if c.witness then f.obtain name prop h k else f.grant name prop h k

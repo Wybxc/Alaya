@@ -42,6 +42,11 @@ impl Pattern {
         p: &Term,
         path: &mut Vec<bool>,
     ) -> Result<()> {
+        // A wildcard inside a pure conjunction introduces no name
+        // or extra projection. The binding still checks its whole RHS.
+        if matches!(pat, Pat::Wild(_)) {
+            return crate::logic::unannotated_pat(pat);
+        }
         if let Pat::Tuple(t) = pat {
             let (_, left, right) = p.binary_args("And").map_err(|_| {
                 error(

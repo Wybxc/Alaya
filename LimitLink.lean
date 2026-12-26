@@ -10,8 +10,11 @@ run_meta do
   unless LimitProvider.header == LimitExports.header do throwError "link: stale interface"
   finish v p LimitProvider.source LimitProvider.dispatch LimitClient.source LimitClient.dispatch
     ``ClientWP ``VerifiedProvider `LimitLink.actual
+  finish v p LimitProvider.source LimitProvider.dispatch LimitClient.source LimitClient.dispatch
+    ``Explicit.ClientWP ``VerifiedProvider `LimitLink.direct
 
 #print axioms LimitLink.actual
+#print axioms LimitLink.direct
 
 def provider : Implementation.Program :=
   (Implementation.parse LimitProvider.source).toOption.get (by rfl)
@@ -23,6 +26,10 @@ theorem three (a b c : Int) (ha : Client.word a) (hb : Client.word b) (hc : Clie
   obtain ⟨safe, left, right⟩ := actual.2.2 a b c ha hb hc
   exact ⟨safe, left.1, left.2, right.2⟩
 
-run_meta Svr.audit [``actual, ``three]
+run_meta do
+  Svr.DependencyAudit.check [``direct]
+    [``Explicit.ClientWP, ``VerifiedProvider, ``LimitExports.Checked.through]
+    [``actual, ``ClientWP, ``LimitExports.Checked.maximum]
+run_meta Svr.audit [``actual, ``direct, ``three]
 
 end LimitLink

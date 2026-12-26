@@ -87,7 +87,7 @@ def lawBody (f : Focus) (d : Law) (body : Code) (k : Continue) : Build StepId :=
 
 /-- Both forms of local abstraction use the same introduction and
 cut. An inline block inherits its consumer's direct permissions. -/
-def bindLocal (f : Focus) (d : Law) (body rest : Code) (k : Continue)
+def bindLocalWith (f : Focus) (d : Law) (body rest : Code) (inside outside : Continue)
     (embedded : Bool) : Build StepId := do
   if f.structural d.id || f.locals.any (·.law.id == d.id) || f.names.contains (some d.id) ||
       f.input.basis.env.rules.any (·.id == d.id) then
@@ -98,12 +98,18 @@ def bindLocal (f : Focus) (d : Law) (body rest : Code) (k : Continue)
   else pure none
   let child := (mask.map f.afterEvidence.restrict).getD f.afterEvidence
   let prop ← f.read d.statement
-  let checked ← (child.atPath d.id).lawBody d body k
+  let checked ← (child.atPath d.id).lawBody d body inside
   let branch ← f.extend (.assumption prop) none fun g =>
     let blocks := if embedded then d.id :: g.boundary.blocks else g.boundary.blocks
     let g := {g with locals := ⟨d, 0⟩ :: g.locals, boundary.blocks := blocks}
-    k (g.atPath "next") rest
+    outside (g.atPath "next") rest
   f.cut prop checked branch
+
+/-- Ordinary proof programs use the same interpretation inside a local
+proof and after its result. A runtime trace stays outside the block. -/
+def bindLocal (f : Focus) (d : Law) (body rest : Code) (k : Continue)
+    (embedded : Bool) : Build StepId :=
+  f.bindLocalWith d body rest k k embedded
 
 def planCode : Nat → Continue
   | 0 => fun _ _ => throw "plan: nesting limit exceeded"

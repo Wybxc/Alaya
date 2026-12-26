@@ -57,14 +57,15 @@ def matchesBook (h : Interface) (book : Book) : Except String Unit := do
 /-- Clients get exactly the declared public names. Every name is bound
 to a verifier-owned theorem in an already checked module. -/
 def client (h : Interface) (basis : Basis) (source : Name) : Input :=
-  let init : Input := {basis, definitions := h.definitions}
+  let init : Input := {basis, definitions := h.definitions, external := h.laws.map Law.id}
   h.laws.foldl (fun i d =>
     let out := source ++ Name.mkSimple ((d.id.splitOn "::").getLast?.getD d.id)
     i.extend d ⟨d.id, d.params, d.statement, out⟩) init
 
 /-- Independently audit imported proofs, including public names not used by
 this client. Every candidate must prove the current exact statement. -/
-def checkImports (h : Interface) (basis : Basis) (source : Name) : MetaM Unit := do
+def checkImports (h : Interface) (basis : Basis) (source : Name)
+    (out : Name := source) : MetaM Unit := do
   let i := h.client basis source
   for law in h.laws do
     let claim : Claim := {
@@ -72,7 +73,7 @@ def checkImports (h : Interface) (basis : Basis) (source : Name) : MetaM Unit :=
       definitions := h.definitions, allowed := [law.id] }
     let cert : Proof.Certificate := {
       steps := #[⟨0, .fact law.id ((List.range law.params).map RawTy.param)⟩], conclusion := 0 }
-    let n := source ++ Name.mkSimple ((law.id.splitOn "::").getLast?.getD law.id)
+    let n := out ++ Name.mkSimple ((law.id.splitOn "::").getLast?.getD law.id)
     let _ ← install i.basis.env claim cert law.id (n ++ `importChecked)
 
 end Interface

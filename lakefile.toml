@@ -122,6 +122,11 @@ name = "limitClientBook"
 path = "proofs/limits/client"
 text = true
 
+[[input_dir]]
+name = "limitDirectBook"
+path = "proofs/limits/direct"
+text = true
+
 [[input_file]]
 name = "limitClientRoot"
 path = "crates/limit-client/src/lib.rs"
@@ -144,7 +149,7 @@ text = true
 
 [[lean_lib]]
 name = "LimitClient"
-needs = ["limitClientBook", "limitClientRoot", "limitClientSource", "limitInterface"]
+needs = ["limitClientBook", "limitDirectBook", "limitClientRoot", "limitClientSource", "limitInterface"]
 
 [[lean_lib]]
 name = "LimitProvider"

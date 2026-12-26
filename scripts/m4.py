@@ -75,6 +75,52 @@ def cache_step(directory, cache, role, binary, header, program):
     return activity
 
 
+def direct_client(out, header, client, isolated):
+    # Lower the real proof-only Cargo binary with only the basis and API
+    # in scope. The public link, including both mathematical signatures,
+    # is determined by the verifier again below.
+    folder = out / "proofs/limits/direct"
+    program = folder / "program.json"
+    run(client, "lower-explicit", "profile.json", "api.json", cwd=isolated, save=program)
+    jobs = json.loads(run(LINK, "client", header, program, save=out / "direct.jobs.json"))["plans"]
+    ordinary = json_file(out / "client.jobs.json")["plans"]
+    require(len(jobs) == len(ordinary) == 2 and all(
+        new["claim"]["target"] == old["claim"]["target"] for old, new in zip(ordinary, jobs)),
+        "client statements changed")
+    check_direct(jobs, out.name == "contract")
+    text = json.loads(run(LINK, "client-source", header, program))
+    put(folder / "proof.rs", text)
+
+
+def check_direct(plans, exact):
+    require([len(p["jobs"]) for p in plans] == [8, 2]
+            and all("assigned" in j for p in plans for j in p["jobs"]),
+            "an explicit client needs all ten assignments")
+    first = plans[0]["jobs"]
+    require([len(j["claim"]["vars"]) for j in first] == [4, 4] + [5] * 6,
+            "a later runtime result reached an earlier proof")
+    for j, side in zip(first, ["first", "second"] * 2):
+        path = ["hyp"] + (["second"] if exact else []) + [side]
+        require(j["claim"]["allowed"] == [] and
+                [s[1][0] for s in j["assigned"]["steps"]] == path,
+                "a tuple projection changed its premise or gained a rule")
+
+
+def verify_direct(out, fresh, api, client):
+    folder = out / "proofs/limits/direct"
+    args = [api, folder / "program.json", folder / "proof.rs", client / "consumer.rs", client / "lib.rs"]
+    # The process has no solver on PATH. Its Lean path contains only
+    # the framework and current public artifact, never the provider.
+    with tempfile.TemporaryDirectory(prefix="verify-direct-", dir=out) as work:
+        report = json.loads(run(LINK, "verify-closed", *args, env=dict(fresh, PATH=work),
+                                cwd=work, save=out / "direct-replay.json"))
+    require(report["ok"] and [p["required"] for p in report["theorems"]] == [8, 2]
+            and set(report["theorems"][0]["dependencies"]) ==
+            {"limits::maximum", "limits::through", "Int.le_trans", "Int.le_refl", "proof.cut", "proof.obtain"},
+            "unexpected explicit proof or dependencies")
+    print("direct client replayed, 8 + 2 authored obligations, no search", flush=True)
+
+
 def build_rust(repo, out, cache):
     env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "cargo"))
     cargo = ("--offline", "--locked", "-p", "svr-limits", "-p", "svr-limit-client")
@@ -96,6 +142,7 @@ def build_rust(repo, out, cache):
     shutil.copyfile(header, isolated / "api.json")
     run(client, "lower", "profile.json", "api.json", cwd=isolated, save=consumer / "program.json")
     client_activity = cache_step(out, cache, "client", client, header, consumer / "program.json")
+    direct_client(out, header, client, isolated)
     return {"library": library_activity, "client": client_activity}
 
 
@@ -110,7 +157,7 @@ def lean_module(name, root, emitted, env):
 
 def stage_sources(repo, out):
     for crate, files in {"limits": ["lib.rs", "implementation.rs", "laws.rs"],
-                         "limit-client": ["lib.rs", "consumer.rs", "proofs.rs"]}.items():
+                         "limit-client": ["lib.rs", "consumer.rs", "proofs.rs", "direct.rs"]}.items():
         for file in files:
             rel = Path("crates") / crate / "src" / file
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +188,7 @@ def verify(out, stage, public, built):
     report = json.loads(run(LINK, *proof, env=fresh, save=out / "client-replay.json"))
     require(report["ok"] and {"limits::maximum", "limits::through"}.issubset(
         report["theorems"][0]["dependencies"]), "client did not use both exports")
+    verify_direct(out, fresh, api, client)
     if stage != "private":
         lean_module("LimitClient", out, built, fresh)
     else:
@@ -165,6 +213,14 @@ def validate_history(history):
         compare(ROOT, old, name)
         compare(old, private, name)
         compare(private, changed, name)
+    direct = "crates/limit-client/src/direct.rs"
+    for path in [direct, "proofs/limits/direct/program.json", "proofs/limits/direct/proof.rs"]:
+        compare(ROOT, old, path)
+        compare(old, private, path)
+        compare(private, changed, path, False)
+    require(digest(FIXTURES / "direct.rs") == digest(changed / direct), "different direct client")
+    for path in ["program.json", "proof.rs"]:
+        compare(FIXTURES / "contract/direct", changed / "proofs/limits/direct", path)
     for path in ["implementation.rs", "laws.rs"]:
         require(digest(FIXTURES / path) == digest(changed / "crates/limits/src" / path),
                 f"unexpected experiment variant {path}")
@@ -249,6 +305,26 @@ def logical_only(repo, public, proof):
     return run(LINK, *runtime, env=env, reject="a proof of existence has no runtime return operand")
 
 
+def stale_direct(public, old, current):
+    api = current / "proofs/limits/public/api.json"
+    now = current / "proofs/limits/direct"
+    before = old / "proofs/limits/direct"
+    root = current / "crates/limit-client/src"
+    env = artifact_env(public)
+
+    def reject(ir, proof, reason):
+        return run(LINK, "verify-closed", api, ir, proof, root / "consumer.rs", root / "lib.rs",
+                   env=env, reject=reason)
+
+    # Check old evidence, then the old intention with fresh matching
+    # evidence under the new API. A successful printer is no proof.
+    reject(now / "program.json", before / "proof.rs", "supplied text differs")
+    ir = before / "program.json"
+    fresh = put(current / "stale.proof.rs", json.loads(run(LINK, "client-source", api, ir)))
+    require(digest(fresh) != digest(before / "proof.rs"), "stale text not refreshed")
+    reject(ir, fresh, "target mismatch")
+
+
 def negatives(public, stale, proof, cache):
     cur = OUT / "contract"
     old = OUT / "private"
@@ -325,12 +401,17 @@ def main():
                 shutil.copyfile(public / "LimitExports.olean", stale / "LimitExports.olean")
                 edit(repo / "crates/limits/src/laws.rs", "#[ensures(a <= result && b <= result)]",
                      "#[ensures((result == a || result == b) && (a <= result && b <= result))]")
+                # The stronger result adds a choice proof before the bounds.
+                direct = repo / "crates/limit-client/src/direct.rs"
+                edit(direct, "(mid, (a_mid, b_mid))", "(mid, (_, (a_mid, b_mid)))")
+                edit(direct, "(top, (mid_top, c_top))", "(top, (_, (mid_top, c_top)))")
             stage_sources(repo, out)
             history[stage] = build_rust(repo, out, cache)
             print(stage, {k: len(r["searched"]) for k, r in history[stage].items()}, flush=True)
             proof = verify(out, stage, public, built)
             print("linked", stage, flush=True)
         validate_history(history)
+        stale_direct(public, OUT / "private", OUT / "contract")
         failures = negatives(public, stale, proof, cache)
         failures["logical_only"] = logical_only(repo, public, proof)
         report = {"search": history, "rejections": failures}

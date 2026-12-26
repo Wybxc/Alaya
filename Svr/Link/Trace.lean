@@ -7,55 +7,151 @@ and only its callee's postcondition can be assumed. -/
 namespace Svr.Link.Trace
 open Svr.Proofs Alaya Alaya.Proof Lean
 
-/-- This fragment accepts a prefix of total relational calls followed
-by pure proof steps and a return of the actual result. Further value
-binders in the suffix must be handled by a richer trace format. -/
-def close (h : Interface) (last : Raw) : Code → Except String Code
+deriving instance DecidableEq for Invocation
+
+def runtime (h : Interface) (c : Invocation) : Bool := h.contracts.any (·.id == c.id)
+
+/-- Project the externally observable calls and returned operand. Local
+proof bodies are scoped. Only their continuations run on the outer trace.
+The planner checks each body and separately checks that every non-runtime
+invocation at this level is pure and binds no value. -/
+def operands (h : Interface) : Code → Except String (List Invocation × Raw)
   | .conclude .. | .contract .. =>
     throw "trace: a proof of existence has no runtime return operand"
-  | .ret s (some value) hint => do
-    unless value == last do throw "trace: proof returns a different value"
-    return .ret s none hint
-  | .establish s n p hint rest => return .establish s n p hint (← close h last rest)
-  | .invoke s n c hint rest => do
-    if h.contracts.any (·.id == c.id) || h.theorems.any (fun t => t.id == c.id && t.result.isSome) then
-      throw "trace: unexpected runtime call or fresh witness"
-    return .invoke s n c hint (← close h last rest)
+  | .ret _ (some value) _ => .ok ([], value)
+  | .establish _ _ _ _ rest | .restrict _ _ rest |
+      .localLaw _ _ _ rest | .subproof _ _ _ rest => operands h rest
+  | .invoke _ _ c _ rest => do
+    let (calls, last) ← operands h rest
+    return (if runtime h c then c :: calls else calls, last)
   | _ => throw "trace: expected pure steps ending with the actual returned value"
 
-theorem logical_only (h : Interface) (last : Raw) (s : Site) (hint : Hint) :
-    close h last (.conclude s hint) =
+def matchTrace (h : Interface) (code : Code) (calls : List Invocation) (last : Raw) :
+    Except String Unit :=
+  match operands h code with
+  | .error e => .error e
+  | .ok (actual, value) =>
+    if actual = calls then
+      if value = last then .ok () else .error "trace: proof returns a different value"
+    else .error "trace: arguments or callee differ from runtime"
+
+theorem matches_iff (h : Interface) (code : Code) (calls : List Invocation) (last : Raw) :
+    matchTrace h code calls last = .ok () ↔ operands h code = .ok (calls, last) := by
+  cases read : operands h code with
+  | error => simp [matchTrace, read]
+  | ok pair =>
+    obtain ⟨actual, value⟩ := pair
+    by_cases same : actual = calls <;> by_cases ret : value = last <;>
+      simp [matchTrace, read, same, ret]
+
+theorem logical_only (h : Interface) (calls : List Invocation) (last : Raw) (s : Site)
+    (hint : Hint) :
+    matchTrace h (.conclude s hint) calls last =
       .error "trace: a proof of existence has no runtime return operand" ∧
-    close h last (.contract s hint) =
+    matchTrace h (.contract s hint) calls last =
       .error "trace: a proof of existence has no runtime return operand" :=
   ⟨rfl,rfl⟩
 
-run_meta Svr.audit [``logical_only]
+/-- The enclosing trace never gains a call or a result from a local
+proof, even if the body packages up a logical witness. -/
+theorem local_trace (h : Interface) (s : Site) (d : Law) (body rest : Code) :
+    operands h (.subproof s d body rest) = operands h rest ∧
+    operands h (.localLaw s d body rest) = operands h rest := ⟨rfl, rfl⟩
 
-/-- Turn the trace into a second, stronger law on the same lexical values.
-The kernel checks the result against a separately fixed native WP. -/
-def generalize (h : Interface) (p : Program) (calls : List Invocation) (last : Raw) :
-    Except String Program := do
-  if p.law.result.isNone || p.law.decreases.isSome then throw "trace: need a returning client"
-  let mut law := p.law
-  let mut code := p.code
-  for expected in calls do
-    let .invoke _ name inv _ rest := code | throw "trace: missing call in proof"
-    unless inv == expected do throw "trace: arguments or callee differ from runtime"
+/-- Generate the continuation independently of the proof. The postcondition of
+each call is available immediately after its result, before the next call. -/
+def continuation (h : Interface) (last : Raw) : List Invocation → Raw → Except String Raw
+  | [], post => pure (openBinder last 0 0 post)
+  | inv :: later, post => do
     let [d] := h.contracts.filter (·.id == inv.id) | throw s!"trace: missing contract {inv.id}"
-    unless d.requires.isEmpty && d.params == 0 && d.args.length == inv.arguments.length do
+    unless d.requires.isEmpty && d.params == 0 && inv.types.isEmpty &&
+        d.args.length == inv.arguments.length do
       throw "trace: expected monomorphic total contract"
     let some ty := d.result | throw "trace: expected a value"
-    let post ← fill inv.arguments.reverse 1 d.ensures
-    let old := law.requires.map fun (n, q) => (n, shift 1 0 q)
-    law := {law with
-      args := law.args ++ [(name, ty)]
-      requires := old ++ [(name, post)]
-      ensures := shift 1 1 law.ensures}
-    code := rest
-  let body ← close h last code
-  let resultLaw := {law with result := none, ensures := openBinder last 0 0 law.ensures}
-  return ⟨p.site, resultLaw, body⟩
+    let given ← fill inv.arguments.reverse 1 d.ensures
+    let next ← continuation h last later (shift 1 1 post)
+    return all ty (binary "Imp" given next)
+
+/-- Check the local call against the actual active rule. Its result
+must be a fact. Otherwise the next variable index would refer to a
+logical witness in place of the latest runtime result. -/
+def pureCall (f : Focus) (site : Site) (name : String) (inv : Invocation) (hint : Hint)
+    (k : Focus → Build StepId) : Build StepId := do
+  let c ← f.resolve inv
+  if c.witness then throw "trace: unexpected fresh witness"
+  let (prop, proof) ← f.discharge site hint c
+  f.grant name prop proof k
+
+/-- A projection or other cut before a later call keeps its original
+context, including the absence of the later result and guarantee. -/
+def follow (h : Interface) : Nat → Continue
+  | 0 => fun _ _ => throw "trace: nesting limit exceeded"
+  | n+1 => fun f code => do
+    let k := follow h n
+    let next := fun (g : Focus) (rest : Code) => k (g.afterEvidence.atPath "next") rest
+    match code with
+    | .establish s name p hint later =>
+      let prop ← f.read p
+      let proof ← f.need s "assert" prop hint
+      f.grant name prop proof fun g => next g later
+    | .invoke s name inv hint later =>
+      f.checkImport inv hint
+      if runtime h inv then
+        f.variables (fun g =>
+          (g.slotsFor 1).assumptions (fun t => next t later) [name]) 1
+      else pureCall f s name inv hint (fun g => next g later)
+    | .restrict _ ids body =>
+      f.checkPolicy ids
+      k (f.restrict {usingOnly := some ids}) body
+    | .localLaw _ d body rest => f.bindLocalWith d body rest (Focus.planCode n) k false
+    | .subproof _ d body rest => f.bindLocalWith d body rest (Focus.planCode n) k true
+    | .ret site (some _) hint => f.finish site none hint
+    | _ => throw "trace: expected pure steps ending with the actual returned value"
+
+/-- Only the trace changes how the proof is assembled. Premise selection,
+cut, lexical extension and the final pure sequence use the proof planner. -/
+def generalize (i : Input) (h : Interface) (p : Program) (calls : List Invocation) (last : Raw) :
+    Except String Plan := do
+  matchTrace h p.code calls last
+  unless i.closed do throw "trace: expected a closed client"
+  if p.law.result.isNone || p.law.decreases.isSome then throw "trace: need a returning client"
+  let goal ← continuation h last calls p.law.ensures
+  let d := {p.law with result := none, ensures := goal}
+  i.check d
+  let f : Focus := {
+    input := i, path := d.id, params := d.params, current := d.id, goal := d.statement }
+  let (conclusion, draft) ← (f.lawBody d p.code (follow h 2048)).run {}
+  let claim : Claim := {
+    name := d.id, definitions := i.definitions, params := d.params,
+    target := d.statement, allowed := draft.references.reverse }
+  return .assemble claim draft.jobs ⟨draft.scopes, draft.steps, conclusion⟩
+
+/-- Successful planning entails exact syntactic identity of the
+projected calls and return operand, independently of any proof search. -/
+theorem matched {i : Input} {h : Interface} {p : Program} {calls : List Invocation}
+    {last : Raw} {out : Plan} (ok : generalize i h p calls last = .ok out) :
+    operands h p.code = .ok (calls, last) := by
+  apply (matches_iff ..).mp
+  cases a : matchTrace h p.code calls last with
+  | error =>
+    unfold generalize at ok
+    rw [a] at ok
+    contradiction
+  | ok u => cases u; rfl
+
+theorem no_fresh {f : Focus} {inv : Invocation} {draft next : Draft} {c : Called}
+    (read : (f.resolve inv).run draft = .ok (c, next)) (value : c.witness = true)
+    (site : Site) (name : String) (hint : Hint) (k : Focus → Build StepId) :
+    (pureCall f site name inv hint k).run draft =
+      .error "trace: unexpected fresh witness" := by
+  unfold pureCall
+  rw [StateT.run_bind, read]
+  simp only [Bind.bind, Except.bind, value, ↓reduceIte]
+  rfl
+
+run_meta Svr.audit [``matches_iff, ``logical_only, ``local_trace, ``matched, ``no_fresh]
+#print axioms matched
+#print axioms no_fresh
 
 private def sameObligation (a b : Obligation) : Bool :=
   a.site == b.site && a.solver == b.solver && a.facts == b.facts && a.authored == b.authored &&
@@ -64,9 +160,8 @@ private def sameObligation (a b : Obligation) : Bool :=
 /-- Reuse previously checked proof constants only when every judgment,
 permission set and source location agrees. The second assembly has its
 own kernel check. No solver is called. -/
-def strengthen (i : Input) (proof runtime : Program) (previous out : Name) : MetaM Unit := do
+def strengthen (i : Input) (proof : Program) (after : Plan) (previous out : Name) : MetaM Unit := do
   let .ok before := plan i proof | throwError "trace: malformed logical plan"
-  let .ok after := plan i runtime | throwError "trace: malformed runtime plan"
   unless before.jobs.size == after.jobs.size do throwError "trace: changed proof obligations"
   let mut rules := []
   let .assemble claim _ assembly := after

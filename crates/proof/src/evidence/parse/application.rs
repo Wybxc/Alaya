@@ -34,18 +34,17 @@ struct Application<'a> {
 }
 
 impl Application<'_> {
-    /// A recursive call is an invocation, never a new global fact.
-    /// Explicit lets and calls in proof positions discharge the same premises.
+    /// Retain the full instantiation and each authored premise. The
+    /// planner independently resolves the invocation in the current scope.
     fn invoke(self, ctx: &Context<'_>, c: &ExprCall, hint: &mut crate::Hint) -> Result<Invocation> {
         let Head::Rule(id, types) = self.head else {
-            return Err(error(c, "ambiguous recursive reference"));
+            return Err(error(c, "ambiguous invocation"));
         };
         let law = ctx
-            .laws
-            .iter()
+            .linked()
             .find(|law| law.id == id)
-            .ok_or("missing induction declaration")?;
-        if law.decreases.is_none() {
+            .ok_or("missing declaration")?;
+        if ctx.structural(&id) && law.decreases.is_none() {
             return Err(error(c, "a recursive result needs a decreasing parameter"));
         }
         let mut values = vec![];
@@ -56,7 +55,7 @@ impl Application<'_> {
             }
         }
         if hint.2.len() != law.requires.len() || values.len() != law.args.len() {
-            return Err(error(c, "missing explicit induction premise or argument"));
+            return Err(error(c, "missing explicit premise or argument"));
         }
         Ok(Invocation(id, types, values))
     }
@@ -203,10 +202,11 @@ impl Context<'_> {
         }))
     }
 
-    /// A recursive reference is never emitted as a catalog rule.
-    /// Keep its ordinary instantiation and all premise expressions,
-    /// then let Focus.resolve check the smaller constructor field.
-    pub(crate) fn induction_step(
+    /// Preserve structural calls for the smaller-field check. When a
+    /// pattern opens the result of an imported returning law, preserve
+    /// its identity for trace matching as well. Only the verifier knows
+    /// which of these laws is an actual runtime contract.
+    pub(crate) fn binding_call(
         &self,
         e: &Expr,
         expected: &Term,
@@ -214,21 +214,30 @@ impl Context<'_> {
         hint: &mut crate::Hint,
     ) -> Result<Option<(Invocation, bool)>> {
         if let Expr::Paren(p) = e {
-            return self.induction_step(&p.expr, expected, unpack, hint);
+            return self.binding_call(&p.expr, expected, unpack, hint);
         }
         let Expr::Call(c) = e else { return Ok(None) };
         let key = call_path(c)?;
         if self.facts.contains(&path(key)?) {
             return Ok(None);
         }
-        let Some(id) = self.rule_id(key)?.filter(|id| self.structural(id)) else {
+        let Some(id) = self.rule_id(key)? else {
             return Ok(None);
         };
-        let law = self
-            .laws
+        let law = if self.structural(&id) {
+            self.laws
+                .iter()
+                .find(|l| l.id == id)
+                .ok_or("missing induction declaration")?
+        } else if let Some(law) = self
+            .imports
             .iter()
-            .find(|l| l.id == id)
-            .ok_or("missing induction declaration")?;
+            .find(|l| l.id == id && l.result.is_some())
+        {
+            law
+        } else {
+            return Ok(None);
+        };
         // A single name keeps the entire package. Route it through
         // the same local proof as a package-valued expression.
         if law.result.is_some() && !unpack {
@@ -243,9 +252,17 @@ impl Context<'_> {
         };
         let app = self
             .application(&root, c, Some(expected))?
-            .ok_or("missing recursive application")?;
+            .ok_or("missing proof application")?;
         if app.result != *expected {
-            return Err(error(e, "recursive binding has a different result type"));
+            let what = if self.structural(&id) {
+                "recursive"
+            } else {
+                "imported"
+            };
+            return Err(error(
+                e,
+                format!("{what} binding has a different result type"),
+            ));
         }
         Ok(Some((app.invoke(self, c, hint)?, law.result.is_some())))
     }

@@ -16,6 +16,10 @@ private def publicModules : Array Import :=
 
 private def execute : List String → IO (Except String Json)
   | ["catalog"] => return .ok (Codec.basis profile)
+  | ["client-source", header, ir] => do
+    let api ← IO.FS.readFile header
+    let program ← IO.FS.readFile ir
+    return Json.str <$> directSource api program
   | [mode, header, ir] => do
     unless mode == "library" || mode == "client" do return .error "expected library or client"
     return prepare (mode == "library") (← IO.FS.readFile header) (← IO.FS.readFile ir)
@@ -29,13 +33,16 @@ private def execute : List String → IO (Except String Json)
     let body ← IO.FS.readFile file
     let root ← IO.FS.readFile crate
     Svr.inKernel #[{module := `Svr.Link.Assemble}] file (verifyProvider api body root)
-  | ["verify", header, ir, cert, source, root] => do
+  | [mode, header, ir, cert, source, root] => do
+    unless mode == "verify" || mode == "verify-closed" do
+      return .error "expected verify or verify-closed"
     let api ← IO.FS.readFile header
     let program ← IO.FS.readFile ir
     let receipts ← IO.FS.readFile cert
     let body ← IO.FS.readFile source
     let dispatch ← IO.FS.readFile root
-    Svr.inKernel publicModules ir (clientWP api program receipts body dispatch)
-  | _ => return .error "svr-link catalog | (library|client) API IR | exports API IR EVIDENCE | provider API FILE ROOT | verify API IR EVIDENCE FILE ROOT"
+    let check := if mode == "verify-closed" then closedWP else clientWP
+    Svr.inKernel publicModules ir (check api program receipts body dispatch)
+  | _ => return .error "svr-link catalog | (library|client|client-source) API IR | exports API IR EVIDENCE | provider API FILE ROOT | (verify|verify-closed) API IR EVIDENCE FILE ROOT"
 
 def main (args : List String) : IO UInt32 := do Svr.report (← execute args)
