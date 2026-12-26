@@ -465,7 +465,8 @@ impl Tactic {
         })
     }
 
-    /// Expose a top-level existential through checked definitions.
+    /// Expose a top-level existential through transparent definitions.
+    /// An opaque head requires an explicit call to `unfold`.
     #[track_caller]
     pub fn witness(&mut self, value: impl Into<Expr>) -> ProofResult<()> {
         while self.frame.goal.bind("Exists").is_err() {
@@ -478,6 +479,16 @@ impl Tactic {
                     .frame
                     .error("expected an existential goal or a definition of one"));
             };
+            if self
+                .claim
+                .definitions
+                .iter()
+                .any(|d| d.id == *name && d.transparency == crate::Transparency::Opaque)
+            {
+                return Err(self.frame.error(format!(
+                    "{name} is opaque, use unfold explicitly before choosing a witness"
+                )));
+            }
             let id = name.clone();
             self.unfold(&id)?;
         }

@@ -25,6 +25,11 @@ fn main() -> Result<()> {
         write(dir, key, (claim, proof))?;
     }
     for (key, program, allowed) in [
+        (
+            "tactic-loop",
+            surface::nested_additions()?,
+            &["Nat.add_zero"][..],
+        ),
         ("le-chain", surface::le_chain()?, &["Int.le_trans"][..]),
         (
             "upper-bound",
@@ -57,6 +62,7 @@ fn main() -> Result<()> {
         write(dir, key, (goal, proof))?;
     }
     write(dir, "witness", context::witness(&db)?)?;
+    write(dir, "obtain", context::obtain(&db)?)?;
     write(dir, "nested", context::nested(&db)?)?;
     for (key, input, expected) in simplifier::examples() {
         let claim = simplifier::equivalent(&input, &expected);

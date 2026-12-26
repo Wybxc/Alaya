@@ -1,6 +1,22 @@
 //! The specification is visible beside the proof. These bodies are symbolic
 //! proof descriptions, with ordinary Rust functions available for automation.
-use alaya::{logic, theorem};
+use alaya::{ProofResult, Tactic, logic, theorem};
+
+/// This is ordinary Rust control flow. The loop terminates because each
+/// successful rewrite removes an addition and never introduces another.
+pub fn strip_zeros(p: &mut Tactic) -> ProofResult<()> {
+    while !p.candidates("Nat.add_zero")?.is_empty() {
+        p.rewrite("Nat.add_zero")?;
+    }
+    p.refl()
+}
+
+/// The theorem is symbolic. Only the explicit tactic runs as an algorithm.
+#[theorem]
+#[ensures(((x + 0) + (y + 0)) + 0 == x + y)]
+pub fn nested_additions(x: Nat, y: Nat) {
+    show! { ((x + 0) + (y + 0)) + 0 == x + y by tactic(strip_zeros) }
+}
 
 #[logic]
 pub fn even(n: Int) -> Prop {

@@ -117,6 +117,8 @@ fn replay_from_data_files() {
         "product",
         "under-lambda",
         "witness",
+        "obtain",
+        "tactic-loop",
         "nested",
         "list-nat",
         "list-bool",
@@ -212,6 +214,12 @@ fn replay_from_data_files() {
     revised["definitions"][0]["body"] = json!(Term::symbol("True"));
     let result = check(&revised, &proof("even"), &verifier);
     assert_eq!(result["step"], 2, "{result}");
+
+    // Opacity suppresses automatic expansion. A named unfold instruction
+    // still checks the body, as in Library.unfoldCall with explicit := true.
+    let mut opaque = claim("even");
+    opaque["definitions"][0]["transparency"] = json!("opaque");
+    assert_eq!(check(&opaque, &proof("even"), &verifier)["ok"], true);
 
     // The proof goal is true, but direct reuse is outside the permitted dependencies.
     let inductive = claim("induction");

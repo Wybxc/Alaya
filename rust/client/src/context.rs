@@ -1,5 +1,25 @@
 //! Changes to unrelated binders should not require editing a proof.
-use alaya::{Catalog, Certificate, Claim, Result, Term, Ty, eq, prove};
+use alaya::{Catalog, Certificate, Claim, Result, Term, Ty, eq, prove, theorem};
+
+#[theorem]
+fn transfer(a: Nat) -> Prop {
+    implies(exists(|b: Nat| b == a), exists(|c: Nat| a == c))
+}
+
+/// The caller only knows that some b exists. Inside the continuation it
+/// can use b to construct a new witness for a different proposition.
+pub fn obtain(db: &Catalog) -> Result<(Claim, Certificate)> {
+    let goal = Claim::from(transfer()?);
+    let proof = prove(db, &goal, |p| {
+        p.intro_named("a")?;
+        let some_b = p.assume_named("some_b")?;
+        p.obtain(some_b, "b", |p, b, h| {
+            p.exists(b)?;
+            p.using([h])
+        })
+    })?;
+    Ok((goal, proof))
+}
 
 pub fn witness(db: &Catalog) -> Result<(Claim, Certificate)> {
     let n = Ty::nat();
