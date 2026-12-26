@@ -17,7 +17,7 @@ fn parse(profile: &Profile, source: &str) -> Result<ProofExpr> {
             vars: vec![],
         },
         laws: vec![],
-        facts: vec![],
+        facts: Default::default(),
         result: None,
         current: "test".into(),
     };
@@ -109,7 +109,7 @@ fn open_signature_symbols_escape_individually() {
             vars: vec![],
         },
         laws: vec![],
-        facts: vec![],
+        facts: Default::default(),
         result: None,
         current: "test".into(),
     }
@@ -131,4 +131,64 @@ fn source_names_are_single_tokens() {
         e.result = bad.into();
         assert!(print::proof(&job(), &e).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn pure_weakening_crosses_each_ancestor_once() {
+    let p = profile();
+    let hidden = parse(
+        &p,
+        "{ let a = Eq::refl(True); forall(|x: Prop| imply(x, |h| a)) }",
+    )
+    .unwrap();
+    let explicit = parse(
+        &p,
+        "{ let a = Eq::refl(True); forall(|x: Prop| {
+        let b = weaken(a); imply(x, |h| weaken(b))
+    }) }",
+    )
+    .unwrap();
+    assert_eq!(
+        hidden.lets.iter().map(|b| (&b.1, &b.2)).collect::<Vec<_>>(),
+        explicit
+            .lets
+            .iter()
+            .map(|b| (&b.1, &b.2))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(hidden.lets[1].3, [hidden.lets[0].0.clone()]);
+    assert_eq!(hidden.lets[2].3, [hidden.lets[1].0.clone()]);
+    assert!(
+        parse(
+            &p,
+            "{ let x = arbitrary::<Prop>(); let y = arbitrary::<Prop>();
+        let a = within(x, Eq::refl(x)); within(y, a) }"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn alternating_application_eliminates_exactly_the_given_binders() {
+    let p = profile();
+    let expression = parse(
+        &p,
+        "imply(Imp(True, Forall(|q: Prop| Imp(q, q))), |step|
+        imply(True, |h| step(h, True, h)))",
+    )
+    .unwrap();
+    let ops: Vec<_> = expression.lets.into_iter().map(|b| b.2).collect();
+    assert_eq!(
+        ops,
+        vec![
+            Head::Premise(1),
+            Head::Premise(0),
+            Head::ModusPonens,
+            Head::Specialize(vec![Term::Const("True".into(), vec![])]),
+            Head::Premise(0),
+            Head::ModusPonens,
+            Head::Introduce,
+            Head::Introduce
+        ]
+    );
 }

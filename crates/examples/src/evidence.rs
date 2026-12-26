@@ -14,7 +14,7 @@ pub mod evidence {
     #[requires(step, Imp(p, q))]
     #[ensures(q)]
     pub fn apply(p: Prop, q: Prop) {
-        exact!(modus_ponens(step, h));
+        exact!(step(h));
     }
 
     #[theorem]
@@ -33,11 +33,8 @@ pub mod evidence {
     #[ensures(Forall(|x: Nat| Imp(x == x, p)))]
     pub fn lift(p: Prop) {
         exact!({
-            let outer = h;
-            forall(|x: Nat| {
-                let fixed = weaken(outer);
-                imply(x == x, |equal| weaken(fixed))
-            })
+            let known = h;
+            forall(|x: Nat| imply(x == x, |equal| known))
         });
     }
 
@@ -70,7 +67,7 @@ pub mod evidence {
     #[requires(h, Forall(|n: Nat| f(n) == g(n)))]
     #[ensures((|x: Nat| f(x)) == (|x: Nat| g(x)))]
     pub fn pointwise(f: fn(Nat) -> Int, g: fn(Nat) -> Int) {
-        exact!(funext(|n: Nat| specialize(h, n)));
+        exact!(funext(|n: Nat| h(n)));
     }
 
     #[theorem]
@@ -87,7 +84,7 @@ pub mod evidence {
     #[ensures(start < result)]
     pub fn next(start: Int) -> Int {
         #[using(Int::lt_add_one)]
-        #[proof(instantiate(Int::lt_add_one, start))]
+        #[proof(Int::lt_add_one(start))]
         return start + 1;
     }
 

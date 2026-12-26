@@ -156,10 +156,9 @@ impl Context<'_> {
                     [p] => (String::new(), p),
                     _ => return Err(error(a, "expected a precondition, optionally named")),
                 };
-                if !name.is_empty() {
-                    body.facts.push(name.clone())
-                }
-                requires.push((name, body.scope.prop(p)?));
+                let prop = body.scope.prop(p)?;
+                body.note(&name, prop.clone())?;
+                requires.push((name, prop));
             } else if attr.is_ident("ensures") && ensures.is_none() {
                 let mut post = body.scope.clone();
                 if let Some(t) = &result {
@@ -226,7 +225,7 @@ pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book>
             vars: vec![],
         },
         laws: imports.to_vec(),
-        facts: vec![],
+        facts: Default::default(),
         result: None,
         current: String::new(),
     };

@@ -11,7 +11,7 @@ set_option maxHeartbeats 18000000
 run_meta do
   let result ← explicitBook {basis := Standard.profile}
     (include_str "proofs/blocks/program.json") `CompositionBook.Checked
-  unless result.exports.length == 6 do throwError "missing block example"
+  unless result.exports.length == 8 do throwError "missing block example"
 
 theorem chain (a b c : Nat) (p : Prop) (h₁ : b = a) (h₂ : b = c) : a = c :=
   Checked.chain a b c p h₁ h₂
@@ -26,7 +26,13 @@ theorem under (p : Prop) (h : p) : ∀ n : Nat, p ∧ n = n := Checked.under p h
 theorem abstract_value (A : Type) (r : A → Prop) (h : ∃ a, r a) : ∃ a, r a :=
   Checked.abstract_value A r h
 
-run_meta Svr.audit [``chain, ``lift, ``keep, ``under, ``abstract_value,
+theorem calls (a b c : Nat) (h₁ : b = a) (h₂ : b = c) : a = c ∧ a = b :=
+  Checked.calls a b c h₁ h₂
+
+theorem specialize_under (A : Type) (r s : A → Prop) (step : ∀ a, r a → s a) :
+    ∀ a, r a → s a := Checked.specialize_under A r s step
+
+run_meta Svr.audit [``chain, ``calls, ``specialize_under, ``lift, ``keep, ``under, ``abstract_value,
   ``Checked.chain.accounted, ``Checked.under.accounted, ``Checked.abstract_value.accounted]
 #print axioms chain
 #print axioms under

@@ -26,7 +26,7 @@ pub mod witness {
     }
 
     // The continuation must work for every abstract value provided by
-    // unpack. Its postcondition and the result share the name a.
+    // unpack. The value a and the evidence ha have distinct roles.
     #[theorem]
     #[requires(found, Exists(|a: A| r(a)))]
     #[requires(step, Forall(|a: A| Imp(r(a), s(a))))]
@@ -34,9 +34,9 @@ pub mod witness {
     pub fn map<A>(r: fn(A) -> Prop, s: fn(A) -> Prop) -> A {
         #[using(found)]
         #[proof(found)]
-        let a = unpack(r);
-        #[using(a, step)]
-        #[proof(modus_ponens(specialize(step, a), a))]
+        let (a, ha) = unpack(r);
+        #[using(ha, step)]
+        #[proof(step(a, ha))]
         return a;
     }
 

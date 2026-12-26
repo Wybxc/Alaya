@@ -2,14 +2,14 @@ use crate::{
     Invocation, Law,
     logic::{Scope, error, path, unique},
 };
-use alaya::{Result, Ty};
+use alaya::{Result, Term, Ty};
 use syn::{Expr, ExprCall, Path};
 
 #[derive(Clone)]
 pub(crate) struct Context<'a> {
     pub scope: Scope<'a>,
     pub laws: Vec<Law>,
-    pub facts: Vec<String>,
+    pub facts: Locals,
     pub result: Option<Ty>,
     pub current: String,
 }
@@ -72,8 +72,149 @@ impl Context<'_> {
         self.rule_id(p)?
             .ok_or_else(|| error(p, format!("using: unknown fact or theorem {id}")))
     }
+}
 
-    pub fn invoke(&self, c: &ExprCall) -> Result<Option<(Invocation, Option<Ty>)>> {
+/// All applications draw their telescope from a declared law, a named
+/// local proposition or a registered signature. This table is a hint for
+/// elaboration. Only Lean's scoped judgment can grant access.
+#[derive(Clone, Default)]
+pub(crate) struct Locals {
+    facts: std::collections::BTreeMap<String, (usize, Term)>,
+    lemmas: std::collections::BTreeMap<String, usize>,
+}
+
+impl Locals {
+    pub fn contains(&self, name: &str) -> bool {
+        self.facts.contains_key(name)
+    }
+
+    pub fn get(&self, name: &str, depth: usize) -> Result<Option<Term>> {
+        self.facts
+            .get(name)
+            .map(|(n, p)| p.shift(depth.checked_sub(*n).ok_or("out-of-scope hypothesis")?))
+            .transpose()
+    }
+}
+
+pub(crate) struct Schema {
+    pub id: String,
+    pub local: bool,
+    params: usize,
+    statement: Term,
+    // A declared contract may have an implication or quantifier in
+    // its postcondition, which is not one of its incoming arguments.
+    shape: Option<(usize, usize, bool)>,
+}
+
+pub(crate) struct Instantiated {
+    pub invocation: Invocation,
+    pub formula: Term,
+}
+
+pub(crate) struct Call {
+    pub invocation: Invocation,
+    pub result: Option<Ty>,
+    pub post: Term,
+}
+
+impl Schema {
+    fn domains(&self) -> Vec<Ty> {
+        let mut p = &self.statement;
+        let mut inputs = vec![];
+        while let Ok((t, body)) = p.bind("Forall") {
+            inputs.push(t.clone());
+            p = body;
+        }
+        inputs
+    }
+
+    pub fn apply(&self, scope: &Scope<'_>, path: &Path, args: &[&Expr]) -> Result<Instantiated> {
+        let supplied = scope.type_args(path)?;
+        let mut subst: Vec<_> = if self.local {
+            let inherited: Vec<_> = (0..self.params).map(Ty::Param).collect();
+            if !supplied.is_empty() && supplied != inherited {
+                return Err(error(path, "a local lemma inherits its type arguments"));
+            }
+            inherited.into_iter().map(Some).collect()
+        } else if supplied.is_empty() {
+            vec![None; self.params]
+        } else if supplied.len() == self.params {
+            supplied.into_iter().map(Some).collect()
+        } else {
+            return Err(error(path, format!("wrong type arity for {}", self.id)));
+        };
+        let mut values = vec![];
+        for (arg, dom) in args.iter().zip(self.domains()) {
+            let solved: Option<Vec<_>> = subst.iter().cloned().collect();
+            let expected = solved.as_ref().map(|ts| dom.instantiate(ts)).transpose()?;
+            let (ty, term) = scope.value(arg, expected.as_ref())?;
+            bind_types(&dom, &ty, &mut subst).map_err(|e| error(arg, e))?;
+            values.push(term);
+        }
+        let ts: Option<Vec<_>> = subst.into_iter().collect();
+        let ts = ts.ok_or_else(|| {
+            error(
+                path,
+                format!("supply explicit type arguments for {}", self.id),
+            )
+        })?;
+        let formula = self.statement.instantiate(&ts)?.specialize(&values)?;
+        Ok(Instantiated {
+            invocation: Invocation(self.id.clone(), ts, values),
+            formula,
+        })
+    }
+}
+
+impl Context<'_> {
+    pub fn note(&mut self, name: &str, p: Term) -> Result<()> {
+        if !name.is_empty()
+            && self
+                .facts
+                .facts
+                .insert(name.to_owned(), (self.scope.vars.len(), p))
+                .is_some()
+        {
+            return Err(format!("scope: duplicate fact {name}"));
+        }
+        Ok(())
+    }
+
+    pub fn local(&mut self, d: &Law) {
+        self.facts
+            .lemmas
+            .insert(d.id.clone(), self.scope.vars.len());
+        self.laws.push(d.clone());
+    }
+
+    pub fn schema(&self, path: &Path, depth: usize) -> Result<Option<Schema>> {
+        let Some(id) = self.rule_id(path)? else {
+            return Ok(None);
+        };
+        let at = self.facts.lemmas.get(&id);
+        let (params, statement, shape) = if let Some(d) = self.laws.iter().find(|l| l.id == id) {
+            let delta = depth
+                .checked_sub(at.copied().unwrap_or(depth))
+                .ok_or("out-of-scope lemma")?;
+            (
+                d.params,
+                d.statement().shift(delta)?,
+                Some((d.args.len(), d.requires.len(), d.result.is_some())),
+            )
+        } else {
+            let r = self.scope.profile.catalog.theorem(&id)?;
+            (r.params, r.statement.clone(), None)
+        };
+        Ok(Some(Schema {
+            id,
+            local: at.is_some(),
+            params,
+            statement,
+            shape,
+        }))
+    }
+
+    pub fn invoke(&self, c: &ExprCall) -> Result<Option<Call>> {
         crate::logic::unannotated(&c.func)?;
         let Expr::Path(f) = c.func.as_ref() else {
             return Ok(None);
@@ -81,54 +222,41 @@ impl Context<'_> {
         if f.qself.is_some() {
             return Err(error(f, "qualified self is unsupported in proof calls"));
         }
-        let Some(id) = self.rule_id(&f.path)? else {
+        let Some(schema) = self.schema(&f.path, self.scope.vars.len())? else {
             return Ok(None);
         };
-        let (params, inputs, result) = if let Some(law) = self.laws.iter().find(|l| l.id == id) {
-            (
-                law.params,
-                law.args.iter().map(|(_, t)| t.clone()).collect::<Vec<_>>(),
-                law.result.clone(),
-            )
-        } else {
-            let r = self.scope.profile.catalog.theorem(&id)?;
-            let mut p = &r.statement;
-            let mut args = vec![];
-            while let Ok((t, body)) = p.bind("Forall") {
-                args.push(t.clone());
-                p = body;
+        let arity = schema.shape.map_or_else(|| schema.domains().len(), |s| s.0);
+        if arity != c.args.len() {
+            return Err(error(
+                c,
+                format!("arity: {} expects {arity} arguments", schema.id),
+            ));
+        }
+        let Instantiated {
+            invocation,
+            formula,
+        } = schema.apply(&self.scope, &f.path, &c.args.iter().collect::<Vec<_>>())?;
+        let mut p = &formula;
+        if let Some((_, count, _)) = schema.shape {
+            for _ in 0..count {
+                p = p.binary_args("Imp")?.2;
             }
+        } else {
             while let Ok((_, _, rest)) = p.binary_args("Imp") {
                 p = rest;
             }
-            let witness = p.bind("Exists").ok().map(|(t, _)| t.clone());
-            (r.params, args, witness)
-        };
-        if inputs.len() != c.args.len() {
-            return Err(error(
-                c,
-                format!("arity: {id} expects {} arguments", inputs.len()),
-            ));
         }
-        let explicit = self.scope.type_args(&f.path)?;
-        let mut subst: Vec<_> = if explicit.is_empty() {
-            vec![None; params]
-        } else if explicit.len() == params {
-            explicit.into_iter().map(Some).collect()
+        let (result, post) = if schema.shape.is_none_or(|s| s.2)
+            && let Ok((ty, body)) = p.bind("Exists")
+        {
+            (Some(ty.clone()), body.clone())
         } else {
-            return Err(error(c, format!("wrong type arity for {id}")));
+            (None, p.clone())
         };
-        let mut args = vec![];
-        for (arg, dom) in c.args.iter().zip(&inputs) {
-            let solved: Option<Vec<_>> = subst.iter().cloned().collect();
-            let expected = solved.as_ref().map(|ts| dom.instantiate(ts)).transpose()?;
-            let (ty, term) = self.scope.value(arg, expected.as_ref())?;
-            bind_types(dom, &ty, &mut subst).map_err(|e| error(arg, e))?;
-            args.push(term);
-        }
-        let ts: Option<Vec<_>> = subst.into_iter().collect();
-        let ts = ts.ok_or_else(|| error(c, format!("supply explicit type arguments for {id}")))?;
-        let returns = result.map(|t| t.instantiate(&ts)).transpose()?;
-        Ok(Some((Invocation(id, ts, args), returns)))
+        Ok(Some(Call {
+            invocation,
+            result,
+            post,
+        }))
     }
 }

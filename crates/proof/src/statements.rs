@@ -1,10 +1,10 @@
 use crate::{
-    Code, Hint, Invocation, Site,
-    calls::Context,
+    Code, Hint, Site,
+    calls::{Call, Context},
     logic::{error, plain, site},
     lower::message,
 };
-use alaya::{Result, Ty};
+use alaya::Result;
 use syn::{Attribute, Block, Expr, Item, Macro, Pat, Stmt, Token, punctuated::Punctuated};
 
 // Parse the policy before the expression. syn otherwise attaches a
@@ -46,23 +46,29 @@ impl Context<'_> {
 
     fn call_then(
         &self,
-        name: String,
-        inv: Invocation,
-        ty: Option<Ty>,
+        names: (Option<String>, String),
+        call: Call,
         hint: Hint,
         site: Site,
         continuation: (&[Stmt], Site, &Hint),
     ) -> Result<Code> {
         let mut child = self.clone();
-        if let Some(t) = ty {
-            child.scope.push(name.clone(), t)?
+        let (value, name) = names;
+        if let Some(t) = call.result {
+            child.scope.push(value.unwrap_or_else(|| name.clone()), t)?
+        } else if value.is_some() {
+            return Err("a pair binding requires a logical return value".into());
         }
-        if !name.is_empty() {
-            child.facts.push(name.clone())
-        }
+        child.note(&name, call.post)?;
         let (tail, end, default) = continuation;
         let next = child.stmts(tail, end, default)?;
-        Ok(Code::Invoke(site, name, inv, hint, Box::new(next)))
+        Ok(Code::Invoke(
+            site,
+            name,
+            call.invocation,
+            hint,
+            Box::new(next),
+        ))
     }
 
     fn step(
@@ -110,7 +116,7 @@ impl Context<'_> {
                 // with the same spelling are unavailable until then.
                 let mut root = self.clone();
                 root.scope.vars.clear();
-                root.facts.clear();
+                root.facts = Default::default();
                 hint.add(&root, e)?;
                 return Ok(Code::Contract(s, hint));
             }
@@ -181,17 +187,10 @@ impl Context<'_> {
             }
         };
         let mut child = self.clone();
-        if !name.is_empty() {
-            child.facts.push(name.clone())
-        }
+        let prop = self.scope.prop(p)?;
+        child.note(&name, prop.clone())?;
         let next = child.stmts(tail, end, default)?;
-        Ok(Code::Establish(
-            s,
-            name,
-            self.scope.prop(p)?,
-            hint,
-            Box::new(next),
-        ))
+        Ok(Code::Establish(s, name, prop, hint, Box::new(next)))
     }
 
     pub fn stmts(&self, ss: &[Stmt], end: Site, default: &Hint) -> Result<Code> {
@@ -206,10 +205,17 @@ impl Context<'_> {
         match s {
             Stmt::Local(l) => {
                 crate::logic::unannotated_pat(&l.pat)?;
-                let name = if matches!(l.pat, Pat::Wild(_)) {
-                    String::new()
-                } else {
-                    plain(&l.pat)?
+                let names = match &l.pat {
+                    Pat::Wild(_) => (None, String::new()),
+                    Pat::Tuple(t) if t.elems.len() == 2 => {
+                        let value = plain(&t.elems[0])?;
+                        let fact = plain(&t.elems[1])?;
+                        if value == fact {
+                            return Err(error(t, "distinguish the result from its proof"));
+                        }
+                        (Some(value), fact)
+                    }
+                    _ => (None, plain(&l.pat)?),
                 };
                 let init = l
                     .init
@@ -220,11 +226,15 @@ impl Context<'_> {
                     return Err(error(l, "let-else needs coverage"));
                 }
                 if let Expr::Call(c) = init.expr.as_ref()
-                    && let Some((inv, ty)) = self.invoke(c)?
+                    && let Some(call) = self.invoke(c)?
                 {
                     let hint = selected(self, &l.attrs, default)?;
-                    return self.call_then(name, inv, ty, hint, loc, (tail, end, default));
+                    return self.call_then(names, call, hint, loc, (tail, end, default));
                 }
+                if names.0.is_some() {
+                    return Err(error(l, "pair binding requires a logical contract"));
+                }
+                let name = names.1;
                 if !l.attrs.is_empty() {
                     return Err(error(l, "solver annotations require a proof step"));
                 }
@@ -240,20 +250,19 @@ impl Context<'_> {
             Stmt::Item(Item::Fn(f)) => {
                 let p = self.declaration(f, format!("{}::{}", self.current, f.sig.ident), true)?;
                 let mut next = self.clone();
-                next.laws.push(p.1.clone());
+                next.local(&p.1);
                 let rest = next.stmts(tail, end, default)?;
                 Ok(Code::Local(loc, p.1, Box::new(p.2), Box::new(rest)))
             }
             Stmt::Macro(m) => self.step(&m.mac, &m.attrs, tail, end, default),
             Stmt::Expr(Expr::Macro(m), _) => self.step(&m.mac, &m.attrs, tail, end, default),
             Stmt::Expr(Expr::Call(c), _) => {
-                let (inv, ty) = self
+                let call = self
                     .invoke(c)?
                     .ok_or_else(|| error(c, "expected a proof call or explicit return"))?;
                 self.call_then(
-                    String::new(),
-                    inv,
-                    ty,
+                    (None, String::new()),
+                    call,
                     selected(self, &c.attrs, default)?,
                     loc,
                     (tail, end, default),

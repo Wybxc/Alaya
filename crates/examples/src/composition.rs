@@ -64,4 +64,30 @@ pub mod composition {
     pub fn abstract_value<A>(r: fn(A) -> Prop) -> A {
         return_proof!(proof!(|a: A| r(a), { return_proof!(h); }));
     }
+
+    #[theorem]
+    #[requires(h1, b == a)]
+    #[requires(h2, b == c)]
+    #[ensures(And(a == c, a == b))]
+    pub fn calls(a: Nat, b: Nat, c: Nat) {
+        #[theorem]
+        #[ensures(a == b)]
+        fn bridge() {
+            #[using(h1, flip)]
+            exact!(flip(a, b, h1));
+        }
+        #[using(bridge, h2)]
+        exact!(And::intro(Eq::trans(bridge(), h2), bridge()));
+    }
+
+    #[theorem]
+    #[using()]
+    #[ensures(Imp(Forall(|a: A| Imp(r(a), s(a))), Forall(|a: A| Imp(r(a), s(a)))))]
+    pub fn specialize_under<A>(r: fn(A) -> Prop, s: fn(A) -> Prop) {
+        exact!(imply(Forall(|a: A| Imp(r(a), s(a))), |step| {
+            forall(|a: A| imply(r(a), |ha| step(a, proof!(r(a), {
+                exact!(ha);
+            }))))
+        }));
+    }
 }

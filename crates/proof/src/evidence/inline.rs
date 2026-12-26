@@ -59,10 +59,12 @@ pub(super) fn lower<'a>(
                 args.push((name.clone(), ty.clone()));
             }
             Parameter::Assume(p) => {
-                child.facts.push(name.clone());
                 requires.push((name.clone(), p.clone()));
             }
         }
+    }
+    for (name, p) in &requires {
+        child.note(name, p.clone())?;
     }
     let at = site(m);
     let id = format!("§block_{}_{}", at.0, at.1);

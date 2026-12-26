@@ -1,3 +1,5 @@
+mod application;
+
 use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};
 use crate::{
     Subproof,
@@ -223,6 +225,44 @@ impl<'a> Parser<'_, 'a> {
         Ok(result)
     }
 
+    // Pure assumptions survive intervening binders. A shared step is
+    // located at its original frame, so crossing each edge requires a
+    // real Alaya weakening inference. Siblings have no such path.
+    fn weakened(&mut self, f: &Frame<'a>, step: String) -> Result<String> {
+        let source = &self
+            .proof
+            .lets
+            .iter()
+            .find(|l| l.0 == step)
+            .ok_or("missing shared proof")?
+            .1;
+        let mut current = f;
+        let mut descent = vec![];
+        while &current.name != source {
+            let label = current
+                .name
+                .as_ref()
+                .ok_or("scope: shared proof is not in an ancestor")?;
+            descent.push(current.clone());
+            let parent = &self
+                .proof
+                .binders
+                .iter()
+                .find(|b| &b.0 == label)
+                .ok_or("missing proof binder")?
+                .1;
+            current = self
+                .frames
+                .values()
+                .find(|g| &g.name == parent)
+                .ok_or("missing outer context")?;
+        }
+        Ok(descent
+            .into_iter()
+            .rev()
+            .fold(step, |h, g| self.emit(&g, None, Head::Lift, vec![h])))
+    }
+
     fn expr(&mut self, f: &Frame<'a>, e: &Expr, preferred: Option<String>) -> Result<String> {
         let head = match e {
             Expr::Paren(p) => return self.expr(f, &p.expr, preferred),
@@ -230,7 +270,7 @@ impl<'a> Parser<'_, 'a> {
             Expr::Path(_) => {
                 let name = ident(e)?;
                 if let Some(step) = self.shared.get(&name) {
-                    return Ok(step.clone());
+                    return self.weakened(f, step.clone());
                 }
                 if let Some(i) = f.names.facts.iter().position(|n| n == &name) {
                     Head::Premise(i)
@@ -317,7 +357,7 @@ impl<'a> Parser<'_, 'a> {
         let id = path(name)?;
         let args = c.args.iter().collect::<Vec<_>>();
         if id != "rule" && id != "instantiate" && !f.values.type_args(name)?.is_empty() {
-            return Err(error(name, "unexpected proof type arguments"));
+            return self.application(f, c, preferred);
         }
         let val = |x: &Expr| f.values.value(x, None).map(|v| v.1);
         let prop = |x: &Expr| f.values.prop(x);
@@ -387,16 +427,22 @@ impl<'a> Parser<'_, 'a> {
             ("change", [p, h, n]) => (Head::Change(prop(p)?, number(n)?), vec![*h]),
             ("normalize", [h, n]) => (Head::Normalize(number(n)?), vec![*h]),
             ("unfold", [x, p, h]) => (Head::Unfold(atom(x)?, prop(p)?), vec![*h]),
-            _ => {
-                return Err(error(
-                    c,
-                    format!("unknown evidence operation or wrong arity {id}"),
-                ));
-            }
+            _ => return self.application(f, c, preferred),
         };
+        // An explicit scope edge in the complete evidence syntax
+        // must keep its stated child, even for an invalid edge.
+        let explicit = matches!(op, Head::Lift | Head::Introduce | Head::Funext);
         let values = children
             .into_iter()
-            .map(|x| self.expr(f, x, None))
+            .map(|x| {
+                if explicit
+                    && let Ok(key) = ident(x)
+                    && let Some(step) = self.shared.get(&key)
+                {
+                    return Ok(step.clone());
+                }
+                self.expr(f, x, None)
+            })
             .collect::<Result<_>>()?;
         Ok(self.emit(f, preferred, op, values))
     }

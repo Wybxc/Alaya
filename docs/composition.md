@@ -123,8 +123,30 @@ translation remain a frontend trust boundary.
 
 ## Replacement experiment
 
-The first target is the same transitivity step with a hole, an explicit
-term, a structured proof and an extracted local lemma. Keep the outer
-judgment fixed and compare actual replay. Then exercise binders, existential
-results and caller continuations. Distinguish generic semantic replacement
-lemmas from implementation properties exercised by mutation tests.
+In the four-way test, the first argument of `Eq::trans` changes between
+`_`, `Eq::symm(h1)`, `proof!(a == b, { ... })` and `bridge()`. The public
+law, local lemma, solver and visible dependencies stay fixed. The
+obligations inside the edited argument and the assembly may change.
+Only the hole needs a search process. This is an end-to-end experiment.
+The generic WP theorems above make no claim about the Rust parser.
+
+## Calling a proof
+
+A hypothesis such as `step : ∀ x, r x → s x` is used as `step(a, ha)`.
+A local lemma or imported rule uses the same form. The declared telescope
+determines which arguments are mathematical terms and which are proofs.
+Elaboration specializes each universal and applies each implication.
+A proof argument can itself be a block or a hole. The type of a term
+argument constrains polymorphic instantiation. Ambiguous instantiations
+need explicit type arguments. A named rule in an expression still needs
+permission at that position.
+
+In [witness.rs](../crates/examples/src/witness.rs), `let (a, ha) = unpack(r)`
+binds a value and its postcondition in different namespaces. Only `ha`
+can be supplied as evidence. The public signature and the universal
+continuation check are unchanged. A scoped reference such as `h` in
+`forall(|x: Nat| imply(x == x, |equal| h))` can use the extended
+hypothesis list directly. Reusing a shared evidence step from an
+ancestor produces one explicit weakening per edge. The canonical
+`weaken`, `within` and `intro` operations retain their exact children.
+This rule only applies to persistent logical judgments.

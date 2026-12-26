@@ -102,6 +102,11 @@ def negatives():
           "return_proof!(_)"), "requires a logical return type")
     lower("after-return", TEXT.replace("return_proof!(h);", "return_proof!(h); assert!(False);"),
           "expected a single terminal proof")
+    lower("value-as-proof", TEXT.replace("step(a, ha)", "step(a, a)"), "unknown local evidence a")
+    lower("proof-as-value", TEXT.replace("step(a, ha)", "step(ha, ha)"), "unknown value ha")
+    lower("duplicate-pair", TEXT.replace("let (a, ha)", "let (a, a)"), "distinguish the result")
+    direct(lower("wrong-step", TEXT.replace("step(a, ha)", "step(a, found)")), "unavailable")
+    direct(lower("no-step", TEXT.replace("using(ha, step)", "using(ha)")), "unavailable")
     data = json.loads(IR.read_text())
     branch = deepcopy(data)
     expr = branch["programs"][0][2]["contract"][1][2][0]

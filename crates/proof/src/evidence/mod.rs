@@ -206,7 +206,7 @@ pub fn parse_proofs(requests: &Requests, text: &str) -> Result<String> {
         let ctx = Context {
             scope,
             laws: vec![],
-            facts: vec![],
+            facts: Default::default(),
             result: None,
             current: String::new(),
         };

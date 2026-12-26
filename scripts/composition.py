@@ -36,7 +36,7 @@ def positives():
             "file reader, Rust host and native book disagree")
     reports = direct(full)
     plans = plan(full)
-    require([r["required"] for r in reports] == [1, 5, 3, 2, 5, 2], "lost a required step")
+    require([r["required"] for r in reports] == [1, 5, 3, 2, 5, 2, 2, 2], "lost a required step")
     require(all("assigned" in j for p in plans for j in p["jobs"]), "unexpected hole")
     require(set(reports[1]["dependencies"]) == {"composition::flip", "proof.cut", "proof.if"},
             "the block must use the original lemma and both arms")
@@ -46,17 +46,24 @@ def positives():
 
 
 def replacements():
-    fixed = json.loads(lower("block", CHAIN).read_text())
-    contract = fixed["programs"][1][1]
-    for name, expr in [("term", "Eq::symm(h1)"), ("hole", "_")]:
-        ir = lower(name, CHAIN.replace(SUB, expr))
-        original, new = fixed["programs"][1], json.loads(ir.read_text())["programs"][1]
-        require(contract == new[1], "different public contract")
-        site = original[2]["subproof"][3]["ret"]
-        require(site[2][:2] == new[2]["ret"][2][:2], "different outer solver or permissions")
-        claim = plan(ir)[1]["claim"]
-        require(claim["target"] == plan(OUT / "block.json")[1]["claim"]["target"],
-                "different assembled target")
+    # Keep even the extracted lemma in the context of all four variants.
+    # Only the first child of trans changes. It is never a direct goal alias.
+    helper = SOURCE[SOURCE.index("        #[theorem]\n        #[ensures(a == b)]"):
+                    SOURCE.index("        #[using(bridge, h2)]")]
+    template = CHAIN.replace("        #[using(h1, h2, flip)]",
+                helper + "        #[using(h1, h2, flip, bridge)]")
+    fixed = lower("block", template)
+    original = json.loads(fixed.read_text())["programs"][1]
+    target = plan(fixed)[1]["claim"]["target"]
+    policy = original[2]["local"][3]["subproof"][3]["ret"][2][:2]
+    direct(fixed)
+    for name, expr in [("term", "Eq::symm(h1)"), ("hole", "_"), ("extracted", "bridge()")]:
+        ir = lower(name, template.replace(SUB, expr))
+        new = json.loads(ir.read_text())["programs"][1]
+        require(original[1] == new[1] and original[2]["local"][:3] == new[2]["local"][:3],
+                "different contract or local declaration")
+        require(policy == new[2]["local"][3]["ret"][2][:2], "different outer solver or permissions")
+        require(plan(ir)[1]["claim"]["target"] == target, "different assembled target")
         if expr != "_":
             direct(ir)
             continue
@@ -64,7 +71,7 @@ def replacements():
         jobs = write("residual.json", run(CHECK, "plan", ir))
         receipt = write("receipt.json", run(SOLVE, jobs))
         require(json.loads(run(CHECK, "check", ir, receipt))["ok"], "hole replay failed")
-    print("same transitivity judgment with a block, a term and a search hole")
+    print("same transitivity judgment with a block, a term, a local lemma and a search hole")
 
 
 def negatives():
@@ -77,6 +84,12 @@ def negatives():
     direct(lower("unavailable-fact", CHAIN.replace("h1, h2, flip", "h2, flip")),
            "unavailable or ambiguous evidence h1")
     lower("escape", CHAIN.replace("}), h2));", "}), ab));"), "unknown local evidence ab")
+    direct(lower("no-local", SOURCE.replace("using(bridge, h2)", "using(h1, h2)")),
+           "unavailable or ambiguous evidence composition::calls::bridge")
+    direct(lower("no-global", SOURCE.replace("using(h1, flip)", "using(h1)")),
+           "permission: rule composition::flip")
+    wrong = SOURCE.replace("using(h1, flip)", "using(h1, h2, flip)")
+    direct(lower("wrong-argument", wrong.replace("flip(a, b, h1)", "flip(a, b, h2)")), "premise")
     full = json.loads(IR.read_text())
     missing = deepcopy(full)
     missing["programs"][1][2]["subproof"][2]["eliminate"][2].pop()
