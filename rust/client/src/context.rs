@@ -1,0 +1,49 @@
+//! Changes to unrelated binders should not require editing a proof.
+use alaya::{Catalog, Certificate, Claim, Result, Term, Ty, eq, prove};
+
+pub fn witness(db: &Catalog) -> Result<(Claim, Certificate)> {
+    let n = Ty::nat();
+    let goal = Claim::new(
+        "first_witness",
+        Term::all(
+            n.clone(),
+            Term::all(
+                n.clone(),
+                Term::exists(n.clone(), Term::eq(n, Term::Var(0), Term::Var(2))),
+            ),
+        ),
+    );
+    let proof = prove(db, &goal, |ctx| {
+        let x = ctx.intro_named("x")?;
+        let _y = ctx.intro_named("y")?;
+        ctx.exists(x)?;
+        ctx.refl()
+    })?;
+    Ok((goal, proof))
+}
+
+pub fn nested(db: &Catalog) -> Result<(Claim, Certificate)> {
+    let n = Ty::nat();
+    let p = |i| Term::eq(n.clone(), Term::Var(i), Term::Var(i));
+    let goal = Claim::new(
+        "stable_fact",
+        Term::all(
+            n.clone(),
+            Term::imp(
+                p(0),
+                Term::all(
+                    Ty::bool(),
+                    Term::imp(Term::symbol("True"), Term::and(p(1), p(1))),
+                ),
+            ),
+        ),
+    );
+    let proof = prove(db, &goal, |ctx| {
+        let x = ctx.intro_named("x")?;
+        ctx.assume_named("hx")?;
+        ctx.intro_named("flag")?;
+        ctx.assume_named("unrelated")?;
+        ctx.both(|p| p.show(eq(x, x), |p| p.assumption()), |p| p.assumption())
+    })?;
+    Ok((goal, proof))
+}

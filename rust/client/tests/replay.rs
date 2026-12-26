@@ -97,7 +97,15 @@ fn replay_from_data_files() {
     fs::remove_file(executable).unwrap();
     let claim = |s: &str| read(producer.join(format!("{s}.claim.json")));
     let proof = |s: &str| read(producer.join(format!("{s}.proof.json")));
-    for name in ["even", "integer", "list-nat", "list-bool", "induction"] {
+    for name in [
+        "even",
+        "integer",
+        "witness",
+        "nested",
+        "list-nat",
+        "list-bool",
+        "induction",
+    ] {
         let data = proof(name);
         let decoded = Certificate::decode(&data.to_string()).unwrap();
         assert_eq!(serde_json::to_value(&decoded).unwrap(), data);

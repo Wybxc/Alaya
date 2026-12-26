@@ -127,6 +127,13 @@ pub struct Builder {
     steps: Vec<(ScopeId, Inference)>,
 }
 impl Builder {
+    pub(crate) fn checkpoint(&self) -> (usize, usize) {
+        (self.scopes.len(), self.steps.len())
+    }
+    pub(crate) fn rollback(&mut self, (scopes, steps): (usize, usize)) {
+        self.scopes.truncate(scopes);
+        self.steps.truncate(steps);
+    }
     pub fn variable(&mut self, parent: ScopeId, ty: Ty) -> ScopeId {
         self.scopes
             .push((parent, "var".into(), serde_json::json!(ty)));

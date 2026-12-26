@@ -1,5 +1,5 @@
 use alaya::{Catalog, Certificate, Claim, Result, Ty};
-use alaya_examples::{arithmetic, lists};
+use alaya_examples::{arithmetic, context, lists};
 use std::{fs, path::Path};
 
 fn write(dir: &Path, key: &str, (claim, proof): (Claim, Certificate)) -> Result<()> {
@@ -22,6 +22,8 @@ fn main() -> Result<()> {
         let proof = arithmetic::prove_even(&claim)?;
         write(dir, key, (claim, proof))?;
     }
+    write(dir, "witness", context::witness(&db)?)?;
+    write(dir, "nested", context::nested(&db)?)?;
     write(dir, "list-nat", lists::by_library(&db, Ty::nat())?)?;
     write(dir, "list-bool", lists::by_library(&db, Ty::bool())?)?;
     write(dir, "induction", lists::by_induction(&db)?)

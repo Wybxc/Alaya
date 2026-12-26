@@ -30,9 +30,10 @@ pub fn double_even(ty: Ty) -> Claim {
 }
 
 pub fn prove_even(claim: &Claim) -> Result<Certificate> {
-    let mut ctx = Tactic::new(claim);
-    let n = ctx.intro()?;
-    ctx.unfold(&claim.definitions[0])?;
+    let mut ctx = Tactic::new(claim)?;
+    let n = ctx.intro_named("n")?;
+    ctx.unfold("even")?;
     ctx.exists(n)?;
-    ctx.refl()
+    ctx.refl()?;
+    Ok(ctx.finish()?)
 }
