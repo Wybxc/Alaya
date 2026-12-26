@@ -33,6 +33,12 @@ def main():
     old = [p[1] for p in reference["programs"][3:5]]
     laws = [dict(p, id=p["id"].replace("fundamentals::", "induction::")) for p in old]
     require([p[1] for p in json.loads(source.read_text())["programs"]] == laws, "different statements")
+    # Here the decreasing argument follows the gap, unlike eval_with.
+    tail = "filter_length_le(keep, tail)"
+    forwarded = lower("forward", TEXT.replace(tail, "filter_length_le(.., tail)"))
+    require(forwarded.read_bytes() == source.read_bytes(), "forwarding changed the filter proof")
+    lower("hidden", TEXT.replace(tail, "filter_length_le(keep, ..)"),
+          "keep the decreasing argument outside ..")
     plans = json.loads(run(CHECK, "plan", source))["plans"]
     require(all("assigned" in j for p in plans for j in p["jobs"]), "implicit solver request")
     report = direct(source)

@@ -472,6 +472,40 @@ proof. Its meaning differs from both `infer()` (solve a mathematical
 constraint) and `auto()` (request evidence). This is an experiment in
 the staged language. It has no effect on runtime Rust.
 
+[Forward](../Svr/Proof/Forward.lean) models a single such gap after
+resolving the active law, separating the premise list and resolving
+any written mathematical constraints. For example, these three calls
+use the same proof and name the same subject.
+
+```rust
+eval_with(x, s, env, mapped, variables)
+eval_with(x, .., mapped, variables)
+eval_with(x, .., variables)
+```
+
+* `expand_iff` and `width_unique` determine the one nonempty interval,
+  preserve all hints and require one proof argument per premise.
+* `explicit` proves equality of the call and hint with the result of
+  spelling every forwarded name. It assumes distinct names in the
+  lexical value scope. It does not assume planning succeeds.
+* `preserved` uses the actual substitution operation on a successful
+  read with an arbitrary inner and outer environment. It identifies
+  the value at every forwarded position with its original value.
+* `key_written` locates the decreasing position outside the gap.
+  `checked` identifies a common smaller field there when the planner
+  and the independent intent check succeed on matching slots, active
+  declaration and index. A written `infer()` in this position still
+  needs a uniquely determined argument. The field check still runs.
+
+The model starts with resolved arguments. Choosing the active
+declaration, parsing Rust and splitting those lists are frontend work.
+[Variable tests](../scripts/variables.py) check every interval inside
+`s, env, mapped` under two pattern fields and two lets. They also test
+a mathematical placeholder in the subject position, shadowing and
+missing evidence. [Filter tests](../scripts/induction.py) keep the
+decreasing argument on the **right** in `filter_length_le(.., tail)`.
+Neither use case grants access to a new rule.
+
 ### A shared definition before induction
 
 In [the environment comparison](../corpus/environment/README.md), the

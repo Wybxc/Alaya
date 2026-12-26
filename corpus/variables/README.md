@@ -427,6 +427,13 @@ local postcondition for each inline call. The public proof has one job
 in each case. These counts check the elaboration. Our reading preference
 has no user-study evidence.
 
+Writing `infer()` in place of `x` also works on this particular row.
+It hides which child changes. A gap and a constraint play different
+roles even here. The [forwarding lemmas](../../Svr/Proof/Forward.lean)
+show that filling the gap is equivalent to spelling the skipped names
+in a fresh lexical scope. They start after any constraint on the
+subject has been resolved.
+
 [Executable checks](../../scripts/variables.py) compare the two Rust
 entry points, the planner and isolated replay. The [module
 theorems](../../docs/expressions.md#a-whole-explicit-file) start from

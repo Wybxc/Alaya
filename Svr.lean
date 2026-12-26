@@ -22,7 +22,7 @@ import Svr.Proof.Frontier
 import Svr.Proof.Agreement
 import Svr.Proof.Abbreviations
 import Svr.Proof.BetaHistory
-import Svr.Proof.Capture
+import Svr.Proof.Forward
 import Svr.Proof.Exclusions
 import Svr.Proof.Publication
 import Svr.Proof.Recursion

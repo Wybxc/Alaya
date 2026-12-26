@@ -94,7 +94,7 @@ impl Context<'_> {
         }
         let end = position + (law.args.len() - n + 1);
         if (*position..end).contains(&key) {
-            return Err(error(marker, "write the decreasing argument explicitly"));
+            return Err(error(marker, "keep the decreasing argument outside .."));
         }
         crate::logic::unannotated(marker)?;
         let mut call = c.clone();

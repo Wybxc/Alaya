@@ -3,6 +3,7 @@ import json
 
 from closed import closed_process
 from expressions import CHECK, QUOTE, ROOT, run
+from recursion import invocations
 from witness import ELAB, HOST, require
 
 FIX = ROOT / "proofs/substitution_law"
@@ -25,9 +26,26 @@ def dependencies(style, proofs):
 
 
 def check(folder, profile):
+    verify_forwarding((FIX / "program.json").read_bytes())
     verify_jobs(folder, profile)
     verify_replay(folder)
     verify_mutations(folder, profile)
+
+
+def verify_forwarding(fixed):
+    # De Bruijn indices at each invocation are counted past left, right
+    # and the two constructor fields. The hidden run is s, env, mapped.
+    calls = list(invocations(json.loads(fixed)))
+    require(len(calls) == 4, "expected both children of both binary cases")
+    for call, child in zip(calls, [3, 2, 3, 2]):
+        args = [["var", i] for i in [child, 6, 5, 4]]
+        require(call[1:3] == ["§induction", [HELPER, [], args]],
+                f"wrong recursive subject or forwarded parameter {call[2]}")
+        solver, policy, [premise] = call[3]
+        require((solver, policy) == ("auto", "linked")
+                and premise["lets"] == [["_step0", None, {"local_fact": "variables"}, []]]
+                and premise["result"] == "_step0" and not premise["binders"],
+                "changed proof argument or policy")
 
 
 def verify_jobs(folder, profile):
@@ -106,8 +124,23 @@ def verify_mutations(folder, profile):
             ir.write_text(raw)
             return ir
 
+    fixed = (FIX / "program.json").read_bytes()
+    for index, args in enumerate([
+        "x, s, .., variables", "x, s, env, .., variables",
+        "x, .., mapped, variables", "x, .., env, mapped, variables",
+        "x, s, .., mapped, variables", "infer(), .., variables",
+    ]):
+        result = edit(f"prefix_{index}", first, "eval_with(" + args + ")")
+        require(result.read_bytes() == fixed, f"new expansion or new permissions for {args}")
+    edit("shadow", "let left = subst(s, x);", "let env = mapped; let left = subst(s, x);",
+         "duplicate binding env")
+    edit("pattern", "Add(x, y) =>", "Add(x, env) =>", "duplicate binding env")
+    edit("external", "eval_with(e, s, env, mapped, |i|", "eval_with(e, .., |i|",
+         "only a recursive call can forward parameters")
+
     for label, args, reason in [
-        ("smaller", ".., variables", "write the decreasing argument explicitly"),
+        ("smaller", ".., variables", "keep the decreasing argument outside .."),
+        ("width", "x, .., env, mapped, s, variables", "forward only unchanged"),
         ("premise", "x, ..", "supply every proof"),
         ("twice", "x, .., .., variables", "use one forwarding range"),
         ("hidden", "x, .., secret", "unknown local evidence secret"),
