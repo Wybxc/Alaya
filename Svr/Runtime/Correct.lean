@@ -1,5 +1,5 @@
 import Svr.Proof.Surface.Closed
-import Svr.Runtime.Law
+import Svr.Runtime.SmartProof
 import Svr.Runtime.Interface
 import Svr.Runtime.Refinement
 
@@ -14,7 +14,7 @@ set_option maxHeartbeats 12000000
 run_meta do
   -- The program must fix every leaf. The evidence reader independently
   -- parses canonical Rust text before the ordinary verifier runs.
-  let checked ← Svr.Evidence.Surface.checkClosed {basis := lawBasis}
+  let checked ← Svr.Evidence.Surface.checkClosed {basis := Smart.client}
     (include_str "../../fixtures/m2/explicit.program.json")
     (include_str "../../fixtures/m2/explicit.proof.rs")
     `Svr.Owned.Checked
@@ -46,6 +46,11 @@ run_meta do
     unless d.value.getUsedConstants.contains inner do throwError "{outer} bypasses {inner}"
   if (← Lean.getEnv).contains `Svr.Owned.modelChecked then
     throwError "the upstream comparison may not be imported in the implementation proof"
+
+run_meta do
+  Svr.DependencyAudit.check [``correct]
+    [``Smart.value_sum, ``Smart.Checked.value_sum.judgment, ``Smart.drop_zero, ``Smart.keep_add]
+    [``Alaya.Examples.Expressions.evalSmartAdd]
 
 run_meta Svr.audit [``Checked.eval_simplify.complete, ``Checked.eval_simplify.accounted,
   ``model_sound, ``correct, ``total, ``deterministic, ``callable]

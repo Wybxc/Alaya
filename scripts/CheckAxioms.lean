@@ -34,6 +34,10 @@ run_meta do
     ``Svr.Proofs.Review.first, ``Svr.Evidence.Surface.print_closed,
     ``Svr.Evidence.Surface.write_closed, ``Svr.Evidence.Surface.checked_closed,
     ``Svr.Proofs.Basis.filtered_rules, ``Svr.Proofs.Basis.filtered_defaults,
+    ``Svr.Proofs.Basis.provider_catalog, ``Svr.Proofs.Basis.provider_rules,
+    ``Svr.Owned.Smart.value_sum, ``Svr.Owned.Smart.same_catalog,
+    ``Svr.Owned.Smart.Checked.value_sum, ``Svr.Owned.Smart.Checked.value_sum.accounted,
+    ``Svr.Owned.Smart.Checked.value_sum.complete,
     ``Svr.Owned.Smart.drop_zero, ``Svr.Owned.Smart.keep_add,
     ``Svr.Owned.Smart.permitted, ``Svr.Owned.Smart.no_shortcut,
     ``Svr.Owned.Smart.other_can_be_zero,
@@ -130,6 +134,13 @@ run_meta do
     [``TypingBook.Checked.substitution, ``Svr.Stlc.castTm, ``Svr.Stlc.castTp] []
   Svr.DependencyAudit.check [``TransportBook.preservation]
     [``TransportBook.Checked.substitution] [``Svr.Stlc.castTm, ``Svr.Stlc.castTp]
+  for root in [``Svr.Replay.polynomial_by_execution, ``Svr.Compose.inline_and_simplify] do
+    Svr.DependencyAudit.check [root]
+      [``Svr.Owned.correct, ``Svr.Owned.Smart.value_sum, ``Svr.Owned.Smart.Checked.value_sum.judgment,
+       ``Svr.Owned.Smart.drop_zero, ``Svr.Owned.Smart.keep_add]
+      [``Alaya.Examples.Expressions.evalSmartAdd]
+  Svr.DependencyAudit.check [``Svr.Replay.polynomial_by_rewrite] []
+    [``Svr.Owned.correct, ``Svr.Owned.Smart.value_sum, ``Alaya.Examples.Expressions.evalSmartAdd]
   Svr.audit names
   for name in names do
     logInfo m!"{name}  {← collectAxioms name}"

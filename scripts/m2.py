@@ -159,6 +159,13 @@ def main():
                   "shared_proof_ir_bytes": (FIX / "explicit.program.json").stat().st_size,
                   "shared_model_source_bytes": (FIX / "explicit.proof.rs").stat().st_size,
                   "shared_model_certificate_bytes": (FIX / "explicit.evidence.json").stat().st_size,
+                  "helper": {
+                      "author_file": "crates/examples/src/smart_add.rs",
+                      "author_bytes": (ROOT / "crates/examples/src/smart_add.rs").stat().st_size,
+                      "ir_bytes": (ROOT / "proofs/smart_add/program.json").stat().st_size,
+                      "source_bytes": (ROOT / "proofs/smart_add/proof.rs").stat().st_size,
+                      "certificate_bytes": (ROOT / "proofs/smart_add/evidence.json").stat().st_size,
+                  },
                   "results": results}
         opts.record.write_text(json.dumps(result, indent=2) + "\n")
 

@@ -15,6 +15,11 @@ The [execution refinement](../../Svr/Runtime/Refinement.lean) connects the
 mathematical function used here to by-value execution. The verifier checks these functions
 as proof programs. They have no runtime return values.
 
+The [separate proof of the smart constructor](../zero/README.md)
+shows why the crucial row holds, including the distinction between
+literal and evaluated zero. Changing this provider leaves the reader
+of the following scripts with exactly the same public equation.
+
 ## The original short proof
 
 <!-- sample simplification legacy -->

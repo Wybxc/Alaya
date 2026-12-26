@@ -67,6 +67,51 @@ same statement. Interchanging their evidence fails. Changing both files
 to agree on an ill-typed proof still fails in Alaya. The [Lean results](expressions.md#one-explicit-program)
 explain what is recovered from a successful check.
 
+## Replacing the proof of the smart constructor
+
+Read the [helper](../crates/examples/src/smart_add.rs) alongside the
+[consumer](../crates/examples/src/simplify_law.rs). The helper's `if`
+tests the syntax of its right argument. Its small `vanished` calculation
+explains why a literal zero contributes nothing to the sum.
+The consumer needs neither branch. It uses the equality through the
+same `Expr::eval_smartAdd()` call in both experiments.
+
+* The `zero` profile provides only the [constructor equations](../Svr/Runtime/Smart.lean)
+  for dropping a literal zero and keeping another tree, an integer
+  identity, evaluation equations and structural rules.
+  `Smart.no_shortcut` excludes `Expr.eval_smartAdd`. No sibling proof
+  or simplifier theorem is registered. See [five versions](../corpus/zero/README.md).
+* [SmartProof](../Svr/Runtime/SmartProof.lean) uses `checkClosed` on the
+  [helper program](../proofs/smart_add/program.json) and its
+  [canonical Rust proof](../proofs/smart_add/proof.rs), then binds
+  the resulting theorem to the public rule. The helper uses 7,654 bytes
+  of fixed program IR and 2,722 bytes of evidence. Its 2,582-byte JSON
+  receipt is for round-trip testing. The two checked programs together
+  use 23,962 shared input bytes, with 11 and 16 obligations respectively.
+* `simplify` selects this provider. `simplify-baseline` selects the
+  earlier theorem in Alaya. [`Basis.provider_catalog`](../Svr/Proof/Provider.lean)
+  proves equality of the public profile JSON for any such change of
+  native name. `provider_rules` preserves every ID, type parameter count
+  and proposition. Neither theorem guarantees that a replacement exists
+  or has the right type. Every consumer is checked anew.
+* The executable comparison reproduces the same Rust input, 48,835-byte
+  plan, permissions and canonical proof with both providers.
+  [The separate process](../scripts/ProviderControls.lean) deliberately
+  lacks the new provider but has the original theorem. Selecting the
+  missing name fails. Binding the right ID to `keep_add` fails at the
+  kernel on the addition row. The original provider still succeeds.
+* [The declaration audit](../scripts/CheckAxioms.lean) follows the actual
+  dependencies of the execution and substitution examples through
+  `Svr.Owned.correct`, both constructor equations and the checked helper.
+  It excludes the original `evalSmartAdd`. The per-rewrite polynomial
+  proof is checked for independence from both providers and the runtime
+  theorem. This dependency inspection is an executable check in Lean.
+
+```sh
+lake env lean scripts/ProviderControls.lean
+lake env python3 scripts/styles.py zero simplifier
+```
+
 ## Earlier measurement
 
 Before the switch to the explicit script, the recorded [samples](../measurements/m2.json) were taken on Apple Silicon

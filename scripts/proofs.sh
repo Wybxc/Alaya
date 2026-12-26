@@ -32,6 +32,7 @@ cmp fixtures/m2/law.proof.rs "$dir/law.proof.rs"
 lake env "$check" check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
 python3 scripts/check_law.py
 lake env python3 scripts/closed.py
+lake env lean "$PWD/scripts/ProviderControls.lean" 2>&1 | awk -f scripts/lean-output.awk
 
 dir=out/lambda
 mkdir -p "$dir"

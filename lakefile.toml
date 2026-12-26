@@ -9,7 +9,12 @@ rev = "4c7a698ca50be34022b8f1fc9caa821450517aad"
 
 [[lean_lib]]
 name = "Svr"
-needs = ["runtimeSources", "evidence", "borrowClient", "scopedClient", "firstSource", "transformSource"]
+needs = ["runtimeSources", "evidence", "smartAddition", "borrowClient", "scopedClient", "firstSource", "transformSource"]
+
+[[input_dir]]
+name = "smartAddition"
+path = "proofs/smart_add"
+text = true
 
 [[input_file]]
 name = "transformSource"

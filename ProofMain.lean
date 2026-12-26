@@ -1,6 +1,5 @@
 import Svr.Runner
-import Svr.Runtime.Law
-import Svr.Runtime.Smart
+import Svr.Runtime.SmartProof
 import Svr.Proof.Surface.Driver
 import Svr.Proof.Surface.Closed
 import Svr.Stlc.Profile
@@ -8,9 +7,12 @@ import Svr.Tree.Registry
 
 open Lean Svr.Proofs
 
-private def importsForReplay : Array Import :=
-  #[{module := `Svr.Proof.Module}, {module := `Svr.Stlc.Profile}, {module := `Svr.Tree.Registry},
-    {module := `Svr.Runtime.Smart}]
+private def importsForReplay (i : Input) : Array Import :=
+  let base : Array Import := #[{module := `Svr.Proof.Module}, {module := `Svr.Stlc.Profile},
+    {module := `Svr.Tree.Registry}, {module := `Svr.Runtime.Smart}]
+  if i.basis.env.rules.any (·.theoremName == ``Svr.Owned.Smart.value_sum) then
+    base.push {module := `Svr.Runtime.SmartProof}
+  else base
 
 private def checkFile (checker : Input → String → String → Option String → Name → MetaM Json)
     (defaultInput : Input) (spec file : String) (tail : List String) : IO (Except String Json) := do
@@ -20,7 +22,7 @@ private def checkFile (checker : Input → String → String → Option String �
     | _ => return .error "expected at most one Rust lowering"
   let declaration ← IO.FS.readFile spec
   let text ← IO.FS.readFile file
-  Svr.inKernel importsForReplay file do
+  Svr.inKernel (importsForReplay defaultInput) file do
     checker defaultInput declaration text lowered `Svr.Fixed
 
 def execute (defaultInput : Input) : List String → IO (Except String Json)
@@ -28,7 +30,7 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
   | ["check-derivation", spec, certificate] => do
     let declaration ← IO.FS.readFile spec
     let data ← IO.FS.readFile certificate
-    Svr.inKernel importsForReplay certificate do
+    Svr.inKernel (importsForReplay defaultInput) certificate do
       Rust.original defaultInput declaration data `Svr.Fixed.judgment
   | ["write-theorem", spec, certificate] => do
     return Rust.writeTheorem (← IO.FS.readFile spec) (← IO.FS.readFile certificate)
@@ -57,28 +59,28 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
   | ["check-closed", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
-    Svr.inKernel importsForReplay file do
+    Svr.inKernel (importsForReplay defaultInput) file do
       return (← Svr.Evidence.Surface.checkClosed defaultInput ir data `Svr.Verified).report
   | ["check-source", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
-    Svr.inKernel importsForReplay file do
+    Svr.inKernel (importsForReplay defaultInput) file do
       return (← Svr.Evidence.Surface.checkSource defaultInput ir data `Svr.Verified).report
   | ["check-expressions", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
-    Svr.inKernel importsForReplay file do
+    Svr.inKernel (importsForReplay defaultInput) file do
       return (← Answers.fromExpressions defaultInput ir data `Svr.Verified).report
   | ["check", "--no-search", file] => do
     let ir ← IO.FS.readFile file
-    Svr.inKernel importsForReplay file do
+    Svr.inKernel (importsForReplay defaultInput) file do
       return (← explicitBook defaultInput ir `Svr.Verified).report
   | ["check", file, evidence] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile evidence
-    Svr.inKernel importsForReplay file do
+    Svr.inKernel (importsForReplay defaultInput) file do
       return (← fromWire defaultInput ir data `Svr.Verified).report
-  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify|zero] [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
+  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify|simplify-baseline|zero] [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
       "closed-source IR | read-source FILE | elaborate EXPRESSIONS | (check-source|check-closed) IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
       "(check-derivation|write-theorem|write-function) SPEC CERTIFICATE | " ++
@@ -88,7 +90,8 @@ def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with
     | "--profile" :: "stlc" :: xs => (Svr.Stlc.Registry.profile, xs)
     | "--profile" :: "zero" :: xs => (Svr.Owned.Smart.profile, xs)
-    | "--profile" :: "simplify" :: xs => (Svr.Owned.lawBasis, xs)
+    | "--profile" :: "simplify" :: xs => (Svr.Owned.Smart.client, xs)
+    | "--profile" :: "simplify-baseline" :: xs => (Svr.Owned.lawBasis, xs)
     | "--profile" :: "trees" :: xs => (Svr.TreeRegistry.profile, xs)
     | xs => (Standard.profile, xs)
   if let "--without" :: id :: _ := args then

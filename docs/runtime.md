@@ -28,6 +28,11 @@ The checked chain is
   replays sixteen fixed obligations and their assembly. A
   [separate comparison](../corpus/simplifier/README.md) also checks
   the earlier four-branch solver script under the same rule ceiling.
+  The [addition helper](../crates/examples/src/smart_add.rs) proves
+  the key evaluation rule by a separate split on the shape of the
+  right tree. [Its verifier](../Svr/Runtime/SmartProof.lean) excludes
+  the existing evaluation rule. The [provider comparison](replay.md#replacing-the-proof-of-the-smart-constructor)
+  holds the caller and its evidence fixed.
   [Correct.lean](../Svr/Runtime/Correct.lean) checks this proof against the
   independently written target `model_sound` and inspects actual proof terms
   along the path to `correct`. The upstream derivation from

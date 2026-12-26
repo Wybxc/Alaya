@@ -64,6 +64,11 @@ def main():
     expressions = write("expressions.json", run(CHECK, "read-source", source))
     evidence = exact("explicit.evidence.json", run(CHECK, "elaborate", expressions))
     require(run(CHECK, "source", evidence) == source.read_text(), "lossy reprinting")
+    baseline = ("--profile", "simplify-baseline")
+    require(run(CHECK, *baseline, "catalog") == PROFILE.read_text() and
+            run(CHECK, *baseline, "plan", program) == run(CHECK, *FLAGS, "plan", program) and
+            run(CHECK, *baseline, "closed-source", program) == source.read_text(),
+            "changing only the theorem provider changed the public interface or evidence")
     good = isolated("check", program, source)
     print("all sixteen shared obligations replayed from canonical Rust with no solver")
 

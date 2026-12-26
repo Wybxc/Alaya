@@ -49,6 +49,9 @@ module and proves the normal-return contract in
 is an explicit Rust proof program. Compare [five versions](corpus/simplifier/README.md)
 to see why dropping a zero preserves the sum. Lean independently checks
 all sixteen obligations of the selected version without search.
+Its [addition helper](crates/examples/src/smart_add.rs) is a second
+Rust proof with eleven obligations. [Changing its implementation](docs/replay.md#replacing-the-proof-of-the-smart-constructor)
+preserves the caller and the caller's evidence.
 The execution-to-model refinement, exact fuel bound, source linkage and
 proof program checker are new here.
 

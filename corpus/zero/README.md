@@ -248,6 +248,11 @@ induction here. `direct`, `facts`, `smart_add` and `lemma` have 9, 13,
 checks both branches, all intermediate facts, the library permissions
 and the canonical evidence for the selected program.
 
+The [implementation proof](../../Svr/Runtime/SmartProof.lean) supplies
+the selected `smart_add` script as the provider of the public rule used
+by the unmodified simplifier induction. A [two-provider test](../../docs/replay.md#replacing-the-proof-of-the-smart-constructor)
+keeps the caller's evidence fixed and rechecks the dependency.
+
 The [constructor spelling](../../docs/signatures.md#constructor-labels-in-patterns-and-terms)
 works on registered data types. Qualifying the constructors in the
 chosen proof preserves its whole program IR. The same comparison on
