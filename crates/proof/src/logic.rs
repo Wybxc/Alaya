@@ -98,6 +98,13 @@ pub fn path(p: &Path) -> Result<String> {
     Ok(segments.join("."))
 }
 
+pub(crate) fn constructor_path(id: &str) -> (Option<&str>, &str) {
+    match id.rsplit_once('.') {
+        Some((family, label)) => (Some(family), label),
+        None => (None, id),
+    }
+}
+
 pub fn plain(p: &Pat) -> Result<String> {
     unannotated_pat(p)?;
     match p {
@@ -235,11 +242,34 @@ impl Scope<'_> {
 
     fn constant_id(&self, p: &Path) -> Result<String> {
         let id = path(p)?;
-        unique(
-            &id,
-            self.profile.catalog.constants.iter().map(|v| v.id.as_str()),
-        )?
-        .ok_or_else(|| error(p, format!("scope: unknown value {id}")))
+        let constants = &self.profile.catalog.constants;
+        let mut found = unique(&id, constants.iter().map(|v| v.id.as_str()))?;
+        // Use the same constructor in patterns and terms. A label only
+        // resolves a name. Its type and arity come from the signature.
+        let (owner, label) = constructor_path(&id);
+        for family in &self.profile.families {
+            if owner.is_some_and(|name| name != family.id) {
+                continue;
+            }
+            for case in family.cases.iter().filter(|c| c.label == label) {
+                if !constants.iter().any(|c| c.id == case.id) {
+                    return Err(error(p, "missing constructor signature"));
+                }
+                if let Some(other) = &found
+                    && other != &case.id
+                {
+                    return Err(error(
+                        p,
+                        format!(
+                            "ambiguous constructor {id}: {other} or {}, qualify the name",
+                            case.id
+                        ),
+                    ));
+                }
+                found = Some(case.id.clone());
+            }
+        }
+        found.ok_or_else(|| error(p, format!("scope: unknown value {id}")))
     }
 
     // Bidirectional hints disambiguate operators and closure domains.

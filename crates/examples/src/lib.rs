@@ -3,6 +3,7 @@ include!("core.rs");
 include!("reasoning.rs");
 include!("stlc.rs");
 include!("simplification.rs");
+include!("smart_add.rs");
 // Replay the explicit proof and the search comparison in separate books.
 mod universal {
     include!("simplify_law.rs");

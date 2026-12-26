@@ -255,6 +255,25 @@ the source calls. Resolution is tested Rust code. The independent
 checker consumes stable identifiers and checks the effective permission
 and the derivation again.
 
+### Constructor labels in patterns and terms
+
+The same label can occur in the pattern `Const(n)` and the
+expression `right == Const(0)`. Both select the registered `Expr.const`
+constant. The family descriptor supplies the label. The signature
+still supplies the constant's type and the argument type of `0`.
+See the [complete proof](../crates/examples/src/smart_add.rs).
+
+A pattern is read in the matched family. In a mathematical expression
+a lexical variable wins first. Otherwise a constructor label must
+identify one constant, including any ordinary name with that spelling.
+If different families use `Base`, qualify it as `Nat::Base` even if
+the expected type suggests `Nat`. `List::Cons` is valid in a list
+pattern. An unrelated family qualifier is rejected. The [tests](../scripts/zero.py)
+compare qualified constructor calls with the original calculation
+of append associativity, including all proof steps and permissions.
+These are Rust name resolution rules. The verifier operates on the
+resulting logical constants and the eliminator's registered branch labels.
+
 ## Recovering arguments and composing calculations
 
 The application fragment has one chosen head and a prenex telescope

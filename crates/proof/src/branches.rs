@@ -8,7 +8,25 @@ use syn::{Expr, ExprIf, ExprMatch, Pat, Stmt, Token, punctuated::Punctuated};
 
 struct Cases {
     split: Split,
+    family: Option<String>,
     bindings: Vec<(String, Vec<Ty>, Term)>,
+}
+
+impl Cases {
+    fn label(&self, path: &syn::Path) -> Result<String> {
+        if path.leading_colon.is_some() || path.segments.iter().any(|s| !s.arguments.is_empty()) {
+            return Err(error(path, "expected a constructor label or Family::Label"));
+        }
+        let id = crate::logic::path(path)?;
+        let (owner, label) = crate::logic::constructor_path(&id);
+        if owner.is_some() && owner != self.family.as_deref() {
+            return Err(error(
+                path,
+                "constructor qualifier differs from the matched family",
+            ));
+        }
+        Ok(label.to_owned())
+    }
 }
 
 impl Context<'_> {
@@ -133,6 +151,7 @@ impl Context<'_> {
             }
             return Ok(Cases {
                 split: Split::Cover(applied.invocation, cover.premises, hint),
+                family: None,
                 bindings,
             });
         }
@@ -180,6 +199,7 @@ impl Context<'_> {
         }
         Ok(Cases {
             split: Split::Value(subject),
+            family: Some(id),
             bindings,
         })
     }
@@ -232,10 +252,10 @@ impl Context<'_> {
             };
             for p in patterns {
                 let (label, mut fields) = match p {
-                    Pat::TupleStruct(t) if t.qself.is_none() && t.path.get_ident().is_some() => (
-                        t.path.get_ident().unwrap().to_string(),
-                        t.elems.iter().collect::<Vec<_>>(),
-                    ),
+                    Pat::TupleStruct(t) if t.qself.is_none() => {
+                        (cases.label(&t.path)?, t.elems.iter().collect::<Vec<_>>())
+                    }
+                    Pat::Path(t) if t.qself.is_none() => (cases.label(&t.path)?, vec![]),
                     Pat::Ident(_) => (plain(p)?, vec![]),
                     Pat::Lit(b) if matches!(b.lit, syn::Lit::Bool(_)) => {
                         let syn::Lit::Bool(x) = &b.lit else {

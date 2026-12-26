@@ -1,5 +1,6 @@
 import Svr.Runner
 import Svr.Runtime.Law
+import Svr.Runtime.Smart
 import Svr.Proof.Surface.Driver
 import Svr.Proof.Surface.Closed
 import Svr.Stlc.Profile
@@ -8,7 +9,8 @@ import Svr.Tree.Registry
 open Lean Svr.Proofs
 
 private def importsForReplay : Array Import :=
-  #[{module := `Svr.Proof.Module}, {module := `Svr.Stlc.Profile}, {module := `Svr.Tree.Registry}]
+  #[{module := `Svr.Proof.Module}, {module := `Svr.Stlc.Profile}, {module := `Svr.Tree.Registry},
+    {module := `Svr.Runtime.Smart}]
 
 private def checkFile (checker : Input → String → String → Option String → Name → MetaM Json)
     (defaultInput : Input) (spec file : String) (tail : List String) : IO (Except String Json) := do
@@ -76,7 +78,7 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     let data ← IO.FS.readFile evidence
     Svr.inKernel importsForReplay file do
       return (← fromWire defaultInput ir data `Svr.Verified).report
-  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify] [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
+  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify|zero] [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
       "closed-source IR | read-source FILE | elaborate EXPRESSIONS | (check-source|check-closed) IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
       "(check-derivation|write-theorem|write-function) SPEC CERTIFICATE | " ++
@@ -85,6 +87,7 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
 def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with
     | "--profile" :: "stlc" :: xs => (Svr.Stlc.Registry.profile, xs)
+    | "--profile" :: "zero" :: xs => (Svr.Owned.Smart.profile, xs)
     | "--profile" :: "simplify" :: xs => (Svr.Owned.lawBasis, xs)
     | "--profile" :: "trees" :: xs => (Svr.TreeRegistry.profile, xs)
     | xs => (Standard.profile, xs)

@@ -4,6 +4,7 @@ import Alaya.Program
 import Alaya.Protocol.Proof
 import Svr.Runtime.Refinement
 import Svr.Runtime.Law
+import Svr.Runtime.Smart
 import Svr.Runtime.Correct
 import Svr.Runtime.Reference
 import Svr.Transform.Interface

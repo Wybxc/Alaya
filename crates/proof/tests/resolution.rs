@@ -148,3 +148,92 @@ fn lexical_functions_precede_imports_and_fresh_binders_stay_distinct() {
         assert!(err.contains("step") && err.contains("scope"), "{err}");
     }
 }
+
+// The constructor aliases come from an open signature, including
+// user-chosen names that need not be capitalizations of constant IDs.
+fn labeled() -> Profile {
+    use svr_proof::{Constructor, Family};
+    let mut p = profile();
+    let base = |id: &str| Constructor {
+        id: id.into(),
+        label: "Base".into(),
+        fields: 0,
+        recursive: vec![],
+    };
+    p.families = vec![
+        Family {
+            id: "Nat".into(),
+            principle: "Nat.induction".into(),
+            cases: vec![
+                base("Nat.zero"),
+                Constructor {
+                    id: "Nat.succ".into(),
+                    label: "Next".into(),
+                    fields: 1,
+                    recursive: vec![0],
+                },
+            ],
+        },
+        Family {
+            id: "Bool".into(),
+            principle: "Bool.induction".into(),
+            cases: vec![base("Bool.false")],
+        },
+    ];
+    p
+}
+
+fn data_script(p: &Profile, conclusion: &str, body: &str) -> Result<Book, String> {
+    elaborate(
+        &format!(
+            "#[svr_proof::module] pub mod names {{
+            pub fn example(n: Nat) -> proof!({conclusion}) {{ {body} }}
+        }}"
+        ),
+        p,
+        &[],
+    )
+}
+
+#[test]
+fn constructor_labels_resolve_before_types_or_search() {
+    let mut p = labeled();
+    for _ in 0..2 {
+        let bad = data_script(&p, "Base == 0", "Eq::refl(Nat::Base)").unwrap_err();
+        assert!(bad.contains("ambiguous constructor Base"), "{bad}");
+        let one = data_script(&p, "Next(Nat::Base) == Nat::Next(0)", "Eq::refl(Next(0))").unwrap();
+        let two = data_script(&p, "succ(Nat::zero) == Nat::succ(0)", "Eq::refl(succ(0))").unwrap();
+        assert_eq!(one.programs[0].1.statement(), two.programs[0].1.statement());
+        p.families.reverse();
+    }
+    p.families[0].cases[0].id = "foreign.zero".into();
+    let err = data_script(&p, "Nat::Base == 0", "Eq::refl(0)").unwrap_err();
+    assert!(err.contains("missing constructor signature"), "{err}");
+}
+
+#[test]
+fn a_pattern_is_qualified_by_the_matching_family_only() {
+    let p = labeled();
+    let cases = "match n {
+        Nat::Base => Eq::refl(Nat::Base),
+        Nat::Next(k) => Eq::refl(Next(k)),
+    }";
+    let short = cases
+        .replace("Nat::Base =>", "Base =>")
+        .replace("Nat::Next(k)", "Next(k)");
+    for body in [&short, cases] {
+        data_script(&p, "n == n", body).unwrap();
+    }
+    for wrong in ["Bool::Base", "Other::Base"] {
+        let bad = cases.replace("Nat::Base =>", &format!("{wrong} =>"));
+        let err = data_script(&p, "n == n", &bad).unwrap_err();
+        assert!(err.contains("qualifier differs"), "{err}");
+    }
+    let err = data_script(
+        &p,
+        "n == n",
+        &cases.replace("Nat::Next(k)", "Nat::Next(k,m)"),
+    )
+    .unwrap_err();
+    assert!(err.contains("wrong pattern arity"), "{err}");
+}

@@ -36,6 +36,7 @@ REFERENCES = {
     "transport": ("induction", [0]),
     "decision": ("induction", [0]),
     "simplifier": ("simplification", [0]),
+    "zero": ("smart_add", [0]),
     "eval_subst": ("induction", [1]),
     "environment": ("induction", [1]),
     "substitution": ("typing", [0]),
@@ -63,10 +64,10 @@ def examples(topic, update):
     original = readme.read_text()
     entries = []
     files = {p.stem: p for p in folder.glob("*.rs")}
-    if topic == "simplifier":
-        for name in ("simplification", "simplify_law"):
-            require(name not in files, "shadowed a workspace example")
-            files[name] = ROOT / "crates/examples/src" / (name + ".rs")
+    workspace = {"simplifier": ("simplification", "simplify_law"), "zero": ("smart_add",)}
+    for name in workspace.get(topic, ()):
+        require(name not in files, "shadowed a workspace example")
+        files[name] = ROOT / "crates/examples/src" / (name + ".rs")
 
     def display(match):
         name, mode = match.groups()
@@ -267,6 +268,10 @@ def compare_transport(folder):
 
 
 def same_spelling(topic, folder, profile):
+    if topic == "zero":
+        import zero
+        zero.check(folder, profile)
+        return
     if topic == "simplifier":
         import simplifier
         simplifier.check(folder, profile)
@@ -392,6 +397,7 @@ def check(topic, entries):
     profile = folder / "profile.json"
     flags = {"trans": ("--without", "Eq.trans"),
              "simplifier": ("--profile", "simplify"),
+             "zero": ("--profile", "zero"),
              "substitution": ("--profile", "stlc"),
              "preservation": ("--profile", "stlc")}.get(topic, ())
     timeout = 600 if topic in ("preservation", "substitution", "recursion") else 180
@@ -464,6 +470,9 @@ def check(topic, entries):
                 "Bool.cases_true", "Nat.succ_le_succ", "Bool.cases_false", "Nat.le_step",
                 "Bool.induction", "Eq.trans", "List.induction", "proof.cut"},
                 "the filter proofs no longer use the same mathematical dependencies")
+        if topic == "zero":
+            import zero
+            zero.dependencies(path.stem, proofs)
         if topic == "simplifier":
             import simplifier
             simplifier.dependencies(path.stem, proofs)
