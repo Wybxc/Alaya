@@ -5,9 +5,17 @@
     "Svr/Borrow/Interface.lean": "01ab1f5bb05db67f8bddd8f47029f8f2bf23a06d46255e7bf907970fafae4c98",
     "Svr/Borrow/Link.lean": "114f5f5d3468a50514b2e7aa8fca82e306773502af24a5c03d28f844e918ea03",
     ".lake/build/lib/lean/Svr/Borrow/Client.olean": "582a30b0278c361c90926947df6ca26f4437393d14b4c5f6fd0348d0202e843b",
-    ".lake/build/lib/lean/Svr/Borrow/Link.olean": "e59de00c6b11f0d93ae51d8488c89a365a40f51778998389fcd67c33d88114ab"
+    ".lake/build/lib/lean/Svr/Borrow/Link.olean": "e59de00c6b11f0d93ae51d8488c89a365a40f51778998389fcd67c33d88114ab",
+    "crates/borrow/src/scoped.rs": "1a20c75837a0112e1301f18f6dfec32ee5dacadd5af9effb19f6425a03188130",
+    "Svr/Borrow/Blocks.lean": "1f67bad00d6f23580f37a76e7f4bcfd222f67526f43ba5c21a37e37365762b5a",
+    "Svr/Borrow/Bump.lean": "c9368e1fa7ba3485f4d8cb27c2706b8aebb6eb157c04262788133dc4e0a737a1",
+    "Svr/Borrow/BumpProof.lean": "d33d339fcf0701028b14fe999ad24f742553abe04c31d50c202405872886f287",
+    ".lake/build/lib/lean/Svr/Borrow/Blocks.olean": "49cd638ad2f5602aa84be83efe006f072a5166e3fe52e10909c382cac09645cd",
+    ".lake/build/lib/lean/Svr/Borrow/Bump.olean": "7cd57972fa9b60edeeda285cf66cbd8285460bdcc880d88656d1e4e7544010b7",
+    ".lake/build/lib/lean/Svr/Borrow/BumpProof.olean": "07dd06ee487eab292acdbac06cd552ed3abe0e5dd693ed1faca82f794780f86e"
   },
   "client_mir": "a01b327264e6037477cf55010f777d77c4a51e362524149cb0c41c7b3dba177a",
+  "scoped_mir": "e805c1ab8e73d833e8cc6fb0742fb9a681afe26330c9b2329bf5c6b02bef4bfb",
   "provider_mir": [
     "065ee6b12aba08cbe34044b846d55a7b2a2cc97ef335b161463604d828d9e57e",
     "7116dc37d27ea193123178e7cf8dec36b997692be25522b5f9b540abd4831f04"

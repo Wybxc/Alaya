@@ -10,7 +10,10 @@ OUT = ROOT / "out/m3"
 SRC = ROOT / "crates/borrow/src"
 LEAN = ROOT / ".lake/build/lib/lean/Svr/Borrow"
 FIXED = [SRC / "client.rs", ROOT / "Svr/Borrow/Client.lean", ROOT / "Svr/Borrow/Interface.lean",
-         ROOT / "Svr/Borrow/Link.lean", LEAN / "Client.olean", LEAN / "Link.olean"]
+         ROOT / "Svr/Borrow/Link.lean", LEAN / "Client.olean", LEAN / "Link.olean",
+         SRC / "scoped.rs", ROOT / "Svr/Borrow/Blocks.lean", ROOT / "Svr/Borrow/Bump.lean",
+         ROOT / "Svr/Borrow/BumpProof.lean", LEAN / "Blocks.olean", LEAN / "Bump.olean",
+         LEAN / "BumpProof.olean"]
 
 
 def run(*args):
@@ -44,6 +47,10 @@ def compile_provider(raw):
     callee = functions["larger_mut"]
     client = functions["increase_max"]
     check("larger_mut(" in client and "AddWithOverflow(" in client, "wrong call or integer semantics")
+    scoped = functions["bump_twice"]
+    check(scoped.count("larger_mut(") == 1 and scoped.count("AddWithOverflow(") == 2
+          and scoped.count("Lt(") == 2 and scoped.count("switchInt(") == 2
+          and "debug nested =>" in scoped, "missing guarded updates or nested scope")
     check(("&raw mut" in callee) == raw, "wrong provider")
     if raw:
         check(callee.count("&raw mut") == 2 and "&mut (*" in callee, "missing pointer operations")
@@ -52,18 +59,21 @@ def compile_provider(raw):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    run("lake", "build", "Svr.Borrow.Link", "Svr.Borrow.Traces")
+    run("lake", "build", "Svr.Borrow.Link", "Svr.Borrow.Traces", "Svr.Borrow.BumpProof",
+        "Svr.Borrow.ScopeTest")
     initial = snapshot()
     left = compile_provider(False)
     check(snapshot() == initial, "safe provider rebuilt or changed its client")
     right = compile_provider(True)
     check(snapshot() == initial, "raw provider rebuilt or changed its client")
     check(left["increase_max"] == right["increase_max"], "different client MIR")
+    check(left["bump_twice"] == right["bump_twice"], "different scoped client MIR")
     check(left["larger_mut"] != right["larger_mut"], "same implementation")
     run("lake", "build", "BorrowExperiment")
     check(snapshot() == initial, "joint theorem rebuilt or changed the client")
     result = {"unchanged": {k: v[0] for k, v in initial.items()},
               "client_mir": hashlib.sha256(left["increase_max"].encode()).hexdigest(),
+              "scoped_mir": hashlib.sha256(left["bump_twice"].encode()).hexdigest(),
               "provider_mir": [hashlib.sha256(d["larger_mut"].encode()).hexdigest()
                                for d in (left, right)]}
     (OUT / "comparison.json").write_text(json.dumps(result, indent=2) + "\n")

@@ -6,6 +6,7 @@ mod first;
 mod raw;
 #[cfg(not(feature = "raw"))]
 mod safe;
+mod scoped;
 
 pub use client::increase_max;
 pub use first::first;
@@ -13,3 +14,4 @@ pub use first::first;
 pub use raw::larger_mut;
 #[cfg(not(feature = "raw"))]
 pub use safe::larger_mut;
+pub use scoped::bump_twice;

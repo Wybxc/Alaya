@@ -1,6 +1,7 @@
 import SafeProvider
 import RawProvider
 import Svr.Borrow.Traces
+import Svr.Borrow.BumpProof
 
 namespace BorrowExperiment
 open Svr.Borrow
@@ -8,10 +9,10 @@ open Svr.Borrow
 def wrapper := include_str "crates/borrow/src/lib.rs"
 def expected :=
   "#![deny(unsafe_op_in_unsafe_fn)]\n\nmod client;\nmod first;\n" ++
-  "#[cfg(feature = \"raw\")]\nmod raw;\n#[cfg(not(feature = \"raw\"))]\nmod safe;\n\n" ++
+  "#[cfg(feature = \"raw\")]\nmod raw;\n#[cfg(not(feature = \"raw\"))]\nmod safe;\nmod scoped;\n\n" ++
   "pub use client::increase_max;\npub use first::first;\n" ++
   "#[cfg(feature = \"raw\")]\npub use raw::larger_mut;\n" ++
-  "#[cfg(not(feature = \"raw\"))]\npub use safe::larger_mut;\n"
+  "#[cfg(not(feature = \"raw\"))]\npub use safe::larger_mut;\npub use scoped::bump_twice;\n"
 
 def implementation (raw : Bool) := if raw then RawProvider.code else SafeProvider.code
 def selectedFile (raw : Bool) := if raw then RawProvider.source else SafeProvider.source
@@ -40,11 +41,39 @@ theorem different :
     observe false = .ok (4,5) ∧ observe true = .ok (5,4) :=
   ⟨rfl, rfl⟩
 
+theorem selector_contract (raw : Bool) : Provides (Selector.run (implementation raw)) larger := by
+  cases raw
+  · exact SafeProvider.provides
+  · exact RawProvider.provides
+
+theorem nested (raw : Bool) :
+    wrapper = expected ∧ Selector.render (implementation raw) = selectedFile raw ∧
+      Bump.Correct (Selector.run (implementation raw)) :=
+  ⟨(replacement raw).1, (replacement raw).2.1, Bump.correct (selector_contract raw)⟩
+
+open scoped Noel.Logic in
+theorem nested_frame (raw : Bool) (l : Layout) (k : Region) (p : Pair) (limit : Int)
+    (pre : (Bump.spec limit).pre p) (F : Authority.Spatial) :
+    Authority.own (init k p) ∗ₙ F ⊢ₙ
+      Svr.Script.Effect.spatial (Blocks.execute (selector_contract raw) l k p limit Bump.code)
+        (init k p) (fun x => Svr.Script.Effect.delivered (init k p) (Bump.Done k p limit) x ∗ₙ F) :=
+  Bump.framed (selector_contract raw) l k pre F
+
+theorem distinct_finals :
+    let observe := fun raw =>
+      (Blocks.evaluate (Selector.run (implementation raw)) ⟨.left⟩ ⟨0,0⟩ (4,4) 6 Bump.code).map
+        fun (v,t) => (v, t.resolved 1, t.resolved 0, t.mem)
+    observe false = .ok (5,some 5,some 6,(4,6)) ∧
+      observe true = .ok (5,some 5,some 6,(6,4)) :=
+  ⟨rfl, rfl⟩
+
 theorem first : Selector.render Selector.firstCode = Selector.firstSource ∧
     Provides (Selector.run Selector.firstCode) Svr.Borrow.first :=
   ⟨Selector.first_linked, Selector.first_correct⟩
 
-run_meta Svr.audit [``replacement, ``framed, ``different, ``first]
+run_meta Svr.audit [``replacement, ``framed, ``different, ``first, ``nested, ``nested_frame,
+  ``distinct_finals]
+#print axioms BorrowExperiment.nested
 #print axioms BorrowExperiment.replacement
 #print axioms BorrowExperiment.framed
 
