@@ -14,11 +14,16 @@ name = "Alaya"
 [[lean_lib]]
 name = "AlayaTest"
 globs = ["AlayaTest.+"]
-needs = ["fixtures"]
+needs = ["fixtures", "proofFixtures"]
 
 [[input_dir]]
 name = "fixtures"
 path = "AlayaTest/fixtures"
+text = true
+
+[[input_dir]]
+name = "proofFixtures"
+path = "AlayaTest/proofs"
 text = true
 
 [[lean_exe]]
