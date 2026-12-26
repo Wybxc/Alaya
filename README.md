@@ -133,6 +133,9 @@ inputs, negative tests and the trust boundary.
 single obligation all the way to a proof with search disabled. See the
 [explicit examples](crates/examples/src/evidence.rs) and the Lean
 [relative completeness theorem about source text](Svr/Proof/Surface/Module.lean).
+The [function roundtrip](docs/completeness.md#explicit-signatures-from-the-same-derivations)
+starts with a standalone Alaya derivation and reconstructs an entire
+explicit Rust proof function, including its signature and authorization.
 
 [Logical returns](docs/completeness.md) explains the [Rust proof program](crates/examples/src/witness.rs) with an abstract
 witness, a client that handles every possible result, and full proofs of

@@ -148,8 +148,9 @@ deriving instance DecidableEq for Law, Hint
 
 /-- Check the *actual* Rust lowering, including both sites and the whole
 expression. No theorem is created by the comparison. -/
-def reconcile (c : Specification) (text : String) (book : Book) : Except String Program := do
-  let p ← parseAs c text
+def compareLowering (c : Specification) (decoded : Except String Program) (book : Book) :
+    Except String Program := do
+  let p ← decoded
   let [q] := book.programs | throw "source: expected one public theorem"
   unless book.exports = [c.law.id] ∧ (c.law.id.splitOn "::").head? = some book.moduleId do
     throw "source: wrong module or exports"
@@ -159,11 +160,11 @@ def reconcile (c : Specification) (text : String) (book : Book) : Except String 
     throw "source: Rust lowering differs from the fixed theorem"
   return q
 
-theorem reconciled {c : Specification} {text : String} {book : Book} {q : Program}
-    (h : reconcile c text book = .ok q) :
-    book.programs = [q] ∧ parseAs c text = .ok q := by
-  unfold reconcile at h
-  cases parsed : parseAs c text with
+theorem compared {c : Specification} {decoded : Except String Program} {book : Book} {q : Program}
+    (h : compareLowering c decoded book = .ok q) :
+    book.programs = [q] ∧ decoded = .ok q := by
+  unfold compareLowering at h
+  cases parsed : decoded with
   | error msg => simp only [parsed, Bind.bind, Except.bind] at h; cases h
   | ok p =>
     simp only [parsed, Bind.bind, Except.bind] at h
@@ -189,15 +190,22 @@ theorem reconciled {c : Specification} {text : String} {book : Book} {q : Progra
       · cases h
     · cases h
 
-run_meta Svr.audit [``reconciled]
+def reconcile (c : Specification) (text : String) (book : Book) : Except String Program :=
+  compareLowering c (parseAs c text) book
+
+theorem reconciled {c : Specification} {text : String} {book : Book} {q : Program}
+    (h : reconcile c text book = .ok q) :
+    book.programs = [q] ∧ parseAs c text = .ok q := compared h
+
+run_meta Svr.audit [``compared, ``reconciled]
 
 def single (c : Specification) (p : Program) : Book :=
   ⟨(c.law.id.splitOn "::").head?.getD "", [c.law.id], [p]⟩
 
-theorem roundtrip {c : Specification} {d : Proof.Certificate}
-    (named : representable c = true) (ok : elaborate (quoteProof d) = .ok d) :
-    let p := c.program (sites c) (quoteProof d)
-    reconcile c (source c d) (single c p) = .ok p := by
+theorem compare_single {c : Specification} (named : representable c = true)
+    (loc : Specification.Locations) (e : Expression) :
+    let p := c.program loc e
+    compareLowering c (.ok p) (single c p) = .ok p := by
   have head : ∃ m, (c.law.id.splitOn "::").head? = some m := by
     dsimp only [representable] at named
     split at named
@@ -205,9 +213,16 @@ theorem roundtrip {c : Specification} {d : Proof.Certificate}
       exact ⟨name,by rw [eq]; rfl⟩
     · contradiction
   obtain ⟨m,hm⟩ := head
-  simp only [reconcile, single, parse_source named ok, Bind.bind, Except.bind,
+  simp only [compareLowering, single, Bind.bind, Except.bind,
     Specification.program, hm, Option.getD_some, and_self, ↓reduceIte]
   rfl
+
+theorem roundtrip {c : Specification} {d : Proof.Certificate}
+    (named : representable c = true) (ok : elaborate (quoteProof d) = .ok d) :
+    let p := c.program (sites c) (quoteProof d)
+    reconcile c (source c d) (single c p) = .ok p := by
+  simp only [reconcile, parse_source named ok]
+  exact compare_single named _ _
 
 /-- A checked lowering cannot redirect the checker to a different
 program, even if it supplies another valid proof of the same theorem. -/

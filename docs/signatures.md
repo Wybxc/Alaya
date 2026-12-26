@@ -117,15 +117,15 @@ the reflection entry for a complete derivation of the unopened judgment.
 This preserves sharing, scope extensions and all 21 inference forms.
 Ordinary proof functions use parameters and tail expressions directly.
 
-The implementation must relate the new signature to `Law.statement`,
-show preservation of the fixed specification and planning action for
-canonical source, and reparse that source through Rust. The canonical
-proof covers a named, representable fragment. Ordinary Rust parsing,
-name resolution and bidirectional inference are additional front-end
-obligations. Report separately what Lean proves about the canonical
-reader and reconciled lowering, what the independent planner checks for
-all programs and what is tested on source examples. Keep the
-[existing completeness results](completeness.md) and negative suites.
+The [canonical function reader](../Svr/Proof/Surface/Function.lean)
+decodes a signature, an ordered permission list and a proof body from
+the source alone. `FunctionSource.relative_complete` recovers the same
+statement, logical result, exact derivation, mandatory root and review
+action. `Acceptance.function_complete` starts with an actual successful
+run of Alaya validation. See [the exact hypotheses and executable
+roundtrips](completeness.md#explicit-signatures-from-the-same-derivations).
+The wider Rust grammar, name resolution and bidirectional inference
+are still an experimental front-end boundary.
 
 ## Direct references and hole permissions
 

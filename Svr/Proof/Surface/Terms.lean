@@ -6,25 +6,44 @@ Assumptions do not count as values. -/
 namespace Svr.Evidence.Surface
 open Alaya
 
+/-- Header variables are read by name. A name cannot steal a bound
+variable or one of the three tokens that begin a compound term. -/
+def ordinary (t : Token) : Bool :=
+  (t.index? 'v').isNone && (t.index? 's').isNone && (t.index? 'x').isNone &&
+    t != key "(" && t != key "|" && t != key "symbol!("
+
 structure Vars where
   scopes : List Nat := []
   distinct : scopes.Nodup := by simp
+  names : List Token := []
+  unique : names.Nodup := by simp
+  clean : names.all ordinary = true := by simp
+
+def Vars.named (ts : List Token) : Vars :=
+  if h : ts.Nodup ∧ ts.all ordinary = true then
+    {names := ts, unique := h.1, clean := h.2}
+  else {}
 
 def Vars.enter (v : Vars) (s : Nat) : Vars :=
-  if h : s ∈ v.scopes then v else ⟨s :: v.scopes, List.nodup_cons.mpr ⟨h,v.distinct⟩⟩
+  if h : s ∈ v.scopes then v else
+    {v with scopes := s :: v.scopes, distinct := List.nodup_cons.mpr ⟨h,v.distinct⟩}
 
 def Vars.name (v : Vars) (depth index : Nat) : Token :=
   if index < depth then indexed 'v' (depth-1-index)
   else if h : index-depth < v.scopes.length then indexed 's' v.scopes[index-depth]
+  else if h : index-depth-v.scopes.length < v.names.length then
+    v.names[index-depth-v.scopes.length]
   else indexed 'x' (index-depth-v.scopes.length)
 
 def Vars.resolve (v : Vars) (depth : Nat) (t : Token) : Option Nat := do
   if let some i := t.index? 'v' then
     if i < depth then return depth - 1 - i else none
   else if let some i := t.index? 'x' then return depth + v.scopes.length + i
-  else
-    let i ← t.index? 's'
+  else if let some i := t.index? 's' then
     if i ∈ v.scopes then return depth + v.scopes.idxOf i else none
+  else if ordinary t then
+    if t ∈ v.names then return depth + v.scopes.length + v.names.idxOf t else none
+  else none
 
 theorem index_diff (a b : Char) (n : Nat) (h) (ne : a ≠ b) :
     (indexed a n h).index? b = none := by
@@ -44,8 +63,16 @@ theorem index_diff (a b : Char) (n : Nat) (h) (ne : a ≠ b) :
     have position := v.distinct.idxOf_getElem _ below
     simp only [Vars.resolve, index_diff 's' 'v' _ _ (by decide), index_diff 's' 'x' _ _ (by decide),
       index_read]
-    change (if _ then some _ else none) = some i
     rw [ite_eq_left mem, position]; congr; omega
+  split
+  · rename_i below
+    have mem := List.getElem_mem below
+    have safe := List.all_eq_true.mp v.clean _ mem
+    have inv := safe
+    simp [ordinary] at inv
+    obtain ⟨⟨⟨⟨⟨hv,hs⟩,hx⟩,_⟩,_⟩,_⟩ := inv
+    simp only [Vars.resolve, hv, hx, hs, safe, mem, ↓reduceIte, v.unique.idxOf_getElem _ below]
+    congr; omega
   · simp only [Vars.resolve, index_diff 'x' 'v' _ _ (by decide), index_read]
     congr; omega
 
@@ -115,7 +142,8 @@ theorem term_ok (v : Vars) (d : Nat) (t : Raw) (ts : Tokens) {n : Nat}
           revert hy
           decide
         unfold Vars.resolve
-        rw [hs]
+        have off : ordinary (key "symbol!(") = false := by simp [ordinary]
+        rw [hs, off]
         rfl
       rw [bad]
       change ((do

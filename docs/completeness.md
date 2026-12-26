@@ -190,6 +190,75 @@ identifiers, indices that fit on the host, and the tested logical
 signatures. Open Γ is a parameter of the Lean results. It is supplied by
 the verification context rather than exported by the Rust module.
 
+## Explicit signatures from the same derivations
+
+The low-level writer can produce a Rust function with values followed
+by explicit proof arguments, and a `proof!` or `exists!` result. Its
+`by_contract!` body introduces the full telescope itself. This is the
+reflection entry for arbitrary derivations, including shared steps
+whose source order matters. For ordinary hand-written proofs start
+with [map](../corpus/map/README.md) and [unpack](../corpus/unpack/README.md).
+
+```sh
+lake env python3 scripts/programs.py
+p=.lake/build/bin/svr-proof
+d=out/programs
+f="$d/map_function"
+"$p" write-function "$f.spec.json" "$f.certificate.json" > "$f.rs"
+target/debug/svr-elab "$d/profile.json" "$f.rs" > "$f.program.json"
+lake env "$p" check-function "$f.spec.json" "$f.rs"
+lake env "$p" check-function "$f.spec.json" "$f.rs" "$f.program.json"
+```
+
+The [field readers](../Svr/Proof/Surface/Function/Fields.lean) consume
+the actual lists of values, permission strings, proof parameters and
+type parameters. [Header reconstruction](../Svr/Proof/Surface/Function/Header.lean)
+reads their types and propositions with scoped names, including the
+return binder. The decoded proof signature is lowered through
+`ProofSignature.spec`. The required input for this decoding is just
+the token stream. `lower_header` proves that the emitted header recovers
+the entire specification including the order of its permissions.
+
+[FunctionSource](../Svr/Proof/Surface/Function.lean) composes that
+result with the existing 21-rule evidence reader. `read_source` gets
+back both the specification and the quoted derivation. `parseAs` checks
+the independently supplied specification and requires exact canonical
+reprinting. `faithful` proves the converse for accepted text. Both
+surface conventions share the comparison against a proposed Rust
+lowering, including its sites, exports, code and hints. `same_review`
+equates review on the accepted lowering to review from the file alone.
+The comparison accepts exactly one public declaration in this mode.
+
+`FunctionSource.relative_complete` assumes a representable explicit
+signature, a well-formed specification over the fixed input and a
+compiled derivation. It produces the file, the reconstructed program,
+a hole-free proof and the same planner and verifier action through
+`Realizes`. `Acceptance.function_complete` replaces the well-formedness
+and compilation premises by independent link checking and a successful
+Alaya validation run as described below. Neither theorem takes an
+already planned program, an answers file or a choice operation as input.
+
+The canonical writer uses distinct Rust identifiers in a flat public
+module, no anonymous hypotheses and no decreases annotation. Value
+names matching the reserved lambda index pattern `vN` are excluded.
+Numeric-looking identifiers such as `x0` are parenthesized in formula
+positions to keep them distinct from internal indices. The canonical
+header spells each incoming proposition as a proof, even when the
+corresponding convenient spelling is a proof function or an existential
+package. Logical package results retain their actual relation and type.
+The wider author grammar and rustfmt output do not need to be canonical
+to use the ordinary Rust frontend.
+
+The six explicit-function experiments include the four original
+judgments, a 13-step existential map with a quantified premise, and
+a test of numeric names and two authorized unused rules. They compare
+the original claim and each proof step, first from source and then
+with actual Rust lowering, in fresh processes without search. Changes
+to the result, a hypothesis, a scope edge, permission order or the
+proposed lowering are tested separately. These tests cover the named
+inputs to `rustc` and `syn`. A general correctness proof for those
+programs is outside the text theorem.
+
 ## Starting from a successful validator execution
 
 [Acceptance.lean](../Svr/Proof/Acceptance.lean) removes the separate

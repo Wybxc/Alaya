@@ -8,6 +8,17 @@ open Lean Svr.Proofs
 private def importsForReplay : Array Import :=
   #[{module := `Svr.Proof.Module}, {module := `Svr.Stlc.Profile}, {module := `Svr.Tree.Registry}]
 
+private def checkFile (checker : Input → String → String → Option String → Name → MetaM Json)
+    (defaultInput : Input) (spec file : String) (tail : List String) : IO (Except String Json) := do
+  let lowered ← match tail with
+    | [] => pure none
+    | [ir] => some <$> IO.FS.readFile ir
+    | _ => return .error "expected at most one Rust lowering"
+  let declaration ← IO.FS.readFile spec
+  let text ← IO.FS.readFile file
+  Svr.inKernel importsForReplay file do
+    checker defaultInput declaration text lowered `Svr.Fixed
+
 def execute (defaultInput : Input) : List String → IO (Except String Json)
   | ["catalog"] => return .ok (Codec.basis defaultInput.basis)
   | ["check-derivation", spec, certificate] => do
@@ -17,15 +28,12 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
       Rust.original defaultInput declaration data `Svr.Fixed.judgment
   | ["write-theorem", spec, certificate] => do
     return Rust.writeTheorem (← IO.FS.readFile spec) (← IO.FS.readFile certificate)
-  | "check-theorem" :: spec :: file :: tail => do
-    let lowered ← match tail with
-      | [] => pure none
-      | [ir] => some <$> IO.FS.readFile ir
-      | _ => return .error "expected at most one Rust lowering"
-    let declaration ← IO.FS.readFile spec
-    let text ← IO.FS.readFile file
-    Svr.inKernel importsForReplay file do
-      Rust.checkTheorem defaultInput declaration text lowered `Svr.Fixed
+  | ["write-function", spec, certificate] => do
+    return Rust.writeFunction (← IO.FS.readFile spec) (← IO.FS.readFile certificate)
+  | "check-theorem" :: spec :: file :: tail =>
+    checkFile Rust.checkTheorem defaultInput spec file tail
+  | "check-function" :: spec :: file :: tail =>
+    checkFile Rust.checkFunction defaultInput spec file tail
   | ["quote", file] => do
     let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
     return answers.map fun xs => Svr.Evidence.Codec.expressions (Answers.quoteAll xs)
@@ -61,7 +69,8 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
   | _ => return .error ("usage: svr-proof [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
       "read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
-    "(check-derivation|write-theorem) SPEC CERTIFICATE | check-theorem SPEC SOURCE.rs [IR]")
+      "(check-derivation|write-theorem|write-function) SPEC CERTIFICATE | " ++
+      "(check-theorem|check-function) SPEC SOURCE.rs [IR]")
 
 def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with

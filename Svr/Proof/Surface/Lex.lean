@@ -96,8 +96,8 @@ private def spacing (t : Token) : List Char :=
   match t with
   | .word s _ =>
     if s == "#[svr_proof::module]" || s == "}" then ['\n']
-    else if s == "quoted{" || s == "});" then "\n    ".toList
-    else if s == "{" || s == ";" then "\n        ".toList
+    else if s == "quoted{" || s == "});" || s == ")]" then "\n    ".toList
+    else if s == "{" || s == ";" || s == "by_contract!({" then "\n        ".toList
     else [' ']
   | _ => [' ']
 

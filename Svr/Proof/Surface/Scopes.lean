@@ -7,7 +7,7 @@ open Alaya Alaya.Proof Alaya.Evidence
 
 abbrev Table := Nat → Vars
 
-def empty : Table := fun _ => ⟨[], by simp⟩
+def empty : Table := fun _ => {}
 
 def extend (table : Table) (i parent : Nat) (a : Parameter) : Table :=
   let locals := table parent

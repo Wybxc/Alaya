@@ -1,4 +1,4 @@
-import Svr.Proof.Surface.Theorem
+import Svr.Proof.Surface.Function
 
 /-! The command-line boundary accepts a declaration and permission list
 separately. The proof producer supplies only a theorem body. -/
@@ -20,6 +20,12 @@ def writeTheorem (spec evidence : String) : Except String Json := do
   let c ← declaration spec
   let d ← (Protocol.decodeCertificate (← Json.parse evidence)).mapError (·.message)
   return .str (source c d)
+
+def writeFunction (spec evidence : String) : Except String Json := do
+  let c ← declaration spec
+  unless FunctionSource.representable c do throw "source: unrepresentable proof function"
+  let d ← (Protocol.decodeCertificate (← Json.parse evidence)).mapError (·.message)
+  return .str (FunctionSource.source c d)
 
 /-- Positive control for the premise, independent of proof-program
 construction. This route calls the pinned validator on the original
@@ -43,16 +49,18 @@ def original (i : Input) (spec evidence : String) (out : Name) : MetaM Json := d
 
 /-- A replay with a proposed lowering uses that very lowering after
 reconciling it. A replay of the source alone needs no Rust process. -/
-def checkTheorem (i : Input) (spec text : String) (lowered : Option String)
+def checkAs (parse : Specification → String → Except String Program)
+    (i : Input) (spec text : String) (lowered : Option String)
     (out : Name) : MetaM Json := do
   let pending : Except String (Plan × MetaM (Rule × List Answer)) := do
     let c ← declaration spec
-    match lowered with
-    | none => verify i c text out
-    | some ir =>
-      let book ← Codec.book (← Json.parse ir)
-      let p ← reconcile c text book
-      review i p none out
+    let decoded := parse c text
+    let p ← match lowered with
+      | none => decoded
+      | some ir => do
+        let book ← Codec.book (← Json.parse ir)
+        compareLowering c decoded book
+    review i p none out
   let (tree,action) ← match pending with
     | .ok ready => pure ready
     | .error msg => throwError "{msg}"
@@ -62,5 +70,8 @@ def checkTheorem (i : Input) (spec text : String) (lowered : Option String)
     ("ok", true), ("claim", Protocol.encodeClaim tree.claim), ("direct", tree.isDirect),
     ("evidence", Answers.encode checked), ("lowering_checked", lowered.isSome),
     ("axioms", toJson (deps.toList.map Name.toString))]
+
+def checkTheorem := checkAs parseAs
+def checkFunction := checkAs FunctionSource.parseAs
 
 end Svr.Proofs.Rust

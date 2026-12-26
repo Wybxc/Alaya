@@ -1,5 +1,5 @@
 import Alaya.Proof.Acceptance
-import Svr.Proof.Surface.Theorem
+import Svr.Proof.Surface.Function
 
 /-! From successful validation to program planning, exact Rust text
 and publication. The generic validator analysis lives in Alaya. -/
@@ -127,10 +127,39 @@ theorem text_complete
   exact ⟨_, _, _, parsed, ok, by rw [Rust.verify, parsed]; exact ok.checker name,
     after_validation _ h⟩
 
+/-- Start from a successful run of the unchanged validator. The function
+decoder receives the generated text alone. Its output passes both the
+independent specification check and the exact lowering comparison. The
+remaining effect includes publication and both accounting checks. -/
+theorem function_complete
+    (linked : i.check c.law = .ok ())
+    (named : Rust.FunctionSource.representable c = true)
+    (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d (name ++ `judgment))
+      w (.ok decl) w') :
+    let loc := Rust.FunctionSource.sites
+    let text := Rust.FunctionSource.source c d
+    let e := Alaya.Evidence.quoteProof d
+    let p := c.program loc e
+    Rust.FunctionSource.read text = some (c,e) ∧
+    Rust.FunctionSource.parseAs c text = .ok p ∧
+    Rust.FunctionSource.reconcile c text (Rust.single c p) = .ok p ∧
+    c.Realizes i d loc p e ∧ ∃ action,
+      Rust.FunctionSource.verify i c text name =
+        .ok (.direct (c.root i loc e) none, action) ∧
+      effect s action w = effect s (publish i c loc d name decl) w' := by
+  have wf := wellFormed linked (Rust.FunctionSource.name_parts named).2.2 h
+  have ok := Specification.construct Rust.FunctionSource.sites wf (validated_compiled h)
+  have parsed := Rust.FunctionSource.parse_source named ok.exact_proof
+  refine ⟨Rust.FunctionSource.read_source named d, parsed,
+    Rust.FunctionSource.roundtrip named ok.exact_proof, ok, _, ?_, after_validation _ h⟩
+  rw [Rust.FunctionSource.verify, parsed]
+  exact ok.checker name
+
 run_meta Svr.audit [``pure_ok, ``bind_ok, ``candidate_checked, ``validated_checked, ``validated_compiled,
-  ``wellFormed, ``permittedFacts, ``through, ``next, ``installed, ``after_validation, ``complete, ``text_complete]
+  ``wellFormed, ``permittedFacts, ``through, ``next, ``installed, ``after_validation, ``complete, ``text_complete, ``function_complete]
 #print axioms validated_compiled
 #print axioms complete
 #print axioms text_complete
+#print axioms function_complete
 
 end Svr.Proofs.Acceptance
