@@ -79,6 +79,7 @@ impl Context<'_> {
 /// elaboration. Only Lean's scoped judgment can grant access.
 #[derive(Clone, Default)]
 pub(crate) struct Locals {
+    goal: Option<(usize, Term)>,
     facts: std::collections::BTreeMap<String, (usize, Term)>,
     lemmas: std::collections::BTreeMap<String, usize>,
 }
@@ -167,6 +168,27 @@ impl Schema {
 }
 
 impl Context<'_> {
+    pub fn begin(&mut self, law: &Law) {
+        self.current = law.id.clone();
+        self.result = law.result.clone();
+        self.facts.goal = Some((self.scope.vars.len(), law.goal()));
+    }
+
+    pub fn goal(&self) -> Result<Term> {
+        let (depth, p) = self
+            .facts
+            .goal
+            .as_ref()
+            .ok_or("case outside proof program")?;
+        p.shift(
+            self.scope
+                .vars
+                .len()
+                .checked_sub(*depth)
+                .ok_or("out-of-scope goal")?,
+        )
+    }
+
     pub fn note(&mut self, name: &str, p: Term) -> Result<()> {
         if !name.is_empty()
             && self

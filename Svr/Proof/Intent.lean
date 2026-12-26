@@ -386,7 +386,7 @@ private def walk (r : Registry) : Nat → Walk
       unless expected.length == arms.length &&
           expected.all (fun id => (arms.filter (·.1 == id)).length == 1) do
         throw "intent: missing or repeated branch"
-      let branches ← arms.mapM fun (label, arity, body) => do
+      let branches ← arms.mapM fun (label, arity, name, body) => do
         let branch := g.down label
         let scope ← match mode, inductiveLaw with
           | .value _, some d => pattern r branch d label arity
@@ -395,7 +395,12 @@ private def walk (r : Registry) : Nat → Walk
             let some (_, _, selected) := cases.find? (fun (l, k, _) => l == label && k == arity)
               | throw s!"intent: unknown case {label}"
             pure selected
-        visit scope.afterEvidence none body
+        let child ← if name.isEmpty then pure scope else do
+          if inductiveLaw.isSome then throw "intent: no equation in induction"
+          let ("", premise) :: tail := scope.facts | throw "intent: no branch premise"
+          if tail.any (·.1 == name) then throw "intent: duplicate branch binder"
+          pure {scope with facts := (name, premise) :: tail}
+        visit child.afterEvidence none body
       return premises g r site hint pre ++ branches.flatten
 
 def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
@@ -424,7 +429,7 @@ private def called : Nat → Code → List String
   | n+1, .invoke _ _ c _ s => c.id :: called n s
   | n+1, .localLaw _ _ body s | n+1, .subproof _ _ body s => called n body ++ called n s
   | n+1, .eliminate _ mode arms =>
-    let data := arms.flatMap fun a => called n a.2.2
+    let data := arms.flatMap fun a => called n a.2.2.2
     match mode with
     | .value _ => data
     | .cover c _ _ => c.id :: data

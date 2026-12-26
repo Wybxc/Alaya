@@ -45,7 +45,7 @@ private def structural : Program :=
   let recCall := fun i => Code.invoke site "" ⟨d.id, [], [.var 3, .var i]⟩ {}
   let both := recCall 1 (recCall 0 finish)
   ⟨site, d, .eliminate site (.value (.var 0))
-    [("Const",1,finish), ("Var",1,finish), ("Add",2,both), ("Mul",2,both)]⟩
+    [("Const",1,"",finish), ("Var",1,"",finish), ("Add",2,"",both), ("Mul",2,"",both)]⟩
 
 private def reflexive (o : Obligation) : Except String Answer := do
   let (_, lhs, _) ← equation o.claim.target

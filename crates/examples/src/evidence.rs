@@ -103,8 +103,8 @@ pub mod evidence {
     pub fn cases(p: Prop, q: Prop, r: Prop) {
         #[proof(choice)]
         match proof::or(p, q) {
-            Left => exact!(And::intro(modus_ponens(left, premise(0)), choice)),
-            Right => exact!(And::intro(modus_ponens(right, premise(0)), choice)),
+            Left(hp) => exact!(And::intro(left(hp), choice)),
+            Right(hq) => exact!(And::intro(right(hq), choice)),
         }
     }
 

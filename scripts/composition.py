@@ -36,7 +36,7 @@ def positives():
             "file reader, Rust host and native book disagree")
     reports = direct(full)
     plans = plan(full)
-    require([r["required"] for r in reports] == [1, 5, 3, 2, 5, 2, 2, 2], "lost a required step")
+    require([r["required"] for r in reports] == [1, 5, 3, 2, 5, 2, 2, 2, 5, 2], "lost a required step")
     require(all("assigned" in j for p in plans for j in p["jobs"]), "unexpected hole")
     require(set(reports[1]["dependencies"]) == {"composition::flip", "proof.cut", "proof.if"},
             "the block must use the original lemma and both arms")
@@ -90,6 +90,23 @@ def negatives():
            "permission: rule composition::flip")
     wrong = SOURCE.replace("using(h1, flip)", "using(h1, h2, flip)")
     direct(lower("wrong-argument", wrong.replace("flip(a, b, h1)", "flip(a, b, h2)")), "premise")
+    lower("sibling-arm", SOURCE.replace("right(hq)", "right(hp)"), "unknown local evidence hp")
+    lower("sibling-if", SOURCE.replace("no(hn)", "no(hp)"), "unknown local evidence hp")
+    lower("duplicate-binder", SOURCE.replace("Left(hp)", "Left(split)"), "duplicate fact")
+    # The ordinary conditional rule is available for case analysis.
+    # It may never double as the target theorem itself.
+    alias = """#[svr_proof::module]
+    pub mod alias {
+        #[theorem]
+        #[requires(yes, Imp(p, q))]
+        #[requires(no, Imp(Imp(p, False), q))]
+        #[ensures(q)]
+        pub fn decide(p: Prop, q: Prop) {
+            #[given(hp, hn)]
+            if p { exact!(yes(hp)); } else { exact!(no(hn)); }
+        }
+    }"""
+    direct(lower("alias", alias), "direct goal alias proof.if")
     full = json.loads(IR.read_text())
     missing = deepcopy(full)
     missing["programs"][1][2]["subproof"][2]["eliminate"][2].pop()

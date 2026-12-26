@@ -79,9 +79,9 @@ private def traversal (slot : Nat) (complete : Bool) : Program :=
     ensures := equality ty (.var 0) (.var 0)}
   let finish := Code.ret site none {}
   let step := Code.invoke site "" ⟨law.id, [], [.var slot]⟩ {} finish
-  let arms := [("Cons", 2, step)]
+  let arms := [("Cons", 2, "", step)]
   ⟨site, law, .eliminate site (.value (.var 0))
-    (if complete then ("Nil", 0, finish) :: arms else arms)⟩
+    (if complete then ("Nil", 0, "", finish) :: arms else arms)⟩
 
 private def reflAnswer (o : Obligation) : Except String Answer := do
   let (_, x, _) ← equation o.claim.target

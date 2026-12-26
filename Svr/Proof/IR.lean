@@ -81,7 +81,7 @@ inductive Code where
   | letE (atSite : Site) (value : Raw) (rest : Code)
   | establish (atSite : Site) (name : String) (proposition : Raw) (hint : Hint) (rest : Code)
   | invoke (atSite : Site) (name : String) (call : Invocation) (hint : Hint) (rest : Code)
-  | eliminate (atSite : Site) (mode : Split) (arms : List (String × Nat × Code))
+  | eliminate (atSite : Site) (mode : Split) (arms : List (String × Nat × String × Code))
   | localLaw (atSite : Site) (law : Law) (body rest : Code)
   | subproof (atSite : Site) (law : Law) (body rest : Code)
   | calc (atSite : Site) (lines : List (Site × Raw × Hint))

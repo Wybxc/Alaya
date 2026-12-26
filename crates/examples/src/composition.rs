@@ -90,4 +90,34 @@ pub mod composition {
             }))))
         }));
     }
+
+    #[theorem]
+    #[requires(split, Or(p, q))]
+    #[requires(left, Imp(p, a == b))]
+    #[requires(right, Imp(q, a == b))]
+    #[requires(next, b == c)]
+    #[ensures(a == c)]
+    pub fn by_cases<A>(a: A, b: A, c: A, p: Prop, q: Prop) {
+        exact!(Eq::trans(proof!(a == b, {
+            #[proof(proof!(Or(p, q), { exact!(split); }))]
+            match proof::or(p, q) {
+                Left(hp) => exact!(left(hp)),
+                Right(hq) => exact!(right(hq)),
+            }
+        }), next));
+    }
+
+    #[theorem]
+    #[requires(yes, Imp(p, q))]
+    #[requires(no, Imp(Imp(p, False), r))]
+    #[requires(to_q, Imp(r, q))]
+    #[ensures(q)]
+    pub fn decide(p: Prop, q: Prop, r: Prop) {
+        #[given(hp, hn)]
+        if p {
+            exact!(yes(hp));
+        } else {
+            exact!(to_q(no(hn)));
+        }
+    }
 }

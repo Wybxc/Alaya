@@ -150,3 +150,15 @@ hypothesis list directly. Reusing a shared evidence step from an
 ancestor produces one explicit weakening per edge. The canonical
 `weaken`, `within` and `intro` operations retain their exact children.
 This rule only applies to persistent logical judgments.
+
+A registered cover supplies each arm's mathematical fields and a
+premise. The last pattern component may name that premise. In
+`evidence::cases`, `Left(hp)` and `Right(hq)` bind disjoint scopes and
+call `left(hp)` or `right(hq)`. A conditional can use
+`#[given(hp, hn)]` to name proofs of the positive and negative cases.
+For a noninductive value match, `#[given(eq)]` on an arm names the
+equation between the scrutinee and the constructor. An induction arm
+has no such premise. The wire carries a name, with the proposition
+recovered from the actual eliminator by Lean independently of the
+Rust type information. `reverse_reverse` uses no annotations for
+branch hypotheses and its script is unchanged.

@@ -1,14 +1,14 @@
 use crate::{
-    Code, Hint, Invocation, Split,
+    Arm, Code, Hint, Invocation, Split,
     calls::Context,
     logic::{error, plain, site},
 };
-use alaya::{Result, Ty};
-use syn::{Expr, ExprIf, ExprMatch, Pat, Stmt};
+use alaya::{Result, Term, Ty};
+use syn::{Expr, ExprIf, ExprMatch, Pat, Stmt, Token, punctuated::Punctuated};
 
 struct Cases {
     split: Split,
-    bindings: Vec<(String, Vec<Ty>)>,
+    bindings: Vec<(String, Vec<Ty>, Term)>,
 }
 
 impl Context<'_> {
@@ -24,21 +24,41 @@ impl Context<'_> {
     }
 
     pub fn conditional(&self, e: &ExprIf, hint: &Hint) -> Result<Code> {
-        if !e.attrs.is_empty() {
-            return Err(error(e, "unexpected branch attribute"));
-        }
+        let (mut pos, mut neg) = (self.clone(), self.clone());
         let cond = self.scope.prop(&e.cond)?;
+        let (left, right) = match e.attrs.as_slice() {
+            [] => (None, None),
+            [a] if a.path().is_ident("given") => {
+                let names = a
+                    .parse_args_with(Punctuated::<syn::Ident, Token![,]>::parse_terminated)
+                    .map_err(crate::lower::message)?;
+                if names.len() != 2 {
+                    return Err(error(e, "expected positive and negative case names"));
+                }
+                let (yes, no) = (names[0].to_string(), names[1].to_string());
+                pos.note(&yes, cond.clone())?;
+                neg.note(
+                    &no,
+                    Term::imp(cond.clone(), Term::Const("False".into(), vec![])),
+                )?;
+                (Some(yes), Some(no))
+            }
+            _ => return Err(error(e, "unexpected branch attribute")),
+        };
         let principle = Invocation("proof.if".into(), vec![], vec![cond]);
-        let yes = self.block(&e.then_branch, hint)?;
+        let yes = pos.block(&e.then_branch, hint)?;
         let no = if let Some((_, other)) = &e.else_branch {
-            self.arm(other, hint)?
+            neg.arm(other, hint)?
         } else {
             Code::Ret(site(e), None, hint.clone())
         };
         Ok(Code::Eliminate(
             site(e),
             Split::Cover(principle, 0, None),
-            vec![("case0".into(), 0, yes), ("case1".into(), 0, no)],
+            vec![
+                Arm("case0".into(), 0, yes, left),
+                Arm("case1".into(), 0, no, right),
+            ],
         ))
     }
 
@@ -63,7 +83,10 @@ impl Context<'_> {
                 args.push(self.scope.value(arg, Some(ty))?.1);
                 t = rest;
             }
-            let (ty, mut formula) = t.bind("Forall")?;
+            let applied = schema.specialize(&args)?;
+            let (ty, body) = applied.bind("Forall")?;
+            let target = body.open(&self.goal()?)?;
+            let mut formula = &target;
             if *ty != Ty::Prop {
                 return Err(error(e, "cover must quantify over the goal"));
             }
@@ -79,7 +102,8 @@ impl Context<'_> {
                     types.push(ty.clone());
                     arm = rest;
                 }
-                bindings.push((label.clone(), types));
+                let (_, premise, _) = arm.binary_args("Imp")?;
+                bindings.push((label.clone(), types, premise.clone()));
                 formula = next;
             }
             return Ok(Cases {
@@ -120,7 +144,14 @@ impl Context<'_> {
             if ty != Ty::Con(id.clone(), args.clone()) {
                 return Err(error(e, "wrong constructor type"));
             }
-            bindings.push((ctor.label.clone(), fields));
+            let n = fields.len();
+            let value =
+                Term::Const(ctor.id.clone(), args.clone()).apps((0..n).rev().map(Term::Var));
+            bindings.push((
+                ctor.label.clone(),
+                fields,
+                Term::eq(ty, subject.shift(n)?, value),
+            ));
         }
         Ok(Cases {
             split: Split::Value(subject),
@@ -139,7 +170,16 @@ impl Context<'_> {
         }
         let mut arms = vec![];
         for arm in &e.arms {
-            if !arm.attrs.is_empty() || arm.guard.is_some() {
+            let given = match arm.attrs.as_slice() {
+                [] => None,
+                [a] if a.path().is_ident("given") => Some(
+                    a.parse_args::<syn::Ident>()
+                        .map_err(crate::lower::message)?
+                        .to_string(),
+                ),
+                _ => return Err(error(arm, "unexpected case attribute")),
+            };
+            if arm.guard.is_some() {
                 return Err(error(
                     arm,
                     "arm guards require a separate proof of coverage",
@@ -151,7 +191,7 @@ impl Context<'_> {
                 p => vec![p],
             };
             for p in patterns {
-                let (label, fields) = match p {
+                let (label, mut fields) = match p {
                     Pat::TupleStruct(t) if t.qself.is_none() && t.path.get_ident().is_some() => (
                         t.path.get_ident().unwrap().to_string(),
                         t.elems.iter().collect::<Vec<_>>(),
@@ -165,11 +205,18 @@ impl Context<'_> {
                     }
                     _ => return Err(error(p, "expected a constructor pattern")),
                 };
-                let (_, types) = cases
+                let (_, types, premise) = cases
                     .bindings
                     .iter()
-                    .find(|(n, _)| *n == label)
+                    .find(|(n, _, _)| *n == label)
                     .ok_or_else(|| error(p, format!("unknown pattern {label}")))?;
+                let mut name = given.clone();
+                if matches!(&cases.split, Split::Cover(..)) && fields.len() == types.len() + 1 {
+                    if name.is_some() {
+                        return Err(error(p, "duplicate case binder"));
+                    }
+                    name = Some(plain(fields.pop().ok_or("missing case binder")?)?);
+                }
                 if fields.len() != types.len() {
                     return Err(error(p, "wrong pattern arity"));
                 }
@@ -182,7 +229,10 @@ impl Context<'_> {
                     };
                     child.scope.push(name, ty.clone())?;
                 }
-                arms.push((label, types.len(), child.arm(&arm.body, hint)?));
+                if let Some(n) = &name {
+                    child.note(n, premise.clone())?;
+                }
+                arms.push(Arm(label, types.len(), child.arm(&arm.body, hint)?, name));
             }
         }
         Ok(Code::Eliminate(site(e), cases.split, arms))

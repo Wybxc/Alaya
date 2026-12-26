@@ -69,16 +69,15 @@ pub(super) fn lower<'a>(
     let at = site(m);
     let id = format!("§block_{}_{}", at.0, at.1);
     let law = Law {
-        id: id.clone(),
+        id,
         params: values.params.len(),
         args,
         requires,
-        result: result.clone(),
+        result,
         ensures,
         decreases: None,
     };
-    child.current = id;
-    child.result = result;
+    child.begin(&law);
     let code = child.block(&body, &Hint::default())?;
     Ok(Subproof(at, law, Box::new(code)))
 }

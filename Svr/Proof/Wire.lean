@@ -88,8 +88,15 @@ def code : Nat → Json → Except String Code
       return .localLaw (← site s) (← law d) (← code n proof) (← code n k)
     | "eliminate", [s, mode, arms] =>
       let parseArm := fun j => do
-        let [l, fields, body] ← arr j | throw "protocol: invalid arm"
-        pure (← l.getStr?, ← fields.getNat?, ← code n body)
+        let l :: fields :: body :: more ← arr j | throw "protocol: invalid arm"
+        let name ← match more with
+          | [] => pure ""
+          | [id] => do
+            let id ← id.getStr?
+            if id.isEmpty then throw "protocol: empty case binder"
+            pure id
+          | _ => throw "protocol: invalid arm"
+        pure (← l.getStr?, ← fields.getNat?, name, ← code n body)
       return .eliminate (← site s) (← split mode) (← many parseArm arms)
     | "calc", [s, lines] =>
       let parseLine := fun j => do

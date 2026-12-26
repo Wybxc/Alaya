@@ -59,11 +59,16 @@ pub struct Law {
 }
 
 impl Law {
-    pub fn statement(&self) -> Term {
+    pub fn goal(&self) -> Term {
         let mut p = self.ensures.clone();
         if let Some(ty) = &self.result {
             p = Term::exists(ty.clone(), p);
         }
+        p
+    }
+
+    pub fn statement(&self) -> Term {
+        let mut p = self.goal();
         for (_, req) in self.requires.iter().rev() {
             p = Term::imp(req.clone(), p);
         }
@@ -99,9 +104,19 @@ pub enum Code {
     Invoke(Site, String, Invocation, Hint, Box<Code>),
     Local(Site, Law, Box<Code>, Box<Code>),
     Subproof(Site, Law, Box<Code>, Box<Code>),
-    Eliminate(Site, Split, Vec<(String, usize, Code)>),
+    Eliminate(Site, Split, Vec<Arm>),
     Calc(Site, Vec<(Site, Term, Hint)>),
 }
+
+/// The optional last component names the premise supplied by the
+/// eliminator. The premise itself is reconstructed, never serialized.
+#[derive(Clone, Debug, Serialize)]
+pub struct Arm(
+    pub String,
+    pub usize,
+    pub Code,
+    #[serde(skip_serializing_if = "Option::is_none")] pub Option<String>,
+);
 
 /// Pending local programs belong to the consuming instruction, never
 /// to a sibling or to the whole declaration.

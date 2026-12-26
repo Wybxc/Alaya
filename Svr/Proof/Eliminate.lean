@@ -3,7 +3,7 @@ import Svr.Proof.Invoke
 namespace Svr.Proofs
 open Alaya Alaya.Proof
 
-abbrev Arms := List (String × Nat × Code)
+abbrev Arms := List (String × Nat × String × Code)
 abbrev Continue := Focus → Code → Build StepId
 
 namespace Focus
@@ -49,7 +49,7 @@ private def hypotheses (f : Focus) (motive : Raw) (d : Option Law)
 /-- Check a pattern against the *actual* instantiated theorem. A misspelled
 constructor, wrong field list or substituted IH cannot change the goal. -/
 private def arm (f : Focus) (ctor : Constructor) (types : List RawTy) (motive : Raw)
-    (d : Option Law) (body : Code) (k : Continue) : Build StepId := do
+    (d : Option Law) (name : String) (body : Code) (k : Continue) : Build StepId := do
   variables f (fun context => do
     let xs := arguments ctor.fields
     let value := xs.foldl Raw.app (.const ctor.id types)
@@ -63,8 +63,9 @@ private def arm (f : Focus) (ctor : Constructor) (types : List RawTy) (motive : 
       match d with
       | none =>
         let g := g.slotsFor ctor.fields
-        g.assumptions (fun t => k t body) [""]
+        g.assumptions (fun t => k t body) [name]
       | some law =>
+        unless name.isEmpty do throw "scope: induction does not introduce a branch equation"
         let some i := law.decreases | throw "eliminator: missing decrease index"
         let n := law.args.length - 1
         g.variables (fun t => do
@@ -84,12 +85,12 @@ private def byFamily (f : Focus) (ty : RawTy) (motive : Raw) (d : Option Law)
   let mut root ← f.emit (.beta h 4096)
   unless arms.length == family.cases.length do throw s!"coverage: expected all cases of {name}"
   for ctor in family.cases do
-    let [(_, n, body)] := arms.filter (·.1 == ctor.label)
+    let [(_, n, name, body)] := arms.filter (·.1 == ctor.label)
       | throw s!"coverage: expected exactly one {ctor.label} arm"
     unless n == ctor.fields do throw s!"pattern: wrong arity for {ctor.label}"
     let (caseGoal, tail) ← liftResult <| binaryArgs "Imp" rest
     let g := {f.atPath ctor.label with goal := caseGoal}
-    let sub ← g.arm ctor types.list motive d body k
+    let sub ← g.arm ctor types.list motive d name body k
     root ← f.emit (.apply root sub)
     rest := tail
   let expected ← f.normal (all ty (.app (shift 1 0 motive) (.var 0)))
@@ -145,12 +146,12 @@ def byCover (f : Focus) (site : Site) (inv : Invocation) (premises : Nat) (hint 
   let mut root := h
   if arms.isEmpty then throw "coverage: empty eliminator"
   for (label, n) in cover.cases do
-    let [(_, arity, body)] := arms.filter (·.1 == label)
+    let [(_, arity, name, body)] := arms.filter (·.1 == label)
       | throw s!"coverage: expected exactly one {label} arm"
     unless n == arity do throw s!"coverage: invalid field count for {label}"
     let (branch, tail) ← liftResult <| binaryArgs "Imp" rest
     let g := {f.atPath label with goal := branch}
-    let sub ← g.variables (fun t => (t.slotsFor n).assumptions (fun u => k u body) [""]) n
+    let sub ← g.variables (fun t => (t.slotsFor n).assumptions (fun u => k u body) [name]) n
     root ← f.emit (.apply root sub)
     rest := tail
   unless rest == f.goal do throw s!"coverage: incomplete or wrong conclusion for {inv.id}"

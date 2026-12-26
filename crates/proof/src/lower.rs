@@ -182,16 +182,15 @@ impl Context<'_> {
             return Err(error(sig, "expected #[theorem]"));
         }
         let law = Law {
-            id: id.clone(),
+            id,
             params: body.scope.params.len(),
             args,
             requires,
-            result: result.clone(),
+            result,
             ensures: ensures.ok_or_else(|| error(sig, "missing #[ensures(...)]"))?,
             decreases,
         };
-        body.result = result;
-        body.current = id;
+        body.begin(&law);
         body.laws.push(law.clone());
         let hint = body.hint(&default)?;
         let code = body.block(&f.block, &hint)?;
