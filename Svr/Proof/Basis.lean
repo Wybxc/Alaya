@@ -75,8 +75,14 @@ def coreRules : List Rule := [
   rule%[library] "Nat.le_trans" leTrans
 ]
 
+/-- The append theorem is a goal in this project. Remove it before
+publishing the search catalog or checking author-written proof programs.
+Input.check independently rejects any rule with the same statement. -/
+def available : List Rule :=
+  (coreRules ++ environment.rules).filter (·.id != "List.append_assoc")
+
 def profile : Basis where
-  env := ⟨types, model, library, ``library, coreRules ++ environment.rules⟩
+  env := ⟨types, model, library, ``library, available⟩
   families := [
     ⟨"List", "List.induction", [⟨"Nil", "List.nil", 0, []⟩, ⟨"Cons", "List.cons", 2, [1]⟩]⟩,
     ⟨"Bool", "Bool.induction", [⟨"true", "Bool.true", 0, []⟩, ⟨"false", "Bool.false", 0, []⟩]⟩,

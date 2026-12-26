@@ -2,13 +2,23 @@
 pub mod fundamentals {
     #[theorem]
     #[decreases(xs)]
+    #[ensures(append(append(xs, ys), zs) == append(xs, append(ys, zs)))]
+    pub fn append_assoc<A>(xs: List<A>, ys: List<A>, zs: List<A>) {
+        match xs {
+            Nil => {}
+            Cons(_, tail) => append_assoc(tail, ys, zs),
+        }
+    }
+
+    #[theorem]
+    #[decreases(xs)]
     #[ensures(reverse(append(xs, ys)) == append(reverse(ys), reverse(xs)))]
     fn reverse_append<A>(xs: List<A>, ys: List<A>) {
         match xs {
             Nil => {}
             Cons(x, tail) => {
                 reverse_append(tail, ys);
-                List::append_assoc(reverse(ys), reverse(tail), cons(x, nil()));
+                append_assoc(reverse(ys), reverse(tail), cons(x, nil()));
             }
         }
     }

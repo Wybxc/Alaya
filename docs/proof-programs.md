@@ -42,6 +42,17 @@ install the saved proofs at independently written native theorem types.
 They work with no Rust process. The suite exercises the negative paths in
 [proof_tests.py](../scripts/proof_tests.py) and [stlc_tests.py](../scripts/stlc_tests.py).
 
+## An independent induction
+
+The standard catalog excludes the upstream `List.append_assoc` rule before
+elaboration, search and validation. `ProofBook` compares the requested law
+to the upstream proposition, requires an actual `List.induction` step and
+injects the original rule under its own ID and under a second ID as two
+negative controls. Both are rejected on the statement. The public Rust
+proof recurses on the tail and uses the defining append equations.
+`reverse_append` then calls this checked result. `reverse_reverse` composes
+the helper with its own induction hypothesis.
+
 ## From contracts to proofs
 
 A law with parameters x, precondition P and result relation Q denotes

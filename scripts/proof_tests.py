@@ -120,6 +120,8 @@ def main():
     wrong = elab(change(SAMPLE, "return bound;", "return x;"))
     wrong, old_answers = one(wrong, receipt, "select")
     check(wrong, old_answers, "target mismatch")
+    elab(change(CORE, "append_assoc(tail, ys, zs)", "List::append_assoc(tail, ys, zs)"),
+         "expected a proof call")
     plan(elab(change(CORE, "eval_subst(x, s, env);", "eval_subst(e, s, env);")), "decreases:")
     plan(elab(change(CORE, "Const(_) | Var(_)", "Const(_)")), "coverage: expected all cases")
     plan(elab(change(CORE, "return b;", "return;")), "witness: missing return")
