@@ -1,7 +1,7 @@
 import Svr.Proof.Account
 
 /-! Reach the kernel with proofs for genuinely provable programs.
-All three have exactly the same public mathematical statement. -/
+The variants in the first group share the same public mathematical statement. -/
 namespace Svr.Proofs.AccountTest
 open Alaya Alaya.Proof Lean
 
@@ -50,11 +50,55 @@ run_meta do
   compare (program (.var 1) ⟨9,1⟩) `Svr.Proofs.AccountTest.relocated false
   compare (program (.var 1) site ⟨"assumption", none⟩) `Svr.Proofs.AccountTest.strategy false
   compare (program (.var 1) site ⟨"auto", some ["hp"]⟩) `Svr.Proofs.AccountTest.permission false
+  let relabelled := {author with law := {d with requires := [("left", .var 1), ("hq", .var 0)]}}
+  compare relabelled `Svr.Proofs.AccountTest.relabelled false
+  -- Both hypotheses have type Prop. Reverse their public names and
+  -- repair the hint so the candidate proof still succeeds by itself.
+  let swapped := {d with requires := [("hq", .var 1), ("hp", .var 0)]}
+  let last := Code.ret ⟨8,5⟩ none ⟨"assumption", some ["hp"]⟩
+  let other := Program.mk site swapped (.letE ⟨6,5⟩ (.var 1)
+    (.establish site "chosen" (.var 0) {} last))
+  compare other `Svr.Proofs.AccountTest.swapped false
   compare author `Svr.Proofs.AccountTest.original true
 
 theorem same_type (p q : Prop) (hp : p) (hq : q) : q ∧ q ∧ q :=
   ⟨dropped p q hp hq, changed p q hp hq, original p q hp hq⟩
 
 run_meta Svr.audit [``original.accounted, ``same_type]
+
+private def traversal (slot : Nat) (complete : Bool) : Program :=
+  let ty := RawTy.con "List" [.con "Nat"]
+  let law : Law := {
+    id := "probe::traverse", args := [("xs", ty)], decreases := some 0
+    ensures := equality ty (.var 0) (.var 0)}
+  let finish := Code.ret site none {}
+  let step := Code.invoke site "" ⟨law.id, [], [.var slot]⟩ {} finish
+  let arms := [("Cons", 2, step)]
+  ⟨site, law, .eliminate site (.value (.var 0))
+    (if complete then ("Nil", 0, finish) :: arms else arms)⟩
+
+private def reflAnswer (o : Obligation) : Except String Answer := do
+  let (_, x, _) ← equation o.claim.target
+  return ⟨o.path, {steps := #[⟨0, .refl x⟩], conclusion := 0}⟩
+
+-- Bypass plan generation on the corrupted *input* and try to install
+-- the genuine, checked proof for the correct program under its name.
+run_meta do
+  let p := traversal 0 true
+  let r := Intent.registry input p
+  let .ok t := plan input p | throwError "missing structural plan"
+  let .ok jobs := Intent.align r p t.jobs | throwError "bad structural intent"
+  let .ok answers := t.jobs.toList.mapM reflAnswer | throwError "non-reflexive goal"
+  let out := `Svr.Proofs.AccountTest.traversed
+  let lib := Standard.profile.env.baseName
+  let _ ← t.check Standard.profile.env answers out
+  let .ok _ ← accountability lib r p t.claim jobs out | throwError "positive traversal failed"
+  for (bad, error) in [(traversal 2 true, "intent: recursive argument is not a field"),
+                       (traversal 0 false, "intent: missing or repeated branch")] do
+    let .error msg := Intent.schedule r bad | throwError "bad traversal was scheduled"
+    unless msg == error do throwError "wrong failure {msg}"
+    let .error failure ← accountability lib r bad t.claim jobs out
+      | throwError "kernel accepted an unrelated traversal"
+    unless failure.endsWith "(mismatched obligation)" do throwError "{failure}"
 
 end Svr.Proofs.AccountTest

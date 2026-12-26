@@ -3,12 +3,19 @@ import Svr.Proof.Intent
 namespace Svr.Proofs
 open Alaya Alaya.Proof Lean
 
+def rootClaim (r : Intent.Registry) (p : Program) (permissions : List String) : Claim where
+  name := p.law.id
+  params := p.law.params
+  allowed := permissions
+  definitions := r.definitions
+  target := p.law.statement
+
 /-- A certificate of correspondence to the *program*. Jobs here are in
 source order. Both the obligation interpreter and the projection of the
 checked judgments are reduced by the kernel. -/
 def Accounted {s : TypeSig} {m : TypeInterp s} (lib : Library m)
     (r : Intent.Registry) (p : Program) (root : Claim) (jobs : List Obligation) : Prop :=
-  root.target = p.law.statement ∧
+  root = rootClaim r p root.allowed ∧
   Intent.schedule r p = .ok (jobs.map Intent.Requirement.ofJob) ∧
   Covered lib (root :: jobs.map Obligation.claim)
 
@@ -17,7 +24,7 @@ variable {s : TypeSig} {m : TypeInterp s} {lib : Library m}
   {r : Intent.Registry} {p : Program} {root : Claim} {jobs : List Obligation}
 
 theorem conclusion (h : Accounted lib r p root jobs) :
-    root.target = p.law.statement ∧ Claim.holds lib root := ⟨h.1, h.2.2.1⟩
+    root.target = p.law.statement ∧ Claim.holds lib root := ⟨congrArg Claim.target h.1, h.2.2.1⟩
 
 theorem all_required (h : Accounted lib r p root jobs) {required : List Intent.Requirement}
     (steps : Intent.schedule r p = .ok required) (e : Intent.Requirement) (here : e ∈ required) :
@@ -27,6 +34,17 @@ theorem all_required (h : Accounted lib r p root jobs) {required : List Intent.R
   obtain ⟨job, hin, eq⟩ := List.mem_map.mp here
   exact ⟨job, hin, eq, (covered_iff _ _).mp h.2.2 _ (List.mem_cons_of_mem _
     (List.mem_map.mpr ⟨job, hin, rfl⟩))⟩
+
+/-- Every source sequent, including the full typed local context, is
+true in the linked interpretation. This eliminates the intermediate
+jobs from the statement used by clients. -/
+theorem obligations (h : Accounted lib r p root jobs) :
+    ∃ required, Intent.schedule r p = .ok required ∧
+      ∀ e ∈ required, Claim.holds lib e.claim := by
+  refine ⟨_, h.2.1, ?_⟩
+  intro e mem
+  obtain ⟨job, _, rfl, proof⟩ := h.all_required h.2.1 e mem
+  exact proof
 
 end Accounted
 
@@ -42,7 +60,7 @@ def accountability (lib : Name) (r : Intent.Registry) (p : Program) (root : Clai
     checked ← Meta.mkAppM ``And.intro #[mkConst (n ++ `judgment), checked]
   let lhs := mkApp2 (mkConst ``Intent.schedule) (toExpr r) (toExpr p)
   let table ← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl lhs, checked]
-  let value ← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl (toExpr root.target), table]
+  let value ← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl (toExpr root), table]
   let d := Declaration.thmDecl {name := out ++ `accounted, levelParams := [], type, value}
   if let .error e := (← getEnv).toKernelEnv.addDecl (← getOptions) d then
     let reason := match e with
@@ -67,6 +85,6 @@ def checkSource (i : Input) (p : Program) (t : Plan) (out : Name) : MetaM Unit :
     addDecl d
     Svr.audit [out ++ `accounted]
 
-run_meta Svr.audit [``Accounted.conclusion, ``Accounted.all_required]
+run_meta Svr.audit [``Accounted.conclusion, ``Accounted.all_required, ``Accounted.obligations]
 
 end Svr.Proofs

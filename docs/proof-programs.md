@@ -124,17 +124,27 @@ A second interpreter, [Intent](../Svr/Proof/Intent.lean), walks the frozen
 Proof IR in source order. It has no access to the derivation builder or the
 solver's answers. It reconstructs lexical term substitutions, the obligation
 for each assertion and calculation line, call premises, local bodies and
-all branch exits. It also checks stable paths, sites, solver names and
-global permissions. [Accounted](../Svr/Proof/Account.lean) includes the
+all branch exits. Each requirement fixes the types of every binder and the
+names, order and formulas of the hypotheses visible under `using`. Constructors
+supply field types, registered covers supply the local assumptions, and
+recursive references must select a declared smaller field. This interpreter
+also reconstructs stable paths, sites, solver names and global permissions. [Accounted](../Svr/Proof/Account.lean) includes the
 actual program and the projected registry in its type. The kernel reduces
 the independent schedule, compares it to the checked jobs, then checks
 `Covered` again in source order. `Accounted.all_required` extracts the
 checked judgment corresponding to any listed source requirement.
+`Accounted.obligations` gives the semantic assertion directly. For every
+item of the program's schedule, the linked library satisfies its typed
+sequent. The intermediate planner state disappears from that conclusion.
 
 [The kernel tests](../Svr/Proof/AccountTest.lean) check several genuinely
 provable programs with the same final theorem. A theorem proved with an
 assertion deleted, replaced, relocated or subject to a different solver
-policy still has to be rejected for the original program.
+policy still has to be rejected for the original program. The controls also
+rename and swap hypotheses while repairing the candidate's solver hints.
+Two more tests attach a checked induction to a traversal with a missing arm
+or a call on the original list. They bypass the diagnostic check and demand
+a kernel type mismatch.
 
 The parser, profile selection and source-to-program mapping are explicit
 frontend boundaries. The Lean planner is executable verifier code. The

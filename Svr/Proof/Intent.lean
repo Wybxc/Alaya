@@ -31,6 +31,9 @@ structure Registry where
   rules : List Header
   families : List Family
   defaults : List String
+  symbols : List (String × Nat × RawTy)
+  definitions : List SpecFn
+  covers : List (String × Nat × List (String × Nat))
   deriving Repr, Lean.ToExpr
 
 /-- An observable requirement. No solver can choose the proposition,
@@ -42,38 +45,56 @@ structure Requirement where
   solver : String
   allowed : List String
   params : Nat
-  variables : Nat
+  definitions : List SpecFn
+  variables : List RawTy
+  facts : List String
+  hypotheses : List Raw
   target : Raw
   deriving Repr, Lean.ToExpr, BEq
 
+def Requirement.claim (e : Requirement) : Claim where
+  name := e.name
+  allowed := e.allowed
+  definitions := e.definitions
+  params := e.params
+  context := ⟨e.variables, e.hypotheses⟩
+  target := e.target
+
 def Requirement.ofJob (o : Obligation) : Requirement :=
   ⟨o.claim.name, o.site, o.role, o.solver, o.claim.allowed, o.claim.params,
-    o.claim.context.vars.length, o.claim.target⟩
+    o.claim.definitions, o.claim.context.vars, o.facts, o.claim.context.hypotheses, o.claim.target⟩
 
 /-- The environment maps lexical names to Alaya terms in the current
 binder context. A pure let creates no new logical variable. -/
 structure Context where
   path : String
   params : Nat
-  count : Nat := 0
+  vars : List RawTy := []
   terms : List Raw := []
   locals : List Header := []
-  facts : List String := []
+  recursive : Option (Header × Nat × List Raw) := none
+  witness : Bool := false
+  facts : List (String × Raw) := []
   goal : Raw := .const "True"
 
 private def Context.down (g : Context) (tag : String) :=
   {g with path := g.path ++ "/" ++ tag}
 
-private def Context.raise (g : Context) (n : Nat) : Context :=
+/-- Types arrive in source order. Contexts place the newest binder first. -/
+private def Context.raise (g : Context) (types : List RawTy) : Context :=
+  let n := types.length
   {g with
-    count := g.count + n
+    vars := types.reverse ++ g.vars
     terms := g.terms.map (shift n 0)
+    facts := g.facts.map fun (name, p) => (name, shift n 0 p)
     locals := g.locals.map fun d => {d with statement := shift n 0 d.statement}
+    recursive := g.recursive.map fun (d, k, args) =>
+      ({d with statement := shift n 0 d.statement}, k, args.map (shift n 0))
     goal := shift n 0 g.goal}
 
-private def Context.bind (g : Context) (n : Nat) : Context :=
-  let t := g.raise n
-  {t with terms := (List.range n).map Raw.var ++ t.terms}
+private def Context.bind (g : Context) (types : List RawTy) : Context :=
+  let t := g.raise types
+  {t with terms := (List.range types.length).map Raw.var ++ t.terms}
 
 private def Context.grant (g : Context) (law : Law) : Except String Context := do
   let s ← fill g.terms 0 law.statement
@@ -82,76 +103,179 @@ private def Context.grant (g : Context) (law : Law) : Except String Context := d
 
 private def Context.beginLaw (g : Context) (law : Law) : Except String Context := do
   let target ← fill g.terms 0 law.goal
-  return {g with goal := target, facts := law.requires.map Prod.fst ++ g.facts}
+  let facts ← law.requires.mapM fun (name, p) => do return (name, ← fill g.terms 0 p)
+  return {g with goal := target, facts := facts.reverse ++ g.facts, witness := law.result.isSome}
+
+private def expose (name : String) : Raw → List (String × Raw)
+  | .app (.app (.const "And" []) a) b =>
+    (name, binary "And" a b) :: (expose (name ++ ".left") a ++ expose (name ++ ".right") b)
+  | p => [(name, p)]
 
 private def Context.require (g : Context) (r : Registry) (site : Site) (role : String)
     (hint : Hint) (target : Raw) : Requirement :=
   let policy := match hint.usingOnly with
     | none => r.defaults
-    | some ids => ids.filter (fun i => !g.facts.contains i)
-  ⟨g.path ++ "/" ++ role, site, role, hint.solver, policy, g.params, g.count, target⟩
+    | some ids => ids.filter fun i => !(g.facts.map Prod.fst).contains i
+  let locals := g.facts.flatMap fun (name, p) =>
+    if hint.usingOnly.all (·.contains name) then expose name p else []
+  ⟨g.path ++ "/" ++ role, site, role, hint.solver, policy, g.params, r.definitions,
+    g.vars, locals.map Prod.fst, locals.map Prod.snd, target⟩
+
+/-- Read the types of data binders from the registered constructor.
+Type arguments may refer to the theorem's own type parameters. -/
+private def Registry.lookup (r : Registry) (id : String) (ts : List RawTy) :
+    Except String RawTy := do
+  let some (_, n, type) := r.symbols.find? (·.1 == id) | throw s!"intent: no symbol {id}"
+  unless n == ts.length do throw s!"intent: type arity of {id}"
+  (type.instantiate ts).mapError Wire.diagnostic
+
+/-- This independent type computation is needed for non-variable
+scrutinees such as a predicate applied to a freshly bound head. The
+Alaya checker still checks every imported and generated judgment. -/
+private def infer (r : Registry) (vars : List RawTy) : Raw → Except String RawTy
+  | .var i => do
+    let some t := vars[i]? | throw "intent: variable out of range"
+    return t
+  | .const name ts => r.lookup name ts
+  | .app f x => do
+    let .arr a b ← infer r vars f | throw "intent: application of a non-function"
+    let t ← infer r vars x
+    unless a = t do throw "intent: wrong argument type"
+    return b
+  | .lam a b => do return .arr a (← infer r (a :: vars) b)
+
+private def fields : RawTy → List RawTy × RawTy
+  | .arr a b =>
+    let (xs, y) := fields b
+    (a :: xs, y)
+  | other => ([], other)
+
+private def destruct (r : Registry) (type : RawTy) (label : String) (arity : Nat) :
+    Except String (List RawTy × Raw × List Nat) := do
+  let .ctor name ts := type | throw "intent: expected an inductive type"
+  let some family := r.families.find? (·.id == name) | throw s!"intent: no family {name}"
+  let some c := family.cases.find? (·.label == label) | throw s!"intent: no case {label}"
+  let (args, out) := fields (← r.lookup c.id ts.list)
+  unless c.fields == arity && args.length == arity do throw "intent: incorrect pattern slots"
+  unless out = type do throw "intent: wrong constructor result"
+  return (args, (arguments arity).foldl Raw.app (.const c.id ts.list), c.recursive)
 
 /-- The derived BEq on the mutual RawTy/RawArgs syntax is opaque to
 kernel reduction. Use the structural decision procedure here. -/
-private def quantified (op : String) : Raw → Except String Raw
+private def quantified (op : String) : Raw → Except String (RawTy × Raw)
   | .app (.const id [a]) (.lam b t) =>
-    if id = op ∧ a = b then .ok t else .error "intent: wrong binder type"
+    if id = op ∧ a = b then .ok (a, t) else .error "intent: wrong binder type"
   | _ => .error "intent: expected a quantified formula"
 
 private def instantiate (p : Raw) : List Raw → Except String Raw
   | [] => .ok p
   | x :: xs => do
-    let body ← quantified "Forall" p
+    let (_, body) ← quantified "Forall" p
     instantiate (openBinder x 0 0 body) xs
 
 private def Context.application (g : Context) (r : Registry) (call : Invocation)
     (extra : List Raw := []) : Except String (Raw × Nat × Bool) := do
-  let some d := (g.locals ++ r.rules).find? (·.name == call.id)
-    | throw s!"intent: unknown signature {call.id}"
-  let s ← (d.statement.instantiateTypes call.types).mapError Wire.diagnostic
+  let lookup : Except String Header := do
+    let some d := (g.locals ++ r.rules).find? (·.name == call.id)
+      | throw s!"intent: unknown signature {call.id}"
+    return d
   let args ← call.arguments.mapM (fill g.terms 0)
+  let d ← match g.recursive with
+    | some (d, key, fields) =>
+      if d.name == call.id then do
+        let some arg := args[key]? | throw "intent: no decreasing argument"
+        unless fields.any (fun term => decide (term = arg)) do
+          throw "intent: recursive argument is not a field"
+        pure d
+      else lookup
+    | none => lookup
+  let s ← (d.statement.instantiateTypes call.types).mapError Wire.diagnostic
   let p ← instantiate s (args ++ extra)
   if let some kind := d.form then return (p, kind)
   let (k, result) := stripPremises p
   return (p, k, (quantified "Exists" result).isOk)
 
-private def premises (g : Context) (r : Registry) (site : Site) (hint : Hint)
-    (p : Raw) (count : Nat) : Except String (List Requirement) := do
+private def implications (p : Raw) (count : Nat) :
+    Except String (List Raw × Raw) := do
   let mut rest := p
   let mut needed := []
-  for i in [:count] do
+  for _ in [:count] do
     let (goal, cont) ← binaryArgs "Imp" rest
-    needed := g.require r site s!"pre{i}" hint goal :: needed
+    needed := goal :: needed
     rest := cont
-  return needed.reverse
+  return (needed.reverse, rest)
+
+private def premises (g : Context) (r : Registry) (site : Site) (hint : Hint)
+    (pre : List Raw) : List Requirement :=
+  pre.zipIdx.map fun (prop, i) => g.require r site s!"pre{i}" hint prop
+
+private def introFields (p : Raw) : Nat → Except String (List RawTy × Raw)
+  | 0 => .ok ([], p)
+  | n+1 => do
+    let (a, b) ← quantified "Forall" p
+    let (types, tail) ← introFields b n
+    return (a :: types, tail)
 
 /-- With structural induction, all other parameters are introduced
 inside the branch. The original parameter denotes that constructor
 applied to its fields, even under subsequent nested binders. -/
 private def pattern (r : Registry) (g : Context) (d : Law) (label : String)
-    (fields : Nat) : Except String Context := do
+    (arity : Nat) : Except String Context := do
   let some key := d.decreases | throw "intent: not an induction"
-  let some (_, .ctor name types) := d.args[key]? | throw "intent: missing family"
-  let some family := r.families.find? (·.id == name) | throw s!"intent: no family {name}"
-  let some c := family.cases.find? (·.label == label) | throw s!"intent: no case {label}"
-  unless c.fields == fields do throw "intent: incorrect pattern slots"
-  let n := d.args.length - 1
-  let fieldValues := (List.range fields).map fun i => Raw.var (n+i)
-  let constr := fieldValues.reverse.foldl Raw.app (.const c.id types.list)
+  let some (_, type) := d.args[key]? | throw "intent: missing family"
+  let (types, value, recFields) ← destruct r type label arity
+  let generalized := (d.args.take key ++ d.args.drop (key+1)).map Prod.snd
+  let n := generalized.length
+  let fieldValues := (List.range arity).map fun i => Raw.var (n+i)
   let args := (List.range n).map Raw.var
-  let bound := args.take (n-key) ++ [constr] ++ args.drop (n-key)
-  let scope := g.raise (fields + n)
+  let bound := args.take (n-key) ++ [shift n 0 value] ++ args.drop (n-key)
+  let scope := g.raise (types ++ generalized)
   let entry ← Context.beginLaw {scope with terms := bound ++ scope.terms} d
-  return {entry with terms := fieldValues ++ entry.terms}
+  let recursiveArgs ← recFields.mapM fun i => do
+    let some v := fieldValues.reverse[i]? | throw "intent: bad recursive field"
+    return v
+  let s ← fill scope.terms 0 d.statement
+  let header : Header := ⟨d.id, s, some (d.requires.length, d.result.isSome)⟩
+  return {entry with terms := fieldValues ++ entry.terms, recursive := some (header, key, recursiveArgs)}
 
+/-- Plain matching introduces an equality and the fields. It cannot
+introduce the induction hypotheses granted by a recursive contract. -/
+private def plain (g : Context) (r : Registry) (subject : Raw) (label : String)
+    (arity : Nat) : Except String Context := do
+  let e ← fill g.terms 0 subject
+  let type ← infer r g.vars e
+  let (types, value, _) ← destruct r type label arity
+  let child := g.bind types
+  let eq := equality type (shift arity 0 e) value
+  return {child with facts := ("", eq) :: child.facts}
+
+private def alternatives (g : Context) (r : Registry) (inv : Invocation) (n : Nat) :
+    Except String (List Raw × List (String × Nat × Context)) := do
+  let some (name, count, labels) := r.covers.find? (·.1 == inv.id)
+    | throw s!"intent: missing case labels for {inv.id}"
+  unless count == n do throw "intent: incorrect number of cover premises"
+  let (s, _, _) ← g.application r inv [g.goal]
+  let (pre, tail) ← implications s n
+  let (arms, conclusion) ← implications tail labels.length
+  unless conclusion = g.goal do throw s!"intent: {name} changed the goal"
+  let cases ← (labels.zip arms).mapM fun ((label, arity), body) => do
+    let (types, premise) ← introFields body arity
+    let child := (g.down label).bind types
+    let (assume, target) ← binaryArgs "Imp" premise
+    unless target = child.goal do throw s!"intent: wrong continuation in {label}"
+    return (label, arity, {child with facts := ("", assume) :: child.facts})
+  return (pre, cases)
 
 private abbrev Walk := Context → Option Law → Code → Except String (List Requirement)
 
 private def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
     Except String (List Requirement) := do
-  if d.decreases.isSome then
-    return ← visit (← g.grant d) (some d) body
-  visit (← (g.bind d.args.length).beginLaw d) none body
+  let g := {g with recursive := none}
+  if let some i := d.decreases then
+    let .eliminate _ (.value (.var j)) _ := body | throw "intent: expected a structural match"
+    unless i + j + 1 == d.args.length do throw "intent: wrong structural subject"
+    return ← visit g (some d) body
+  visit (← (g.bind (d.args.map Prod.snd)).beginLaw d) none body
 
 private def walk (r : Registry) : Nat → Walk
   | 0 => fun _ _ _ => .error "intent: nesting limit"
@@ -159,9 +283,12 @@ private def walk (r : Registry) : Nat → Walk
     let visit := walk r n
     let next := fun (s : Context) => visit (s.down "next") none
     match code with
-    | .ret site none hint => return [g.require r site "post" hint g.goal]
+    | .ret site none hint =>
+      if g.witness then throw "intent: missing return value"
+      return [g.require r site "post" hint g.goal]
     | .ret site (some e) hint =>
-      let body ← quantified "Exists" g.goal
+      unless g.witness do throw "intent: unexpected return value"
+      let (_, body) ← quantified "Exists" g.goal
       let value ← fill g.terms 0 e
       return [g.require r site "return" hint (openBinder value 0 0 body)]
     | .letE _ e rest =>
@@ -169,34 +296,55 @@ private def walk (r : Registry) : Nat → Walk
       next {g with terms := value :: g.terms} rest
     | .establish site name p hint rest =>
       let prop ← fill g.terms 0 p
-      let tail ← next {g with facts := name :: g.facts} rest
+      let tail ← next {g with facts := (name, prop) :: g.facts} rest
       return g.require r site "assert" hint prop :: tail
     | .invoke site name call hint rest =>
       let (s, k, returns) ← g.application r call
-      let needed ← premises g r site hint s k
-      let scope := if returns then g.bind 1 else g
-      let tail ← next {scope with facts := name :: scope.facts} rest
-      return needed ++ tail
+      let (pre, post) ← implications s k
+      let (scope, fact) ← if returns then do
+        let (ty, prop) ← quantified "Exists" post
+        pure (g.bind [ty], prop)
+      else pure (g, post)
+      let tail ← next {scope with facts := (name, fact) :: scope.facts} rest
+      return premises g r site hint pre ++ tail
     | .localLaw _ law body rest =>
       let localProof ← enter visit (g.down law.id) law body
       let continuation ← next (← g.grant law) rest
       return localProof ++ continuation
     | .calc _ lines =>
+      if g.witness || lines.isEmpty then throw "intent: missing conclusion"
       lines.zipIdx.mapM fun ((site, p, hint), i) => do
         return g.require r site s!"line{i}" hint (← fill g.terms 0 p)
     | .eliminate site mode arms =>
-      let needed ← match mode with
-        | .value _ => pure []
-        | .cover inv k => do
-          let (s, _, _) ← g.application r inv [g.goal]
-          premises g r site {} s k
-      let branches ← arms.mapM fun (label, fields, body) => do
+      let (pre, cases) ← match mode with
+        | .value _ => pure ([], [])
+        | .cover inv k => alternatives g r inv k
+      let expected ← match mode with
+        | .cover .. => pure (cases.map Prod.fst)
+        | .value x => do
+          let ty ← match inductiveLaw with
+            | none => do infer r g.vars (← fill g.terms 0 x)
+            | some d => do
+              let some k := d.decreases | throw "intent: missing key"
+              let some (_, ty) := d.args[k]? | throw "intent: missing subject"
+              pure ty
+          let .ctor id _ := ty | throw "intent: invalid subject"
+          let some family := r.families.find? (·.id == id) | throw "intent: unknown family"
+          pure (family.cases.map Constructor.label)
+      unless expected.length == arms.length &&
+          expected.all (fun id => (arms.filter (·.1 == id)).length == 1) do
+        throw "intent: missing or repeated branch"
+      let branches ← arms.mapM fun (label, arity, body) => do
         let branch := g.down label
-        let scope ← match inductiveLaw with
-          | some d => pattern r branch d label fields
-          | none => pure (branch.bind fields)
+        let scope ← match mode, inductiveLaw with
+          | .value _, some d => pattern r branch d label arity
+          | .value x, none => plain branch r x label arity
+          | .cover .., _ => do
+            let some (_, _, selected) := cases.find? (fun (l, k, _) => l == label && k == arity)
+              | throw s!"intent: unknown case {label}"
+            pure selected
         visit scope none body
-      return needed ++ branches.flatten
+      return premises g r site {} pre ++ branches.flatten
 
 def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
   enter (walk r 2048) {path := p.law.id, params := p.law.params} p.law p.code
@@ -222,7 +370,10 @@ def registry (i : Input) (p : Program) : Registry :=
       let form := (i.imports.find? (·.id == r.id)).map fun l => (l.requires.length, l.result.isSome)
       some (Header.mk r.id r.statement form)
     else none
-  ⟨rules, i.basis.families, i.basis.defaults⟩
+  let symbols := i.basis.env.base.sig.consts.map fun d => (d.id, d.scheme.params, d.scheme.body.erase)
+  let extra := i.definitions.map fun f => (f.id, f.typeParams, f.type)
+  ⟨rules, i.basis.families, i.basis.defaults, extra ++ symbols, i.definitions,
+    i.basis.covers.map fun c => (c.id, c.premises, c.cases)⟩
 
 /-- Return jobs in source order, independent of both solver order and
 the ordinal assigned to a case by a registered eliminator. -/
