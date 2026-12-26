@@ -76,6 +76,10 @@ run_meta do
   check logic ⟨#[], #[⟨0, .refl top⟩, ⟨0, .fact "True.intro"⟩, ⟨0, .transport 0 1⟩], 2⟩
   check {logic with target := applied}
     ⟨#[], #[⟨0, .fact "True.intro"⟩, ⟨0, .convert applied 0 1⟩], 1⟩
+  let redex : Claim := {name := "redex", context := ⟨[], [applied]⟩, target := top}
+  check redex ⟨#[], #[⟨0, .hyp 0⟩, ⟨0, .beta 0 1⟩], 1⟩
+  reject redex ⟨#[], #[⟨0, .hyp 0⟩, ⟨0, .beta 0 0⟩], 1⟩ "step" (some 1)
+  reject redex ⟨#[], #[⟨0, .hyp 0⟩, ⟨0, .convert top 0 0⟩], 1⟩ "step" (some 1)
   reject logic ⟨#[], #[⟨0, .refl top⟩, ⟨0, .transport 0 0⟩], 1⟩ "step" (some 1)
   reject logic ⟨#[], #[⟨0, .refl top⟩, ⟨0, .convert top 0 100⟩], 1⟩ "step" (some 1)
   reject logic ⟨#[], #[⟨0, .fact "True.intro"⟩, ⟨0, .convert applied 0 0⟩], 1⟩ "step" (some 1)

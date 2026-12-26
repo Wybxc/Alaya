@@ -36,6 +36,21 @@ uses a library-provided eliminator. Checking the generated term cannot
 establish that an arbitrary eliminator implements the intended recursion
 equations. Supply or prove those laws separately.
 
+The optional [conversion laws](../Alaya/Proof/Conversion.lean) start at a
+successful `AtStep.infer`. Both `beta` and `convert` reuse a proof from the
+same scope. The output and the old proposition have typed representatives
+with exactly those erasures and equal denotations in every environment.
+For conversion the signature must have unique type and constant names.
+`convert_iff` specifies both directions of the operational test, including
+the budget on **both** propositions. Equality of denotations alone does
+not imply that the comparison succeeds. The result concerns these two
+instructions, independently of kernel acceptance of the entire certificate.
+
+Raw type comparisons use the structural equality decision procedure.
+Lean's generated boolean comparison for the mutual type and argument
+syntax had opaque partial helpers. [Comparison](../Alaya/Syntax/Comparison.lean)
+provides optional `LawfulBEq` instances for the inspectable version.
+
 ## A client sent me a proof
 
 Fix the target independently of the proposal and choose the allowed facts.
@@ -97,7 +112,9 @@ directly in Lean.
 
 ```lean
 import Alaya
+import Alaya.Proof.Conversion
 
+#print axioms Alaya.Proof.AtStep.convert_sound
 #print axioms Alaya.checker_complete
 #print axioms Alaya.normalize_sound
 #print axioms Alaya.Library.unfoldCall_sound

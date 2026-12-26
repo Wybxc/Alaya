@@ -14,12 +14,17 @@ inductive RawTy where
   | ctor (id : Id) (args : RawArgs)
   | prop
   | arr (dom cod : RawTy)
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 inductive RawArgs where
   | nil
   | cons (head : RawTy) (tail : RawArgs)
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 end
+
+/- The mutual BEq derivation generates partial auxiliaries. Reuse the
+structural decision procedure so the kernel can inspect the comparison. -/
+instance instBEqRawTy : BEq RawTy := instBEqOfDecidableEq
+instance instBEqRawArgs : BEq RawArgs := instBEqOfDecidableEq
 
 def RawTy.con (id : Id) (args : List RawTy := []) : RawTy :=
   .ctor id (args.foldr RawArgs.cons .nil)
