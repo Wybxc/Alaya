@@ -1,0 +1,67 @@
+# Proof Style Corpus
+
+Can a reader identify the claim, the mathematical move and the reason
+from the Rust file alone? These are design judgments about the examples.
+We have no reader study.
+
+| Read these together | What to look for | Current preference |
+| --- | --- | --- |
+| [map](map/README.md) | Which witness survives the call? | Pair pattern, then a direct pair for a one-use proof. Try the lighter type notation. |
+| [reverse_reverse](reverse_reverse/README.md) | Why does the head return to the front? | A calculation with a visible reversal of append. Try carrying the preceding endpoint. |
+| [le_chain](le_chain/README.md) | Where are the joins? | Complete short rows, or a named intermediate inequality if reused. |
+
+## Controls
+
+Each page has adjacent complete examples, with links to the standalone
+files. We keep an independently installed reference declaration for
+each exercise. The comparison includes the order and roles of arguments,
+propositions, result type, polymorphism, names and structural annotation.
+The order exercise gives the reference chain a common local ID. Variants
+run in separate modules, so a sibling proof never becomes a lemma.
+A fixed verifier profile supplies available rules, and only earlier
+checked helpers in the same file extend it. Actual citations can differ.
+`infer()` in a value position requests deterministic matching. A proof
+hole requests search. At a package pattern we bind an arbitrary logical
+witness under its predicate.
+
+The first comparison holds proof guidance fixed where possible and
+changes the prose of the proof. A second comparison changes a reason to
+`auto()` while keeping the surrounding text. On the list example we
+also compare different decompositions into subgoals. Counts of holes
+in those decompositions need not match. No timing or line-count claim
+follows from the examples.
+
+* **Replayed without search** means rustfmt, rustc staging, Rust lowering,
+  comparison with the reference telescope, planning, and fresh Lean
+  replay with an empty executable path and no answer file.
+* **Replayed with explicit holes** also requires that search-disabled
+  replay fail, that every unassigned job be an explicit hole and that a
+  separate verifier accept the filled program.
+* **Layout draft** means rustfmt can parse the file. Nothing about
+  elaboration or validity follows. A procedural macro accepting a token
+  stream would be particularly weak evidence here.
+
+After building the project, `lake env python3 scripts/styles.py` checks
+the files and excerpts. Use `python3 scripts/styles.py --render` to update
+the excerpts after editing source. See [the signature semantics](../docs/signatures.md)
+and [the earlier syntax](../crates/examples/src/core.rs).
+
+## Why these comparisons
+
+[Harrison, Proof Style §2](https://www.cl.cam.ac.uk/~jrh13/papers/style_lncs.pdf)
+lists automation, control and presentation as distinct criteria. That
+motivates keeping separate experimental pairs. The intermediate and final
+statement roles in [Programming and Proving in Isabelle §4](https://isabelle.in.tum.de/doc/prog-prove.pdf)
+suggest asking when a typed binding earns its name. A local proof should
+expose only its conclusion, a design question illustrated by
+[Verus's scoped assertions](https://verus-lang.github.io/verus/guide/assert_by.html)
+and [Leino's comparison of calculations and separate assertions](https://leino.science/papers/krml276.html).
+
+For long terms, compare [Lean's calculational proofs §4.3](https://lean-lang.org/theorem_proving_in_lean4/Quantifiers-and-Equality/)
+and [Agda's library v2.0, Data.List.Properties](https://agda.github.io/agda-stdlib/v2.0/Data.List.Properties.html).
+The Agda example uses a different algorithmic decomposition. What we
+borrow for this experiment is the placement of a reason beside the
+change. [Acorn's multi-step example](https://acornprover.org/docs/tutorial/multi-step-proofs/)
+suggests an independent question. Which intermediate propositions should
+remain in the source even if a solver could close the whole goal?
+Here we preserve every written row and every local assertion.

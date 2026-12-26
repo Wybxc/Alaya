@@ -106,6 +106,10 @@ operations and an explicit overflow boundary.
 
 ## Write proof programs
 
+Start with the [Proof Style Corpus](corpus/README.md) to compare complete
+Rust sources at fixed mathematical statements. The [signature guide](docs/signatures.md)
+explains explicit proof parameters, packages, local reasoning and calculations.
+
 ```sh
 lake build
 bash scripts/proofs.sh

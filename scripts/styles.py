@@ -1,0 +1,139 @@
+"""Keep readable examples in sync with the staged programs we actually replay."""
+import argparse
+import json
+import re
+import subprocess
+
+from expressions import CHECK, ROOT, run
+from witness import ELAB, direct, require
+
+CORPUS = ROOT / "corpus"
+OUT = ROOT / "out/styles"
+SOLVE = ROOT / "target/debug/svr-solve"
+SAMPLE = re.compile(r"<!-- sample (\w+) (closed|search|draft) -->.*?<!-- /sample -->", re.S)
+STATUS = {
+    "closed": "Replayed without search",
+    "search": "Replayed with explicit holes",
+    "draft": "Layout draft, rustfmt only",
+}
+# Pick an independently installed reference law before reading a candidate.
+REFERENCES = {
+    "map": ("functions", [3]),
+    "le_chain": ("calculations", [0]),
+    "reverse_reverse": ("fundamentals", [0, 1, 2]),
+}
+
+
+def laws(topic):
+    fixture, indices = REFERENCES[topic]
+    book = json.loads((ROOT / "proofs" / fixture / "program.json").read_text())
+    result = [book["programs"][i][1] for i in indices]
+    if topic == "le_chain":
+        result[0]["id"] = "order::le_chain"
+    return result
+
+
+def examples(topic, update):
+    folder = CORPUS / topic
+    readme = folder / "README.md"
+    original = readme.read_text()
+    entries = []
+
+    def display(match):
+        name, mode = match.groups()
+        path = folder / (name + ".rs")
+        entries.append((path, mode))
+        text = path.read_text().rstrip()
+        if topic == "reverse_reverse" and name != "calls":
+            # Helpers are printed once. The actual files remain standalone.
+            marker = "    #[decreases(xs)]\n    pub fn reverse_reverse"
+            pos = text.index(marker)
+            first = (folder / "calls.rs").read_text()
+            require(text[:pos] == first[:first.index(marker)], "the shared helpers differ")
+            text = "\n".join(line[4:] for line in text[pos:].splitlines()[:-1])
+        return (f"<!-- sample {name} {mode} -->\n[{path.name}]({path.name}) · "
+                f"**{STATUS[mode]}**\n\n```rust\n{text}\n```\n<!-- /sample -->")
+
+    rendered = SAMPLE.sub(display, original)
+    require(sorted(x[0] for x in entries) == sorted(folder.glob("*.rs")),
+            f"{topic} has missing or repeated examples")
+    if update:
+        readme.write_text(rendered)
+    else:
+        require(rendered == original, "stale excerpt, run python3 scripts/styles.py --render")
+    return entries
+
+
+def rustc(path, output):
+    run("rustc", "--edition=2024", "--crate-name", "style_" + path.stem, "--crate-type=lib",
+        "--emit=metadata", "--extern", "svr_proof=target/debug/libsvr_proof.rlib",
+        "-L", "dependency=target/debug/deps", path, "-o", output / (path.stem + ".rmeta"))
+
+
+def check(topic, entries):
+    ref = laws(topic)
+    folder = OUT / topic
+    folder.mkdir(parents=True, exist_ok=True)
+    profile = folder / "profile.json"
+    profile.write_text(run(CHECK, "catalog"))
+    allowed = [r["id"] for r in json.loads(profile.read_text())["catalog"]["rules"]]
+    require("List.append_assoc" not in allowed, "direct append alias")
+    for path, mode in entries:
+        subprocess.run(["rustfmt", "--check", "--edition", "2024", path], check=True, cwd=ROOT)
+        if mode == "draft":
+            print(topic, path.stem, "draft")
+            continue
+        rustc(path, folder)
+        program = folder / (path.stem + ".json")
+        program.write_text(run(ELAB, profile, path))
+        actual = json.loads(program.read_text())
+        require([p[1] for p in actual["programs"]] == ref, (path, "different public law"))
+        jobs = folder / (path.stem + ".jobs.json")
+        jobs.write_text(run(CHECK, "plan", program))
+        plans = json.loads(jobs.read_text())["plans"]
+        require(len(plans) == len(ref), "changed the number of theorems")
+        earlier = []
+        holes = []
+        for decl, plan in zip(ref, plans):
+            require(decl["id"] == plan["claim"]["name"], "renamed theorem")
+            for j in plan["jobs"]:
+                require(set(j["claim"]["allowed"]) <= set(allowed + earlier),
+                        "a style extended the verifier's catalog")
+                if "assigned" not in j:
+                    require(j["role"] == "hole", "implicit solver request")
+                    holes.append(j["claim"]["name"])
+            earlier.append(decl["id"])
+        if mode == "closed":
+            require(not holes, "unexpected automation")
+            proofs = direct(program)
+        else:
+            require(holes, "missing explicit holes")
+            direct(program, "unfilled hole")
+            receipt = folder / (path.stem + ".answers.json")
+            receipt.write_text(run(SOLVE, jobs))
+            # A different process loads only the public input and answers.
+            result = json.loads(run(CHECK, "check", program, receipt))
+            require(result["ok"], "fresh replay failed")
+            proofs = result["theorems"]
+        require([p["theorem"] for p in proofs] == earlier, "lost an installed declaration")
+        if topic == "reverse_reverse":
+            deps = proofs[-1]["dependencies"]
+            require("List.induction" in deps and "fundamentals::reverse_append" in deps,
+                    "lost induction or the helper")
+        print(topic, path.stem, mode, len(holes), "holes", proofs[-1]["required"], "roots")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--render", action="store_true", help="refresh code excerpts only")
+    parser.add_argument("topics", nargs="*")
+    args = parser.parse_args()
+    for topic in args.topics or REFERENCES:
+        require(topic in REFERENCES, "unknown corpus problem")
+        entries = examples(topic, args.render)
+        if not args.render:
+            check(topic, entries)
+
+
+if __name__ == "__main__":
+    main()

@@ -59,3 +59,4 @@ lake env python3 scripts/composition.py
 lake env python3 scripts/programs.py
 lake env python3 scripts/functions.py
 lake env python3 scripts/calculations.py
+lake env python3 scripts/styles.py
