@@ -79,6 +79,7 @@ fn edges(x: &Expr) -> Result<Vec<Edge>> {
 }
 
 pub(super) fn parse(ctx: &Context<'_>, names: Names, e: &Expr) -> Result<ProofExpr> {
+    crate::logic::unannotated(e)?;
     let root = Frame {
         name: None,
         values: ctx.scope.clone(),
@@ -96,28 +97,38 @@ pub(super) fn parse(ctx: &Context<'_>, names: Names, e: &Expr) -> Result<ProofEx
 
 impl<'a> Parser<'_, 'a> {
     fn bind(&mut self, parent: &Frame<'a>, name: String, param: Parameter) -> Result<Frame<'a>> {
-        if self.frames.contains_key(&Some(name.clone()))
+        if name.starts_with("_scope")
+            || self.frames.contains_key(&Some(name.clone()))
             || self.shared.contains_key(&name)
             || parent.names.facts.contains(&name)
             || self.ctx.facts.contains(&name)
         {
             return Err(format!("duplicate proof binder {name}"));
         }
+        // Sibling closures have independent lexical scopes. Use fresh
+        // labels in the flat proof while preserving source lookup.
+        let label = if self.proof.binders.iter().any(|b| b.0 == name) {
+            format!("_scope{}", self.proof.binders.len())
+        } else {
+            name.clone()
+        };
         let mut f = parent.clone();
-        f.name = Some(name.clone());
+        f.name = Some(label.clone());
         f.names = parent.names.extend(name.clone(), &param);
         if let Parameter::Arbitrary(ty) = &param {
             f.values.push(name.clone(), ty.clone())?;
         }
-        self.frames.insert(f.name.clone(), f.clone());
+        self.frames.insert(Some(name), f.clone());
         self.proof
             .binders
-            .push(Binder(name, parent.name.clone(), param));
+            .push(Binder(label, parent.name.clone(), param));
         Ok(f)
     }
 
     fn emit(&mut self, f: &Frame<'a>, name: Option<String>, op: Head, args: Vec<String>) -> String {
-        let id = name.unwrap_or_else(|| format!("_step{}", self.proof.lets.len()));
+        let id = name
+            .filter(|n| !self.proof.lets.iter().any(|p| &p.0 == n))
+            .unwrap_or_else(|| format!("_step{}", self.proof.lets.len()));
         self.proof
             .lets
             .push(Binding(id.clone(), f.name.clone(), op, args));
@@ -229,6 +240,7 @@ impl<'a> Parser<'_, 'a> {
             return Err(error(e, "expected a proof closure"));
         };
         if c.inputs.len() != 1
+            || c.constness.is_some()
             || c.asyncness.is_some()
             || c.capture.is_some()
             || c.movability.is_some()

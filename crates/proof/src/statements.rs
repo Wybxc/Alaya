@@ -95,6 +95,9 @@ impl Context<'_> {
             .collect::<Vec<_>>();
         let mut hint = selected(self, attrs, default)?;
         let s = site(m);
+        for e in &xs {
+            crate::logic::unannotated(e)?;
+        }
         let mut xs = xs.as_slice();
         let has_evidence = (m.path.is_ident("assert") || m.path.is_ident("show")) && xs.len() == 2
             || m.path.is_ident("have") && xs.len() == 3
@@ -176,6 +179,7 @@ impl Context<'_> {
         let loc = site(s);
         match s {
             Stmt::Local(l) => {
+                crate::logic::unannotated_pat(&l.pat)?;
                 let name = if matches!(l.pat, Pat::Wild(_)) {
                     String::new()
                 } else {
@@ -185,6 +189,7 @@ impl Context<'_> {
                     .init
                     .as_ref()
                     .ok_or_else(|| error(l, "expected a value"))?;
+                crate::logic::unannotated(&init.expr)?;
                 if init.diverge.is_some() {
                     return Err(error(l, "let-else needs coverage"));
                 }

@@ -241,3 +241,6 @@ impl Context<'_> {
         parse::parse(self, names, e)
     }
 }
+
+#[cfg(test)]
+mod tests;

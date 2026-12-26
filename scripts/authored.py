@@ -161,6 +161,28 @@ def scoped():
          "exact!({ let proof = imply(a == c, |inside| inside); inside });"), "unknown local evidence inside")
     plan("arity", book("arity", TEXT.replace("#[proof(ab, bc)]", "#[proof(ab)]")),
          "expects 2 precondition proofs")
+    siblings = """#[svr_proof::module]
+    pub mod scope {
+        #[theorem]
+        #[ensures(And(Forall(|i: Nat| i == i), Forall(|j: Nat| j == j)))]
+        pub fn both() {
+            exact!(And::intro(forall(|x: Nat| {let h = Eq::refl(x); h}),
+                              forall(|x: Nat| {let h = Eq::refl(x); h})));
+        }
+    }"""
+    direct(book("sibling", siblings))
+    # These attributes are on inner expressions, not the designated
+    # program point. A typo must never silently request automation.
+    for old, replacement in [
+        (EXACT, "exact!(Eq::trans(ab, #[proof(ab)] bc));"),
+        (EXACT, "assert!(#[proof(bc)] a == b); " + EXACT),
+        ("return start + 1;", "#[proof(ab)] start + 1"),
+        ("let ac = Int::le_trans", "let ac = #[proof(bc, ab)] Int::le_trans"),
+        ("match proof::or(p, q)", "match #[proof(choice)] proof::or(p, q)"),
+        ("#[requires(h, p)]", "#[requires(#[proof(h)] h, p)]"),
+    ]:
+        require(old in TEXT, f"missing source anchor {old}")
+        book("misplaced", TEXT.replace(old, replacement), "misplaced attribute")
     print("binder scope, mandatory assertions and per-premise coverage checked")
 
 

@@ -74,9 +74,13 @@ impl Context<'_> {
     }
 
     pub fn invoke(&self, c: &ExprCall) -> Result<Option<(Invocation, Option<Ty>)>> {
+        crate::logic::unannotated(&c.func)?;
         let Expr::Path(f) = c.func.as_ref() else {
             return Ok(None);
         };
+        if f.qself.is_some() {
+            return Err(error(f, "qualified self is unsupported in proof calls"));
+        }
         let Some(id) = self.rule_id(&f.path)? else {
             return Ok(None);
         };

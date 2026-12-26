@@ -4,7 +4,7 @@ use crate::{Profile, Site};
 use alaya::{Declaration, Expr, Local, Result, Term, Ty, constant, eq, int, lambda, nat, typed};
 use syn::{
     BinOp, Expr as E, GenericArgument, Lit, Pat, Path, PathArguments, ReturnType, Type,
-    spanned::Spanned,
+    spanned::Spanned, visit::Visit,
 };
 
 pub fn site(x: &impl Spanned) -> Site {
@@ -15,6 +15,42 @@ pub fn site(x: &impl Spanned) -> Site {
 pub fn error(x: &impl Spanned, msg: impl std::fmt::Display) -> String {
     let (line, col) = site(x);
     format!("{line}:{col}: {msg}")
+}
+
+// Only proof-program positions that actually consume a policy may
+// carry attributes. In particular syn can attach the annotation on a
+// tail expression to its left operand. Reject it rather than silently
+// elaborating a request for the solver.
+#[derive(Default)]
+struct Attributes(Option<String>);
+
+impl<'ast> Visit<'ast> for Attributes {
+    fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
+        self.0.get_or_insert_with(|| {
+            error(
+                attr,
+                "misplaced attribute: annotate a proof step or explicit return",
+            )
+        });
+    }
+}
+
+impl Attributes {
+    fn finish(self) -> Result<()> {
+        self.0.map_or(Ok(()), Err)
+    }
+}
+
+pub fn unannotated(expr: &E) -> Result<()> {
+    let mut check = Attributes::default();
+    check.visit_expr(expr);
+    check.finish()
+}
+
+pub fn unannotated_pat(pat: &Pat) -> Result<()> {
+    let mut check = Attributes::default();
+    check.visit_pat(pat);
+    check.finish()
 }
 
 pub fn path(p: &Path) -> Result<String> {
@@ -29,6 +65,7 @@ pub fn path(p: &Path) -> Result<String> {
 }
 
 pub fn plain(p: &Pat) -> Result<String> {
+    unannotated_pat(p)?;
     match p {
         Pat::Ident(i) if i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none() => {
             Ok(i.ident.to_string())
@@ -119,6 +156,9 @@ impl Scope<'_> {
     }
 
     pub fn ty(&self, t: &Type) -> Result<Ty> {
+        let mut check = Attributes::default();
+        check.visit_type(t);
+        check.finish()?;
         let ty = match t {
             Type::Macro(m) if m.mac.path.is_ident("type_symbol") => {
                 let (id, ts) = self.symbol(&m.mac)?;
@@ -239,6 +279,7 @@ impl Scope<'_> {
             }
             E::Closure(c)
                 if c.inputs.len() == 1
+                    && c.constness.is_none()
                     && c.asyncness.is_none()
                     && c.capture.is_none()
                     && c.movability.is_none()
@@ -315,6 +356,7 @@ impl Scope<'_> {
     }
 
     pub fn value(&self, e: &E, expected: Option<&Ty>) -> Result<(Ty, Term)> {
+        unannotated(e)?;
         let mut d = Declaration::new("expression", self.params.len());
         let vars = self
             .vars

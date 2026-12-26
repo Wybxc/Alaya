@@ -129,6 +129,7 @@ impl Context<'_> {
     }
 
     pub fn by_value(&self, e: &ExprMatch, hint: &Hint) -> Result<Code> {
+        crate::logic::unannotated(&e.expr)?;
         let mut cases = self.cases(e)?;
         if !e.attrs.is_empty() {
             let Split::Cover(_, _, spec) = &mut cases.split else {
@@ -144,6 +145,7 @@ impl Context<'_> {
                     "arm guards require a separate proof of coverage",
                 ));
             }
+            crate::logic::unannotated_pat(&arm.pat)?;
             let patterns = match &arm.pat {
                 Pat::Or(p) => p.cases.iter().collect(),
                 p => vec![p],

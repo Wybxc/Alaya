@@ -1,7 +1,17 @@
 use super::{Binder, Binding, Head, Names, Obligation, Parameter, ProofExpr};
 use alaya::{Direction, Edge, Result, Term, Ty};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+
+// These fields are names in the emitted Rust, not escaped literals.
+// Require one complete identifier, without hidden tokens or comments.
+fn local(name: &str) -> Result<()> {
+    let ok = syn::parse_str::<syn::Ident>(name).is_ok_and(|id| id == name);
+    if !ok {
+        return Err(format!("invalid Rust evidence name {name:?}"));
+    }
+    Ok(())
+}
 
 fn path(id: &str) -> Option<String> {
     let path = id.replace('.', "::");
@@ -104,7 +114,9 @@ impl Names {
         let ts = |xs: &[Term]| xs.iter().map(t).collect::<Result<Vec<_>>>();
         Ok(match (op, children) {
             (Head::Premise(i), []) => self.facts.get(*i).cloned().ok_or("missing assumption")?,
-            (Head::LocalFact(name), []) => name.clone(),
+            (Head::LocalFact(_), []) => {
+                return Err("resolve named assumptions before quotation".into());
+            }
             (Head::Rule(id, types), []) => format!(
                 "rule{}({})",
                 generic(types, true),
@@ -181,7 +193,12 @@ pub(super) fn proof(job: &Obligation, e: &ProofExpr) -> Result<String> {
     }
     writeln!(text, "    // Goal: {}", root.term(&job.claim.target)?).unwrap();
     let mut scopes = BTreeMap::from([(None, root)]);
+    let mut proofs = BTreeSet::new();
     for Binder(name, parent, b) in &e.binders {
+        local(name)?;
+        if scopes.contains_key(&Some(name.clone())) {
+            return Err(format!("duplicate context {name}"));
+        }
         let env = context(&scopes, parent)?;
         let rhs = match b {
             Parameter::Arbitrary(a) => format!("arbitrary::<{}>()", ty(a)),
@@ -191,8 +208,20 @@ pub(super) fn proof(job: &Obligation, e: &ProofExpr) -> Result<String> {
         scopes.insert(Some(name.clone()), env.extend(name.clone(), b));
     }
     for Binding(name, frame, op, args) in &e.lets {
+        local(name)?;
+        for child in args {
+            if !proofs.contains(child) {
+                return Err(format!("missing earlier evidence {child:?}"));
+            }
+        }
+        if !proofs.insert(name.clone()) {
+            return Err(format!("duplicate proof {name}"));
+        }
         let rhs = context(&scopes, frame)?.render(op, args)?;
         writeln!(text, "    let {name} = {};", within(frame, rhs)).unwrap();
+    }
+    if !proofs.contains(&e.result) {
+        return Err(format!("missing result {:?}", e.result));
     }
     writeln!(text, "    {}\n}});\n", e.result).unwrap();
     Ok(text)

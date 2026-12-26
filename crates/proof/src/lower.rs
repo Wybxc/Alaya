@@ -76,7 +76,8 @@ impl Context<'_> {
             let GenericParam::Type(t) = g else {
                 return Err(error(g, "expected a type variable"));
             };
-            if !t.bounds.is_empty()
+            if !t.attrs.is_empty()
+                || !t.bounds.is_empty()
                 || t.default.is_some()
                 || body.scope.params.contains(&t.ident.to_string())
             {
@@ -116,6 +117,9 @@ impl Context<'_> {
                     .map_err(message)?
                     .into_iter()
                     .collect::<Vec<_>>();
+                for part in &parts {
+                    crate::logic::unannotated(part)?;
+                }
                 let (name, p) = match parts.as_slice() {
                     [Expr::Path(n), p] => (
                         n.path.get_ident().ok_or("expected fact name")?.to_string(),
