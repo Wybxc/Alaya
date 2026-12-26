@@ -28,3 +28,10 @@ Its success alone says nothing about universal correctness.
 Upstream `Alaya.Library.unfoldCall_sound` has an admitted proof in
 `Alaya/Spec/Unfold.lean`. New acceptance theorems must pass a transitive
 axiom audit excluding that admission. See [acceptance requirements](docs/acceptance.md).
+
+## Verified implementation
+
+[The execution semantics](docs/runtime.md) checks the source of the Rust
+module and proves the normal-return contract in
+[`Svr.Owned.correct`](Svr/Runtime/Correct.lean). The execution-to-model
+refinement, exact fuel bound and source linkage are new here.

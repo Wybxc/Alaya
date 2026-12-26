@@ -9,3 +9,14 @@ rev = "6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3"
 
 [[lean_lib]]
 name = "Svr"
+needs = ["runtimeSources", "evidence"]
+
+[[input_dir]]
+name = "runtimeSources"
+path = "crates/runtime/src"
+text = true
+
+[[input_dir]]
+name = "evidence"
+path = "fixtures"
+text = true

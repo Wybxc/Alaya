@@ -1,0 +1,71 @@
+import Svr.Runtime.Owned
+import Svr.Audit
+
+/-! Translation validation by printing the *interpreted* syntax tree. The
+surface is deliberately canonical. Every byte of the module, including the
+type declaration, comes from the grammar or its fixed prelude. -/
+namespace Svr.Owned
+
+def Local.rust : Local → String
+  | .arg => "e"
+  | .lhs => "x"
+  | .rhs => "y"
+
+def Place.rust : Place → String
+  | .local name => name.rust
+  | .unbox name => "*" ++ name.rust
+
+def Value.rust : Value → String
+  | .move p => p.rust
+  | .call p => "simplify(" ++ p.rust ++ ")"
+  | .zero => "Const(0)"
+
+def Body.rust (indent : String) : Body → String
+  | .ret v => v.rust
+  | .node op l r =>
+    (match op with | .add => "Add" | .mul => "Mul") ++
+      "(Box::new(" ++ l.rust ++ "), Box::new(" ++ r.rust ++ "))"
+  | .bind name v rest =>
+    let more := indent ++ "    "
+    "{\n" ++ more ++ "let " ++ name.rust ++ " = " ++ v.rust ++ ";\n" ++
+      more ++ rest.rust more ++ "\n" ++ indent ++ "}"
+  | .matchZero v yes name other =>
+    let more := indent ++ "    "
+    "match " ++ v.rust ++ " {\n" ++ more ++ "Const(0) => " ++ yes.rust more ++
+      ",\n" ++ more ++ name.rust ++ " => " ++ other.rust more ++ ",\n" ++ indent ++ "}"
+
+def Body.arm (pat : String) (body : Body) :=
+  "        " ++ pat ++ " => " ++ body.rust "        " ++
+    (match body with | .bind .. | .matchZero .. => "\n" | _ => ",\n")
+
+def render (p : Program) : String :=
+  "// Adapted from Alaya rust/client/src/simplifier.rs, Apache-2.0. See LICENSE-Alaya.\n" ++
+  "// The runtime module is compiled without the proof producer.\n" ++
+  "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum Expr {\n" ++
+  "    Const(i64),\n    Var(usize),\n    Add(Box<Expr>, Box<Expr>),\n" ++
+  "    Mul(Box<Expr>, Box<Expr>),\n}\n\n" ++
+  "pub fn simplify(e: Expr) -> Expr {\n    use Expr::*;\n    match e {\n" ++
+  p.atom.arm "Const(_) | Var(_)" ++ p.add.arm "Add(x, y)" ++ p.mul.arm "Mul(x, y)" ++
+  "    }\n}\n"
+
+def source : String := include_str "../../crates/runtime/src/simplifier.rs"
+
+theorem linked : render simplify = source := by decide +kernel
+
+def dropLeft : Program :=
+  { simplify with
+    add := .bind .lhs (.call (.unbox .lhs))
+      (.matchZero (.call (.unbox .rhs)) (.ret .zero) .rhs
+        (.node .add (.move (.local .lhs)) (.move (.local .rhs)))) }
+
+theorem bad_source : render dropLeft ≠ source := by decide +kernel
+
+open Alaya.Examples.Expressions in
+theorem counterexample :
+    Runs dropLeft (.add (.var 0) (.const 0)) (.const 0) ∧
+    (Expr.add (.var 0) (.const 0)).eval (fun _ => 1) ≠ (Expr.const 0).eval (fun _ => 1) :=
+  ⟨⟨2, rfl⟩, by decide⟩
+
+run_meta Svr.audit [``linked, ``bad_source, ``counterexample]
+
+end Svr.Owned
