@@ -45,7 +45,7 @@ children. This accommodates a calculation whose lines are equalities,
 an induction with two different local contexts, or a procedure that
 searches for a single lemma.
 
-[Plan.sound_judgment](../Alaya/Examples/ProofLanguage.lean) proves the
+[Plan.sound_judgment](../Alaya/Program/Plan.lean) proves the
 semantic composition principle. Each refinement supplies a validity
 preservation proof. `Plan.Covered` requires validity of every leaf.
 Consequently the root is valid. The theorem assumes the plan has been
@@ -55,7 +55,7 @@ certificate suffices and no plan is part of the wire format.
 
 ## A small language with verification conditions
 
-The [optional Lean model](../Alaya/Examples/ProofLanguage.lean) uses
+The [optional Lean model](../Alaya/Program/Block.lean) uses
 two continuations. Let `V(s,K,R)` denote the obligations for a block
 `s`. The proposition `K` applies on normal fallthrough and `R(x)` on
 returning a value. For a theorem with an existential result, set `K` to
@@ -77,7 +77,7 @@ existence theorem must work for **every** possible witness. A freely
 chosen assumption is unavailable. Local assumptions come from declared
 premises or a rule such as implication introduction.
 
-The [independent big-step semantics](../Alaya/Examples/ProofExecution.lean)
+The [independent big-step semantics](../Alaya/Program/Execution.lean)
 gives each block possible outcomes of fallthrough, return or failure.
 `Safe` excludes failure and requires the appropriate continuation for every
 outcome. `total` proves there is an outcome, including when there is no
@@ -94,6 +94,56 @@ conclusion. [Tests](../AlayaTest/ProofLanguage.lean) include an unreachable
 assertion after return, a missing witness and a witness choice with both
 good and bad outcomes. The Lean model and the Rust attribute language
 overlap. There is no correspondence theorem for the two implementations.
+
+## Contracts and local replacement
+
+`import Alaya.Program` gives the pure model and theorems. It is an
+optional entry point. The existing `Alaya.Examples.ProofLanguage` and
+`Alaya.Examples.ProofExecution` imports expose compatibility names for
+the same definitions.
+
+A [relational contract](../Alaya/Program/Contract.lean) has precondition
+`pre x` and postcondition `post x y`. A total logical provider owes
+`∀ x, pre x → ∃ y, post x y`. A relation that constrains only normal
+returns also needs a separate totality proof to justify a logical call.
+A call requires `pre x ∧ ∀ y, post x y → K y`. The
+[call and local contract rules](../Alaya/Program/Basic.lean) establish
+that obligation from the two-continuation model above.
+
+A [logical return](../Alaya/Program/LogicalReturn.lean) can introduce
+a concrete value by `ret` or use `conclude Q` at an existential goal.
+For a checked provider, [implementation](../Alaya/Program/Composition.lean)
+equates calling through the contract with proving the precondition
+and binding the implementation at its postcondition. `byExistence`
+specializes this result to an abstract existential proof. Neither
+operation provides a way to compute the witness. For example,
+
+```lean
+import Alaya.Program
+open Alaya.Program
+
+example (A : Type) (r s : A → Prop) (h : ∃ a, r a)
+    (step : ∀ a, r a → s a) : wp (bindAt (conclude r) r ret) s :=
+  (wp_bindAt ..).mpr ⟨(conclude_post r).mpr h, step⟩
+```
+
+[Sequence](../Alaya/Program/Sequence.lean) gives the substitution law
+for a plain bind. Binding at a declared postcondition additionally hides
+private choices from the continuation. `replace_under` permits a new
+provider at the same postcondition under every valuation of the visible
+context. [Plan.Context.coverage](../Alaya/Program/Context.lean) separately
+shows that replacing a subtree at any depth retains all sibling tasks.
+The hole index fixes the task, which may carry its local context,
+permitted dependencies and binder interface. Equality is needed only
+to select a branch index. The plan theorem assumes a fixed validity
+predicate and sound refinements. A concrete front end is responsible
+for assigning the right task to each position.
+
+[Recursion](../Alaya/Program/Recursion.lean) admits recursive calls
+only at strictly smaller keys. Its induction motive quantifies over the
+remaining arguments. [Tests](../AlayaTest/Program.lean) change an
+accumulator at each call, reject a self-call, check a context with an
+impossible sibling and audit the transitive axioms of the public proofs.
 
 ### Recursion and loops
 
