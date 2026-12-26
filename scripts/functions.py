@@ -78,8 +78,8 @@ def check_bindings(plans, report):
     lower("unit_pair", TEXT.replace(pair, "let (a, ha) = step;"), "expected an existential")
     lower("no_witness", TEXT.replace("let (a, ha) = greater(n);", "let a = greater(n);"),
           "unknown value a")
-    no_search(lower("missing_premise", TEXT.replace("step(a, ha);", "step(a);")),
-              "target mismatch")
+    lower("missing_premise", TEXT.replace("step(a, ha);", "step(a);"),
+          "missing proof argument")
     no_search(lower("unused_wrong", TEXT.replace(pair, pair + " let bad: Proof<False> = ha;")),
               "target mismatch")
     no_search(lower("wrong_witness", TEXT.replace("(b, bound)", "(a, bound)")), "target mismatch")
@@ -95,7 +95,11 @@ def check_access(plans):
         for job in plan["jobs"]:
             require(job["claim"]["allowed"] == names + earlier, "proof picked its own palette")
         earlier.append(plan["claim"]["name"])
-    first = "let first = Int::next_le_of_lt(n, a, ha);"
+    first = "let first = Int::next_le_of_lt(ha);"
+    full = TEXT.replace("Int::next_le_of_lt(ha)", "Int::next_le_of_lt(n, a, ha)").replace(
+        "Int::lt_of_le_of_lt(first, hb)", "Int::lt_of_le_of_lt(n + 1, a, b, first, hb)")
+    require(lower("full_args", full).read_bytes() == FROZEN.read_bytes(),
+            "recovery changed two_steps")
     narrow = TEXT.replace(first, "#[using(ha, Int::next_le_of_lt)] " + first)
     narrowed = lower("narrow", narrow)
     no_search(narrowed)

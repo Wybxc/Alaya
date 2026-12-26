@@ -153,3 +153,64 @@ the fixed specification.
 `Intent` independently reconstructs the policy and the kernel checks
 the schedule in each installed `accounted` theorem. The Rust annotations
 and their wire encoding remain part of the staging boundary.
+
+## Recovering arguments and composing calculations
+
+The application fragment has one chosen head and a prenex telescope
+`∀ x₁ … xₘ, P₁ → … → Pₖ → Q`. Use either all m value positions followed
+by k evidence arguments, or just the k evidence arguments. Write
+`infer()` in selected value positions to keep the others explicit.
+For instance, these must produce the same specialization and applications.
+
+```rust
+Int::le_trans(a, b, c, hab, hbc)
+Int::le_trans(a, infer(), c, hab, hbc)
+Int::le_trans(hab, hbc)
+```
+
+Only the chosen head, its supplied arguments, their types and an available
+expected conclusion constrain the missing values. Match rigid constant,
+application and binder structure. A slot can bind a term only if it
+can be moved back out of all pattern binders without capturing a local.
+Every repeated occurrence must agree and every requested slot must have
+a value of the required type. Treat object functions as terms, with no
+higher-order unification, extensional guessing or inversion of reduction.
+Reject unresolved types, conflicts and ambiguous layouts. No scan for
+a suitable proof is permitted. The fallback is the full application.
+`infer()` cannot request evidence. At an evidence position `_` and
+`auto()` request a proof and remain open under `--no-search`.
+The witness of an existential is never a recoverable argument of its
+eliminator. Opening it still requires a scoped continuation.
+
+The implementation uses `calls/recover.rs`. The Rust comparison in
+`scripts/calculations.py` checks identical specialization and proof steps
+after reparsing the three forms against the same verifier. It also checks
+polymorphic higher-order and local applications. `Recovery.lower_iff`
+proves that undoing a shift succeeds exactly for a term from the outer
+scope. `Recovery.unique` and `Recovery.no_escape` prove the single-slot
+properties for observed occurrences. This is a Lean model of binder
+handling. The Rust matcher itself is outside this theorem. Every emitted
+instantiation still goes through the ordinary Alaya verifier.
+
+### First-class calculations
+
+A calculation is a structured expression with an inferred relation,
+first and last endpoint. Repeating endpoints keeps the exact mathematical
+claim of every edge visible, even in a single-line calculation.
+
+```rust
+let ac = calc! {
+    a <= b => hab;
+    b <= c => { hbc };
+};
+Int::le_trans(ac, hcd)
+```
+
+Each row requires an explicit right hand side. Use `=> auto()` for an
+open edge. Adjacent endpoints must agree. The selected relation's
+registered composition theorem assembles all rows, in order. A calculation
+can supply a proof argument or a branch result through the same local
+contract and cut as a block. Checking its last endpoint alone would lose
+the author's intermediate obligations. Legacy terminal calculations use
+their older syntax with implicit requests and remain available in legacy
+declarations.

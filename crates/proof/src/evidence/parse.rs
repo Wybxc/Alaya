@@ -89,6 +89,7 @@ pub(super) fn parse(
     ctx: &Context<'_>,
     names: Names,
     e: &Expr,
+    expected: Option<&Term>,
 ) -> Result<(ProofExpr, Vec<Subproof>)> {
     crate::logic::unannotated(e)?;
     let root = Frame {
@@ -104,7 +105,7 @@ pub(super) fn parse(
         blocks: vec![],
         shared: BTreeMap::new(),
     };
-    p.proof.result = p.expr(&root, e, None)?;
+    p.proof.result = p.check(&root, e, None, expected)?;
     Ok((p.proof, p.blocks))
 }
 
@@ -278,6 +279,13 @@ impl<'a> Parser<'_, 'a> {
         {
             return Ok(self.emit(f, preferred, Head::Hole(Some(goal.clone())), vec![]));
         }
+        if self.ctx.explicit {
+            match e {
+                Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
+                Expr::Call(c) => return self.call(f, c, preferred, expected),
+                _ => {}
+            }
+        }
         self.expr(f, e, preferred)
     }
 
@@ -335,7 +343,7 @@ impl<'a> Parser<'_, 'a> {
                 return Ok(h);
             }
             Expr::Infer(_) => Head::Hole(None),
-            Expr::Call(c) => return self.call(f, c, preferred),
+            Expr::Call(c) => return self.call(f, c, preferred, None),
             _ => return Err(error(e, "expected a proof expression")),
         };
         Ok(self.emit(f, preferred, head, vec![]))
@@ -370,12 +378,18 @@ impl<'a> Parser<'_, 'a> {
         Ok(id)
     }
 
-    fn call(&mut self, f: &Frame<'a>, c: &ExprCall, preferred: Option<String>) -> Result<String> {
+    fn call(
+        &mut self,
+        f: &Frame<'a>,
+        c: &ExprCall,
+        preferred: Option<String>,
+        expected: Option<&Term>,
+    ) -> Result<String> {
         let name = call_path(c)?;
         let id = path(name)?;
         let args = c.args.iter().collect::<Vec<_>>();
         if id != "rule" && id != "instantiate" && !f.values.type_args(name)?.is_empty() {
-            return self.application(f, c, preferred);
+            return self.application(f, c, preferred, expected);
         }
         let val = |x: &Expr| f.values.value(x, None).map(|v| v.1);
         let prop = |x: &Expr| f.values.prop(x);
@@ -446,7 +460,7 @@ impl<'a> Parser<'_, 'a> {
             ("change", [p, h, n]) => (Head::Change(prop(p)?, number(n)?), vec![*h]),
             ("normalize", [h, n]) => (Head::Normalize(number(n)?), vec![*h]),
             ("unfold", [x, p, h]) => (Head::Unfold(atom(x)?, prop(p)?), vec![*h]),
-            _ => return self.application(f, c, preferred),
+            _ => return self.application(f, c, preferred, expected),
         };
         // An explicit scope edge in the complete evidence syntax
         // must keep its stated child, even for an invalid edge.

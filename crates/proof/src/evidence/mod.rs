@@ -240,7 +240,7 @@ impl Context<'_> {
             vars: self.scope.vars.iter().rev().map(|v| v.0.clone()).collect(),
             facts,
         };
-        let (term, blocks) = parse::parse(self, names, e)?;
+        let (term, blocks) = parse::parse(self, names, e, None)?;
         if !blocks.is_empty() {
             return Err("a structured block needs an enclosing proof program".into());
         }
@@ -250,7 +250,15 @@ impl Context<'_> {
 
 impl crate::Hint {
     pub(crate) fn add(&mut self, ctx: &Context<'_>, e: &Expr) -> Result<()> {
-        let (term, blocks) = parse::parse(ctx, Names::default(), e)?;
+        self.add_at(ctx, e, None)
+    }
+    pub(crate) fn add_at(
+        &mut self,
+        ctx: &Context<'_>,
+        e: &Expr,
+        expected: Option<&Term>,
+    ) -> Result<()> {
+        let (term, blocks) = parse::parse(ctx, Names::default(), e, expected)?;
         if ctx.explicit && self.1.is_none() {
             self.1 = Some(crate::Access::Linked);
         }

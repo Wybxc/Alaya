@@ -45,8 +45,8 @@ pub mod functions {
 
         let (a, ha) = greater(n);
         let (b, hb) = greater(a);
-        let first = Int::next_le_of_lt(n, a, ha);
-        let bound = Int::lt_of_le_of_lt(n + 1, a, b, first, hb);
+        let first = Int::next_le_of_lt(ha);
+        let bound = Int::lt_of_le_of_lt(first, hb);
         (b, bound)
     }
 }

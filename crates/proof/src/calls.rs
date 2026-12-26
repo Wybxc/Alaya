@@ -1,3 +1,5 @@
+mod recover;
+
 use crate::{
     Invocation, Law,
     logic::{Scope, error, path, unique},
@@ -123,16 +125,18 @@ impl Schema {
     fn domains(&self) -> Vec<Ty> {
         let mut p = &self.statement;
         let mut inputs = vec![];
-        while let Ok((t, body)) = p.bind("Forall") {
+        while self.shape.is_none_or(|s| inputs.len() < s.0)
+            && let Ok((t, body)) = p.bind("Forall")
+        {
             inputs.push(t.clone());
             p = body;
         }
         inputs
     }
 
-    pub fn apply(&self, scope: &Scope<'_>, path: &Path, args: &[&Expr]) -> Result<Instantiated> {
+    fn types(&self, scope: &Scope<'_>, path: &Path) -> Result<Vec<Option<Ty>>> {
         let supplied = scope.type_args(path)?;
-        let mut subst: Vec<_> = if self.local {
+        Ok(if self.local {
             let inherited: Vec<_> = (0..self.params).map(Ty::Param).collect();
             if !supplied.is_empty() && supplied != inherited {
                 return Err(error(path, "a local lemma inherits its type arguments"));
@@ -144,7 +148,11 @@ impl Schema {
             supplied.into_iter().map(Some).collect()
         } else {
             return Err(error(path, format!("wrong type arity for {}", self.id)));
-        };
+        })
+    }
+
+    pub fn apply(&self, scope: &Scope<'_>, path: &Path, args: &[&Expr]) -> Result<Instantiated> {
+        let mut subst = self.types(scope, path)?;
         let mut values = vec![];
         for (arg, dom) in args.iter().zip(self.domains()) {
             let solved: Option<Vec<_>> = subst.iter().cloned().collect();

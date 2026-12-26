@@ -2,7 +2,7 @@
 //! evidence parameters. Synthesis and checking use the same elimination
 //! sequence. The checker independently validates all applications.
 use super::{Context, Frame, Head, Parameter, Parser, call_path, error, path};
-use crate::{Invocation, logic::Scope};
+use crate::{Invocation, calls::Schema};
 use alaya::{Result, Term};
 use syn::{Expr, ExprCall};
 
@@ -36,45 +36,58 @@ struct Application<'a> {
 impl Context<'_> {
     fn application<'e>(
         &self,
-        scope: &Scope<'_>,
+        f: &Frame<'_>,
         c: &'e ExprCall,
-        local: Option<(Head, Term)>,
+        goal: Option<&Term>,
     ) -> Result<Option<Application<'e>>> {
+        let scope = &f.values;
         let symbol = call_path(c)?;
         let name = path(symbol)?;
         let depth = scope.vars.len();
         let args = c.args.iter().collect::<Vec<_>>();
-        let assumption = match local {
+        let assumption = match f.premise(&name)? {
             Some(p) => Some(p),
             None => self
                 .facts
                 .get(&name, depth)?
                 .map(|p| (Head::LocalFact(name.clone()), p)),
         };
-        let (head, values, mut p) = if let Some((op, p)) = assumption {
+        let recover = |s: &Schema| s.recover(scope, symbol, &args, goal, |e| self.synthesize(f, e));
+        let (head, values, mut p, consumed) = if let Some((op, p)) = assumption {
             if !scope.type_args(symbol)?.is_empty() {
                 return Err(error(symbol, "a hypothesis is monomorphic"));
             }
-            (op, vec![], p)
+            if self.explicit {
+                let schema = Schema::hypothesis(name.clone(), scope.params.len(), p);
+                let (app, n) = recover(&schema)?;
+                (op, app.invocation.2, app.formula, n)
+            } else {
+                (op, vec![], p, 0)
+            }
         } else {
             let Some(schema) = self.schema(symbol, depth)? else {
                 return Ok(None);
             };
-            let instance = schema.apply(scope, symbol, &args)?;
+            let (instance, n) = if self.explicit {
+                recover(&schema)?
+            } else {
+                let app = schema.apply(scope, symbol, &args)?;
+                let n = app.invocation.2.len();
+                (app, n)
+            };
             let Invocation(id, types, values) = instance.invocation;
             let op = if schema.local {
                 Head::LocalFact(id)
             } else {
                 Head::Rule(id, types)
             };
-            (op, values, instance.formula)
+            (op, values, instance.formula, n)
         };
         let mut steps = vec![];
-        let n = values.len();
-        if n > 0 {
+        if !values.is_empty() {
             steps.push(Argument::Values(values));
         }
-        for arg in args.into_iter().skip(n) {
+        for arg in args.into_iter().skip(consumed) {
             if let Ok((a, body)) = p.bind("Forall") {
                 let (_, value) = scope.value(arg, Some(a))?;
                 p = body.open(&value)?;
@@ -93,8 +106,69 @@ impl Context<'_> {
         }))
     }
 
-    pub(crate) fn application_result(&self, c: &ExprCall) -> Result<Option<Term>> {
-        Ok(self.application(&self.scope, c, None)?.map(|a| a.result))
+    pub(crate) fn proof_type(&self, e: &Expr) -> Result<Option<Term>> {
+        let root = Frame {
+            name: None,
+            values: self.scope.clone(),
+            names: Default::default(),
+            path: vec![],
+        };
+        self.synthesize(&root, e)
+    }
+
+    /// No search. Unknown subexpressions can still be checked at a fixed
+    /// expected type. A named mathematical value never supplies evidence.
+    pub(super) fn synthesize(&self, f: &Frame<'_>, e: &Expr) -> Result<Option<Term>> {
+        let ty = match e {
+            Expr::Paren(p) => return self.synthesize(f, &p.expr),
+            Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => {
+                let n = path(&p.path)?;
+                if let Some((_, p)) = f.premise(&n)? {
+                    Some(p)
+                } else {
+                    self.facts.get(&n, f.values.vars.len())?
+                }
+            }
+            Expr::Call(c) if matches!(&*c.func,Expr::Path(p) if p.qself.is_none()) => {
+                let id = path(call_path(c)?)?;
+                let args = c.args.iter().collect::<Vec<_>>();
+                let sub = |e| self.synthesize(f, e);
+                match (id.as_str(), args.as_slice()) {
+                    ("auto", []) => None,
+                    ("hole", [p]) => Some(f.values.prop(p)?),
+                    ("Eq.refl", [x]) => {
+                        let (a, x) = f.values.value(x, None)?;
+                        Some(Term::eq(a, x.clone(), x))
+                    }
+                    ("Eq.symm", [h]) => sub(h)?
+                        .map(|p| {
+                            let (t, x, y) = p.equation()?;
+                            Ok::<_, String>(Term::eq(t.clone(), y.clone(), x.clone()))
+                        })
+                        .transpose()?,
+                    ("Eq.trans", [a, b]) => {
+                        if let (Some(x), Some(y)) = (sub(a)?, sub(b)?) {
+                            let (t, x, _) = x.equation()?;
+                            Some(Term::eq(t.clone(), x.clone(), y.equation()?.2.clone()))
+                        } else {
+                            None
+                        }
+                    }
+                    ("And.intro", [a, b]) => sub(a)?.zip(sub(b)?).map(|(x, y)| Term::and(x, y)),
+                    ("And.left" | "And.right", [h]) => {
+                        if let Some(p) = sub(h)? {
+                            let (_, a, b) = p.binary_args("And")?;
+                            Some(if id == "And.left" { a } else { b }.clone())
+                        } else {
+                            None
+                        }
+                    }
+                    _ => self.application(f, c, None)?.map(|a| a.result),
+                }
+            }
+            _ => None,
+        };
+        Ok(ty)
     }
 }
 
@@ -104,11 +178,10 @@ impl<'a> Parser<'_, 'a> {
         f: &Frame<'a>,
         c: &ExprCall,
         preferred: Option<String>,
+        goal: Option<&Term>,
     ) -> Result<String> {
-        let symbol = call_path(c)?;
-        let name = path(symbol)?;
-        let local = f.premise(&name)?;
-        let app = self.ctx.application(&f.values, c, local)?.ok_or_else(|| {
+        let name = path(call_path(c)?)?;
+        let app = self.ctx.application(f, c, goal)?.ok_or_else(|| {
             error(
                 c,
                 format!("unknown evidence operation or wrong arity {name}"),

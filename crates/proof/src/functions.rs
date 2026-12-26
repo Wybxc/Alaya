@@ -60,11 +60,12 @@ impl Context<'_> {
                 if self.result.is_some() && pair.elems.len() == 2 && pair.attrs.is_empty() =>
             {
                 let (_, witness) = self.scope.value(&pair.elems[0], self.result.as_ref())?;
-                hint.add(self, &pair.elems[1])?;
+                let expected = self.goal()?.bind("Exists")?.1.open(&witness)?;
+                hint.add_at(self, &pair.elems[1], Some(&expected))?;
                 Ok(Code::Ret(site(e), Some(witness), hint))
             }
             _ => {
-                hint.add(self, e)?;
+                hint.add_at(self, e, Some(&self.goal()?))?;
                 Ok(if self.result.is_some() {
                     Code::Conclude(site(e), hint)
                 } else {

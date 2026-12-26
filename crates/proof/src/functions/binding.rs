@@ -6,23 +6,10 @@ use crate::{
     logic::{error, plain, site, unannotated_pat},
     statements::selected,
 };
-use alaya::{Result, Term};
-use syn::{Expr, Local, Pat, Stmt};
+use alaya::Result;
+use syn::{Local, Pat, Stmt};
 
 impl Context<'_> {
-    pub(crate) fn proof_type(&self, e: &Expr) -> Result<Option<Term>> {
-        match e {
-            Expr::Paren(p) => self.proof_type(&p.expr),
-            Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => self
-                .facts
-                .get(&p.path.segments[0].ident.to_string(), self.scope.vars.len()),
-            Expr::Call(c) if matches!(&*c.func, Expr::Path(p) if p.qself.is_none()) => {
-                self.application_result(c)
-            }
-            _ => Ok(None),
-        }
-    }
-
     pub(super) fn binding(
         &self,
         l: &Local,
@@ -53,7 +40,7 @@ impl Context<'_> {
             if !hint.2.is_empty() {
                 return Err(error(l, "a binding supplies its own evidence"));
             }
-            hint.add(self, rhs)?;
+            hint.add_at(self, rhs, Some(&p))?;
             if let Pat::Tuple(t) = pattern {
                 if t.elems.len() != 2 {
                     return Err(error(t, "expected a witness and its evidence"));

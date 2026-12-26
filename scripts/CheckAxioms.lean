@@ -6,6 +6,7 @@ import LimitLink
 import CompositionBook
 import WitnessBook
 import FunctionBook
+import CalculationBook
 import LambdaBook
 
 /-! Audit the installed statements across the public package boundary.
@@ -28,6 +29,8 @@ run_meta do
     ``BorrowExperiment.first, ``BorrowExperiment.replace_in_block, ``BorrowExperiment.nested_frame,
     ``LimitLink.actual, ``LimitLink.three, ``ProofBook.reverse_reverse, ``ProofBook.filter_length_le,
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
+    ``Svr.Proofs.Recovery.lower_iff, ``Svr.Proofs.Recovery.unique, ``Svr.Proofs.Recovery.no_escape,
+    ``CalculationBook.chain, ``CalculationBook.twice,
     ``FunctionBook.trans, ``FunctionBook.unpack, ``FunctionBook.apply,
     ``FunctionBook.map, ``FunctionBook.two_steps,
     ``CompositionBook.chain, ``CompositionBook.abstract_value, ``LambdaBook.substitution,
