@@ -70,6 +70,27 @@ def rustc(path, output):
         "-L", "dependency=target/debug/deps", path, "-o", output / (path.stem + ".rmeta"))
 
 
+def same_spelling(topic, folder, profile):
+    pairs = {"map": ("named", "roles"), "le_chain": ("rows", "carry")}
+    if topic not in pairs:
+        return
+    a, b = pairs[topic]
+    require((folder / (a + ".json")).read_bytes() == (folder / (b + ".json")).read_bytes(),
+            f"{topic} layout changed the complete program")
+    text = (CORPUS / topic / (b + ".rs")).read_text()
+    bad = {
+        "map": [("s(a)) {", "a) {", "type mismatch between Prop and A"),
+                ("exists!(a: A, r(a))", "exists!(r: A, r(r))", "duplicate binding r"),
+                ("let (a, ha) = found;", "let h = step(a, found);", "unknown value a")],
+        "le_chain": [("a <= b =>", "_ <= b =>", "no preceding infix endpoint")],
+    }
+    for i, (needle, replacement, reason) in enumerate(bad[topic]):
+        require(needle in text, "stale mutation")
+        trial = folder / f"bad_layout_{i}.rs"
+        trial.write_text(text.replace(needle, replacement))
+        run(ELAB, profile, trial, reject=reason)
+
+
 def check(topic, entries):
     ref = laws(topic)
     folder = OUT / topic
@@ -121,6 +142,7 @@ def check(topic, entries):
             require("List.induction" in deps and "fundamentals::reverse_append" in deps,
                     "lost induction or the helper")
         print(topic, path.stem, mode, len(holes), "holes", proofs[-1]["required"], "roots")
+    same_spelling(topic, folder, profile)
 
 
 def main():

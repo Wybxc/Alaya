@@ -60,8 +60,8 @@ single use, and keep the name when the fact is reused or needs a local proof.
 
 ### Mark roles in type position
 
-<!-- sample roles draft -->
-[roles.rs](roles.rs) · **Layout draft, rustfmt only**
+<!-- sample roles closed -->
+[roles.rs](roles.rs) · **Replayed without search**
 
 ```rust
 #[svr_proof::module]
@@ -80,7 +80,7 @@ pub mod functions {
 ```
 <!-- /sample -->
 
-I prefer this signature for the experiment. The mathematical inputs and
+I prefer this signature for the example. The mathematical inputs and
 evidence inputs stay in call order. The typed existential binder is short,
 and the scope of a is the predicate inside its parentheses. The cost is
 a macro in a type position unfamiliar to some Rust readers. The body is

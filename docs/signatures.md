@@ -229,3 +229,17 @@ relation instance throughout. There is no mixed-relation coercion.
 `scripts/calculations.py` tests first-class uses, a captured binder,
 policy narrowing, a missing answer, wrong and disconnected edges and
 independent reconstruction for equality, Nat order and Int order.
+
+## Layouts tried on complete proofs
+
+The [Proof Style Corpus](../corpus/README.md) compares full declarations.
+A type-position `proof!(P)` denotes `Proof<{ P }>`, and
+`exists!(x: A, Q(x))` denotes `Exists<{ |x: A| Q(x) }>`. Both are parsed
+inside the staging module. They do not evaluate P or introduce a Rust
+projection. An underscore as the left operand of a later infix calculation
+row copies the preceding infix right operand in the same lexical scope.
+It never looks up a proof. The right side of `=>` remains mandatory.
+The map and short-order comparisons test equality of the entire emitted
+program, including the original row sites. The older expression macro
+`proof!(target, block)` remains a distinct compatibility form in term
+position. The new code uses ordinary blocks in that position.

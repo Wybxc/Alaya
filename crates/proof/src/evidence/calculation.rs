@@ -12,6 +12,7 @@ use alaya::{Result, Term};
 use syn::{Attribute, Expr, Macro, Token, punctuated::Punctuated};
 
 struct Row {
+    at: Site,
     attrs: Vec<Attribute>,
     relation: Expr,
     proof: Expr,
@@ -27,6 +28,7 @@ impl syn::parse::Parse for Row {
         input.parse::<Token![=>]>()?;
         let proof = input.parse()?;
         Ok(Self {
+            at: site(&relation),
             attrs,
             relation,
             proof,
@@ -46,7 +48,23 @@ impl Chain {
             .parse_body_with(Punctuated::<Row, Token![;]>::parse_terminated)
             .map_err(message)?;
         let mut rows = vec![];
-        for line in lines {
+        // The mathematical left slot can only repeat the previous
+        // infix RHS. Keep this row's source site and all its evidence.
+        let mut rhs: Option<Box<Expr>> = None;
+        for mut line in lines {
+            if let Expr::Binary(edge) = &mut line.relation {
+                if let Expr::Infer(slot) = edge.left.as_ref() {
+                    if !slot.attrs.is_empty() {
+                        return Err(error(slot, "invalid carried endpoint"));
+                    }
+                    edge.left = rhs
+                        .take()
+                        .ok_or_else(|| error(slot, "no preceding infix endpoint"))?;
+                }
+                rhs = Some(edge.right.clone());
+            } else {
+                rhs = None;
+            }
             let p = scope.prop(&line.relation)?;
             if !matches!(&p, Term::App(f,_) if matches!(f.as_ref(), Term::App(r,_) if matches!(r.as_ref(), Term::Const(..))))
             {
@@ -81,7 +99,7 @@ impl Chain {
                 ));
             }
             hint.add_at(ctx, &row.proof, Some(&prop))?;
-            lines.push((site(&row.relation), prop, hint));
+            lines.push((row.at, prop, hint));
         }
         Ok(Code::Calc(self.at, lines).attach())
     }

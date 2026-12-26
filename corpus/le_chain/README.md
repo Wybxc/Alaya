@@ -95,8 +95,8 @@ the change. Compare [the reverse calculation](../reverse_reverse/README.md).
 
 ### Carry the previous endpoint
 
-<!-- sample carry draft -->
-[carry.rs](carry.rs) · **Layout draft, rustfmt only**
+<!-- sample carry closed -->
+[carry.rs](carry.rs) · **Replayed without search**
 
 ```rust
 #[svr_proof::module]

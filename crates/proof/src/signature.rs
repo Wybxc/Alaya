@@ -48,11 +48,45 @@ fn formula(arg: &GenericArgument) -> Result<Expr> {
     }
 }
 
+/// Type-position role notation is expanded before building the same
+/// EvidenceType as the braced spelling. The binding never enters the
+/// caller's mathematical context.
+struct Package {
+    name: syn::Ident,
+    ty: Type,
+    post: Expr,
+}
+
+impl syn::parse::Parse for Package {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        let name = input.parse()?;
+        input.parse::<syn::Token![:]>()?;
+        let ty = input.parse()?;
+        input.parse::<syn::Token![,]>()?;
+        let post = input.parse()?;
+        Ok(Self { name, ty, post })
+    }
+}
+
 impl Scope<'_> {
     pub fn evidence_type(&self, t: &Type) -> Result<Option<EvidenceType>> {
         unannotated_type(t)?;
         match t {
             Type::Paren(p) => self.evidence_type(&p.elem),
+            Type::Macro(m) if m.mac.path.is_ident("proof") => {
+                let p = m.mac.parse_body::<Expr>().map_err(crate::lower::message)?;
+                Ok(Some(EvidenceType::Proof(self.prop(&p)?)))
+            }
+            Type::Macro(m) if m.mac.path.is_ident("exists") => {
+                let package = m
+                    .mac
+                    .parse_body::<Package>()
+                    .map_err(crate::lower::message)?;
+                let ty = self.ty(&package.ty)?;
+                let mut inner = self.clone();
+                inner.push(package.name.to_string(), ty.clone())?;
+                Ok(Some(EvidenceType::Package(ty, inner.prop(&package.post)?)))
+            }
             Type::Path(p)
                 if p.qself.is_none()
                     && p.path.leading_colon.is_none()
@@ -102,6 +136,7 @@ impl Scope<'_> {
         fn proof(t: &Type) -> bool {
             match t {
                 Type::Paren(p) => proof(&p.elem),
+                Type::Macro(m) => m.mac.path.is_ident("proof") || m.mac.path.is_ident("exists"),
                 Type::Path(p)
                     if p.qself.is_none()
                         && p.path.leading_colon.is_none()
