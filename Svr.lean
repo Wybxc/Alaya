@@ -14,7 +14,7 @@ import Svr.Borrow.Traces
 import Svr.Borrow.ScopeTest
 import Svr.Borrow.Pointer
 import Svr.Borrow.Link
-import Svr.Proof.Composition
+import Svr.Proof.Replacing
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
 import Svr.Proof.Acceptance

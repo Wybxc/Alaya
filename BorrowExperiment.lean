@@ -2,6 +2,7 @@ import SafeProvider
 import RawProvider
 import Svr.Borrow.Traces
 import Svr.Borrow.BumpProof
+import Svr.Proof.Replacing
 
 namespace BorrowExperiment
 open Svr.Borrow
@@ -51,13 +52,24 @@ theorem nested (raw : Bool) :
       Bump.Correct (Selector.run (implementation raw)) :=
   ⟨(replacement raw).1, (replacement raw).2.1, Bump.correct (selector_contract raw)⟩
 
+/-- Even for an arbitrary client block and continuation, exchanging
+implementations preserves the WP seen through the selector contract. -/
+theorem replace_in_block (new old : Bool) (l : Layout) (k : Region) (p : Pair)
+    (limit : Int) (body : Blocks.Block) :
+    Svr.Script.Effect.Refines
+      (Blocks.execute (selector_contract new) l k p limit body)
+      (Blocks.execute (selector_contract old) l k p limit body) := by
+  unfold Blocks.execute Commands.select
+  exact Svr.Script.Effect.Refines.bind (.provider _ _) fun _ => .refl _
+
 open scoped Noel.Logic in
 theorem nested_frame (raw : Bool) (l : Layout) (k : Region) (p : Pair) (limit : Int)
     (pre : (Bump.spec limit).pre p) (F : Authority.Spatial) :
     Authority.own (init k p) ∗ₙ F ⊢ₙ
       Svr.Script.Effect.spatial (Blocks.execute (selector_contract raw) l k p limit Bump.code)
         (init k p) (fun x => Svr.Script.Effect.delivered (init k p) (Bump.Done k p limit) x ∗ₙ F) :=
-  Bump.framed (selector_contract raw) l k pre F
+  (replace_in_block raw false l k p limit Bump.code).framed
+    (Bump.checked (selector_contract false) l k pre) F
 
 theorem distinct_finals :
     let observe := fun raw =>
@@ -72,7 +84,9 @@ theorem first : Selector.render Selector.firstCode = Selector.firstSource ∧
   ⟨Selector.first_linked, Selector.first_correct⟩
 
 run_meta Svr.audit [``replacement, ``framed, ``different, ``first, ``nested, ``nested_frame,
-  ``distinct_finals]
+  ``replace_in_block, ``distinct_finals]
+#print axioms replace_in_block
+#print axioms nested_frame
 #print axioms BorrowExperiment.nested
 #print axioms BorrowExperiment.replacement
 #print axioms BorrowExperiment.framed

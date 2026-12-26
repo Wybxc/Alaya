@@ -78,6 +78,17 @@ statement about normal Rust returns provides no logical existence
 commitment. Resource composition is restricted to the state and frame
 rules in [Effect](../Svr/Proof/Effect.lean) and the checked borrow model.
 
+[Replacing.lean](../Svr/Proof/Replacing.lean) defines `Refines new old`
+by preservation of every checked continuation at every state. Two
+providers of a common contract refine one another when called through
+that contract. The bind rule requires refinement of the rest for every
+possible result. The frame theorem transfers an existing client proof
+to the new execution and its actual delivered state. In
+[BorrowExperiment](../BorrowExperiment.lean), `replace_in_block`
+applies to any client block for either provider. `nested_frame` uses
+only the safe client's WP proof to establish the framed result for both.
+The tie case still has distinct final memories.
+
 [Composition.lean](../Svr/Proof/Composition.lean) proves
 `fact_equivalence`, `existential_equivalence`, `wp_bindAt`, `wp_cut`
 and `replace_under` in Alaya's block semantics. The last theorem is
