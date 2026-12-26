@@ -109,6 +109,7 @@ proofs without the standard libraries, reflection notation or JSON support.
 | Check a certificate or import a theorem in Lean | [Check a proof from another process](docs/proofs.md) |
 | Compare four proof styles on seven theorems | [Choose a proof style](docs/styles.md) |
 | Implement a producer in another language | [Proof interchange format](docs/protocol.md) |
+| Read and reconstruct named evidence for one claim | [Evidence and relative completeness](docs/evidence.md) |
 | Understand symbolic branches, witnesses and automation | [What is a proof program?](docs/obligations.md) |
 | Estimate checking time and compare reflection strategies | [Measure replay cost](docs/performance.md) |
 | Diagnose a type error, reduce a term or match under a binder | [Check and transform terms](docs/terms.md) |

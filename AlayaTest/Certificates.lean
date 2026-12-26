@@ -1,4 +1,5 @@
 import Alaya.Protocol.Proof
+import Alaya.Evidence
 import Alaya.Library.Proof
 import Lean
 
@@ -46,7 +47,11 @@ private def check (claim : Claim) (cert : Certificate) (env := Catalog.standard)
     | throwError "claim round trip failed"
   let .ok p := Protocol.decodeCertificate (Protocol.encodeCertificate cert)
     | throwError "certificate round trip failed"
-  match ← validate env q p with
+  let .ok rebuilt := Alaya.Evidence.elaborate (Alaya.Evidence.quoteProof p)
+    | throwError "could not name the steps of {claim.name}"
+  unless Protocol.encodeCertificate rebuilt == Protocol.encodeCertificate p do
+    throwError "changed a step, scope or reference in {claim.name}"
+  match ← validate env q rebuilt with
   | .ok _ => pure ()
   | .error e => throwError "{claim.name}: {repr e}"
 
