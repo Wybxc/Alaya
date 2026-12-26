@@ -24,7 +24,8 @@ private def assumption (o : Obligation) : Answer :=
   let idx := o.claim.context.hypotheses.findIdx (· == o.claim.target)
   ⟨o.path, {steps := #[⟨0, .hyp idx⟩], conclusion := 0}⟩
 
-private def compare (candidate : Program) (out : Name) (matchesAuthor : Bool) : MetaM Unit := do
+private def compare (candidate : Program) (out : Name) (matchesAuthor : Bool)
+    (expected : Program := author) : MetaM Unit := do
   let .ok t := plan input candidate | throwError "failed to plan positive control"
   unless t.claim.target == d.statement do throwError "wrong theorem"
   let r := Intent.registry input candidate
@@ -34,15 +35,15 @@ private def compare (candidate : Program) (out : Name) (matchesAuthor : Bool) : 
   -- for the independent comparison, to exclude duplicate-name errors.
   let .ok _ ← accountability Standard.profile.env.baseName r candidate t.claim ordered out
     | throwError "a legitimate proof program failed"
-  let original := Intent.registry input author
-  let result ← accountability Standard.profile.env.baseName original author t.claim ordered out
+  let original := Intent.registry input expected
+  let result ← accountability Standard.profile.env.baseName original expected t.claim ordered out
   if matchesAuthor then
     let .ok verified := result | throwError "exact proof failed"
     addDecl verified
   else
     let .error e := result | throwError "changed program passed the kernel"
     unless e.endsWith "(mismatched obligation)" do throwError "wrong rejection {e}"
-    if let .ok _ := Intent.align original author t.jobs then throwError "diagnostics failed"
+    if let .ok _ := Intent.align original expected t.jobs then throwError "diagnostics failed"
 
 run_meta do
   compare ⟨site, d, endProof⟩ `Svr.Proofs.AccountTest.dropped false
@@ -65,6 +66,13 @@ run_meta do
   let other := Program.mk site swapped (.letE ⟨6,5⟩ (.var 1)
     (.establish site "chosen" (.var 0) {} last))
   compare other `Svr.Proofs.AccountTest.swapped false
+  let masked := {author with code := .restrict site ["hp", "hq"] author.code}
+  compare masked `Svr.Proofs.AccountTest.narrow true masked
+  compare author `Svr.Proofs.AccountTest.widened false masked
+  let restored := {author with code := .restrict site ["hp"] (.restrict site ["hq"] author.code)}
+  unless (plan input restored).toOption.isNone do throwError "restored hidden premise"
+  unless (Intent.schedule (Intent.registry input restored) restored).toOption.isNone do
+    throwError "intent restored hidden premise"
   compare author `Svr.Proofs.AccountTest.original true
 
 theorem same_type (p q : Prop) (hp : p) (hq : q) : q ∧ q ∧ q :=

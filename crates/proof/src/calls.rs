@@ -92,6 +92,10 @@ pub(crate) struct Locals {
 }
 
 impl Locals {
+    pub(crate) fn starting_induction(&self) -> bool {
+        self.induct_on.is_some()
+    }
+
     pub(crate) fn abbreviate(&mut self, depth: usize, value: Term) {
         self.abbreviations.insert(depth, (depth, value));
     }

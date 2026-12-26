@@ -94,6 +94,9 @@ expression. A logical return proves the existential in the current branch.
 An ordinary return supplies a particular value (or the Unit return). -/
 inductive Code where
   | contract (atSite : Site) (hint : Hint)
+  /-- Filter captured evidence and rule names at this lexical boundary.
+  Later pure binders start inside the boundary. No proof is introduced. -/
+  | restrict (atSite : Site) (ids : List String) (body : Code)
   | conclude (atSite : Site) (hint : Hint)
   | ret (atSite : Site) (value : Option Raw) (hint : Hint)
   | letE (atSite : Site) (value : Raw) (rest : Code)

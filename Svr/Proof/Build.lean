@@ -135,6 +135,52 @@ def restrict (f : Focus) (hint : Hint) : Focus :=
     boundary.rules := ids.filter fun n =>
       f.boundary.permits n && !f.names.contains (some n) && !f.locals.any (·.law.id == n)}
 
+/-- A nested declaration may request a smaller list. It can never
+restore a previously hidden rule. A new binder is checked at its own
+introduction and need not occur in a surrounding list. -/
+def checkPolicy (f : Focus) (ids : List String) : Build Unit := do
+  unless ids.Nodup do throw "using: duplicate entry"
+  for name in ids do
+    if name.isEmpty then throw "using: empty name"
+    if f.names.contains (some name) || f.locals.any (·.law.id == name) then continue
+    f.accessible name
+    let _ ← liftResult (lookupRule f.input.basis.env name)
+
+theorem restrict_rules (f : Focus) (ids : List String) (id : String)
+    (h : (f.restrict {usingOnly := some ids}).boundary.permits id = true) :
+    id ∈ ids ∧ f.boundary.permits id = true := by
+  change ((ids.filter fun n =>
+      f.boundary.permits n && !f.names.contains (some n) && !f.locals.any (·.law.id == n)).contains id)
+      = true at h
+  obtain ⟨inside, ok⟩ := List.mem_filter.mp (List.contains_iff_mem.mp h)
+  exact ⟨inside, (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp ok).1).1⟩
+
+/-- Hiding keeps the hypothesis indices intact and masks exactly the
+old names absent from the explicit list. -/
+theorem restrict_names (f : Focus) (ids : List String) (id : String) :
+    some id ∈ (f.restrict {usingOnly := some ids}).names ↔
+      some id ∈ f.names ∧ id ∈ ids := by
+  change some id ∈ f.names.map (fun n => n.filter (ids.contains ·)) ↔ _
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨n, old, h⟩
+    cases n with
+    | none => contradiction
+    | some x =>
+      by_cases mem : x ∈ ids
+      · simp [Option.filter, mem] at h
+        subst x
+        exact ⟨old, mem⟩
+      · simp [Option.filter, mem] at h
+  · rintro ⟨old, mem⟩
+    exact ⟨some id, old, by simp [Option.filter, mem]⟩
+
+theorem restrict_locals (f : Focus) (ids : List String) (l : LocalRef) :
+    l ∈ (f.restrict {usingOnly := some ids}).locals ↔
+      l ∈ f.locals ∧ l.law.id ∈ ids := by
+  change l ∈ f.locals.filter (ids.contains ·.law.id) ↔ _
+  simp
+
 def applyProof (f : Focus) (proof : StepId) (args : List Raw) : Build StepId :=
   if args.isEmpty then pure proof else f.emit (.specialize proof args)
 
@@ -214,7 +260,7 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
   let _ ← liftResult <| env.authorize claim.allowed
   let .ok r := env.registry claim | throw "profile: invalid declarations"
   let _ ← liftResult <| (ctx.check r.resolver f.params p).mapError Wire.diagnostic
-  let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim, hint.author f.slots f.input.basis.defaults⟩
+  let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim, hint.author f.slots (f.boundary.rules.getD f.input.basis.defaults)⟩
   modify fun s => {s with jobs := s.jobs.push job}
   let mut root ← f.reference ⟨internal id, (List.range f.params).map RawTy.param, arguments f.ctx.vars.length⟩
   for (projected, i) in slots do

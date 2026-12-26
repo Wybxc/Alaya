@@ -25,6 +25,8 @@ run_meta do
     ``Alaya.Program.byExistence, ``Alaya.Program.replace_under,
     ``Svr.Evidence.Surface.relative_complete, ``Svr.Evidence.Surface.same_checker,
     ``Svr.Proofs.Boundary.mem_linked, ``Svr.Proofs.Authored.hole_subset,
+    ``Svr.Proofs.Focus.restrict_names, ``Svr.Proofs.Focus.restrict_locals,
+    ``Svr.Proofs.Focus.restrict_rules,
     ``Svr.Proofs.ProofSignature.lower_statement, ``Svr.Proofs.ProofSignature.lower_ofLaw,
     ``Svr.Proofs.ProofSignature.relative_complete, ``Svr.Proofs.unpack_wp,
     ``Svr.Proofs.Specification.relative_complete, ``Svr.Proofs.Acceptance.complete,

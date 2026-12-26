@@ -80,6 +80,9 @@ def planCode : Nat → Continue
     let next := fun (g : Focus) (rest : Code) => k (g.afterEvidence.atPath "next") rest
     match code with
     | .contract .. => throw "contract: the complete judgment must be the entire body"
+    | .restrict _ ids body =>
+      f.checkPolicy ids
+      k (f.restrict {usingOnly := some ids}) body
     | .conclude site hint =>
       unless f.witness do throw "witness: a logical result requires a returning contract"
       unless hint.proofs.length == 1 do throw "witness: expected an existence proof"

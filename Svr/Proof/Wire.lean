@@ -76,6 +76,8 @@ def code : Nat → Json → Except String Code
     let [(op, args)] := (← j.getObj?).toList | throw "protocol: expected one instruction"
     match op, ← arr args with
     | "contract", [s, h] => return .contract (← site s) (← hint h)
+    | "restrict", [s, ids, body] =>
+      return .restrict (← site s) (← many Json.getStr? ids) (← code n body)
     | "conclude", [s, h] => return .conclude (← site s) (← hint h)
     | "ret", [s, x, h] => return .ret (← site s) (← opt decodeTerm x) (← hint h)
     | "let", [s, x, k] => return .letE (← site s) (← decodeTerm x) (← code n k)

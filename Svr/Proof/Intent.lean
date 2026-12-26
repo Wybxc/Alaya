@@ -146,7 +146,7 @@ private def Context.require (g : Context) (r : Registry) (site : Site) (role : S
   let locals := hypotheses ++ g.locals.filterMap fun d =>
     if g.boundary.capture hint d.name then some (d.name, d.statement) else none
   ⟨g.path ++ "/" ++ role, site, role, hint.solver, policy, g.params, r.definitions,
-    g.vars, locals.map Prod.fst, locals.map Prod.snd, target, hint.author g.terms r.defaults⟩
+    g.vars, locals.map Prod.fst, locals.map Prod.snd, target, hint.author g.terms (g.boundary.rules.getD r.defaults)⟩
 
 /-- Read the types of data binders from the registered constructor.
 Type arguments may refer to the theorem's own type parameters. -/
@@ -317,6 +317,12 @@ private def walk (r : Registry) : Nat → Walk
     let next := fun (s : Context) => visit (s.afterEvidence.down "next") none
     match code with
     | .contract .. => throw "intent: a contract proof cannot replace a continuation"
+    | .restrict _ ids body =>
+      let captured := g.facts.map Prod.fst ++ g.locals.map Header.name
+      unless ids.Nodup && ids.all (fun id => !id.isEmpty &&
+          (captured.contains id || (r.catalog.contains id && g.boundary.permits id))) do
+        throw "intent: invalid lexical permissions"
+      visit (g.restrict {usingOnly := some ids}) none body
     | .conclude site hint =>
       unless g.witness && hint.proofs.length == 1 do throw "intent: expected an existence proof"
       return [g.require r site "exists" hint g.goal]
@@ -442,6 +448,7 @@ private def called : Nat → Code → List String
   | _+1, .ret .. | _+1, .calc .. | _+1, .contract .. | _+1, .conclude .. => []
   | n+1, .letE _ _ s | n+1, .establish _ _ _ _ s | n+1, .unpack _ _ _ _ s => called n s
   | n+1, .invoke _ _ c _ s => c.id :: called n s
+  | n+1, .restrict _ _ body => called n body
   | n+1, .localLaw _ _ body s | n+1, .subproof _ _ body s => called n body ++ called n s
   | n+1, .eliminate _ mode arms =>
     let data := arms.flatMap fun a => called n a.2.2.2

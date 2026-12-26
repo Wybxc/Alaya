@@ -111,6 +111,7 @@ pub enum Split {
 #[serde(rename_all = "snake_case")]
 pub enum Code {
     Contract(Site, Hint),
+    Restrict(Site, Vec<String>, Box<Code>),
     Conclude(Site, Hint),
     Ret(Site, Option<Term>, Hint),
     Let(Site, Term, Box<Code>),
@@ -139,6 +140,28 @@ pub struct Arm(
 pub(crate) struct Subproof(pub Site, pub Law, pub Box<Code>);
 
 impl Code {
+    /// A lexical mask applies to the facts introduced by the signature.
+    /// Structural induction opens that telescope separately in every arm.
+    pub(crate) fn restrict(self, at: Site, ids: Vec<String>, induction: bool) -> Self {
+        match self {
+            Self::Eliminate(s, split @ Split::Value(_), arms) if induction => {
+                let arms = arms
+                    .into_iter()
+                    .map(|Arm(tag, n, code, name)| {
+                        Arm(
+                            tag,
+                            n,
+                            Self::Restrict(at, ids.clone(), Box::new(code)),
+                            name,
+                        )
+                    })
+                    .collect();
+                Self::Eliminate(s, split, arms)
+            }
+            body => Self::Restrict(at, ids, Box::new(body)),
+        }
+    }
+
     pub(crate) fn attach(mut self) -> Self {
         let mut pending = vec![];
         match &mut self {

@@ -186,15 +186,45 @@ adds an ID to the policy. The source and answer file are separate inputs.
 The verifier records the narrower default search palette for holes. On
 splicing, it validates each proposal against that palette intersected with
 the parent's permission list before checking the complete expression.
-An explicit `#[using(...)]` selects only those linked IDs and local facts
-for that site, including its holes. Ordinary `let` and applications need
-no such annotations. Outer block restrictions still apply. The legacy
-implicit obligations retain their old defaults. A reflected
+An explicit `#[using(...)]` selects linked IDs and local facts for a
+site, including its holes. Ordinary `let` and applications need no such
+annotations. The enclosing boundary still applies. For example, the
+following proof can use the new fact `fresh` but cannot use `hq`.
+
+```rust
+#[using(hp)]
+pub fn take(p: Prop, q: Prop, hp: proof!(p), hq: proof!(q)) -> proof!(p) {
+    let fresh = hp;
+    #[using(fresh)]
+    return fresh;
+}
+```
+
+On an ordinary proof function, `using` applies to the premises and
+captured context on entry. A later `using(hq)` fails even in a local
+function. A structured `return` can introduce the same lexical boundary.
+On an individual evidence expression the list limits its direct inputs,
+including captured facts in a nested block. It has no effect on the
+continuation of a `let`. A cover annotation governs its premises. The
+cover itself and calculation joins must respect the enclosing boundary.
+The structural rules for introduction, cut, elimination of a package,
+a conditional and the registered datatype principle remain part of
+checked assembly. A decreasing match opens the signature in each arm,
+so the restriction goes inside each arm. New facts and permitted calls
+on smaller fields remain usable there. The list never introduces an IH.
+
+The legacy implicit obligations retain their old defaults. A reflected
 `by_contract!` judgment retains the exact ordered permission list from
-the fixed specification.
+the fixed specification. A second list on the macro is rejected.
 
 `Boundary.mem_linked` characterizes the filtered catalog and
 `Authored.hole_subset` proves containment for arbitrary palettes.
+`Focus.restrict_names` and `restrict_locals` characterize retained evidence.
+`restrict_rules` proves every surviving rule was permitted by the parent
+and occurs on the new list. These are properties of individual masks.
+[The lexical tests](../scripts/policies.py) and the independent kernel
+controls in [AccountTest](../Svr/Proof/AccountTest.lean) exercise nesting
+and stale jobs. Rust placement of the masks remains outside these proofs.
 `Intent` independently reconstructs the policy and the kernel checks
 the schedule in each installed `accounted` theorem. The Rust annotations
 and their wire encoding remain part of the staging boundary.

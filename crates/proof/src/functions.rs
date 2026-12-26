@@ -61,6 +61,16 @@ impl Context<'_> {
         if !hint.2.is_empty() {
             return Err(error(e, "the result expression supplies its own evidence"));
         }
+        if matches!(e, Expr::Block(_) | Expr::Match(_) | Expr::If(_))
+            && let Some(crate::Access::Only(ids)) = &default.1
+        {
+            hint.1 = None;
+            return Ok(self.result_expr(e, &hint)?.attach().restrict(
+                site(e),
+                ids.clone(),
+                self.facts.starting_induction(),
+            ));
+        }
         match e {
             Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() => {
                 self.block(&b.block, default)

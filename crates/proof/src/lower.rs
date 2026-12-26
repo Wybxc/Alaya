@@ -227,7 +227,27 @@ impl Context<'_> {
         };
         body.begin(&law);
         body.laws.push(law.clone());
-        let hint = body.hint(&default)?;
+        let mut hint = body.hint(&default)?;
+        if body.explicit
+            && let Some(crate::Access::Only(ids)) = &hint.1
+        {
+            // A complete reflected judgment has its own unopened telescope
+            // and an exact ordered list. It cannot take a second mask.
+            if let [syn::Stmt::Macro(m)] = f.block.stmts.as_slice()
+                && m.mac.path.is_ident("by_contract")
+            {
+                if m.attrs.iter().any(|a| a.path().is_ident("using")) {
+                    return Err(error(m, "by_contract already has a declaration policy"));
+                }
+            } else {
+                let ids = ids.clone();
+                hint.1 = None;
+                let code =
+                    body.block(&f.block, &hint)?
+                        .restrict(site(sig), ids, law.decreases.is_some());
+                return Ok(Program(site(sig), law, code));
+            }
+        }
         let code = body.block(&f.block, &hint)?;
         Ok(Program(site(sig), law, code))
     }
