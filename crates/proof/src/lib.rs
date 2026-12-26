@@ -14,8 +14,10 @@ pub struct Source {
 }
 mod branches;
 mod calls;
+mod functions;
 mod logic;
 mod lower;
+mod signature;
 mod statements;
 pub use lower::elaborate;
 mod search;

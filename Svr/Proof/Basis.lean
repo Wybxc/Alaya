@@ -34,6 +34,20 @@ structure Basis where
   /-- Relations can share the same reasoning syntax. -/
   composition : List (String × String) := []
 
+/-- A verifier may remove a registered helper when proving a theorem
+with that exact statement. The certificate cannot request this change. -/
+def Basis.without (b : Basis) (id : String) : Basis :=
+  { b with
+    env := { b.env with rules := b.env.rules.filter (·.id != id) }
+    defaults := b.defaults.filter (· != id)
+    families := b.families.filter (·.principle != id)
+    covers := b.covers.filter (·.id != id)
+    composition := b.composition.filter (·.2 != id) }
+
+theorem Basis.without_rules (b : Basis) (id : String) (r : Rule) :
+    r ∈ (b.without id).env.rules ↔ r ∈ b.env.rules ∧ r.id ≠ id := by
+  simp [Basis.without]
+
 namespace Standard
 open Alaya.Examples.Expressions
 

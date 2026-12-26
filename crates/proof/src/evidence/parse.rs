@@ -372,6 +372,7 @@ impl<'a> Parser<'_, 'a> {
                     .clone();
                 return self.expr(&frame, b, preferred);
             }
+            ("auto", []) if self.ctx.explicit => (Head::Hole(None), vec![]),
             ("hole", [p]) => (Head::Hole(Some(prop(p)?)), vec![]),
             ("premise", [i]) => (Head::Premise(number(i)?), vec![]),
             ("rule", [x]) => (Head::Rule(atom(x)?, f.values.type_args(name)?), vec![]),

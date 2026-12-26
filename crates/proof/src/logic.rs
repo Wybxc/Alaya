@@ -47,6 +47,12 @@ pub fn unannotated(expr: &E) -> Result<()> {
     check.finish()
 }
 
+pub fn unannotated_type(ty: &Type) -> Result<()> {
+    let mut check = Attributes::default();
+    check.visit_type(ty);
+    check.finish()
+}
+
 pub fn unannotated_pat(pat: &Pat) -> Result<()> {
     let mut check = Attributes::default();
     check.visit_pat(pat);

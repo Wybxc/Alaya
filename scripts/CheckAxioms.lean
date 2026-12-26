@@ -5,6 +5,7 @@ import BorrowExperiment
 import LimitLink
 import CompositionBook
 import WitnessBook
+import FunctionBook
 import LambdaBook
 
 /-! Audit the installed statements across the public package boundary.
@@ -26,6 +27,7 @@ run_meta do
     ``BorrowExperiment.first, ``BorrowExperiment.replace_in_block, ``BorrowExperiment.nested_frame,
     ``LimitLink.actual, ``LimitLink.three, ``ProofBook.reverse_reverse, ``ProofBook.filter_length_le,
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
+    ``FunctionBook.trans, ``FunctionBook.unpack, ``FunctionBook.apply,
     ``CompositionBook.chain, ``CompositionBook.abstract_value, ``LambdaBook.substitution,
     ``LambdaBook.preservation]
   Svr.audit names

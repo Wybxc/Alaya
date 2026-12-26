@@ -1,0 +1,74 @@
+//! Ordinary expressions for staged proof functions. Both declaration
+//! syntaxes produce the same Code and the same mandatory obligations.
+use crate::{
+    Code, Hint, Site,
+    calls::Context,
+    logic::{error, site},
+    statements::selected,
+};
+use alaya::Result;
+use syn::{Expr, Item, Stmt};
+
+impl Context<'_> {
+    pub fn function_body(&self, statements: &[Stmt], end: Site, default: &Hint) -> Result<Code> {
+        let Some((s, tail)) = statements.split_first() else {
+            return Err(format!(
+                "{}:{}: missing proof result, write auto() for a hole",
+                end.0, end.1
+            ));
+        };
+        let loc = site(s);
+        match s {
+            Stmt::Item(Item::Fn(f)) => {
+                let p = self.declaration(f, format!("{}::{}", self.current, f.sig.ident), true)?;
+                let mut next = self.clone();
+                next.local(&p.1);
+                let rest = next.stmts(tail, end, default)?;
+                Ok(Code::Local(loc, p.1, Box::new(p.2), Box::new(rest)))
+            }
+            Stmt::Macro(m)
+                if m.mac.path.is_ident("by_contract") || m.mac.path.is_ident("assert") =>
+            {
+                self.step(&m.mac, &m.attrs, tail, end, default)
+            }
+            Stmt::Expr(Expr::Return(r), _) if tail.is_empty() => {
+                let e = r
+                    .expr
+                    .as_deref()
+                    .ok_or_else(|| error(r, "missing proof result"))?;
+                self.result_expr(e, &selected(self, &r.attrs, default)?)
+            }
+            Stmt::Expr(e, None) if tail.is_empty() => self.result_expr(e, default),
+            _ => Err(error(s, "expected a binding or a final proof expression")),
+        }
+    }
+
+    fn result_expr(&self, e: &Expr, default: &Hint) -> Result<Code> {
+        let mut hint = default.clone();
+        if !hint.2.is_empty() {
+            return Err(error(e, "the result expression supplies its own evidence"));
+        }
+        match e {
+            Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() => {
+                self.block(&b.block, default)
+            }
+            Expr::Match(m) => self.by_value(m, default),
+            Expr::If(i) => self.conditional(i, default),
+            Expr::Tuple(pair)
+                if self.result.is_some() && pair.elems.len() == 2 && pair.attrs.is_empty() =>
+            {
+                let (_, witness) = self.scope.value(&pair.elems[0], self.result.as_ref())?;
+                hint.add(self, &pair.elems[1])?;
+                Ok(Code::Ret(site(e), Some(witness), hint))
+            }
+            _ => {
+                hint.add(self, e)?;
+                Ok(if self.result.is_some() {
+                    Code::Conclude(site(e), hint)
+                } else {
+                    Code::Ret(site(e), None, hint)
+                })
+            }
+        }
+    }
+}

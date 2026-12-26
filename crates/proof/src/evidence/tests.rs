@@ -20,6 +20,7 @@ fn parse(profile: &Profile, source: &str) -> Result<ProofExpr> {
         facts: Default::default(),
         result: None,
         current: "test".into(),
+        explicit: false,
     };
     ctx.proof_expression(&syn::parse_str(source).map_err(message)?, vec![])
 }
@@ -112,6 +113,7 @@ fn open_signature_symbols_escape_individually() {
         facts: Default::default(),
         result: None,
         current: "test".into(),
+        explicit: false,
     }
     .proof_expression(&entry.expr, vec![])
     .unwrap();

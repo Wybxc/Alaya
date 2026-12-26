@@ -113,7 +113,15 @@ impl Context<'_> {
             }
             body.scope.params.push(t.ident.to_string());
         }
+        body.explicit = Scope::proof_result(&sig.output);
+        if local && self.explicit && !body.explicit {
+            return Err(error(
+                sig,
+                "local proof functions need an explicit evidence result",
+            ));
+        }
         let mut args = vec![];
+        let mut requires = vec![];
         for input in &sig.inputs {
             let FnArg::Typed(p) = input else {
                 return Err(error(input, "unexpected self parameter"));
@@ -122,21 +130,48 @@ impl Context<'_> {
                 return Err(error(p, "parameter attributes are unsupported"));
             }
             let n = plain(&p.pat)?;
+            if body.explicit {
+                if let Some(input) = body.scope.evidence_type(&p.ty)? {
+                    let prop = input.proposition();
+                    body.note(&n, prop.clone())?;
+                    requires.push((n, prop));
+                    continue;
+                }
+                if !requires.is_empty() {
+                    return Err(error(p, "put mathematical inputs before evidence"));
+                }
+            }
             let ty = body.scope.ty(&p.ty)?;
             args.push((n.clone(), ty.clone()));
-            body.scope.push(n, ty)?;
+            body.push_value(n, ty)?;
         }
-        let result = match &sig.output {
-            ReturnType::Type(_, ty) => Some(body.scope.ty(ty)?),
-            ReturnType::Default => None,
+        let (result, mut ensures) = match &sig.output {
+            ReturnType::Type(_, ty) if body.explicit => {
+                let (result, post) = body
+                    .scope
+                    .evidence_type(ty)?
+                    .ok_or_else(|| error(ty, "expected an evidence result"))?
+                    .output();
+                (result, Some(post))
+            }
+            ReturnType::Type(_, ty) => (Some(body.scope.ty(ty)?), None),
+            ReturnType::Default => (None, None),
         };
-        let mut requires = vec![];
-        let mut ensures = None;
         let mut decreases = None;
         let mut theorem = false;
         let mut default = vec![];
         for a in &f.attrs {
             let attr = a.path();
+            if body.explicit
+                && (attr.is_ident("requires")
+                    || attr.is_ident("ensures")
+                    || attr.is_ident("theorem"))
+            {
+                return Err(error(
+                    a,
+                    "cannot mix explicit proof signatures with theorem attributes",
+                ));
+            }
             if attr.is_ident("theorem") && !theorem && matches!(a.meta, syn::Meta::Path(_)) {
                 theorem = true;
             } else if attr.is_ident("requires") {
@@ -178,7 +213,7 @@ impl Context<'_> {
                 return Err(error(a, "unknown or repeated theorem annotation"));
             }
         }
-        if !theorem {
+        if !theorem && !body.explicit {
             return Err(error(sig, "expected #[theorem]"));
         }
         let law = Law {
@@ -227,6 +262,7 @@ pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book>
         facts: Default::default(),
         result: None,
         current: String::new(),
+        explicit: false,
     };
     let mut book = Book {
         format: "svr/proof/1",

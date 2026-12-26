@@ -58,7 +58,7 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     let data ← IO.FS.readFile evidence
     Svr.inKernel importsForReplay file do
       return (← fromWire defaultInput ir data `Svr.Verified).report
-  | _ => return .error ("usage: svr-proof catalog | plan IR | (quote|source) EVIDENCE | " ++
+  | _ => return .error ("usage: svr-proof [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
       "read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
     "(check-derivation|write-theorem) SPEC CERTIFICATE | check-theorem SPEC SOURCE.rs [IR]")
@@ -68,6 +68,12 @@ def main (args : List String) : IO UInt32 := do
     | "--profile" :: "stlc" :: xs => (Svr.Stlc.Registry.profile, xs)
     | "--profile" :: "trees" :: xs => (Svr.TreeRegistry.profile, xs)
     | xs => (Standard.profile, xs)
+  if let "--without" :: id :: _ := args then
+    unless profile.env.rules.any (·.id == id) do
+      throw (IO.userError s!"unknown rule to remove: {id}")
+  let (profile, args) := match args with
+    | "--without" :: id :: xs => (profile.without id, xs)
+    | xs => (profile, xs)
   match ← execute {basis := profile} args with
   | .ok (.str source) => IO.print source; return 0
   | result => Svr.report result

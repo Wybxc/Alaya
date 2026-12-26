@@ -34,12 +34,12 @@ def lower(name, text, reject=None):
         return write(name + ".json", raw)
 
 
-def direct(file, reject=None):
+def direct(file, reject=None, flags=()):
     # Keep only the fixed input in the fresh verifier's working directory.
     # The executable search path is empty. LEAN_PATH still points to imports.
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "program.json").write_bytes(file.read_bytes())
-        result = subprocess.run([CHECK, "check", "--no-search", "program.json"],
+        result = subprocess.run([CHECK, *flags, "check", "--no-search", "program.json"],
                                 cwd=folder, env=dict(os.environ, PATH=folder),
                                 capture_output=True, text=True, timeout=180)
         log = result.stdout + result.stderr

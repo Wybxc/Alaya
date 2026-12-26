@@ -12,6 +12,7 @@ pub(crate) struct Context<'a> {
     pub facts: Locals,
     pub result: Option<Ty>,
     pub current: String,
+    pub explicit: bool,
 }
 
 fn bind_types(pattern: &Ty, ty: &Ty, values: &mut [Option<Ty>]) -> Result<()> {
@@ -189,7 +190,17 @@ impl Context<'_> {
         )
     }
 
+    pub fn push_value(&mut self, name: String, ty: Ty) -> Result<()> {
+        if self.explicit && self.facts.contains(&name) {
+            return Err(format!("scope: {name} already denotes evidence"));
+        }
+        self.scope.push(name, ty)
+    }
+
     pub fn note(&mut self, name: &str, p: Term) -> Result<()> {
+        if self.explicit && !name.is_empty() && self.scope.vars.iter().any(|(x, _)| x == name) {
+            return Err(format!("scope: {name} already denotes a value"));
+        }
         if !name.is_empty()
             && self
                 .facts

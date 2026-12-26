@@ -71,7 +71,7 @@ impl Context<'_> {
         ))
     }
 
-    fn step(
+    pub(crate) fn step(
         &self,
         m: &Macro,
         attrs: &[Attribute],
@@ -194,7 +194,11 @@ impl Context<'_> {
     }
 
     pub fn stmts(&self, ss: &[Stmt], end: Site, default: &Hint) -> Result<Code> {
-        self.instruction(ss, end, default).map(Code::attach)
+        if self.explicit {
+            self.function_body(ss, end, default).map(Code::attach)
+        } else {
+            self.instruction(ss, end, default).map(Code::attach)
+        }
     }
 
     fn instruction(&self, ss: &[Stmt], end: Site, default: &Hint) -> Result<Code> {

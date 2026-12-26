@@ -45,6 +45,9 @@ impl Context<'_> {
             }
             _ => return Err(error(e, "unexpected branch attribute")),
         };
+        if self.explicit && e.else_branch.is_none() {
+            return Err(error(e, "an if expression needs both branches"));
+        }
         let principle = Invocation("proof.if".into(), vec![], vec![cond]);
         let yes = pos.block(&e.then_branch, hint)?;
         let no = if let Some((_, other)) = &e.else_branch {
@@ -227,7 +230,7 @@ impl Context<'_> {
                     } else {
                         plain(field)?
                     };
-                    child.scope.push(name, ty.clone())?;
+                    child.push_value(name, ty.clone())?;
                 }
                 if let Some(n) = &name {
                     child.note(n, premise.clone())?;

@@ -209,6 +209,7 @@ pub fn parse_proofs(requests: &Requests, text: &str) -> Result<String> {
             facts: Default::default(),
             result: None,
             current: String::new(),
+            explicit: false,
         };
         let term = ctx
             .proof_expression(&expr, names.facts)
