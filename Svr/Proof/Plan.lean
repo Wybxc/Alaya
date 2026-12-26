@@ -1,42 +1,64 @@
 import Svr.Proof.Eliminate
 import Svr.Proof.Validate
+import Svr.Proof.Transport
 
 namespace Svr.Proofs
 open Alaya Alaya.Proof
 
 namespace Focus
 
-private def relation (p : Raw) : Build (String × List RawTy × Raw × Raw) := do
-  let .app (.app (.const op ts) l) r := p | throw "calc: expected a binary relation"
-  return (op, ts, l, r)
+open Calculation.Typed (Op form)
 
-/-- Composition is an ordinary theorem selected by the verifier's library.
-Every line is independently required, with its own using and solver policy. -/
+private def relation (p : Raw) : Build (Op × Raw × Raw) := do
+  let .app (.app (.const op ts) l) r := p | throw "calc: expected a binary relation"
+  return (⟨op,ts⟩, l, r)
+
+/-- Alaya's transport consumes P = Q and a proof of Q. Compute the
+congruences in precisely that orientation. Both row proofs are inputs. -/
+private def combineRows (f : Focus) (a b : Op) (x y z : Raw)
+    (first second : StepId) : Build (Op × StepId) := do
+  let some method := Calculation.Typed.choose f.input.basis.joins a b
+    | throw s!"calc: missing composition rule for {a.id} then {b.id}, or ambiguous registration"
+  let result := method.result a b
+  let proof ← match method with
+    | .left => do
+      let op ← f.emit (.refl (.const b.id b.types))
+      let funcs ← f.emit (.congr op first)
+      let eq ← f.emit (.congr funcs (← f.emit (.refl z)))
+      f.emit (.transport eq second)
+    | .right => do
+      let partialOp ← f.emit (.refl (.app (.const a.id a.types) x))
+      let eq ← f.emit (.congr partialOp (← f.emit (.symm second)))
+      f.emit (.transport eq first)
+    | .registered j => do
+      f.accessible j.rule
+      let (schema, join) ← f.useRule ⟨j.rule, a.types, [x,y,z]⟩
+      unless schema == binary "Imp" (form a x y)
+          (binary "Imp" (form b y z) (form result x z)) do
+        throw s!"calc: incompatible composition theorem {j.rule}"
+      f.emit (.apply (← f.emit (.apply join first)) second)
+  return (result, proof)
+
+/-- Every line is independently required, with its own using and solver
+policy. Composition uses a registered theorem or equality transport. -/
 def calculate (f : Focus) (lines : List (Site × Raw × Hint)) : Build StepId := do
   if f.witness then throw "witness: calc cannot supply a missing value"
-  let (relationId, types, start, finish) ← relation f.goal
+  let (goal, start, finish) ← relation f.goal
   let mut previous := start
-  let mut proof : Option (String × StepId) := none
+  let mut proof : Option (Op × StepId) := none
   for (site, p, hint) in lines, i in [:lines.length] do
     let prop ← f.read p
-    let (op, ts, x, y) ← relation prop
-    unless ts == types && x == previous do throw s!"calc: gap at line {i}"
+    let (op, x, y) ← relation prop
+    unless x == previous do throw s!"calc: gap at line {i}"
     let step ← f.need site s!"line{i}" prop hint
     if let some (left, h) := proof then
-      let some j := CompositionRule.select f.input.basis.joins left op
-        | throw s!"calc: missing composition rule for {left} then {op}, or ambiguous registration"
-      f.accessible j.rule
-      let (schema, join) ← f.useRule ⟨j.rule, types, [start, x, y]⟩
-      let rel := fun id last => Raw.app (.app (.const id types) start) last
-      unless schema == binary "Imp" (rel left x) (binary "Imp" prop (rel j.result y)) do
-        throw s!"calc: incompatible composition theorem {j.rule}"
-      let combined ← f.emit (.apply (← f.emit (.apply join h)) step)
-      proof := some (j.result, combined)
+      proof := some (← f.combineRows left op start x y h step)
     else proof := some (op, step)
     previous := y
   let some (op, h) := proof | throw "calc: empty calculation"
   unless previous == finish do throw "calc: wrong final endpoint"
-  unless op == relationId do throw s!"calc: expected {relationId}, got {op}"
+  unless op.id == goal.id do throw s!"calc: expected {goal.id}, got {op.id}"
+  unless op.types == goal.types do throw "calc: wrong conclusion type arguments"
   return h
 
 def lawBody (f : Focus) (d : Law) (body : Code) (k : Continue) : Build StepId := do

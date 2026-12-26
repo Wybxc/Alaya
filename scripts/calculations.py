@@ -187,6 +187,61 @@ def mixed():
     print("ordered mixed rules and their restrictions checked independently")
 
 
+def endpoints():
+    # The last premise proves the outer goal immediately. It must never
+    # rescue a wrong row, missing reason, gap, or disallowed direct proof.
+    text = """#[svr_proof::module] pub mod endpoints {
+        #[using(ax, xy, yd, shortcut)]
+        pub fn move_bound(a: Int, x: Int, y: Int, d: Int,
+            ax: proof!(a == x), xy: proof!(x < y), yd: proof!(y == d),
+            shortcut: proof!(a < d)) -> proof!(a < d) {
+            calc! {
+                a == x => ax;
+                _ < y => xy;
+                _ == d => yd;
+            }
+        }
+    }"""
+    program = lower("both_sides", text)
+    flags = ("--without", "Eq.trans")
+    [report] = direct(program, flags=flags)
+    require(report["dependencies"] == ["proof.cut"], "unexpected transport lemma")
+    [tree] = plan(program)
+    instructions = [step[1][0] for step in tree["assembly"]["steps"]]
+    require(instructions.count("transport") == 2 and instructions.count("congr") == 3
+            and instructions.count("symm") == 1, "different orientation or dropped endpoint")
+    require([j["role"] for j in tree["jobs"]] == ["line0", "line1", "line2", "post"]
+            and all(j["claim"]["allowed"] == [] for j in tree["jobs"]), "changed edge permission")
+    for name, old, new, reason in [
+        ("left_reversed", "=> ax;", "=> Eq::symm(ax);", "target mismatch"),
+        ("right_reversed", "=> yd;", "=> Eq::symm(yd);", "target mismatch"),
+        ("middle_shortcut", "=> xy;", "=> shortcut;", "target mismatch"),
+        ("missing_first", "a == x => ax;", "x == x => Eq::refl(x);", "gap at line 0"),
+        ("gap", "_ < y", "a < y", "gap at line 1"),
+        ("hidden_fact", "ax, xy, yd, shortcut", "ax, yd, shortcut", "ambiguous evidence xy"),
+        ("middle_hole", "=> xy;", "=> auto();", "unfilled hole"),
+    ]:
+        direct(lower("endpoints_" + name, text.replace(old, new)), reason)
+    # Composition with a different binary predicate, with neither a
+    # comparison registration nor a transitivity principle for Or.
+    source = text.replace("Int", "Prop").replace("x < y", "Or(x, y)").replace(
+        "a < d", "Or(a, d)").replace("_ < y", "Or(x, y)").replace("_ == d", "y == d")
+    direct(lower("propositions", source), flags=flags)
+    duplicate = json.loads(PROFILE.read_text())
+    duplicate["composition"].append(["Eq", "Int.lt", "Int.lt"])
+    run(ELAB, save("ambiguous-transport.json", json.dumps(duplicate)),
+        save("ambiguous-transport.rs", text), reject="ambiguous composition with equality")
+    # Two consecutive equalities still need the authorized Eq join.
+    doubled = text.replace("x: Int,", "b: Int, x: Int,").replace(
+        "ax: proof!(a == x)", "ab: proof!(a == b), bx: proof!(b == x)").replace(
+        "a == x => ax;", "a == b => ab; _ == x => bx;").replace("ax, xy", "ab, bx, xy")
+    direct(lower("hidden_transitivity", doubled), "permission: Eq.trans outside")
+    named = lower("explicit_transitivity", doubled.replace("ab, bx, xy", "ab, bx, xy, Eq::trans"))
+    direct(named)
+    direct(named, "unknown or ambiguous Eq.trans", flags=flags)
+    print("equality transports both endpoints, preserving oriented proofs and permissions")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save("profile.json", run(CHECK, "catalog"))
@@ -200,6 +255,7 @@ def main():
     recovery()
     calculations()
     mixed()
+    endpoints()
 
 
 if __name__ == "__main__":

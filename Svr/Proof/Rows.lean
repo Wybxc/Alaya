@@ -1,4 +1,4 @@
-import Svr.Proof.Calculation
+import Svr.Proof.TypedRows
 
 /-! A row can change the relation while preserving the shared endpoint.
 The checker uses a left fold. It never chooses a different bracketing,
@@ -24,8 +24,6 @@ theorem authorized_iff (table : List CompositionRule) (permit : String → Bool)
   | none => simp
   | some j => cases h : permit j.rule <;> simp [h]
 
-def row (ts : List RawTy) (r : String) (x y : Raw) : Raw :=
-  .app (.app (.const r ts) x) y
 
 def readRow (ts : List RawTy) (x : Raw) : Raw → Option (String × Raw)
   | .app (.app (.const r us) a) b =>
@@ -55,73 +53,86 @@ inductive Continue (join : Join) (ts : List RawTy) :
       (rest : Continue join ts t y ps u z) :
       Continue join ts r x (row ts s x y :: ps) u z
 
-def finish (join : Join) (ts : List RawTy) (r : String) (x : Raw) :
-    List Raw → Option (String × Raw)
-  | [] => some (r, x)
-  | p :: ps => do
-    let (s, y) ← readRow ts x p
-    let t ← join r s
-    finish join ts t y ps
+/-- Existing relation tables are the fragment where the arguments
+on the two inputs and the result are identical. -/
+def uniform (join : Join) : Typed.Join := fun a b =>
+  if a.types = b.types then (join a.id b.id).map (⟨·, a.types⟩) else none
+
+theorem uniform_iff {join : Join} {a b c : Typed.Op} :
+    uniform join a b = some c ↔
+      a.types = c.types ∧ b.types = c.types ∧ join a.id b.id = some c.id := by
+  obtain ⟨a,x⟩ := a
+  obtain ⟨b,y⟩ := b
+  obtain ⟨c,z⟩ := c
+  simp only [uniform]
+  split
+  · subst y
+    cases h : join a b with
+    | none => simp
+    | some k => by_cases e : k = c <;> simp [e, and_comm]
+  · rename_i different
+    simp only [reduceCtorEq, false_iff]
+    rintro ⟨l,r,_⟩
+    exact different (l.trans r.symm)
+
+theorem Continue.typed {join ts a b x y ps} (h : Continue join ts a x ps b y) :
+    Typed.Continue (uniform join) ⟨a,ts⟩ x ps ⟨b,ts⟩ y := by
+  induction h with
+  | done => exact .done _ _
+  | @step r s t u l m z rest link _ ih =>
+    exact .step (s := ⟨s,ts⟩) (t := ⟨t,ts⟩) (uniform_iff.mpr ⟨rfl,rfl,link⟩) ih
+
+theorem Typed.Continue.common {join a b x y ps}
+    (h : Typed.Continue (uniform join) a x ps b y) :
+    a.types = b.types ∧ Calculation.Continue join b.types a.id x ps b.id y := by
+  induction h with
+  | done => exact ⟨rfl, .done _ _⟩
+  | @step r s t u l m z rest link _ ih =>
+    obtain ⟨left,right,rule⟩ := uniform_iff.mp link
+    have same := right.trans ih.1
+    refine ⟨left.trans ih.1, ?_⟩
+    unfold Typed.form
+    rw [same]
+    exact .step rule ih.2
+
+def finish (join : Join) (ts : List RawTy) (r : String) (x : Raw) (ps : List Raw) :
+    Option (String × Raw) :=
+  (Typed.finish (uniform join) ⟨r,ts⟩ x ps).map fun (op,y) => (op.id,y)
 
 theorem finish_iff (join : Join) (ts : List RawTy) (r u : String) (x z : Raw) (ps : List Raw) :
     finish join ts r x ps = some (u, z) ↔ Continue join ts r x ps u z := by
+  unfold finish
+  rw [Option.map_eq_some_iff]
   constructor
-  · induction ps generalizing r x with
-    | nil =>
-      intro h
-      simp only [finish, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact .done _ _
-    | cons p ps ih =>
-      intro h
-      cases he : readRow ts x p with
-      | none => simp [finish, he] at h
-      | some pair =>
-        obtain ⟨s, y⟩ := pair
-        cases hj : join r s with
-        | none => simp [finish, he, hj] at h
-        | some t =>
-          simp [finish, he, hj] at h
-          rw [(readRow_iff ..).mp he]
-          exact .step hj (ih _ _ h)
+  · rintro ⟨⟨k,last⟩, done, eq⟩
+    obtain ⟨types, path⟩ := ((Typed.finish_iff ..).mp done).common
+    cases eq
+    change ts = k.types at types
+    subst ts
+    exact path
   · intro h
-    induction h with
-    | done => rfl
-    | step rule _ ih => simp [finish, readRow, row, rule, ih]
+    exact ⟨(⟨u,ts⟩,z), (Typed.finish_iff ..).mpr h.typed, rfl⟩
 
-/-- The first row needs no composition theorem. The empty list proves
-nothing, even when both endpoints are identical. -/
-def checkRows (join : Join) (goal : Raw) (ps : List Raw) : Bool :=
-  match goal, ps with
-  | .app (.app (.const u ts) x) z, p :: rest =>
-    match readRow ts x p with
-    | some (r, y) => decide (finish join ts r y rest = some (u, z))
-    | none => false
-  | _, _ => false
+def checkRows (join : Join) := Typed.checkRows (uniform join)
 
 theorem checkRows_iff (join : Join) (ts : List RawTy) (u : String) (x z : Raw) (ps : List Raw) :
     checkRows join (row ts u x z) ps = true ↔
       ∃ r y rest, ps = row ts r x y :: rest ∧ Continue join ts r y rest u z := by
+  change Typed.checkRows (uniform join) (Typed.form ⟨u,ts⟩ x z) ps = true ↔ _
+  rw [Typed.checkRows_iff]
   constructor
-  · intro h
-    cases ps with
-    | nil => contradiction
-    | cons p rest =>
-      cases he : readRow ts x p with
-      | none => simp [checkRows, row, he] at h
-      | some pair =>
-        obtain ⟨r, y⟩ := pair
-        simp [checkRows, row, he] at h
-        exact ⟨r, y, rest, congrArg (· :: rest) ((readRow_iff ..).mp he), (finish_iff ..).mp h⟩
-  · rintro ⟨r, y, rest, rfl, h⟩
-    simp [checkRows, row, readRow, (finish_iff ..).mpr h]
+  · rintro ⟨⟨r,us⟩,y,rest,rfl,h⟩
+    obtain ⟨eq, path⟩ := h.common
+    change us = ts at eq
+    subst us
+    exact ⟨r,y,rest,rfl,path⟩
+  · rintro ⟨r,y,rest,rfl,h⟩
+    exact ⟨⟨r,ts⟩,y,rest,rfl,h.typed⟩
 
 theorem Continue.append {join ts r t u x y z ps qs}
     (first : Continue join ts r x ps t y) (last : Continue join ts t y qs u z) :
-    Continue join ts r x (ps ++ qs) u z := by
-  induction first with
-  | done => exact last
-  | step rule _ ih => exact .step rule (ih last)
+    Continue join ts r x (ps ++ qs) u z :=
+  (first.typed.append last.typed).common.2
 
 /-- Replacement preserves the incoming and outgoing relation as well
 as the shared endpoints. No associativity of arbitrary joins is required. -/
@@ -132,61 +143,46 @@ theorem Continue.replace {join ts r s t u w x y z left right before after}
     Continue join ts r w (left ++ after ++ right) u z :=
   ⟨(a.append b).append c, (a.append b').append c⟩
 
-/-- Compatibility with the original homogeneous path judgment. Extra
-registrations for other result relations are irrelevant. -/
+private theorem unique_uniform {join : Join} {ts : List RawTy} {u : String}
+    (only : ∀ a b, join a b = some u → a = u ∧ b = u)
+    (a b : Typed.Op) (link : uniform join a b = some ⟨u,ts⟩) :
+    a = ⟨u,ts⟩ ∧ b = ⟨u,ts⟩ := by
+  obtain ⟨l,r,h⟩ := uniform_iff.mp link
+  obtain ⟨left,right⟩ := only _ _ h
+  exact ⟨congr (congrArg Typed.Op.mk left) l, congr (congrArg Typed.Op.mk right) r⟩
+
 theorem Continue.homogeneous {join ts r u x z ps}
     (h : Continue join ts r x ps u z)
     (only : ∀ a b, join a b = some u → a = u ∧ b = u) :
     r = u ∧ Path (.const u ts) x ps z := by
-  induction h with
-  | done => exact ⟨rfl, .done _⟩
-  | step rule _ ih =>
-    obtain ⟨rfl, path⟩ := ih only
-    obtain ⟨rfl, rfl⟩ := only _ _ rule
-    exact ⟨rfl, .step path⟩
+  obtain ⟨eq,path⟩ := h.typed.homogeneous (unique_uniform only)
+  exact ⟨congrArg Typed.Op.id eq, path⟩
 
 theorem homogeneous_iff {join : Join} {ts : List RawTy} {r : String} {x z ps}
     (trans : join r r = some r)
     (only : ∀ a b, join a b = some r → a = r ∧ b = r) :
-    checkRows join (row ts r x z) ps = true ↔ check (row ts r x z) ps = true := by
-  rw [checkRows_iff]
-  unfold row
-  rw [check_iff]
-  constructor
-  · rintro ⟨_, _, _, rfl, h⟩
-    obtain ⟨rfl, path⟩ := h.homogeneous only
-    exact ⟨by simp, .step path⟩
-  · rintro ⟨ne, path⟩
-    have lift : ∀ {a qs}, Path (.const r ts) a qs z → Continue join ts r a qs r z := by
-      intro a qs
-      induction qs generalizing a with
-      | nil => intro h; cases h; exact .done _ _
-      | cons p ps ih =>
-        intro h
-        cases h with
-        | step tail => exact .step trans (ih tail)
-    cases path with
-    | done => contradiction
-    | step tail => exact ⟨r, _, _, rfl, lift tail⟩
+    checkRows join (row ts r x z) ps = true ↔ check (row ts r x z) ps = true :=
+  Typed.homogeneous_iff (r := ⟨r,ts⟩) (uniform_iff.mpr ⟨rfl,rfl,trans⟩) (unique_uniform only)
 
 theorem composeRows {join ts u x z ps}
     (R : String → Raw → Raw → Prop)
     (rule : ∀ r s t, join r s = some t → ∀ a b c, R r a b → R s b c → R t a c)
     (checked : checkRows join (row ts u x z) ps = true)
     (edges : ∀ r a b, row ts r a b ∈ ps → R r a b) : R u x z := by
-  obtain ⟨r, y, rest, rfl, h⟩ := (checkRows_iff ..).mp checked
-  have first := edges _ _ _ (.head _)
-  have tail : ∀ s a b, row ts s a b ∈ rest → R s a b :=
-    fun _ _ _ m => edges _ _ _ (.tail _ m)
-  clear edges checked
-  induction h with
-  | done => exact first
-  | @step r s t _ a b _ _ ok _ ih =>
-    exact ih (rule r s t ok x a b first (tail _ _ _ (.head _))) fun _ _ _ m =>
-      tail _ _ _ (.tail _ m)
+  have result := Typed.composeRows (join := uniform join) (u := ⟨u,ts⟩)
+    (x := x) (z := z) (ps := ps) (fun a x y => a.types = ts → R a.id x y)
+  apply result _ checked _ rfl
+  · intro a b c h x y z p q types
+    obtain ⟨l,r,link⟩ := uniform_iff.mp h
+    exact rule _ _ _ link x y z (p (l.trans types)) (q (r.trans types))
+  · intro a x y present same
+    unfold Typed.form at present
+    rw [same] at present
+    exact edges _ _ _ present
 
-run_meta Svr.audit [``authorized_iff, ``readRow_iff, ``finish_iff, ``checkRows_iff,
-  ``Continue.append, ``Continue.replace, ``homogeneous_iff, ``composeRows]
+run_meta Svr.audit [``authorized_iff, ``uniform_iff, ``Continue.typed, ``Typed.Continue.common,
+  ``readRow_iff, ``finish_iff, ``checkRows_iff, ``Continue.append,
+  ``Continue.replace, ``homogeneous_iff, ``composeRows]
 #print axioms checkRows_iff
 #print axioms composeRows
 

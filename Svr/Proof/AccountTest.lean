@@ -150,4 +150,40 @@ run_meta do
   let .error reason := plan bad mixed | throwError "wrong specialized theorem"
   unless reason == "calc: incompatible composition theorem Int.le_trans" do throwError "{reason}"
 
+-- Keep the same successful proof and jobs, then change only the
+-- available joins or the author's syntax. Neither alteration can
+-- reuse the old accounting proof.
+private def endpoints (args : List RawTy) : Program :=
+  let int := RawTy.con "Int"
+  let ax := Calculation.row [int] "Eq" (.var 3) (.var 2)
+  let xy := Calculation.row [] "Int.lt" (.var 2) (.var 1)
+  let yd := Calculation.row [int] "Eq" (.var 1) (.var 0)
+  let first := Calculation.row args "Eq" (.var 3) (.var 2)
+  let law : Law := {
+    id := "probe::endpoints", args := [("a", int), ("x", int), ("y", int), ("d", int)],
+    requires := [("ax", ax), ("xy", xy), ("yd", yd)],
+    ensures := Calculation.row [] "Int.lt" (.var 3) (.var 0)}
+  ⟨site, law, .calc site [(site, first, {}), (site, xy, {}), (site, yd, {})]⟩
+
+run_meta do
+  let p := endpoints [.con "Int"]
+  let r := Intent.registry input p
+  let .ok t := plan input p | throwError "no endpoint calculation"
+  let .ok jobs := Intent.align r p t.jobs | throwError "different endpoint schedule"
+  let out := `Svr.Proofs.AccountTest.endpointResult
+  let lib := Standard.profile.env.baseName
+  let _ ← t.check Standard.profile.env (t.jobs.toList.map assumption) out
+  let .ok _ ← accountability lib r p t.claim jobs out | throwError "missing transport result"
+  for (basis, q) in [
+      ({input with basis.mixed := [⟨"Eq", "Int.lt", "Int.lt", "Int.lt_trans"⟩]}, p),
+      ({input with basis.mixed := [⟨"Int.lt", "Eq", "Int.lt", "Int.lt_trans"⟩]}, p),
+      (input, endpoints []), (input, endpoints [.con "Int", .con "Int"])] do
+    unless (plan basis q).toOption.isNone do throwError "invalid endpoint calculation planned"
+    let changed := Intent.registry basis q
+    unless (Intent.schedule changed q).toOption.isNone do
+      throwError "invalid endpoint calculation scheduled"
+    let .error reason ← accountability lib changed q t.claim jobs out
+      | throwError "kernel accepted changed endpoint calculation"
+    unless reason.endsWith "(mismatched obligation)" do throwError "{reason}"
+
 end Svr.Proofs.AccountTest

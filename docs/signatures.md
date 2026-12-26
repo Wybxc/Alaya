@@ -315,9 +315,9 @@ let bound = calc! {
 ```
 
 The table contains an ordered pair of relation heads, their result
-and the ID of an existing theorem. For each join exactly one entry
-must exist before permission checking. All heads and the theorem share
-the same type arguments in this fragment. After specializing at
+and the ID of an existing theorem. For each registered join exactly
+one entry must exist before permission checking. Its heads and theorem
+share the same type arguments. After specializing at
 `x, y, z`, the theorem must read `R(x,y) → S(y,z) → T(x,z)`. No
 coercions, inserted intermediate points or alternative regroupings
 are involved. The first row needs only its own proof.
@@ -338,6 +338,13 @@ edges. It concerns the mathematical fold, without a blanket assumption
 that registration is correct. Alaya checks all the actual applications
 and `CalculationBook.two_steps` installs the concrete Rust proof.
 The Rust parser and profile projection are tested, outside these theorems.
+
+[Endpoint transport](transport.md) extends the fold to heads carrying
+their own type arguments. Equality on exactly one side preserves the
+other relation. The planner emits congruence and transport, rejecting
+a second possible interpretation in the table. Two successive equalities
+still require a registered join. See the [filter comparison](../corpus/transport/README.md)
+for both directions and a localized proof hole.
 
 `scripts/calculations.py` tests first-class uses, a captured binder,
 policy narrowing, a missing answer, wrong and disconnected edges and

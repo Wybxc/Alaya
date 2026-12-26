@@ -60,17 +60,37 @@ fn conclusion(scope: &Scope<'_>, m: &Macro, rows: &[(Term, Row)]) -> Result<Term
         return Err(error(m, "empty calculation"));
     };
     let read = |line: &Row| error(&line.relation, "a calculation needs a binary relation");
-    let (mut op, types, start, mut end) = relation(first).ok_or_else(|| read(row))?;
+    let (mut op, mut types, start, mut end) = relation(first).ok_or_else(|| read(row))?;
     for (p, row) in rest {
         let (next, actual, _, y) = relation(p).ok_or_else(|| read(row))?;
-        if actual != types {
-            return Err(error(&row.relation, "different relation type arguments"));
-        }
         let mut matches = scope
             .profile
             .composition
             .iter()
             .filter(|(r, s, _)| r == op && s == next);
+        // Equality on exactly one side changes the corresponding
+        // endpoint. Keep the other relation's entire instantiated head.
+        if (op == "Eq") != (next == "Eq") {
+            if matches.next().is_some() {
+                return Err(error(
+                    &row.relation,
+                    "ambiguous composition with equality transport",
+                ));
+            }
+            let eq_types = if op == "Eq" { types } else { actual };
+            if eq_types.len() != 1 {
+                return Err(error(&row.relation, "expected one equality type argument"));
+            }
+            if op == "Eq" {
+                op = next;
+                types = actual;
+            }
+            end = y;
+            continue;
+        }
+        if actual != types {
+            return Err(error(&row.relation, "different relation type arguments"));
+        }
         op = match (matches.next(), matches.next()) {
             (Some((_, _, result)), None) => result,
             // A homogeneous chain has a syntactic expected type even

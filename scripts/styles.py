@@ -31,6 +31,7 @@ REFERENCES = {
     "reverse_reverse": ("fundamentals", [0, 1, 2]),
     "append_assoc": ("structural", [0]),
     "filter_length_le": ("induction", [0]),
+    "transport": ("induction", [0]),
     "eval_subst": ("induction", [1]),
     "preservation": ("typing", [0, 1]),
 }
@@ -184,7 +185,46 @@ def compare_replacement(folder, profile):
     print("one block after unpack changed, the three outer jobs stayed identical")
 
 
+def compare_transport(folder):
+    frozen = ROOT / "proofs/calculations/endpoints.json"
+    require((folder / "chain.json").read_bytes() == frozen.read_bytes(),
+            "the kernel fixture and continuous chain have diverged")
+
+    def plan(name):
+        [p] = json.loads((folder / (name + ".jobs.json")).read_text())["plans"]
+        return p
+
+    term, split, chain, hole = map(plan, ("term", "split", "chain", "hole"))
+    for p in (term, split, chain, hole):
+        # The outer assembly cites each line once. An inner hole still
+        # has to reconstruct that line, including the author's symm.
+        allowed = p["claim"]["allowed"]
+        private = ["§/" + j["claim"]["name"].removesuffix("/hole0") for j in p["jobs"]]
+        require([a for a in allowed if a.startswith("§/")] == private,
+                "the assembly did not cite the original rows")
+        require({a for a in allowed if not a.startswith("§/")} ==
+                {"List.induction", "Bool.induction", "Eq.trans", "proof.cut"}
+                and {**p["claim"], "allowed": []} == {**term["claim"], "allowed": []},
+                "different theorem or assembly dependencies")
+    require([len(p["jobs"]) for p in (term, split, chain, hole)] == [14, 22, 18, 18],
+            "missing branch or comparison")
+    for p in (chain, hole):
+        steps = [s[1][0] for s in p["assembly"]["steps"]]
+        require(steps.count("transport") == 5, "lost an endpoint equality")
+    [i] = [i for i, (a, b) in enumerate(zip(chain["jobs"], hole["jobs"])) if a != b]
+    a, b = chain["jobs"][i], hole["jobs"][i]
+    require(a["role"] == "line5" and "/true/" in a["claim"]["name"]
+            and b["role"] == "hole" and b["claim"]["name"] == a["claim"]["name"] + "/hole0"
+            and b["facts"] == ["total"] and b["claim"]["allowed"] == []
+            and b["claim"]["hypotheses"] == [b["claim"]["target"]]
+            and b["claim"]["target"] == a["claim"]["hypotheses"][a["facts"].index("total")],
+            "the focused hole changed its scope or requested another equality")
+
+
 def same_spelling(topic, folder, profile):
+    if topic == "transport":
+        compare_transport(folder)
+        return
     if topic == "replacement":
         compare_replacement(folder, profile)
         return
@@ -349,6 +389,12 @@ def check(topic, entries):
         if topic == "preservation":
             require({"lambda::substitution", "Step.application", "Tm.induction"} <=
                     set(proofs[-1]["dependencies"]), "lost the typing argument")
+        if topic == "transport":
+            require(set(proofs[-1]["dependencies"]) == {
+                "List.filter_nil", "Nat.le_refl", "List.filter_cons", "List.length_cons",
+                "Bool.cases_true", "Nat.succ_le_succ", "Bool.cases_false", "Nat.le_step",
+                "Bool.induction", "Eq.trans", "List.induction", "proof.cut"},
+                "the filter proofs no longer use the same mathematical dependencies")
         if topic == "trans":
             require(not proofs[-1]["dependencies"], "unexpected equality dependency")
         if topic == "reverse_reverse":

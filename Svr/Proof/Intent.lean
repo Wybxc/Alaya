@@ -1,5 +1,4 @@
 import Svr.Proof.Plan
-import Svr.Proof.Rows
 
 /-! An independent interpretation of author requirements. This pass
 interprets lexical binders and contract applications. It has no proof
@@ -379,9 +378,9 @@ def walk (r : Registry) : Nat → Walk
       let edges ← lines.zipIdx.mapM fun ((site, p, hint), i) => do
         single hint
         return g.require r site s!"line{i}" hint (← fill g.terms 0 p)
-      let joins := Calculation.authorized r.joins fun id =>
+      let joins := Calculation.Typed.permitted r.joins fun id =>
         r.catalog.contains id && g.boundary.permits id
-      unless Calculation.checkRows joins g.goal (edges.map Requirement.target) do
+      unless Calculation.Typed.checkRows joins g.goal (edges.map Requirement.target) do
         throw "intent: disconnected calculation"
       return edges
     | .eliminate site mode arms =>
