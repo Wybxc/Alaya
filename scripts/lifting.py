@@ -11,18 +11,26 @@ SOLVE = ROOT / "target/debug/svr-solve"
 MINI = ROOT / "crates/proof/tests/fixtures/congruence.rs"
 
 
-def normalized_plans(path):
-    # Source locations include line numbers in generated local IDs.
-    # Preserve equality and every use of each ID through a bijective rename.
+def without_sites(text):
+    # Span-derived names are private. Keep distinct names distinct and
+    # replace every use, including in the assembly and the claim IDs.
     names = {}
-    data = json.loads(run(CHECK, "plan", path))["plans"]
-    for p in data:
+
+    def rename(m):
+        return names.setdefault(m[0], f"§{m[1]}_{len(names)}")
+
+    plans = json.loads(re.sub(r"§(block|pair)_\d+_\d+", rename, text))["plans"]
+    for p in plans:
         for j in p["jobs"]:
             j.pop("site")
-            require("assigned" in j, "unexpected automation in a closed comparison")
-    canonical = re.sub(r"§block_\d+_\d+", lambda m: names.setdefault(m[0], f"§block_{len(names)}"),
-                       json.dumps(data, ensure_ascii=False))
-    return json.loads(canonical)
+    return plans
+
+
+def normalized_plans(path):
+    data = without_sites(run(CHECK, "plan", path))
+    require(all("assigned" in j for p in data for j in p["jobs"]),
+            "unexpected automation in a closed comparison")
+    return data
 
 
 def compare(source, stage):

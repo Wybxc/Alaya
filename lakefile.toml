@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook", "BranchBook", "EnvironmentBook"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook", "BranchBook", "EnvironmentBook", "TransportBook"]
 
 [[require]]
 name = "alaya"
@@ -209,6 +209,15 @@ text = true
 [[lean_lib]]
 name = "TypingBook"
 needs = ["typingProgram"]
+
+[[input_file]]
+name = "typingTransport"
+path = "proofs/typing/transport.json"
+text = true
+
+[[lean_lib]]
+name = "TransportBook"
+needs = ["typingTransport"]
 
 [[input_file]]
 name = "inductionProgram"

@@ -15,6 +15,7 @@ import ReplacementBook
 import BranchBook
 import LambdaBook
 import TypingBook
+import TransportBook
 
 /-! Audit the installed statements across the public package boundary.
 The per-module audits cover intermediate theorems as well. -/
@@ -66,7 +67,8 @@ run_meta do
     ``Svr.Proofs.Beta.compile, ``Svr.Proofs.Beta.checked, ``Svr.Proofs.Beta.Agree.holds,
     ``EnvironmentBook.assigned, ``EnvironmentBook.eval_subst,
     ``Svr.Proofs.Congruence.same_type, ``Svr.Proofs.Congruence.exact_inputs, ``Svr.Proofs.Congruence.Tree.transfer,
-    ``Svr.Proofs.Congruence.denote_eq,
+    ``Svr.Proofs.Congruence.denote_eq, ``Svr.Proofs.Congruence.Tree.swap_spec,
+    ``Svr.Proofs.Congruence.transport,
     ``Svr.Proofs.CompositionRule.select_iff, ``Svr.Proofs.Calculation.authorized_iff,
     ``Svr.Proofs.Calculation.checkRows_iff, ``Svr.Proofs.Calculation.Continue.replace,
     ``Svr.Proofs.Calculation.Typed.checkRows_iff, ``Svr.Proofs.Calculation.Typed.Continue.replace,
@@ -83,7 +85,12 @@ run_meta do
     ``FunctionBook.map, ``FunctionBook.two_steps,
     ``CompositionBook.chain, ``CompositionBook.abstract_value, ``LambdaBook.substitution,
     ``LambdaBook.preservation, ``TypingBook.substitution, ``TypingBook.preservation,
-    ``TypingBook.underBinder]
+    ``TypingBook.underBinder, ``TransportBook.substitution, ``TransportBook.preservation]
+  -- The same dependency test must detect the casts in the earlier proof.
+  Svr.DependencyAudit.check [``TypingBook.preservation]
+    [``TypingBook.Checked.substitution, ``Svr.Stlc.castTm, ``Svr.Stlc.castTp] []
+  Svr.DependencyAudit.check [``TransportBook.preservation]
+    [``TransportBook.Checked.substitution] [``Svr.Stlc.castTm, ``Svr.Stlc.castTp]
   Svr.audit names
   for name in names do
     logInfo m!"{name}  {← collectAxioms name}"

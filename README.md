@@ -123,7 +123,11 @@ Compare [the earlier STLC program](crates/examples/src/stlc.rs) with
 [explicit substitution and preservation](crates/examples/src/typing.rs).
 The latter binds case evidence directly in patterns and supplies every
 proof. Run `lake build TypingBook` to reconstruct both native theorems
-and an open beta step under a binder, or replay the fixed input directly.
+and an open beta step under a binder. A [second presentation](corpus/substitution/README.md)
+uses the same statements and separates deriving a judgment from
+rewriting it. `lake build TransportBook` checks this version with the
+specialized cast rules removed. Replay the original fixed input directly
+with the following command.
 
 ```sh
 lake env .lake/build/bin/svr-proof --profile stlc check --no-search proofs/typing/program.json

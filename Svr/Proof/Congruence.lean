@@ -92,6 +92,25 @@ example : repeated [7, 3] = some [7, 3] := by decide
 example : repeated [7] = none := by decide
 example : repeated [7, 3, 7] = none := by decide
 
+def Reason.swap (r : Reason P) : Reason P := ⟨r.rhs, r.lhs, r.evidence⟩
+
+/-- For the metatheoretic right-to-left transport argument. The reader
+and certificate keep every supplied reason in its original orientation. -/
+def Tree.swap : Tree P → Tree P
+  | .same t => .same t
+  | .given r => .given r.swap
+  | .app f x => .app f.swap x.swap
+
+theorem Tree.swap_spec (tree : Tree P) :
+    tree.swap.lhs = tree.rhs ∧ tree.swap.rhs = tree.lhs ∧
+      tree.swap.reasons = tree.reasons.map Reason.swap := by
+  induction tree with
+  | same t => exact ⟨rfl, rfl, rfl⟩
+  | given r => exact ⟨rfl, rfl, rfl⟩
+  | app f x hf hx =>
+    simp only [swap, lhs, rhs, reasons, hf.1, hf.2.1, hf.2.2,
+      hx.1, hx.2.1, hx.2.2, List.map_append, and_self]
+
 section Semantics
 
 variable {s : Signature} {n : Nat} {Γ : Ctx s n}
@@ -160,10 +179,30 @@ theorem denote_eq {a : Ty s.types n} (x y : Term s n Γ a)
   have : z = y := Term.erase_injective types consts (hz.trans hy)
   exact this ▸ e
 
+/-- Rewrite a known proposition to the required one. Only the right
+endpoint is supplied as a typed, established judgment. The left one is
+reconstructed from the displayed path and the oriented premises. -/
+theorem transport {goal : Raw} {q : Term s n Γ .prop}
+    {input : List (Reason P)} {tree : Tree P}
+    (ok : recover goal q.erase input = some tree)
+    (facts : ∀ r ∈ input, Holds I η ρ r) (known : denote I η ρ q) :
+    ∃ p : Term s n Γ .prop, p.erase = goal ∧ denote I η ρ p := by
+  obtain ⟨left, right, order, _⟩ := exact_inputs ok
+  obtain ⟨start, finish, used⟩ := tree.swap_spec
+  have premise : ∀ r ∈ tree.swap.reasons, Holds I η ρ r := by
+    rw [used, order]
+    intro r h
+    obtain ⟨s, mem, rfl⟩ := List.mem_map.mp h
+    obtain ⟨a, u, v, hu, hv, eq⟩ := facts s mem
+    exact ⟨a, v, u, hv, hu, eq.symm⟩
+  obtain ⟨p, hp, eq⟩ := tree.swap.transfer I η ρ types consts premise q (start.trans right).symm
+  exact ⟨p, hp.trans (finish.trans left), eq.mp known⟩
+
 end Semantics
 
-run_meta Svr.audit [``exact_inputs, ``same_type, ``Tree.transfer, ``denote_eq]
+run_meta Svr.audit [``exact_inputs, ``same_type, ``Tree.transfer, ``denote_eq, ``Tree.swap_spec, ``transport]
 #print axioms exact_inputs
 #print axioms denote_eq
+#print axioms transport
 
 end Svr.Proofs.Congruence

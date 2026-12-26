@@ -34,6 +34,7 @@ REFERENCES = {
     "transport": ("induction", [0]),
     "eval_subst": ("induction", [1]),
     "environment": ("induction", [1]),
+    "substitution": ("typing", [0]),
     "preservation": ("typing", [0, 1]),
 }
 
@@ -253,6 +254,10 @@ def compare_transport(folder):
 
 
 def same_spelling(topic, folder, profile):
+    if topic == "substitution":
+        import substitution
+        substitution.check(folder, profile)
+        return
     if topic == "environment":
         import environment
         environment.check(folder, profile)
@@ -270,19 +275,10 @@ def same_spelling(topic, folder, profile):
              "reverse_reverse": ("rows", "carry"), "eval_subst": ("calls", "forward"),
              "two_steps": ("full", "named")}
     if topic == "preservation":
+        from lifting import without_sites
+
         def canonical(name):
-            text = (folder / (name + ".jobs.json")).read_text()
-            # Generated names for conjunctions include the source span.
-            generated = {}
-
-            def rename(m):
-                return generated.setdefault(m[0], f"§pair_{len(generated)}")
-
-            plans = json.loads(re.sub(r"§pair_\d+_\d+", rename, text))["plans"]
-            for p in plans:
-                for j in p["jobs"]:
-                    j.pop("site")
-            return plans
+            return without_sites((folder / (name + ".jobs.json")).read_text())
 
         require(canonical("claims") == canonical("calls") == canonical("compact"),
                 "changing call arguments or annotations altered typing evidence")
@@ -370,8 +366,9 @@ def check(topic, entries):
     folder.mkdir(parents=True, exist_ok=True)
     profile = folder / "profile.json"
     flags = {"trans": ("--without", "Eq.trans"),
+             "substitution": ("--profile", "stlc"),
              "preservation": ("--profile", "stlc")}.get(topic, ())
-    timeout = 600 if topic == "preservation" else 180
+    timeout = 600 if topic in ("preservation", "substitution") else 180
     profile.write_text(run(CHECK, *flags, "catalog"))
     allowed = [r["id"] for r in json.loads(profile.read_text())["catalog"]["rules"]]
     require("List.append_assoc" not in allowed, "direct append alias")
@@ -421,6 +418,9 @@ def check(topic, entries):
             require(result["ok"], "fresh replay failed")
             proofs = result["theorems"]
         require([p["theorem"] for p in proofs] == earlier, "lost an installed declaration")
+        if topic == "substitution":
+            import substitution
+            substitution.check_style(path.stem, proofs[-1])
         if topic == "preservation":
             require({"lambda::substitution", "Step.application", "Tm.induction"} <=
                     set(proofs[-1]["dependencies"]), "lost the typing argument")

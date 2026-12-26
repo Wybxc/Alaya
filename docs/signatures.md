@@ -534,3 +534,11 @@ remove the helper and a case, cross case scopes and substitute an
 unauthorized sibling of identical type. The executable checks cover
 the Rust lowering examples. Lean checks the resulting judgments and
 program accounting, without a general proof of the Rust parser.
+
+To see both rebuilt judgments at an abstraction, compare
+[the proof using ordinary transport](../crates/examples/src/transport.rs).
+In either notation `Typing::lift(hs)` and the induction on the body
+remain explicit. The [substitution comparison](../corpus/substitution/README.md)
+separates annotations from changes to the derivation and to solver use.
+[Congruence and transport](congruence.md#using-a-proved-judgment) explains
+the direction of each equality.

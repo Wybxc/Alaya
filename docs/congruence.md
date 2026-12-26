@@ -64,3 +64,47 @@ removes location fields and consistently renames local block IDs based on
 those positions. It compares the complete plans, including all claims,
 permissions, assigned evidence, local contexts and assembly instructions,
 then replays both new modules in fresh processes without search.
+
+## Using a proved judgment
+
+At an abstraction in the [preservation proof](../crates/examples/src/transport.rs),
+the reader needs to see why the term has its original type. Induction
+provides the body in an extended context. Rebuilding it proves a judgment
+about a particular abstraction at a particular arrow type.
+
+```rust
+let ih: proof!(typed(cons(a, ctx), next, b)) = preservation(hbody, inner);
+let lam: proof!(typed(ctx, abs(a, next), arr(a, b))) = Typing::abstract_term(ih);
+transport(Eq::lift(shape, arrow), lam)
+```
+
+The goal is `typed(ctx, out, ty)`. The premise named `shape` proves
+`out == abs(a, next)`, and `arrow` proves `ty == arr(a, b)`. They justify
+the two changes from the required proposition to the known proposition.
+`transport` takes an equality of propositions in this direction and a
+proof of the right side. Its result is a proof of the left side.
+
+In the beta case the known judgment contains `f`, while the required
+one contains its abstraction. Here `redex` goes from `f` to the
+abstraction, so the author supplies `Eq::symm(redex)`. When both
+directions are possible, no attempt is made to pick a more convenient
+one. A wrong proof that happens to synthesize the right endpoint types
+is still checked internally.
+
+`Congruence.transport` starts from a successful comparison, the oriented
+premises and a typed proof obligation on the right that holds at the
+given interpretation and environment. It reconstructs a typed proposition
+with the exact left erasure and proves that it holds there as well.
+`Tree.swap_spec` justifies the reverse traversal used in the metaproof.
+It swaps the two endpoints of each reason without reordering reasons or
+changing their payload. The same signature uniqueness conditions apply.
+
+[TransportBook](../TransportBook.lean) installs the Rust proof with the
+registered `Typing.cast_term`, `Typing.cast_type` and `Eq.trans` rules
+removed. [DependencyAudit](../Svr/DependencyAudit.lean) walks Lean
+declarations referenced from the types and values of the two theorems,
+including indirectly called helpers. The [audit](../scripts/CheckAxioms.lean)
+requires both cast declarations in the earlier preservation proof and
+excludes them in this one. It checks the substitution dependency in both.
+This is an executable check of the declarations visible to Lean, separate
+from the standard transitive axiom audit and from the transport theorem.
