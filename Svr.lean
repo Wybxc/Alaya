@@ -15,8 +15,7 @@ import Svr.Borrow.ScopeTest
 import Svr.Borrow.Pointer
 import Svr.Borrow.Link
 import Svr.Proof.Recursion
-import Svr.Proof.Answers
-import Svr.Proof.Surface.Arguments
+import Svr.Proof.Surface.Module
 import Svr.Proof.Boundary
 import Svr.Proof.Basis
 import Svr.Proof.ExportTest

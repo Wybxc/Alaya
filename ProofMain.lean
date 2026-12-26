@@ -1,5 +1,5 @@
 import Svr.Runner
-import Svr.Proof.Answers
+import Svr.Proof.Surface.Module
 import Svr.Stlc.Profile
 import Svr.Tree.Registry
 
@@ -13,10 +13,21 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
   | ["quote", file] => do
     let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
     return answers.map fun xs => Svr.Evidence.Codec.expressions (Answers.quoteAll xs)
+  | ["source", file] => do
+    let answers := (Json.parse (← IO.FS.readFile file)).bind Svr.Proofs.Codec.answers
+    return answers.map fun xs => .str (Svr.Evidence.Surface.source xs)
+  | ["read-source", file] => do
+    return (Svr.Evidence.Surface.recover (← IO.FS.readFile file)).map fun (terms,_) =>
+      Svr.Evidence.Codec.expressions terms
   | ["elaborate", file] => do
     return ((Answers.parse (← IO.FS.readFile file)).bind Answers.close).map Answers.encode
   | ["plan", file] => do
     return (Json.parse (← IO.FS.readFile file)).bind Codec.book |>.bind (requests defaultInput)
+  | ["check-source", file, expressions] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile expressions
+    Svr.inKernel importsForReplay file do
+      return (← Svr.Evidence.Surface.checkSource defaultInput ir data `Svr.Verified).report
   | ["check-expressions", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
@@ -31,11 +42,15 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     let data ← IO.FS.readFile evidence
     Svr.inKernel importsForReplay file do
       return (← fromWire defaultInput ir data `Svr.Verified).report
-  | _ => return .error "usage: svr-proof catalog | plan IR | quote EVIDENCE | elaborate EXPRESSIONS | check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE"
+  | _ => return .error ("usage: svr-proof catalog | plan IR | (quote|source) EVIDENCE | " ++
+      "read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
+      "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE")
 
 def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with
     | "--profile" :: "stlc" :: xs => (Svr.Stlc.Registry.profile, xs)
     | "--profile" :: "trees" :: xs => (Svr.TreeRegistry.profile, xs)
     | xs => (Standard.profile, xs)
-  Svr.report (← execute {basis := profile} args)
+  match ← execute {basis := profile} args with
+  | .ok (.str source) => IO.print source; return 0
+  | result => Svr.report result

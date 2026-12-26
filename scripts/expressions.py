@@ -28,6 +28,14 @@ def run(*args, reject=None):
     print("rejected", args[0].name, reject)
 
 
+def rust_module(folder, jobs, rust):
+    # Check both the real staging macro and the human-facing parser.
+    run("rustc", "--edition=2024", "--crate-name", folder, "--crate-type=lib", "--emit=metadata",
+        "--extern", "svr_proof=target/debug/libsvr_proof.rlib",
+        "-L", "dependency=target/debug/deps", rust, "-o", OUT / (folder + ".rmeta"))
+    return json.loads(run(QUOTE, "parse", jobs, rust))
+
+
 def check_roundtrip(folder, profile, program, evidence, api=None):
     quoted = json.loads(run(CHECK, "quote", evidence))
     if api:
@@ -35,25 +43,24 @@ def check_roundtrip(folder, profile, program, evidence, api=None):
         checker = [LINK, "exports", api, program]
     else:
         planner = [CHECK, *profile, "plan", program]
-        checker = [CHECK, *profile, "check-expressions", program]
+        checker = [CHECK, *profile, "check-source", program]
     jobs = write(folder + ".jobs.json", run(*planner))
     src = run(QUOTE, "print", jobs, write(folder + ".named.json", quoted))
     rust = write(folder + ".rs", src)
-    # Cargo's staging macro retains this very file for the host driver.
-    run("rustc", "--edition=2024", "--crate-type=lib", "--emit=metadata",
-        "--extern", "svr_proof=target/debug/libsvr_proof.rlib",
-        "-L", "dependency=target/debug/deps", rust, "-o", OUT / (folder + ".rmeta"))
-    recovered = json.loads(run(QUOTE, "parse", jobs, rust))
-    if recovered != quoted:
-        raise AssertionError(f"{folder}: Rust source changed the proof")
+    recovered = rust_module(folder, jobs, rust)
+    canonical = write(folder + "_canonical.rs", run(CHECK, "source", evidence))
+    lean = json.loads(run(CHECK, "read-source", canonical))
+    independent = rust_module(folder + "_canonical", jobs, canonical)
+    if not (recovered == quoted == lean == independent):
+        raise AssertionError(f"{folder}: different evidence across Rust and Lean readers")
     named = write(folder + ".read.json", recovered)
     closed = json.loads(run(CHECK, "elaborate", named))
     if closed != json.loads(evidence.read_text()):
         raise AssertionError(f"{folder}: quotation changed the derivation")
     path = write(folder + ".replayed.json", closed)
-    # Re-elaborate the re-parsed expressions inside the independent
-    # checker. The public-link checker also checks its full library API.
-    checked = json.loads(run(*checker, path if api else named))
+    # Read, elaborate and recheck from the canonical source. The
+    # public-link checker also checks its full library API.
+    checked = json.loads(run(*checker, path if api else canonical))
     if not checked["ok"]:
         raise AssertionError("missing replay result")
     print(folder, len(quoted["expressions"]), "quoted obligations replayed")
@@ -72,6 +79,18 @@ def main():
     root = ROOT / "proofs/limits/public"
     check_roundtrip("limits", [], root / "program.json", root / "evidence.json", root / "api.json")
 
+    canonical = (OUT / "simplification_canonical.rs").read_text()
+    for mutation in [canonical[:-6], canonical + "ignored ", canonical.replace("let p0", "let q0", 1)]:
+        if mutation == canonical:
+            raise AssertionError("source mutation missed")
+        run(CHECK, "read-source", write("broken.rs", mutation), reject="expected canonical")
+    renamed = canonical.replace("let p0 =", "let p00 =", 1)
+    run(CHECK, "read-source", write("alternate_name.rs", renamed), reject="noncanonical")
+    altered = canonical.replace('rule( "Expr.simplify_const"', 'rule( "Expr.simplify_var"', 1)
+    if altered == canonical:
+        raise AssertionError("expected the constant rule")
+    run(CHECK, "check-source", ROOT / "fixtures/m2/law.program.json", write("wrong_rule.rs", altered),
+        reject="simplification::eval_simplify/Const/post / step")
     for kind, error in [("hole", "unfilled hole"), ("duplicate", "duplicate name"),
                         ("reference", "unknown name"), ("arity", "wrong number")]:
         mutated = deepcopy(q)

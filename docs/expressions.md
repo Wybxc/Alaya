@@ -64,17 +64,62 @@ backend operations. It does not accept a solver argument.
   grants no theorem. If validation accepts the original, the identical
   action accepts the reconstruction.
 
-This is a theorem about the abstract syntax of evidence at a **single
-obligation**. [Answers](../Svr/Proof/Answers.lean) lifts this result over
-a list of answers to the requests of a *fixed program*. The proofs
-`paths`, `explicit` and `quote_close` show that paths and order are
-preserved and elaboration of the hole-free list returns the original
-answers. `same_checker` proves equality of the whole `checkBook` action,
-which regenerates the program and rechecks its dependencies. It gives no decision procedure, no promise of terminating
-search and no completeness theorem for the program planner. It does not
-prove that a Rust parser, pretty printer, file codec or toolchain implements
-the abstract syntax for all inputs. The source and machine limits remain
-separate from the mathematical result.
+## From a derivation to source text
+
+[Surface.relative_complete](../Svr/Proof/Surface/Module.lean) lifts this
+result to **concrete text**. Its hypothesis is a successful call to the
+pinned `Alaya.Proof.compile` for a fixed resolver, translation, claim
+and allowed rule table. It constructs a string and a hole-free expression.
+Reading the string yields the expression under the original claim name.
+Elaborating that expression returns the same derivation. For every
+environment and output name, the validator action at the original claim
+is unchanged. This last equality concerns the independent checker, not a
+success flag from Rust.
+
+The canonical syntax is a subset of the staged proof language. For
+example, an explicit use of transitivity has this spelling.
+
+```rust
+#[svr_proof::module]
+pub mod quoted{
+    proof!( "evidence::chain/post" , {
+        let p0 = premise( 1 ) ;
+        let p1 = premise( 0 ) ;
+        let p2 = Eq::trans( p0 , p1 ) ;
+        p2 });
+    }
+```
+
+* [Lex](../Svr/Proof/Surface/Lex.lean) proves a character-level inverse
+  for the formatter, including escaped string literals and numeric names.
+* [Types](../Svr/Proof/Surface/Types.lean) and
+  [Terms](../Svr/Proof/Surface/Terms.lean) cover the full Alaya type and
+  term syntax. Names `xN` denote values of the original claim, `sN` denote
+  variables introduced in evidence and `vN` denote local lambda binders.
+  The source spells out symbol identities and type arguments, with
+  `symbol!` and `type_symbol!` for individual open-signature symbols.
+* [Operation](../Svr/Proof/Surface/Operation.lean) proves the inverse for
+  all 21 inferences. [Body](../Svr/Proof/Surface/Body.lean) reconstructs the
+  binder table, named lets, shared references and final name. The reader
+  has no access to a saved certificate or expected proof.
+* `Surface.canonical` also checks the reverse direction on accepted files.
+  Exact spelling prevents a name like `p01` from becoming `p1` unnoticed.
+  For free formatting and named facts use the ordinary Rust author syntax.
+
+[Answers](../Svr/Proof/Answers.lean) lifts the result from a **single
+obligation** over all answers to requests of a **fixed program**. Paths
+and order are preserved, including holes of a partial proof. Under the
+same compilation condition per answer, `Surface.same_checker` proves
+that replay from the printed text yields the original `checkBook`
+action. This action regenerates the obligations and rechecks the
+dependencies, assembly and kernel declarations.
+
+These theorems give no decision procedure or completeness theorem for
+the program planner. The verified reader covers the canonical spelling.
+The correspondence to Rust's lexer, `syn`, the author-facing pretty
+printer, file codecs and the compiler remains an interoperability test.
+The theorem uses mathematical naturals and strings. Real frontends also
+have limits on memory, stack, identifiers, indices and fuel.
 
 ## Refining a proof in place
 
@@ -172,13 +217,17 @@ equality of both expression trees and of the saved and reconstructed
 derivations before fresh independent replay. Missing names, repeated bindings, wrong arities
 and unfilled holes must fail deterministic elaboration.
 
-The following example leaves a readable module in `out/quote.rs`.
+The following example leaves both spellings in `out/`. The canonical
+reader and checker can run without a Rust executable after printing.
 
 ```sh
 mkdir -p out
 proof=.lake/build/bin/svr-proof
 quote=target/debug/svr-quote
 book=proofs/fundamentals
+"$proof" source "$book/evidence.json" >out/canonical.rs
+"$proof" read-source out/canonical.rs >out/parsed.json
+lake env "$proof" check-source "$book/program.json" out/canonical.rs
 "$proof" plan "$book/program.json" >out/jobs.json
 "$proof" quote "$book/evidence.json" >out/named.json
 "$quote" print out/jobs.json out/named.json >out/quote.rs

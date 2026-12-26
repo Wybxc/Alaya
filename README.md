@@ -118,7 +118,7 @@ inputs, negative tests and the trust boundary.
 [Evidence expressions](docs/expressions.md) explains how to refine a
 single obligation all the way to a proof with search disabled. See the
 [explicit examples](crates/examples/src/evidence.rs) and the Lean
-[relative completeness theorem](Svr/Proof/Bounds.lean).
+[relative completeness theorem about source text](Svr/Proof/Surface/Module.lean).
 
 ## Check a cross-crate update
 
