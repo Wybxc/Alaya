@@ -53,6 +53,11 @@ def planCode : Nat → Continue
     let k := planCode n
     let next := fun (g : Focus) (rest : Code) => k (g.atPath "next") rest
     match code with
+    | .contract .. => throw "contract: the complete judgment must be the entire body"
+    | .conclude site hint =>
+      unless f.witness do throw "witness: a logical result requires a returning contract"
+      unless hint.proofs.length == 1 do throw "witness: expected an existence proof"
+      f.need site "exists" f.goal hint
     | .ret site value hint => f.finish site value hint
     | .letE _ value rest =>
       let x ← f.read value
@@ -90,22 +95,77 @@ def Input.check (input : Input) (d : Law) : Except String Unit := do
     let r ← lookupRule env law.id
     unless r.params == law.params && r.statement == law.statement do
       throw s!"link: incompatible import {law.id}"
-  let aliases := env.rules.filter fun r => r.params == d.params && r.statement == d.statement
+  let target := input.ambient.close d.statement
+  let aliases := env.rules.filter fun r => r.params == d.params && r.statement == target
   if let r :: _ := aliases then throw s!"link: direct goal alias {r.id}"
   for r in env.rules do
     if r.id.startsWith "§/" then throw "link: reserved rule ID"
 
-def plan (input : Input) (p : Program) : Except String Plan := do
+/-- The signature, interpretation, open context and local definitions
+come from the verifier. The public contract does not depend on a proof. -/
+structure Specification where
+  law : Law
+  allowed : List String
+
+namespace Specification
+
+def claim (c : Specification) (i : Input) : Claim where
+  name := c.law.id
+  params := c.law.params
+  definitions := i.definitions
+  allowed := c.allowed
+  context := i.ambient
+  target := c.law.statement
+
+/-- Pure declaration checks, independent of any program and evidence.
+Structural annotations belong to implementations, not declarations. -/
+def check (c : Specification) (i : Input) : Except String Unit := do
+  i.check c.law
+  if c.law.decreases.isSome then throw "contract: unexpected structural annotation"
+  let env := i.basis.env
+  let _ ← env.authorize c.allowed
+  let .ok reg := env.registry (c.claim i) | throw "contract: invalid declarations"
+  let _ ← (i.ambient.check reg.resolver c.law.params c.law.statement).mapError Wire.diagnostic
+
+def job (c : Specification) (i : Input) (s : Site) (solver : String)
+    (e : Evidence.Expression) : Obligation :=
+  let vars := (List.range i.ambient.vars.length).map Raw.var
+  ⟨s, c.law.id, "contract", solver, [], c.claim i, some ⟨e, vars, true⟩⟩
+
+end Specification
+
+def Input.closed (i : Input) : Bool :=
+  i.ambient.vars.isEmpty && i.ambient.hypotheses.isEmpty
+
+private def compose (input : Input) (p : Program) : Except String Plan := do
+  unless input.closed do throw "contract: bind the section before composing statements"
   let d := p.law
   input.check d
   let f : Focus := {
     input, path := d.id, params := d.params, current := d.id,
     goal := d.statement }
   let (conclusion, draft) ← (f.lawBody d p.code (Focus.planCode 2048)).run {}
+  -- When a lone open judgment closes to this very telescope, Alaya's
+  -- Frame.root already abstracts the variables and hypotheses. Reuse
+  -- its proof directly and never register the statement as its own rule.
+  if let [o] := draft.jobs.toList then
+    if o.claim.context.close o.claim.target = d.statement then
+      return .direct o (some d.id)
   let assembly : Proof.Certificate := ⟨draft.scopes, draft.steps, conclusion⟩
   let claim : Claim := {
     name := d.id, definitions := input.definitions, params := d.params,
     target := d.statement, allowed := draft.references.reverse }
-  return ⟨claim, draft.jobs, assembly⟩
+  return .assemble claim draft.jobs assembly
+
+/-- Identity is the base case of proof composition. Before entering
+the telescope, its one obligation is exactly the full contract. -/
+def plan (input : Input) (p : Program) : Except String Plan := do
+  match p.code with
+  | .contract site hint =>
+    let [e] := hint.proofs | throw "contract: expected one proof expression"
+    let spec : Specification := ⟨p.law, hint.usingOnly.getD input.basis.defaults⟩
+    spec.check input
+    return .direct (spec.job input site hint.solver e) none
+  | _ => compose input p
 
 end Svr.Proofs

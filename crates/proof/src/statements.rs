@@ -98,6 +98,28 @@ impl Context<'_> {
         for e in &xs {
             crate::logic::unannotated(e)?;
         }
+        if m.path.is_ident("by_contract") || m.path.is_ident("return_proof") {
+            let [e] = xs.as_slice() else {
+                return Err(error(m, "expected one proof expression"));
+            };
+            if !tail.is_empty() || !hint.2.is_empty() {
+                return Err(error(m, "expected a single terminal proof"));
+            }
+            if m.path.is_ident("by_contract") {
+                // The proof introduces its own telescope. Even arguments
+                // with the same spelling are unavailable until then.
+                let mut root = self.clone();
+                root.scope.vars.clear();
+                root.facts.clear();
+                hint.2.push(root.proof_expression(e, vec![])?);
+                return Ok(Code::Contract(s, hint));
+            }
+            if self.result.is_none() {
+                return Err(error(m, "return_proof requires a logical return type"));
+            }
+            hint.2.push(self.proof_expression(e, vec![])?);
+            return Ok(Code::Conclude(s, hint));
+        }
         let mut xs = xs.as_slice();
         let has_evidence = (m.path.is_ident("assert") || m.path.is_ident("show")) && xs.len() == 2
             || m.path.is_ident("have") && xs.len() == 3

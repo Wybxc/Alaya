@@ -41,23 +41,36 @@ def Plan.matchAnswers (p : Plan) (answers : List Answer) : Except String (List A
     let some a := answers.find? (·.path == id) | throw s!"coverage: missing {id}"
     return a
 
+/-- A single Alaya submission. Its original claim is preserved, even
+when the caller exports its closure over a section. No rules are added. -/
+def installRoot (env : Proof.Environment) (o : Obligation) (closeAs : Option String)
+    (d : Proof.Certificate) (out : Name) : MetaM (Rule × List Answer) := do
+  let tree := Plan.direct o closeAs
+  let rule ← install env o.claim d tree.claim.name out
+  bundle env.baseName tree.goals [out, out] (out ++ `complete)
+  return (rule, [⟨o.path, d⟩])
+
 /-- Revalidate leaves independently of each other. Only the generated
 assembly may refer to the resulting private lemmas. -/
-private def Plan.installAll (p : Plan) (env : Proof.Environment) (completed : List Answer)
+def Plan.installAll (p : Plan) (env : Proof.Environment) (completed : List Answer)
     (out : Name) : MetaM (Rule × List Answer) := do
   let sorted ← match p.matchAnswers completed with
     | .error e => throwError "{e}"
     | .ok a => pure a
-  let deps := p.assembly.dependencies
+  if let .direct o generalizeAs := p then
+    let [answer] := sorted | throwError "coverage: expected a single root"
+    return ← installRoot env o generalizeAs answer.evidence out
+  let .assemble root jobs assembly := p | throwError "coverage: missing assembly"
+  let deps := assembly.dependencies
   let mut rules := []
-  for job in p.jobs, answer in sorted, i in [:p.jobs.size] do
+  for job in jobs, answer in sorted, i in [:jobs.size] do
     let id := internal job.path
     unless deps.contains id do throwError "coverage: disconnected leaf {job.path}"
     let name := out ++ Name.mkSimple s!"requirement{i}"
     let r ← install env job.claim answer.evidence id name
     rules := r :: rules
   let linked := {env with rules := rules ++ env.rules}
-  let r ← install linked p.claim p.assembly p.claim.name out
+  let r ← install linked root assembly root.name out
   bundle env.baseName p.goals (out :: rules.reverse.map Rule.theoremName) (out ++ `complete)
   return (r,sorted)
 
@@ -67,19 +80,23 @@ def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answ
 
 /-- A complete author program needs no external answer files at all.
 A hole in an unreachable binding or unused assertion still fails. -/
-def Plan.checkExplicit (p : Plan) (env : Proof.Environment) (out : Name) :
-    MetaM (Rule × List Answer) := do
-  let tasks ← match Refine.assignments env p with
-    | .ok tasks => pure tasks
-    | .error msg => throwError "{msg}"
+def Plan.explicitAnswers (p : Plan) (env : Proof.Environment) : Except String (List Answer) := do
+  let tasks ← Refine.assignments env p
   let mut answers : List Answer := []
   for task in tasks do
     match task with
     | .fixed o d => answers := ⟨o.path, d⟩ :: answers
     | .search job | .refine _ (⟨_,job⟩ :: _) =>
-      throwError "{job.site.line}:{job.site.column}: {job.path}: unfilled hole (search disabled)"
-    | .refine _ [] => throwError "evidence: refinement lacks a request"
-  p.installAll env answers.reverse out
+      throw s!"{job.site.line}:{job.site.column}: {job.path}: unfilled hole (search disabled)"
+    | .refine _ [] => throw "evidence: refinement lacks a request"
+  return answers.reverse
+
+def Plan.checkExplicit (p : Plan) (env : Proof.Environment) (out : Name) :
+    MetaM (Rule × List Answer) := do
+  let answers ← match p.explicitAnswers env with
+    | .ok as => pure as
+    | .error e => throwError "{e}"
+  p.installAll env answers out
 
 def Plan.check (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
     MetaM Rule := do

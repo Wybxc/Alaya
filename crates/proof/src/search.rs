@@ -22,7 +22,7 @@ pub struct Obligation {
 pub struct Plan {
     pub claim: Claim,
     pub jobs: Vec<Obligation>,
-    pub assembly: Certificate,
+    pub assembly: Option<Certificate>,
 }
 
 #[derive(Debug, Deserialize)]

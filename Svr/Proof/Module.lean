@@ -18,11 +18,14 @@ def Plan.encode (p : Plan) (env : Proof.Environment) : Except String Json := do
   return Json.mkObj [
     ("claim", Protocol.encodeClaim p.claim),
     ("jobs", .arr jobs.toArray),
-    ("assembly", Protocol.encodeCertificate p.assembly)]
+    ("assembly", match p with
+      | .direct .. => .null
+      | .assemble _ _ d => Protocol.encodeCertificate d)]
 
 /-- This path only produces requests for untrusted search. Forward references
 are excluded. Provisional rules have no executable native interpretation. -/
 def requests (initial : Input) (book : Book) : Except String Json := do
+  unless initial.closed do throw "module: close ambient hypotheses before exporting"
   let mut added : List (Law × Rule) := []
   let mut plans := #[]
   for p in book.programs do
@@ -42,31 +45,45 @@ structure CheckedModule where
 private def axiomNames (n : Name) : CoreM Json := do
   return toJson ((← collectAxioms n).toList.map Name.toString)
 
+/-- The per-program entry point used by the module verifier. A closed
+proof needs no answer list. Planning and intent reconciliation are pure,
+before any declarations can be installed. -/
+def review (i : Input) (p : Program) (submitted : Option (List Answer)) (out : Name) :
+    Except String (Plan × MetaM (Rule × List Answer)) := do
+  let tree ← plan i p
+  let jobs ← Intent.align (Intent.registry i p) p tree.jobs
+  let check := match submitted with
+    | none => tree.checkExplicit i.basis.env out
+    | some answers =>
+      let id := p.law.id
+      let relevant := answers.filter fun a => a.path == id || a.path.startsWith (id ++ "/")
+      tree.checkExpanded i.basis.env relevant out
+  return (tree, do
+    let result ← check
+    certifySource i p tree jobs out
+    return result)
+
 /-- Regenerate all goals. No plan, scope, or permission set is read from
 the answers. Exports become available only after the corresponding proofs
 are installed and their axiom dependencies have been checked. -/
 private def verifyBook (initial : Input) (book : Book) (submitted : Option (List Answer)) (out : Name) :
     MetaM CheckedModule := do
+  unless initial.closed do throwError "module: close ambient hypotheses before exporting"
   let mut added : List (Law × Rule) := []
   let mut reports := #[]
   let mut published := []
   for answer in submitted.getD [] do
-    unless book.programs.any (fun p => answer.path.startsWith (p.law.id ++ "/")) do
+    unless book.programs.any (fun p => answer.path == p.law.id || answer.path.startsWith (p.law.id ++ "/")) do
       throwError "coverage: foreign requirement {answer.path}"
   for p in book.programs do
     let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
-    let tree ← match plan i p with
-      | .ok t => pure t
-      | .error e => throwError "{p.law.id} / {e}"
     let id := p.law.id
     let name := out ++ Name.mkSimple ((id.splitOn "::").getLast?.getD id)
-    let (r,complete) ← match submitted with
-      | none => tree.checkExplicit i.basis.env name
-      | some answers =>
-        let relevant := answers.filter fun a => a.path.startsWith (id ++ "/")
-        tree.checkExpanded i.basis.env relevant name
-    checkSource i p tree name
-    let used := (complete.flatMap (·.evidence.dependencies) ++ tree.assembly.dependencies).eraseDups
+    let (tree,action) ← match review i p submitted name with
+      | .ok t => pure t
+      | .error e => throwError "{p.law.id} / {e}"
+    let (r,complete) ← action
+    let used := (complete.flatMap (·.evidence.dependencies) ++ tree.dependencies).eraseDups
     let exported := book.exports.contains id
     reports := reports.push <| Json.mkObj [
       ("theorem", id), ("exported", exported), ("required", toJson tree.jobs.size),

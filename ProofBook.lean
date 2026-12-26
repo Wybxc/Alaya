@@ -18,7 +18,7 @@ run_meta do
   unless goal.law.statement == upstream.statement && goal.law.params == upstream.params do
     throwError "different mathematical target"
   let .ok tree := plan {basis := Standard.profile} goal | throwError "induction failed"
-  unless tree.assembly.dependencies.contains "List.induction" do throwError "no list induction"
+  unless tree.dependencies.contains "List.induction" do throwError "no list induction"
   for id in [upstream.id, "unrelated::renamed"] do
     let e := Standard.profile.env
     let injected := {Standard.profile with env := {e with rules := {upstream with id} :: e.rules}}

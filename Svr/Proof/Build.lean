@@ -8,6 +8,9 @@ structure Input where
   definitions : List SpecFn := []
   /-- Contracts linked before this unit, in public signature order. -/
   imports : List Law := []
+  /-- Open, verifier-owned context for a single judgment. Modules export
+  closed contracts, using their argument / precondition telescope. -/
+  ambient : LocalContext := {}
 
 structure Draft where
   scopes : Array Scope := #[]

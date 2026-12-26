@@ -8,6 +8,7 @@ def rootClaim (r : Intent.Registry) (p : Program) (permissions : List String) : 
   params := p.law.params
   allowed := permissions
   definitions := r.definitions
+  context := r.ambient
   target := p.law.statement
 
 /-- A certificate of correspondence to the *program*. Jobs here are in
@@ -50,12 +51,13 @@ end Accounted
 
 /-- Kernel-only check, separate from the early diagnostics of Intent.align. -/
 def accountability (lib : Name) (r : Intent.Registry) (p : Program) (root : Claim)
-    (ordered : List (Nat × Obligation)) (out : Name) : MetaM (Except String Declaration) := do
+    (ordered : List (Nat × Obligation)) (out : Name) (direct := false) : MetaM (Except String Declaration) := do
   let jobs := ordered.map Prod.snd
   let type ← Meta.mkAppM ``Accounted
     #[mkConst lib, toExpr r, toExpr p, toExpr root, toExpr jobs]
   let mut checked := mkConst ``True.intro
-  let deps := out :: ordered.map fun (i, _) => out ++ Name.mkSimple s!"requirement{i}"
+  let deps := out :: ordered.map fun (i, _) =>
+    if direct then out else out ++ Name.mkSimple s!"requirement{i}"
   for n in deps.reverse do
     checked ← Meta.mkAppM ``And.intro #[mkConst (n ++ `judgment), checked]
   let lhs := mkApp2 (mkConst ``Intent.schedule) (toExpr r) (toExpr p)
@@ -74,16 +76,19 @@ def accountability (lib : Name) (r : Intent.Registry) (p : Program) (root : Clai
     return .error s!"intent: kernel rejected obligation correspondence ({reason})"
   return .ok d
 
-def checkSource (i : Input) (p : Program) (t : Plan) (out : Name) : MetaM Unit := do
+def certifySource (i : Input) (p : Program) (t : Plan)
+    (jobs : List (Nat × Obligation)) (out : Name) : MetaM Unit := do
   let r := Intent.registry i p
-  let jobs ← match Intent.align r p t.jobs with
-    | .ok pending => pure pending
-    | .error e => throwError "{e}"
-  match ← accountability i.basis.env.baseName r p t.claim jobs out with
+  match ← accountability i.basis.env.baseName r p t.claim jobs out t.isDirect with
   | .error e => throwError "{p.law.id} / {e}"
   | .ok d =>
     addDecl d
     Svr.audit [out ++ `accounted]
+
+def checkSource (i : Input) (p : Program) (t : Plan) (out : Name) : MetaM Unit := do
+  match Intent.align (Intent.registry i p) p t.jobs with
+  | .ok jobs => certifySource i p t jobs out
+  | .error e => throwError "{e}"
 
 run_meta Svr.audit [``Accounted.conclusion, ``Accounted.all_required, ``Accounted.obligations]
 

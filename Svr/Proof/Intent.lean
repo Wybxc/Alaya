@@ -17,6 +17,9 @@ deriving instance Lean.ToExpr for Obligation
 deriving instance Lean.ToExpr for Constructor
 deriving instance Lean.ToExpr for Family
 
+deriving instance DecidableEq for Edge, Direction, Evidence.Parameter, Evidence.Binder,
+  Evidence.Head, Evidence.Binding, Evidence.Expression, Site, Authored
+
 namespace Intent
 
 structure Header where
@@ -34,6 +37,7 @@ structure Registry where
   symbols : List (String × Nat × RawTy)
   definitions : List SpecFn
   covers : List (String × Nat × List (String × Nat))
+  ambient : LocalContext
   deriving Repr, Lean.ToExpr
 
 /-- An observable requirement. No solver can choose the proposition,
@@ -51,7 +55,7 @@ structure Requirement where
   hypotheses : List Raw
   target : Raw
   authored : Option Authored
-  deriving Repr, Lean.ToExpr, BEq
+  deriving Repr, Lean.ToExpr, BEq, DecidableEq
 
 def Requirement.claim (e : Requirement) : Claim where
   name := e.name
@@ -287,6 +291,10 @@ private def walk (r : Registry) : Nat → Walk
     let visit := walk r n
     let next := fun (s : Context) => visit (s.down "next") none
     match code with
+    | .contract .. => throw "intent: a contract proof cannot replace a continuation"
+    | .conclude site hint =>
+      unless g.witness && hint.proofs.length == 1 do throw "intent: expected an existence proof"
+      return [g.require r site "exists" hint g.goal]
     | .ret site none hint =>
       single hint
       if g.witness then throw "intent: missing return value"
@@ -361,11 +369,22 @@ private def walk (r : Registry) : Nat → Walk
       return premises g r site hint pre ++ branches.flatten
 
 def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
-  enter (walk r 2048) {path := p.law.id, params := p.law.params} p.law p.code
+  match p.code with
+  | .contract s hint => do
+    let [e] := hint.proofs | throw "intent: a contract requires one proof"
+    if p.law.decreases.isSome then throw "intent: expected a structural match"
+    let args := (List.range r.ambient.vars.length).map Raw.var
+    return [⟨p.law.id, s, "contract", hint.solver, hint.usingOnly.getD r.defaults,
+      p.law.params, r.definitions, r.ambient.vars, [], r.ambient.hypotheses, p.law.statement,
+      some ⟨e, args, true⟩⟩]
+  | _ =>
+    if r.ambient.vars.isEmpty && r.ambient.hypotheses.isEmpty then
+      enter (walk r 2048) {path := p.law.id, params := p.law.params} p.law p.code
+    else .error "intent: unbound section"
 
 private def called : Nat → Code → List String
   | 0, _ => []
-  | _+1, .ret .. | _+1, .calc .. => []
+  | _+1, .ret .. | _+1, .calc .. | _+1, .contract .. | _+1, .conclude .. => []
   | n+1, .letE _ _ s | n+1, .establish _ _ _ _ s => called n s
   | n+1, .invoke _ _ c _ s => c.id :: called n s
   | n+1, .localLaw _ _ body s => called n body ++ called n s
@@ -387,7 +406,7 @@ def registry (i : Input) (p : Program) : Registry :=
   let symbols := i.basis.env.base.sig.consts.map fun d => (d.id, d.scheme.params, d.scheme.body.erase)
   let extra := i.definitions.map fun f => (f.id, f.typeParams, f.type)
   ⟨rules, i.basis.families, i.basis.defaults, extra ++ symbols, i.definitions,
-    i.basis.covers.map fun c => (c.id, c.premises, c.cases)⟩
+    i.basis.covers.map (fun c => (c.id, c.premises, c.cases)), i.ambient⟩
 
 /-- Return jobs in source order, independent of both solver order and
 the ordinal assigned to a case by a registered eliminator. -/
@@ -399,7 +418,7 @@ def align (r : Registry) (p : Program) (jobs : Array Obligation) :
   ordered.mapM fun e => do
     let some (o, index) := jobs.toList.zipIdx.find? (fun (o,_) => o.path == e.name)
       | throw s!"intent: missing {e.name}"
-    unless e == Requirement.ofJob o do
+    unless e = Requirement.ofJob o do
       throw s!"intent: wrong obligation {e.name} expected {repr e}, found {repr (Requirement.ofJob o)}"
     return (index, o)
 

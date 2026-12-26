@@ -58,15 +58,17 @@ def strengthen (i : Input) (proof runtime : Program) (previous out : Name) : Met
   let .ok after := plan i runtime | throwError "trace: malformed runtime plan"
   unless before.jobs.size == after.jobs.size do throwError "trace: changed proof obligations"
   let mut rules := []
-  let deps := after.assembly.dependencies
+  let .assemble claim _ assembly := after
+    | throwError "trace: expected a runtime composition"
+  let deps := assembly.dependencies
   for a in before.jobs, b in after.jobs, n in [:before.jobs.size] do
     unless sameObligation a b && deps.contains (internal b.path) do
       throwError "trace: changed or disconnected obligation {b.path}"
-    let source := previous ++ Name.mkSimple s!"requirement{n}"
+    let source := if before.isDirect then previous else previous ++ Name.mkSimple s!"requirement{n}"
     let c := b.claim
     let r : Rule := ⟨internal b.path, c.params, c.context.close c.target, source⟩
     rules := r :: rules
   let env := {i.basis.env with rules := rules ++ i.basis.env.rules}
-  let _ ← install env after.claim after.assembly after.claim.name out
+  let _ ← install env claim assembly claim.name out
 
 end Svr.Link.Trace

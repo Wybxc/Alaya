@@ -25,10 +25,13 @@ Resolving that substitution is part of independent replay. -/
 structure Authored where
   expression : Evidence.Expression
   values : List Raw
+  /-- An unintroduced judgment has no lexical lets. Its term indices and
+  premise numbers are already relative to the verifier's ambient context. -/
+  judgment : Bool := false
   deriving Repr, BEq, Lean.ToExpr
 
 def Hint.author (h : Hint) (slots : List Raw) : Option Authored :=
-  h.proofs.head?.map fun e => ⟨e, slots⟩
+  h.proofs.head?.map fun e => ⟨e, slots, false⟩
 
 structure Law where
   id : String
@@ -61,9 +64,12 @@ inductive Split where
   | cover (principle : Invocation) (premises : Nat) (hint : Hint := {})
   deriving Repr
 
-/-- Each terminal branch supplies an explicit return, including the implicit
-Unit return elaborated at a closing brace. A calc line contains a proposition. -/
+/-- A whole-contract proof binds its arguments and premises in the evidence
+expression. A logical return proves the existential in the current branch.
+An ordinary return supplies a particular value (or the Unit return). -/
 inductive Code where
+  | contract (atSite : Site) (hint : Hint)
+  | conclude (atSite : Site) (hint : Hint)
   | ret (atSite : Site) (value : Option Raw) (hint : Hint)
   | letE (atSite : Site) (value : Raw) (rest : Code)
   | establish (atSite : Site) (name : String) (proposition : Raw) (hint : Hint) (rest : Code)
@@ -93,11 +99,30 @@ structure Obligation where
 
 def internal (path : String) := "§/" ++ path
 
-structure Plan where
-  claim : Claim
-  jobs : Array Obligation
-  assembly : Proof.Certificate
+/-- A single root needs no cut. In particular its statement must never
+be registered as a helper in order to prove itself. -/
+inductive Plan where
+  | direct (root : Obligation) (closeAs : Option String)
+  | assemble (claim : Claim) (jobs : Array Obligation) (assembly : Proof.Certificate)
   deriving Repr
+
+def Plan.claim : Plan → Claim
+  | .direct o none => o.claim
+  | .direct o (some id) =>
+    {o.claim with name := id, context := {}, target := o.claim.context.close o.claim.target}
+  | .assemble c .. => c
+
+def Plan.jobs : Plan → Array Obligation
+  | .direct o _ => #[o]
+  | .assemble _ js _ => js
+
+def Plan.dependencies : Plan → List String
+  | .direct .. => []
+  | .assemble _ _ d => d.dependencies
+
+def Plan.isDirect : Plan → Bool
+  | .direct .. => true
+  | .assemble .. => false
 
 structure Answer where
   path : String

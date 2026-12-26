@@ -86,6 +86,11 @@ def Work.requests : Work → List (Obligation × Option Proof.Certificate)
 
 def make (env : Proof.Environment) (job : Obligation) : Except String Work := do
   let some author := job.authored | return .search job
+  -- A complete proof of an unintroduced judgment is already in the
+  -- checker's value context. Alaya checks *all* its rules and scopes.
+  if author.judgment && !author.expression.lets.any (fun b =>
+      match b.head with | .hole _ => true | _ => false) then
+    return .fixed job (← elaborate author.expression)
   let (vs,e) ← prepare job author
   let gaps := e.lets.filter fun b => match b.head with | .hole _ => true | _ => false
   if gaps.isEmpty then return .fixed job (← elaborate e)

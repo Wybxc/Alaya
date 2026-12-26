@@ -90,6 +90,8 @@ pub enum Split {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Code {
+    Contract(Site, Hint),
+    Conclude(Site, Hint),
     Ret(Site, Option<Term>, Hint),
     Let(Site, Term, Box<Code>),
     Establish(Site, String, Term, Hint, Box<Code>),
