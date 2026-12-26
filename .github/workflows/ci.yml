@@ -21,6 +21,7 @@ jobs:
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
           cargo test --workspace --locked
           cargo test --workspace --all-features --locked
+          python3 scripts/check_pins.py
       - name: Reproduce evidence and check it after the producer exits
         run: |
           bash scripts/extract.sh

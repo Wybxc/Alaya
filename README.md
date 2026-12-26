@@ -20,9 +20,9 @@ large proof modules before checking the default target. CI uses this path.
 
 ## Baseline
 
-[Alaya at 6c468c6](https://github.com/Wybxc/Alaya/tree/6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3)
+[Alaya at d5669af](https://github.com/Wybxc/Alaya/tree/d5669afc08ba2e37ddda16f6ae09466c3cdddc9c)
 supplies the calculus, denotation, open registry, derivation checker, symbolic
-execution model and Rust search API. Both package managers select that revision.
+execution model, named evidence and Rust search API. Both package managers select that revision.
 The [runtime](crates/runtime/src/simplifier.rs) and the [per-run proof producer](crates/search/src/lib.rs)
 are separated adaptations of its simplifier example, covered by [Apache-2.0](LICENSE-Alaya).
 The Rust smoke test runs the implementation and produces candidate derivations.
@@ -35,9 +35,10 @@ a polymorphic map error and the upstream Tree extension. The Rust book
 excluded. The simplifier tests include replacement of an independent goal
 by True.
 
-Upstream `Alaya.Library.unfoldCall_sound` has an admitted proof in
-`Alaya/Spec/Unfold.lean`. New acceptance theorems must pass a transitive
-axiom audit excluding that admission. See [acceptance requirements](docs/acceptance.md).
+The [upstream proof of polymorphic unfolding](https://github.com/Wybxc/Alaya/commit/037cbd12ce10027573389f59821a5b7925a680f5)
+replaces the admission in the original baseline. [Migration checks](Svr/Migration.lean)
+audit its transitive dependencies and the shared evidence theorems.
+See [the module map](docs/migration.md) and [acceptance requirements](docs/acceptance.md).
 
 ## Verified implementation
 
@@ -127,6 +128,13 @@ statements and `lake env .lake/build/bin/svr-proof check --no-search proofs/witn
 to replay just the staged program. The [program completeness
 proof](Svr/Proof/Completeness.lean) constructs both the program and the
 evidence from a derivation of the fixed public contract.
+
+[Combining proofs](docs/composition.md) explains the shared judgments
+and local replacement rules. The [examples](crates/examples/src/composition.rs)
+use structured blocks inside proof expressions, including under binders.
+Run `lake build CompositionBook` for the native theorems or
+`lake env python3 scripts/composition.py` for the four-way replacement
+experiment after building the Rust binaries.
 
 ## Check a cross-crate update
 

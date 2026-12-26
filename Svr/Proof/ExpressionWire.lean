@@ -1,8 +1,8 @@
-import Svr.Proof.Quotation
+import Alaya.Evidence.Quotation
 import Alaya.Protocol.Proof
 
 namespace Svr.Evidence.Codec
-open Lean Alaya Alaya.Proof
+open Lean Alaya Alaya.Proof Alaya.Evidence
 open Alaya.Wire (encodeTerm encodeTy decodeTerm decodeTy)
 
 private def tuple (xs : List Json) := Json.arr xs.toArray

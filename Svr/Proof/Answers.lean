@@ -1,11 +1,11 @@
-import Svr.Proof.Bounds
+import Alaya.Evidence.Bounds
 import Svr.Proof.Module
 
 /-! Relative completeness for the external answers to a fixed proof
 program. These can include subgoals of a partial author expression.
 No source declarations or new obligations come from the answer file. -/
 namespace Svr.Proofs.Answers
-open Alaya Alaya.Proof Svr.Evidence
+open Alaya Alaya.Proof Alaya.Evidence
 
 abbrev Named := List (String × Expression)
 

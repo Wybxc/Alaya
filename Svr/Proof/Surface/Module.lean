@@ -6,7 +6,7 @@ evidence. The only inputs to the reader are characters from the source
 file. It returns proof expressions, without access to claims, signatures,
 search results or saved derivations. -/
 namespace Svr.Evidence.Surface
-open Alaya Alaya.Proof Svr.Proofs
+open Alaya Alaya.Proof Alaya.Evidence Svr.Proofs
 
 def entries : List Answer → Tokens
   | [] => [key "}"]

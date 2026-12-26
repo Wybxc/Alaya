@@ -4,7 +4,7 @@ import Svr.Proof.Surface.Arguments
 evidence with a head and a list of subproofs. It has no constructor
 that can inject a derivation into the evidence. -/
 namespace Svr.Evidence.Surface
-open Alaya Alaya.Proof
+open Alaya Alaya.Proof Alaya.Evidence
 
 abbrev Operation := Head × List String
 

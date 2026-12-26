@@ -27,15 +27,15 @@ the result as a fresh logical variable.
 pub fn map<A>(r: fn(A) -> Prop, s: fn(A) -> Prop) -> A {
     #[using(found)]
     #[proof(found)]
-    let a = unpack(r);
-    #[using(a, step)]
-    #[proof(modus_ponens(specialize(step, a), a))]
+    let (a, ha) = unpack(r);
+    #[using(ha, step)]
+    #[proof(step(a, ha))]
     return a;
 }
 ```
 
-Here `a` names the value in a logical term and the knowledge `r(a)` in
-a proof expression. Each namespace has its own scope. The client discharges
+Here `a` names the logical value and `ha` is evidence of `r(a)`.
+Each namespace has its own scope. The client discharges
 the precondition of `unpack`, then proves the continuation under an
 **arbitrary** `a` and its postcondition. The final `return a` uses ordinary
 existential introduction. The same machinery works for nested calls.

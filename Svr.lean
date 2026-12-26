@@ -17,6 +17,7 @@ import Svr.Borrow.Link
 import Svr.Proof.Replacing
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
+import Svr.Migration
 import Svr.Proof.Acceptance
 import Svr.Proof.Boundary
 import Svr.Proof.Basis

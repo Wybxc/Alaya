@@ -1,5 +1,5 @@
 import Svr.Proof.Basis
-import Svr.Proof.Expression
+import Alaya.Evidence.Expression
 
 /-! First-order proof programs over the Alaya logic. Terms index lexical
 value bindings. Logical assumptions use a separate, verifier-owned stack.
@@ -15,7 +15,7 @@ structure Site where
 structure Hint where
   solver : String := "auto"
   usingOnly : Option (List String) := none
-  proofs : List Evidence.Expression := []
+  proofs : List Alaya.Evidence.Expression := []
   deriving Repr, Inhabited, BEq
 
 def Hint.forPremise (h : Hint) (i : Nat) := {h with proofs := h.proofs[i]?.toList}
@@ -23,7 +23,7 @@ def Hint.forPremise (h : Hint) (i : Nat) := {h with proofs := h.proofs[i]?.toLis
 /-- Preserve the source expression together with its lexical substitution.
 Resolving that substitution is part of independent replay. -/
 structure Authored where
-  expression : Evidence.Expression
+  expression : Alaya.Evidence.Expression
   values : List Raw
   /-- An unintroduced judgment has no lexical lets. Its term indices and
   premise numbers are already relative to the verifier's ambient context. -/

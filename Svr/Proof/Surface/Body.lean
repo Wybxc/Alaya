@@ -1,7 +1,7 @@
 import Svr.Proof.Surface.Scopes
 
 namespace Svr.Evidence.Surface
-open Alaya Alaya.Proof
+open Alaya Alaya.Proof Alaya.Evidence
 
 inductive Line where
   | frame (i parent : Nat) (binder : Parameter)

@@ -3,7 +3,7 @@ import Svr.Proof.Surface.Operation
 /-! Names at every scope are recovered from the preceding declarations.
 Only an arbitrary-value binder increases the number of bound values. -/
 namespace Svr.Evidence.Surface
-open Alaya Alaya.Proof
+open Alaya Alaya.Proof Alaya.Evidence
 
 abbrev Table := Nat → Vars
 

@@ -5,7 +5,7 @@ import Svr.Proof.LogicalReturn
 library, its permitted imports, local definitions, open context, public
 telescope and permission list *before* choosing evidence. -/
 namespace Svr.Proofs.Specification
-open Alaya Alaya.Proof Svr.Evidence
+open Alaya Alaya.Proof Alaya.Evidence
 
 /-- Declaration checks only. In particular this predicate mentions neither
 programs nor planning, obligations, answers, tactics or proof search. -/
@@ -34,13 +34,13 @@ structure Locations where
 
 /-- The evidence expression introduces its own telescope. In the
 result-bearing case it proves the existential, with no term selected. -/
-def program (c : Specification) (s : Locations) (e : Evidence.Expression) : Program :=
+def program (c : Specification) (s : Locations) (e : Alaya.Evidence.Expression) : Program :=
   ⟨s.declaration, c.law, .contract s.body ⟨"auto", some c.allowed, [e]⟩⟩
 
-def root (c : Specification) (i : Input) (s : Locations) (e : Evidence.Expression) :=
+def root (c : Specification) (i : Input) (s : Locations) (e : Alaya.Evidence.Expression) :=
   c.job i s.body "auto" e
 
-variable (s : Locations) (e : Evidence.Expression)
+variable (s : Locations) (e : Alaya.Evidence.Expression)
 
 theorem public_law : (c.program s e).law = c.law := rfl
 
@@ -67,7 +67,7 @@ theorem accounted (wf : c.WellFormed i) (h : Claim.holds i.basis.env.base (c.cla
       (c.program s e) (c.claim i) [c.root i s e] :=
   ⟨rfl, obligation s e wf, h, h, trivial⟩
 
-variable {e : Evidence.Expression} {d : Alaya.Proof.Certificate}
+variable {e : Alaya.Evidence.Expression} {d : Alaya.Proof.Certificate}
 
 theorem assigned (c : Specification) (i : Input) (free : e.HoleFree)
     (ok : elaborate e = .ok d) :
@@ -106,7 +106,7 @@ theorem submission (c : Specification) (i : Input) (out : Lean.Name) (free : e.H
   rw [one]
   rfl
 
-theorem align (e : Evidence.Expression) (wf : c.WellFormed i) :
+theorem align (e : Alaya.Evidence.Expression) (wf : c.WellFormed i) :
     Intent.align (Intent.registry i (c.program s e)) (c.program s e) #[c.root i s e] =
       .ok [(0,c.root i s e)] := by
   rw [Intent.align, obligation s e wf]
@@ -116,7 +116,7 @@ theorem align (e : Evidence.Expression) (wf : c.WellFormed i) :
 
 /-- Independent replay on the original claim, plus the ordinary
 coverage and source-accounting packages of the program checker. -/
-def replay (c : Specification) (i : Input) (s : Locations) (e : Evidence.Expression)
+def replay (c : Specification) (i : Input) (s : Locations) (e : Alaya.Evidence.Expression)
     (d : Proof.Certificate) (out : Lean.Name) : Lean.MetaM (Rule × List Answer) := do
   let o := c.root i s e
   let result ← installRoot i.basis.env o none d out
@@ -144,10 +144,10 @@ def Compiled (c : Specification) (i : Input) (d : Proof.Certificate) : Prop :=
 of the completeness theorem. A realization includes the exact path the
 module checker will take, not just existence of an equivalent formula. -/
 structure Realizes (c : Specification) (i : Input) (d : Proof.Certificate)
-    (s : Locations) (p : Program) (e : Evidence.Expression) : Prop where
+    (s : Locations) (p : Program) (e : Alaya.Evidence.Expression) : Prop where
   body : p = c.program s e
   interface : p.law = c.law
-  text : Surface.parseSource (Surface.source [⟨c.law.id,d⟩]) = some [(c.law.id, e)]
+  text : Svr.Evidence.Surface.parseSource (Svr.Evidence.Surface.source [⟨c.law.id,d⟩]) = some [(c.law.id, e)]
   explicit : e.HoleFree
   exact_proof : elaborate e = .ok d
   planned : plan i p = .ok (.direct (c.root i s e) none)
@@ -169,7 +169,7 @@ theorem construct (wf : c.WellFormed i) (compiled : c.Compiled i d) :
   obtain ⟨free, exactProof, replayProof⟩ := compiled_complete ok
   exact {
     body := rfl, interface := rfl
-    text := Surface.parse_source [⟨c.law.id,d⟩]
+    text := Svr.Evidence.Surface.parse_source [⟨c.law.id,d⟩]
     explicit := free, exact_proof := exactProof, planned := plans _ _ wf, original := rfl
     obligations := obligation _ _ wf, answers := no_search _ _ _ free exactProof
     logical := ⟨fun h => h.conclusion.2, accounted _ _ wf⟩

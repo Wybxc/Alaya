@@ -50,7 +50,7 @@ run_meta do
   compare (program (.var 1) ⟨9,1⟩) `Svr.Proofs.AccountTest.relocated false
   compare (program (.var 1) site ⟨"assumption", none, []⟩) `Svr.Proofs.AccountTest.strategy false
   compare (program (.var 1) site ⟨"auto", some ["hp"], []⟩) `Svr.Proofs.AccountTest.permission false
-  let evidence : Evidence.Expression := ⟨[], [⟨"h",none,.localFact "hp",[]⟩], "h"⟩
+  let evidence : Alaya.Evidence.Expression := ⟨[], [⟨"h",none,.localFact "hp",[]⟩], "h"⟩
   compare (program (.var 1) site {proofs := [evidence]}) `Svr.Proofs.AccountTest.pinned false
   let duplicate := program (.var 1) site {proofs := [evidence, evidence]}
   unless (plan input duplicate).toOption.isNone do throwError "discarded a second expression"

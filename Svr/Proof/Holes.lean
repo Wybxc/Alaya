@@ -4,7 +4,7 @@ import Svr.Proof.Refine
 proposition is ambiguous an author can always write hole(P), or replace
 the hole by a complete proof. There is no fallback to solving a parent. -/
 namespace Svr.Proofs.Refine
-open Alaya Alaya.Proof Svr.Evidence
+open Alaya Alaya.Proof Alaya.Evidence
 
 private def backward (env : Proof.Environment) (q : Claim) (v : View)
     (table : Known) (b : Binding) : Option Known := do

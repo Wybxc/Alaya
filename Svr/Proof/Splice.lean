@@ -4,7 +4,7 @@ import Svr.Proof.Holes
 choice of the surrounding inference. A completed derivation must replay
 under precisely the original claim, without extra rule permissions. -/
 namespace Svr.Proofs.Refine
-open Alaya Alaya.Proof Svr.Evidence
+open Alaya Alaya.Proof Alaya.Evidence
 
 def insert (gap : Binding) (tag : String) (proof : Expression) : Expression :=
   let enter := fun scope => match scope with

@@ -141,7 +141,7 @@ def check (c : Specification) (i : Input) : Except String Unit := do
   let _ ← (i.ambient.check reg.resolver c.law.params c.law.statement).mapError Wire.diagnostic
 
 def job (c : Specification) (i : Input) (s : Site) (solver : String)
-    (e : Evidence.Expression) : Obligation :=
+    (e : Alaya.Evidence.Expression) : Obligation :=
   let vars := (List.range i.ambient.vars.length).map Raw.var
   ⟨s, c.law.id, "contract", solver, [], c.claim i, some ⟨e, vars, true⟩⟩
 

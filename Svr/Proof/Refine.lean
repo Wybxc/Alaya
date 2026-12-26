@@ -1,11 +1,11 @@
 import Svr.Proof.Build
-import Svr.Proof.Quotation
+import Alaya.Evidence.Quotation
 
 /-! Independent elaboration at an author-specified obligation. All
 positions in a proof term see the current permission-filtered context.
 Only an explicit hole gives rise to a search request. -/
 namespace Svr.Proofs.Refine
-open Alaya Alaya.Proof Svr.Evidence
+open Alaya Alaya.Proof Alaya.Evidence
 
 structure View where
   depth : Nat

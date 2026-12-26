@@ -17,8 +17,8 @@ deriving instance Lean.ToExpr for Obligation
 deriving instance Lean.ToExpr for Constructor
 deriving instance Lean.ToExpr for Family
 
-deriving instance DecidableEq for Edge, Direction, Evidence.Parameter, Evidence.Binder,
-  Evidence.Head, Evidence.Binding, Evidence.Expression, Site, Authored
+deriving instance DecidableEq for Edge, Direction, Alaya.Evidence.Parameter, Alaya.Evidence.Binder,
+  Alaya.Evidence.Head, Alaya.Evidence.Binding, Alaya.Evidence.Expression, Site, Authored
 
 namespace Intent
 

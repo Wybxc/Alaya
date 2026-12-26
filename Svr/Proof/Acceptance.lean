@@ -113,7 +113,7 @@ if the destination namespace is occupied. -/
 def publishRoot (i : Input) (c : Specification) (loc : Specification.Locations)
     (d : Proof.Certificate) (name : Name) (decl : Declaration) :
     MetaM (Rule × List Answer) := do
-  let o := c.root i loc (Evidence.quoteProof d)
+  let o := c.root i loc (Alaya.Evidence.quoteProof d)
   let t := Plan.direct o none
   let r ← publishJudgment i.basis.env (c.claim i) c.law.id name decl
   certifyCoverage i.basis.env.baseName t.goals [name,name] (name ++ `complete)
@@ -122,15 +122,15 @@ def publishRoot (i : Input) (c : Specification) (loc : Specification.Locations)
 def publish (i : Input) (c : Specification) (loc : Specification.Locations)
     (d : Proof.Certificate) (name : Name) (decl : Declaration) :
     MetaM (Rule × List Answer) := do
-  let o := c.root i loc (Evidence.quoteProof d)
+  let o := c.root i loc (Alaya.Evidence.quoteProof d)
   let result ← publishRoot i c loc d name decl
-  certifySource i (c.program loc (Evidence.quoteProof d)) (.direct o none) [(0,o)] name
+  certifySource i (c.program loc (Alaya.Evidence.quoteProof d)) (.direct o none) [(0,o)] name
   return result
 
 theorem after_validation (loc : Specification.Locations)
     (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d (name ++ `judgment))
       w (.ok decl) w') :
-    effect s (c.replay i loc (Evidence.quoteProof d) d name) w =
+    effect s (c.replay i loc (Alaya.Evidence.quoteProof d) d name) w =
       effect s (publish i c loc d name decl) w' := by
   unfold Specification.replay publish publishRoot installRoot
   dsimp only

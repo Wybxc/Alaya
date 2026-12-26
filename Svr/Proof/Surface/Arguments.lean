@@ -1,10 +1,10 @@
 import Svr.Proof.Surface.Terms
-import Svr.Proof.Quotation
+import Alaya.Evidence.Quotation
 
 /-! Variable-arity argument lists. Neither their lengths nor the number
 of steps come from an accompanying certificate. -/
 namespace Svr.Evidence.Surface
-open Alaya Alaya.Proof
+open Alaya Alaya.Proof Alaya.Evidence
 
 def pieces (put : α → Tokens) (endMark : Token) : List α → Tokens
   | [] => [endMark]

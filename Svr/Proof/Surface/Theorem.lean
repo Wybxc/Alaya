@@ -4,7 +4,7 @@ import Svr.Proof.Completeness
 public declaration separately, checks its spelling, reads a scoped proof
 expression from the file, and plans the resulting program without a solver. -/
 namespace Svr.Proofs.Rust
-open Alaya Alaya.Proof Svr.Evidence Svr.Evidence.Surface
+open Alaya Alaya.Proof Alaya.Evidence Svr.Evidence.Surface
 
 private def reserved : List String := [
   "as","break","const","continue","crate","else","enum","extern","false","fn","for","if",
