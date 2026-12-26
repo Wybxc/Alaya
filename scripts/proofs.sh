@@ -50,3 +50,5 @@ cmp "$dir/program.json" proofs/trees/program.json
 target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
 cmp "$dir/evidence.json" proofs/trees/evidence.json
 lake env "$check" --profile trees check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
+
+lake env python3 scripts/expressions.py
