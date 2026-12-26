@@ -27,3 +27,5 @@ jobs:
         run: |
           python3 scripts/m3.py
           cargo clippy --locked -p svr-borrow --all-targets --features raw -- -D warnings
+      - name: Rebuild staged proof programs and replay independent evidence
+        run: bash scripts/proofs.sh

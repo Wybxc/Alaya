@@ -109,6 +109,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "svr-examples"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "svr-proof",
+]
+
+[[package]]
+name = "svr-proof"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "proc-macro2",
+ "serde",
+ "serde_json",
+ "svr-proof-macros",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "svr-proof-macros"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "svr-runtime"
 version = "0.1.0"
 

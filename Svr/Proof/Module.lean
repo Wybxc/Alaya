@@ -1,0 +1,77 @@
+import Svr.Proof.Wire
+
+namespace Svr.Proofs
+open Alaya Alaya.Proof Lean
+
+def Input.extend (i : Input) (law : Law) (rule : Rule) : Input :=
+  {i with
+    imports := i.imports ++ [law]
+    basis := {i.basis with env := {i.basis.env with rules := i.basis.env.rules ++ [rule]}}}
+
+def Plan.encode (p : Plan) : Json := Json.mkObj [
+  ("claim", Protocol.encodeClaim p.claim),
+  ("jobs", .arr (p.jobs.map Codec.job)),
+  ("assembly", Protocol.encodeCertificate p.assembly)]
+
+/-- This path only produces requests for untrusted search. Forward references
+are excluded. Provisional rules have no executable native interpretation. -/
+def requests (initial : Input) (book : Book) : Except String Json := do
+  let mut added : List (Law × Rule) := []
+  let mut plans := #[]
+  for p in book.programs do
+    let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
+    let tree ← plan i p
+    plans := plans.push tree.encode
+    added := added ++ [(p.law, ⟨p.law.id, p.law.params, p.law.statement, .anonymous⟩)]
+  let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
+  return Json.mkObj [("format", "svr/obligations/1"), ("catalog", Protocol.catalog i.basis.env),
+    ("plans", .arr plans)]
+
+structure CheckedModule where
+  exports : List (Law × Rule)
+  report : Json
+
+private def axiomNames (n : Name) : CoreM Json := do
+  return toJson ((← collectAxioms n).toList.map Name.toString)
+
+/-- Regenerate all goals. No plan, scope, or permission set is read from
+the answers. Exports become available only after the corresponding proofs
+are installed and their axiom dependencies have been checked. -/
+def checkBook (initial : Input) (book : Book) (answers : List Answer) (out : Name) :
+    MetaM CheckedModule := do
+  let mut added : List (Law × Rule) := []
+  let mut reports := #[]
+  let mut published := []
+  for answer in answers do
+    unless book.programs.any (fun p => answer.path.startsWith (p.law.id ++ "/")) do
+      throwError "coverage: foreign requirement {answer.path}"
+  for p in book.programs do
+    let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
+    let tree ← match plan i p with
+      | .ok t => pure t
+      | .error e => throwError "{p.law.id} / {e}"
+    let id := p.law.id
+    let name := out ++ Name.mkSimple ((id.splitOn "::").getLast?.getD id)
+    let relevant := answers.filter fun a => a.path.startsWith (id ++ "/")
+    let r ← tree.check i.basis.env relevant name
+    let used := (relevant.flatMap (·.evidence.dependencies) ++ tree.assembly.dependencies).eraseDups
+    let exported := book.exports.contains id
+    reports := reports.push <| Json.mkObj [
+      ("theorem", id), ("exported", exported), ("required", toJson tree.jobs.size),
+      ("dependencies", toJson (used.filter fun s => !s.startsWith "§/")),
+      ("axioms", ← axiomNames name), ("package_axioms", ← axiomNames (name ++ `complete))]
+    added := added ++ [(p.law, r)]
+    if exported then published := (p.law, r) :: published
+  return ⟨published.reverse, Json.mkObj [("ok", true), ("module", book.moduleId),
+    ("theorems", .arr reports)]⟩
+
+def fromWire (initial : Input) (ir receipt : String) (out : Name) : MetaM CheckedModule := do
+  let book ← match (Json.parse ir).bind Codec.book with
+    | .ok a => pure a
+    | .error e => throwError "program: {e}"
+  let answers ← match (Json.parse receipt).bind Codec.answers with
+    | .ok a => pure a
+    | .error e => throwError "evidence: {e}"
+  checkBook initial book answers out
+
+end Svr.Proofs

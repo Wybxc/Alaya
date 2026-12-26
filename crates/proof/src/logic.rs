@@ -1,0 +1,305 @@
+//! Lower mathematical Rust expressions through Alaya's own term elaborator.
+//! Source names are resolved only against lexical binders and the given profile.
+use crate::{Profile, Site};
+use alaya::{Declaration, Expr, Local, Result, Term, Ty, constant, eq, int, lambda, nat, typed};
+use syn::{
+    BinOp, Expr as E, GenericArgument, Lit, Pat, Path, PathArguments, ReturnType, Type,
+    spanned::Spanned,
+};
+
+pub fn site(x: &impl Spanned) -> Site {
+    let loc = x.span().start();
+    (loc.line, loc.column + 1)
+}
+
+pub fn error(x: &impl Spanned, msg: impl std::fmt::Display) -> String {
+    let (line, col) = site(x);
+    format!("{line}:{col}: {msg}")
+}
+
+pub fn path(p: &Path) -> Result<String> {
+    let mut segments = vec![];
+    for segment in &p.segments {
+        if !segment.arguments.is_empty() && p.segments.last() != Some(segment) {
+            return Err(error(segment, "place type arguments on the final name"));
+        }
+        segments.push(segment.ident.to_string());
+    }
+    Ok(segments.join("."))
+}
+
+pub fn plain(p: &Pat) -> Result<String> {
+    match p {
+        Pat::Ident(i) if i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none() => {
+            Ok(i.ident.to_string())
+        }
+        _ => Err(error(p, "expected an immutable binding")),
+    }
+}
+
+pub fn unique<'a>(id: &str, candidates: impl Iterator<Item = &'a str>) -> Result<Option<String>> {
+    let mut matches = Vec::new();
+    for s in candidates {
+        if s == id {
+            return Ok(Some(s.to_owned()));
+        }
+        if s.rsplit(['.', ':']).next() == Some(id) {
+            matches.push(s);
+        }
+    }
+    match matches.as_slice() {
+        [] => Ok(None),
+        [s] => Ok(Some((*s).to_owned())),
+        _ => Err(format!("ambiguous {id}, qualify one of {matches:?}")),
+    }
+}
+
+#[derive(Clone)]
+pub struct Scope<'a> {
+    pub profile: &'a Profile,
+    pub params: Vec<String>,
+    pub vars: Vec<(String, Ty)>,
+}
+
+type Vars = [(String, Ty, Local)];
+
+impl Scope<'_> {
+    pub fn push(&mut self, name: String, ty: Ty) -> Result<()> {
+        if !name.is_empty() && self.vars.iter().any(|(n, _)| n == &name) {
+            return Err(format!("duplicate binding {name}"));
+        }
+        self.vars.push((name, ty));
+        Ok(())
+    }
+
+    pub fn type_args(&self, p: &Path) -> Result<Vec<Ty>> {
+        match &p.segments.last().ok_or("missing name")?.arguments {
+            PathArguments::None => Ok(vec![]),
+            PathArguments::AngleBracketed(a) => a
+                .args
+                .iter()
+                .map(|g| match g {
+                    GenericArgument::Type(t) => self.ty(t),
+                    _ => Err(error(g, "expected a type argument")),
+                })
+                .collect(),
+            _ => Err(error(p, "use fn(T) -> U for functions")),
+        }
+    }
+
+    pub fn ty(&self, t: &Type) -> Result<Ty> {
+        let ty = match t {
+            Type::Paren(p) => return self.ty(&p.elem),
+            Type::Path(p) if p.qself.is_none() => {
+                let id = path(&p.path)?;
+                let ts = self.type_args(&p.path)?;
+                match self.params.iter().position(|n| n == &id) {
+                    Some(i) if ts.is_empty() => Ty::Param(i),
+                    None if id == "Prop" && ts.is_empty() => Ty::Prop,
+                    _ => Ty::Con(id, ts),
+                }
+            }
+            Type::BareFn(f)
+                if f.abi.is_none()
+                    && f.unsafety.is_none()
+                    && f.lifetimes.is_none()
+                    && f.variadic.is_none()
+                    && !f.inputs.is_empty() =>
+            {
+                let ReturnType::Type(_, cod) = &f.output else {
+                    return Err(error(t, "missing mathematical return type"));
+                };
+                let mut ty = self.ty(cod)?;
+                for p in f.inputs.iter().rev() {
+                    ty = self.ty(&p.ty)?.arrow(ty);
+                }
+                ty
+            }
+            _ => return Err(error(t, "expected a logical type")),
+        };
+        self.profile
+            .catalog
+            .check_type(self.params.len(), &ty)
+            .map_err(|e| error(t, e))?;
+        Ok(ty)
+    }
+
+    fn constant_id(&self, p: &Path) -> Result<String> {
+        let id = path(p)?;
+        unique(
+            &id,
+            self.profile.catalog.constants.iter().map(|v| v.id.as_str()),
+        )?
+        .ok_or_else(|| error(p, format!("scope: unknown value {id}")))
+    }
+
+    // Bidirectional hints disambiguate operators and closure domains.
+    // The Alaya checker infers and checks the completed application.
+    fn hint(&self, e: &E, vars: &Vars) -> Option<Ty> {
+        match e {
+            E::Path(p) => {
+                if let Some((_, t, _)) = vars.iter().rev().find(|v| p.path.is_ident(&v.0)) {
+                    return Some(t.clone());
+                }
+                let id = self.constant_id(&p.path).ok()?;
+                let c = self.profile.catalog.constants.iter().find(|c| c.id == id)?;
+                let ts = self.type_args(&p.path).ok()?;
+                if ts.is_empty() {
+                    Some(c.ty.clone())
+                } else {
+                    c.ty.instantiate(&ts).ok()
+                }
+            }
+            E::Call(c) => {
+                let mut t = self.hint(&c.func, vars)?;
+                for _ in &c.args {
+                    let Ty::Arrow(_, cod) = t else { return None };
+                    t = *cod;
+                }
+                Some(t)
+            }
+            E::Paren(p) => self.hint(&p.expr, vars),
+            E::Binary(b) if matches!(b.op, BinOp::Add(_) | BinOp::Mul(_)) => self
+                .hint(&b.left, vars)
+                .or_else(|| self.hint(&b.right, vars)),
+            E::Binary(_) => Some(Ty::Prop),
+            E::Lit(x) if matches!(x.lit, Lit::Bool(_)) => Some(Ty::bool()),
+            _ => None,
+        }
+    }
+
+    fn expr(&self, e: &E, expected: Option<&Ty>, vars: &Vars) -> Result<Expr> {
+        match e {
+            E::Paren(p) => self.expr(&p.expr, expected, vars),
+            E::Path(p) if p.qself.is_none() => {
+                if let Some((_, _, x)) = vars.iter().rev().find(|v| p.path.is_ident(&v.0)) {
+                    return Ok((*x).into());
+                }
+                let id = self.constant_id(&p.path)?;
+                let args = self.type_args(&p.path)?;
+                Ok(if args.is_empty() {
+                    constant(id)
+                } else {
+                    typed(id, args)
+                })
+            }
+            E::Call(c) => {
+                let mut f = self.expr(&c.func, None, vars)?;
+                let mut t = self.hint(&c.func, vars);
+                for arg in &c.args {
+                    let dom = match t.take() {
+                        Some(Ty::Arrow(a, b)) => {
+                            t = Some(*b);
+                            Some(*a)
+                        }
+                        _ => None,
+                    };
+                    f = f.at(self.expr(arg, dom.as_ref(), vars)?);
+                }
+                Ok(f)
+            }
+            E::Closure(c)
+                if c.inputs.len() == 1
+                    && c.asyncness.is_none()
+                    && c.capture.is_none()
+                    && c.movability.is_none()
+                    && c.lifetimes.is_none()
+                    && matches!(c.output, ReturnType::Default) =>
+            {
+                let (dom, cod) = match expected {
+                    Some(Ty::Arrow(a, b)) => (Some(a.as_ref()), Some(b.as_ref())),
+                    _ => (None, None),
+                };
+                let (name, ty) = match &c.inputs[0] {
+                    Pat::Type(p) => (plain(&p.pat)?, self.ty(&p.ty)?),
+                    p => (
+                        plain(p)?,
+                        dom.cloned()
+                            .ok_or_else(|| error(p, "annotate the lambda binder"))?,
+                    ),
+                };
+                let mut failed = None;
+                let value = lambda(ty.clone(), |x| {
+                    let mut nested = vars.to_vec();
+                    nested.push((name, ty, x));
+                    self.expr(&c.body, cod, &nested).unwrap_or_else(|e| {
+                        failed = Some(e);
+                        constant("True")
+                    })
+                });
+                if let Some(e) = failed {
+                    Err(e)
+                } else {
+                    Ok(value)
+                }
+            }
+            E::Lit(x) => match &x.lit {
+                Lit::Bool(b) => Ok(constant(format!("Bool.{}", b.value))),
+                Lit::Int(n) if n.suffix().is_empty() => {
+                    if expected == Some(&Ty::int()) {
+                        Ok(int(n.base10_parse().map_err(|e| error(n, e))?))
+                    } else {
+                        Ok(nat(n.base10_parse().map_err(|e| error(n, e))?))
+                    }
+                }
+                _ => Err(error(x, "expected an unsuffixed mathematical literal")),
+            },
+            E::Binary(b) => {
+                let ty = self
+                    .hint(&b.left, vars)
+                    .or_else(|| self.hint(&b.right, vars))
+                    .or_else(|| expected.cloned());
+                let lhs = self.expr(&b.left, ty.as_ref(), vars)?;
+                let rhs = self.expr(&b.right, ty.as_ref(), vars)?;
+                let id = match b.op {
+                    BinOp::Eq(_) => return Ok(eq(lhs, rhs)),
+                    BinOp::And(_) => "And".to_owned(),
+                    BinOp::Or(_) => "Or".to_owned(),
+                    _ => {
+                        let Some(Ty::Con(t, _)) = ty else {
+                            return Err(error(b, "ambiguous operator"));
+                        };
+                        let op = match b.op {
+                            BinOp::Add(_) => "add",
+                            BinOp::Mul(_) => "mul",
+                            BinOp::Le(_) => "le",
+                            BinOp::Lt(_) => "lt",
+                            _ => return Err(error(b, "unsupported operator")),
+                        };
+                        format!("{t}.{op}")
+                    }
+                };
+                Ok(constant(id).at(lhs).at(rhs))
+            }
+            _ => Err(error(e, "unsupported logical expression")),
+        }
+    }
+
+    pub fn value(&self, e: &E, expected: Option<&Ty>) -> Result<(Ty, Term)> {
+        let mut d = Declaration::new("expression", self.params.len());
+        let vars = self
+            .vars
+            .iter()
+            .map(|(n, t)| (n.clone(), t.clone(), d.bind(n, t.clone())))
+            .collect::<Vec<_>>();
+        let x = self.expr(e, expected, &vars)?;
+        if let Some(ty) = expected {
+            let body = d
+                .define(&self.profile.catalog, ty.clone(), x)
+                .map_err(|m| error(e, m))?
+                .body;
+            Ok((ty.clone(), body))
+        } else {
+            // Infer the type from a polymorphic equality, then retain only its operand.
+            let typed = d
+                .define(&self.profile.catalog, Ty::Prop, eq(&x, &x))
+                .map_err(|m| error(e, m))?;
+            let (ty, term, _) = typed.body.equation()?;
+            Ok((ty.clone(), term.clone()))
+        }
+    }
+
+    pub fn prop(&self, e: &E) -> Result<Term> {
+        self.value(e, Some(&Ty::Prop)).map(|(_, v)| v)
+    }
+}

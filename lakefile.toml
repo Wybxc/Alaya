@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook"]
 
 [[require]]
 name = "alaya"
@@ -66,3 +66,16 @@ text = true
 [[lean_lib]]
 name = "BorrowExperiment"
 needs = ["borrowDispatch"]
+
+[[lean_exe]]
+name = "svr-proof"
+root = "ProofMain"
+
+[[input_dir]]
+name = "fundamentals"
+path = "proofs/fundamentals"
+text = true
+
+[[lean_lib]]
+name = "ProofBook"
+needs = ["fundamentals"]

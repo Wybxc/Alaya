@@ -1,0 +1,95 @@
+use alaya::{Catalog, Term, Ty};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Profile {
+    pub catalog: Catalog,
+    pub families: Vec<Family>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Family {
+    pub id: String,
+    pub cases: Vec<Constructor>,
+    pub principle: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Constructor {
+    pub id: String,
+    pub label: String,
+    pub fields: usize,
+    pub recursive: Vec<usize>,
+}
+
+pub type Site = (usize, usize);
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Hint(pub String, pub Option<Vec<String>>);
+
+impl Default for Hint {
+    fn default() -> Self {
+        Self("auto".into(), None)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Law {
+    pub id: String,
+    pub params: usize,
+    pub args: Vec<(String, Ty)>,
+    pub requires: Vec<(String, Term)>,
+    pub result: Option<Ty>,
+    pub ensures: Term,
+    pub decreases: Option<usize>,
+}
+
+impl Law {
+    pub fn statement(&self) -> Term {
+        let mut p = self.ensures.clone();
+        if let Some(ty) = &self.result {
+            p = Term::exists(ty.clone(), p);
+        }
+        for (_, req) in self.requires.iter().rev() {
+            p = Term::imp(req.clone(), p);
+        }
+        for (_, ty) in self.args.iter().rev() {
+            p = Term::all(ty.clone(), p);
+        }
+        p
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Invocation(pub String, pub Vec<Ty>, pub Vec<Term>);
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Split {
+    Value(Term),
+    Cover(Invocation, usize),
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Code {
+    Ret(Site, Option<Term>, Hint),
+    Let(Site, Term, Box<Code>),
+    Establish(Site, String, Term, Hint, Box<Code>),
+    Invoke(Site, String, Invocation, Hint, Box<Code>),
+    Local(Site, Law, Box<Code>, Box<Code>),
+    Eliminate(Site, Split, Vec<(String, usize, Code)>),
+    Calc(Site, Vec<(Site, Term, Hint)>),
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Program(pub Site, pub Law, pub Code);
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Book {
+    pub format: &'static str,
+    pub module: String,
+    pub exports: Vec<String>,
+    pub programs: Vec<Program>,
+}

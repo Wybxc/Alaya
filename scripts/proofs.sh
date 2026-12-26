@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --locked -p svr-proof -p svr-examples
+lake build svr-proof
+dir=out/fundamentals
+mkdir -p "$dir"
+check=.lake/build/bin/svr-proof
+"$check" catalog > "$dir/profile.json"
+target/debug/svr-examples "$dir/profile.json" > "$dir/embedded.json"
+target/debug/svr-elab "$dir/profile.json" crates/examples/src/core.rs > "$dir/program.json"
+cmp "$dir/embedded.json" "$dir/program.json"
+cmp "$dir/program.json" proofs/fundamentals/program.json
+"$check" plan "$dir/program.json" > "$dir/jobs.json"
+target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
+cmp "$dir/evidence.json" proofs/fundamentals/evidence.json
+lake env "$check" check "$dir/program.json" "$dir/evidence.json"
