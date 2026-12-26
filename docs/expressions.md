@@ -65,7 +65,12 @@ backend operations. It does not accept a solver argument.
   action accepts the reconstruction.
 
 This is a theorem about the abstract syntax of evidence at a **single
-obligation**. It gives no decision procedure, no promise of terminating
+obligation**. [Answers](../Svr/Proof/Answers.lean) lifts this result over
+a list of answers to the requests of a *fixed program*. The proofs
+`paths`, `explicit` and `quote_close` show that paths and order are
+preserved and elaboration of the hole-free list returns the original
+answers. `same_checker` proves equality of the whole `checkBook` action,
+which regenerates the program and rechecks its dependencies. It gives no decision procedure, no promise of terminating
 search and no completeness theorem for the program planner. It does not
 prove that a Rust parser, pretty printer, file codec or toolchain implements
 the abstract syntax for all inputs. The source and machine limits remain
@@ -92,6 +97,20 @@ hole. The three versions have the same claim, assumptions, signature and
 permissions. The second has a smaller request for search. In the third,
 `svr-solve --no-search` merely returns the already determined steps. It
 fails on the first two versions with the path of an open obligation.
+
+For a fully explicit program the shortest path skips the answer file entirely.
+
+```sh
+lake build EvidenceBook svr-proof
+lake env .lake/build/bin/svr-proof check --no-search proofs/authored/program.json
+```
+
+[EvidenceBook](../EvidenceBook.lean) fixes 13 native theorem types for
+the 21 obligations in this program. The replay test regenerates the IR
+both through the Rust host and from the source file. It checks equality
+with the kernel build input. A deliberately incomplete assumption-only
+strategy fails on the empty body of `chain`. The explicit body succeeds
+even with that same strategy selected.
 
 The [authored examples](../crates/examples/src/evidence.rs) use the same
 expression language throughout.
@@ -165,5 +184,6 @@ book=proofs/fundamentals
 "$quote" print out/jobs.json out/named.json >out/quote.rs
 "$quote" parse out/jobs.json out/quote.rs >out/read.json
 "$proof" elaborate out/read.json >out/closed.json
+lake env "$proof" check-expressions "$book/program.json" out/read.json
 lake env "$proof" check "$book/program.json" out/closed.json
 ```

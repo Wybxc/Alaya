@@ -43,9 +43,8 @@ def Plan.matchAnswers (p : Plan) (answers : List Answer) : Except String (List A
 
 /-- Revalidate leaves independently of each other. Only the generated
 assembly may refer to the resulting private lemmas. -/
-def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
-    MetaM (Rule × List Answer) := do
-  let completed ← Refine.materialize env p answers out
+private def Plan.installAll (p : Plan) (env : Proof.Environment) (completed : List Answer)
+    (out : Name) : MetaM (Rule × List Answer) := do
   let sorted ← match p.matchAnswers completed with
     | .error e => throwError "{e}"
     | .ok a => pure a
@@ -61,6 +60,26 @@ def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answ
   let r ← install linked p.claim p.assembly p.claim.name out
   bundle env.baseName p.goals (out :: rules.reverse.map Rule.theoremName) (out ++ `complete)
   return (r,sorted)
+
+def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
+    MetaM (Rule × List Answer) := do
+  p.installAll env (← Refine.materialize env p answers out) out
+
+/-- A complete author program needs no external answer files at all.
+A hole in an unreachable binding or unused assertion still fails. -/
+def Plan.checkExplicit (p : Plan) (env : Proof.Environment) (out : Name) :
+    MetaM (Rule × List Answer) := do
+  let tasks ← match Refine.assignments env p with
+    | .ok tasks => pure tasks
+    | .error msg => throwError "{msg}"
+  let mut answers : List Answer := []
+  for task in tasks do
+    match task with
+    | .fixed o d => answers := ⟨o.path, d⟩ :: answers
+    | .search job | .refine _ (⟨_,job⟩ :: _) =>
+      throwError "{job.site.line}:{job.site.column}: {job.path}: unfilled hole (search disabled)"
+    | .refine _ [] => throwError "evidence: refinement lacks a request"
+  p.installAll env answers.reverse out
 
 def Plan.check (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
     MetaM Rule := do

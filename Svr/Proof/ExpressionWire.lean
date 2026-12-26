@@ -123,16 +123,11 @@ def expressions (items : List (String × Expression)) : Json := Json.mkObj [
   ("format", "svr/expressions/1"),
   ("expressions", tuple (items.map fun (name,e) => tuple [name, encode e]))]
 
-/-- This mode cannot invoke automation. The resulting proposal still
-needs ordinary independent validation against the original program. -/
-def close (j : Json) : Except String Json := do
+def decodeBundle (j : Json) : Except String (List (String × Expression)) := do
   only j ["format", "expressions"]
   unless (← j.getObjVal? "format") == .str "svr/expressions/1" do throw "wrong expression version"
-  let answers ← (← items (← j.getObjVal? "expressions")).mapM fun pair => do
+  (← items (← j.getObjVal? "expressions")).mapM fun pair => do
     let [.str name, data] ← items pair | throw "evidence: expected name and proof"
-    let e ← decode data
-    let cert ← (elaborate e).mapError fun msg => s!"{name}: {msg}"
-    return tuple [name, Protocol.encodeCertificate cert]
-  return Json.mkObj [("format", "svr/evidence/1"), ("answers", tuple answers)]
+    return (name, ← decode data)
 
 end Svr.Evidence.Codec

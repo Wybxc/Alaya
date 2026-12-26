@@ -45,12 +45,12 @@ private def axiomNames (n : Name) : CoreM Json := do
 /-- Regenerate all goals. No plan, scope, or permission set is read from
 the answers. Exports become available only after the corresponding proofs
 are installed and their axiom dependencies have been checked. -/
-def checkBook (initial : Input) (book : Book) (answers : List Answer) (out : Name) :
+private def verifyBook (initial : Input) (book : Book) (submitted : Option (List Answer)) (out : Name) :
     MetaM CheckedModule := do
   let mut added : List (Law × Rule) := []
   let mut reports := #[]
   let mut published := []
-  for answer in answers do
+  for answer in submitted.getD [] do
     unless book.programs.any (fun p => answer.path.startsWith (p.law.id ++ "/")) do
       throwError "coverage: foreign requirement {answer.path}"
   for p in book.programs do
@@ -60,8 +60,11 @@ def checkBook (initial : Input) (book : Book) (answers : List Answer) (out : Nam
       | .error e => throwError "{p.law.id} / {e}"
     let id := p.law.id
     let name := out ++ Name.mkSimple ((id.splitOn "::").getLast?.getD id)
-    let relevant := answers.filter fun a => a.path.startsWith (id ++ "/")
-    let (r,complete) ← tree.checkExpanded i.basis.env relevant name
+    let (r,complete) ← match submitted with
+      | none => tree.checkExplicit i.basis.env name
+      | some answers =>
+        let relevant := answers.filter fun a => a.path.startsWith (id ++ "/")
+        tree.checkExpanded i.basis.env relevant name
     checkSource i p tree name
     let used := (complete.flatMap (·.evidence.dependencies) ++ tree.assembly.dependencies).eraseDups
     let exported := book.exports.contains id
@@ -75,10 +78,21 @@ def checkBook (initial : Input) (book : Book) (answers : List Answer) (out : Nam
   return ⟨published.reverse, Json.mkObj [("ok", true), ("module", book.moduleId),
     ("theorems", .arr reports)]⟩
 
+def checkBook (initial : Input) (book : Book) (answers : List Answer) (out : Name) :
+    MetaM CheckedModule :=
+  verifyBook initial book (some answers) out
+
+def readBook (ir : String) : MetaM Book := do
+  match (Json.parse ir).bind Codec.book with
+  | .ok a => pure a
+  | .error e => throwError "program: {e}"
+
+/-- Fixed program input only. There is no source of solver proposals. -/
+def explicitBook (initial : Input) (ir : String) (out : Name) : MetaM CheckedModule := do
+  verifyBook initial (← readBook ir) none out
+
 def fromWire (initial : Input) (ir receipt : String) (out : Name) : MetaM CheckedModule := do
-  let book ← match (Json.parse ir).bind Codec.book with
-    | .ok a => pure a
-    | .error e => throwError "program: {e}"
+  let book ← readBook ir
   let answers ← match (Json.parse receipt).bind Codec.answers with
     | .ok a => pure a
     | .error e => throwError "evidence: {e}"

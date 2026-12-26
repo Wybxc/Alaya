@@ -1,7 +1,7 @@
 """Refine the same judgment step by step. All replay invocations are fresh."""
 import json
 
-from expressions import CHECK, OUT, ROOT, check_roundtrip, run, write, coverage, main as replay_books
+from expressions import CHECK, OUT, ROOT, QUOTE, check_roundtrip, run, write, coverage, main as replay_books
 
 SOLVE = ROOT / "target/debug/svr-solve"
 ELAB = ROOT / "target/debug/svr-elab"
@@ -41,6 +41,14 @@ def check(ir, receipt, reject=None):
         require(json.loads(data)["ok"], "no independent result")
 
 
+def direct(ir, reject=None):
+    data = run(CHECK, "check", "--no-search", ir, reject=reject)
+    if not reject:
+        report = json.loads(data)
+        require(report["ok"], "explicit book failed direct kernel replay")
+        return report
+
+
 def read(path):
     return json.loads(path.read_text())
 
@@ -72,8 +80,30 @@ def run_versions():
     require(all(gap[k] == a[k] for k in ["vars", "hypotheses", "params", "allowed", "definitions"]),
             "a hole changed its environment")
     require("assigned" not in leaf(partial) and "assigned" in leaf(full), "bad solver split")
+    # A separate Rust proof expression may answer exactly the residual
+    # goal. Neither this file nor its parser can change the surrounding
+    # inference. The original context contains bc at index zero.
+    expr = """#[svr_proof::module]
+    pub mod quoted { proof!("evidence::chain/post/hole0", h0); }"""
+    good = write("hand.named.json", run(QUOTE, "parse", partial, write("hand.rs", expr)))
+    require(json.loads(run(CHECK, "check-expressions", cases["partial"][0], good))["ok"],
+            "the named residual proof did not close the author program")
+    bad = write("bad.named.json", run(QUOTE, "parse", partial,
+                                    write("bad.rs", expr.replace(", h0", ", h1"))))
+    run(CHECK, "check-expressions", cases["partial"][0], bad, reject="hole0 / conclusion: target mismatch")
+    auto_named = write("auto.named.json", run(CHECK, "quote", auto_proof))
+    run(CHECK, "check-expressions", cases["partial"][0], auto_named, reject="coverage: unexpected")
     solve("fail", automatic, closed=True, reject="unfilled hole (search disabled)")
     solve("fail", partial, closed=True, reject="post/hole0: unfilled hole")
+    direct(cases["declarative"][0], "post: unfilled hole (search disabled)")
+    direct(cases["partial"][0], "post/hole0: unfilled hole (search disabled)")
+    direct(full_ir)
+    # Deliberately use an incomplete search policy. It cannot prove a = c
+    # from the two assumptions, but the explicit chain still works.
+    weaker = CHAIN.replace("#[using(ab, bc)]", "#[using(ab, bc)] #[by(assumption)]")
+    weak = book("weak", weaker.replace(EXACT, ""))
+    solve("weak", plan("weak", weak), reject="no local assumption matches")
+    direct(book("explicit_weak", weaker))
     # The alternative really is a proof of this judgment. It cannot replace
     # the author-selected derivation, even though the target is unchanged.
     require(read(fixed) != read(auto_proof), "need distinct proofs for substitution control")
@@ -81,6 +111,7 @@ def run_versions():
     wrong = book("wrong", CHAIN.replace(EXACT, "exact!(Eq::trans(ab, ab));"))
     wrong_proof = solve("wrong", plan("wrong", wrong), closed=True)
     check(wrong, wrong_proof, "transitivity: endpoints differ")
+    direct(wrong, "transitivity: endpoints differ")
     check(wrong, auto_proof, "supplied proof differs")
     check(full_ir, wrong_proof, "supplied proof differs")
     explicit = book("fixed_hole", CHAIN.replace(EXACT, "exact!(Eq::trans(ab, hole(a == b)));"))
@@ -101,6 +132,9 @@ def run_versions():
     uj = plan("unused", unused)
     require(read(solve("unused", uj)) == read(fixed), "called solver on complete evidence")
     check(unused, fixed)
+    dead = book("unused_hole", CHAIN.replace(EXACT,
+                "exact!({ let unused = hole(a == b); Eq::trans(ab, bc) });"))
+    direct(dead, "post/hole0: unfilled hole")
     print("same root and local policy, three levels of explicit evidence")
 
 
@@ -135,6 +169,12 @@ def main():
     write(PROFILE.name, run(CHECK, "catalog"))
     ir = book("authored", TEXT)
     require(json.loads(run(HOST, PROFILE, "evidence")) == read(ir), "host did not stage the same proof")
+    require(ir.read_bytes() == (ROOT / "proofs/authored/program.json").read_bytes(),
+            "EvidenceBook is not using the staged author program")
+    report = direct(ir)
+    require(len(report["theorems"]) == 13 and sum(e["required"] for e in report["theorems"]) == 21,
+            "direct replay omitted a theorem or an obligation")
+    print("13 theorems checked from the author's program alone")
     jobs = plan("authored", ir)
     leaves = [j for p in read(jobs)["plans"] for j in p["jobs"]]
     require(len(leaves) == 21 and all("assigned" in j for j in leaves), "expected 21 explicit proofs")

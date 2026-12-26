@@ -35,7 +35,7 @@ def check_roundtrip(folder, profile, program, evidence, api=None):
         checker = [LINK, "exports", api, program]
     else:
         planner = [CHECK, *profile, "plan", program]
-        checker = [CHECK, *profile, "check", program]
+        checker = [CHECK, *profile, "check-expressions", program]
     jobs = write(folder + ".jobs.json", run(*planner))
     src = run(QUOTE, "print", jobs, write(folder + ".named.json", quoted))
     rust = write(folder + ".rs", src)
@@ -46,11 +46,14 @@ def check_roundtrip(folder, profile, program, evidence, api=None):
     recovered = json.loads(run(QUOTE, "parse", jobs, rust))
     if recovered != quoted:
         raise AssertionError(f"{folder}: Rust source changed the proof")
-    closed = json.loads(run(CHECK, "elaborate", write(folder + ".read.json", recovered)))
+    named = write(folder + ".read.json", recovered)
+    closed = json.loads(run(CHECK, "elaborate", named))
     if closed != json.loads(evidence.read_text()):
         raise AssertionError(f"{folder}: quotation changed the derivation")
     path = write(folder + ".replayed.json", closed)
-    checked = json.loads(run(*checker, path))
+    # Re-elaborate the re-parsed expressions inside the independent
+    # checker. The public-link checker also checks its full library API.
+    checked = json.loads(run(*checker, path if api else named))
     if not checked["ok"]:
         raise AssertionError("missing replay result")
     print(folder, len(quoted["expressions"]), "quoted obligations replayed")
