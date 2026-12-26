@@ -17,8 +17,8 @@ def write(name, data):
     return path
 
 
-def run(*args, reject=None):
-    result = subprocess.run(args, text=True, cwd=ROOT, capture_output=True, timeout=240)
+def run(*args, reject=None, timeout=240):
+    result = subprocess.run(args, text=True, cwd=ROOT, capture_output=True, timeout=timeout)
     if reject is None:
         if result.returncode != 0:
             raise RuntimeError((args, result.returncode, result.stdout[:500], result.stderr[:500]))

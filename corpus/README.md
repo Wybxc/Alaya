@@ -15,6 +15,24 @@ We have no reader study.
 | [append_assoc](append_assoc/README.md) | Where does congruence apply? | Keep the single change under the head between two computations. |
 | [filter_length_le](filter_length_le/README.md) | Which length grows in each case? | Name the two lengths and write each inequality beside its reason. |
 | [eval_subst](eval_subst/README.md) | Which parameters stay fixed and why does the environment change? | Pass both functions explicitly. Expose the variable case. |
+| [preservation](preservation/README.md) | What type is preserved at each smaller reduction? | State the changing judgments and keep the beta argument local. |
+
+## Reading across the ten comparisons
+
+* Give a name to a mathematical change the reader would otherwise have to
+  reconstruct. The lower bound in two steps and the function type in
+  preservation earn their space. An extra name for a premise in trans
+  would obscure the direct route.
+* Keep the witness separate from what we know about it. Return a package
+  unchanged if that is the whole argument. Open it when transforming
+  its predicate or passing its witness to another lemma.
+* Use calculations when the sequence of intermediate terms explains the
+  proof. Two facts already in the right order can be easier to read as
+  a call. The registered composition rule is a real dependency.
+* A short hole can hide an essential idea. Show the lifted environment
+  under a binder and how variables evaluate after substitution. Use
+  explicit automation for equations that are routine in the intended
+  library. The closed variants make that trade reversible.
 
 ## Controls
 
@@ -24,7 +42,9 @@ each exercise. The comparison includes the order and roles of arguments,
 propositions, result type, polymorphism, names and structural annotation.
 The order exercise gives the reference chain a common local ID. Variants
 run in separate modules, so a sibling proof never becomes a lemma.
-A fixed verifier profile supplies available rules, and only earlier
+The transitivity control removes a direct alias. The typing example
+selects the STLC profile. Within each problem a fixed verifier profile
+supplies available rules, and only earlier
 checked helpers in the same file extend it. Actual citations can differ.
 `infer()` in a value position requests deterministic matching. A proof
 hole requests search. At a package pattern we bind an arbitrary logical

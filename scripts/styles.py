@@ -30,6 +30,7 @@ REFERENCES = {
     "append_assoc": ("structural", [0]),
     "filter_length_le": ("induction", [0]),
     "eval_subst": ("induction", [1]),
+    "preservation": ("typing", [0, 1]),
 }
 
 
@@ -53,11 +54,15 @@ def examples(topic, update):
         path = folder / (name + ".rs")
         entries.append((path, mode))
         text = path.read_text().rstrip()
-        if topic == "reverse_reverse" and name != "calls":
+        shared = {
+            "reverse_reverse": ("calls", "    #[decreases(xs)]\n    pub fn reverse_reverse"),
+            "preservation": ("claims", "    #[decreases(term)]\n    pub fn preservation"),
+        }
+        if topic in shared and name != shared[topic][0]:
             # Helpers are printed once. The actual files remain standalone.
-            marker = "    #[decreases(xs)]\n    pub fn reverse_reverse"
+            first_name, marker = shared[topic]
             pos = text.index(marker)
-            first = (folder / "calls.rs").read_text()
+            first = (folder / (first_name + ".rs")).read_text()
             require(text[:pos] == first[:first.index(marker)], "the shared helpers differ")
             text = "\n".join(line[4:] for line in text[pos:].splitlines()[:-1])
         return (f"<!-- sample {name} {mode} -->\n[{path.name}]({path.name}) · "
@@ -83,6 +88,35 @@ def same_spelling(topic, folder, profile):
     pairs = {"map": ("named", "roles"), "le_chain": ("rows", "carry"),
              "reverse_reverse": ("rows", "carry"), "eval_subst": ("calls", "forward"),
              "two_steps": ("full", "named")}
+    if topic == "preservation":
+        def canonical(name):
+            text = (folder / (name + ".jobs.json")).read_text()
+            # Generated names for conjunctions include the source span.
+            generated = {}
+
+            def rename(m):
+                return generated.setdefault(m[0], f"§pair_{len(generated)}")
+
+            plans = json.loads(re.sub(r"§pair_\d+_\d+", rename, text))["plans"]
+            for p in plans:
+                for j in p["jobs"]:
+                    j.pop("site")
+            return plans
+
+        require(canonical("claims") == canonical("calls") == canonical("compact"),
+                "changing call arguments or annotations altered typing evidence")
+        opened = canonical("hole")
+        known = canonical("block")
+        gaps = [(i, k, job) for i, plan in enumerate(opened)
+                for k, job in enumerate(plan["jobs"]) if "assigned" not in job]
+        require(len(gaps) == 1, "expected one local equality hole inside beta reduction")
+        i, k, gap = gaps[0]
+        require("/Beta/" in gap["claim"]["name"] and gap["claim"]["target"] ==
+                gap["claim"]["hypotheses"][gap["facts"].index("domain_eq")],
+                "search did not receive just the domain equality")
+        opened[i]["jobs"][k] = known[i]["jobs"][k]
+        require(opened == known, "a local hole changed the surrounding obligations")
+        return
     if topic == "filter_length_le":
         def assertions(name):
             plans = json.loads((folder / (name + ".jobs.json")).read_text())["plans"]
@@ -154,7 +188,9 @@ def check(topic, entries):
     folder = OUT / topic
     folder.mkdir(parents=True, exist_ok=True)
     profile = folder / "profile.json"
-    flags = ("--without", "Eq.trans") if topic == "trans" else ()
+    flags = {"trans": ("--without", "Eq.trans"),
+             "preservation": ("--profile", "stlc")}.get(topic, ())
+    timeout = 600 if topic == "preservation" else 180
     profile.write_text(run(CHECK, *flags, "catalog"))
     allowed = [r["id"] for r in json.loads(profile.read_text())["catalog"]["rules"]]
     require("List.append_assoc" not in allowed, "direct append alias")
@@ -193,17 +229,20 @@ def check(topic, entries):
             earlier.append(decl["id"])
         if mode == "closed":
             require(not holes, "unexpected automation")
-            proofs = direct(program, flags=flags)
+            proofs = direct(program, flags=flags, timeout=timeout)
         else:
             require(holes, "missing explicit holes")
-            direct(program, "unfilled hole", flags=flags)
+            direct(program, "unfilled hole", flags=flags, timeout=timeout)
             receipt = folder / (path.stem + ".answers.json")
             receipt.write_text(run(SOLVE, jobs))
             # A different process loads only the public input and answers.
-            result = json.loads(run(CHECK, *flags, "check", program, receipt))
+            result = json.loads(run(CHECK, *flags, "check", program, receipt, timeout=timeout))
             require(result["ok"], "fresh replay failed")
             proofs = result["theorems"]
         require([p["theorem"] for p in proofs] == earlier, "lost an installed declaration")
+        if topic == "preservation":
+            require({"lambda::substitution", "Step.application", "Tm.induction"} <=
+                    set(proofs[-1]["dependencies"]), "lost the typing argument")
         if topic == "trans":
             require(not proofs[-1]["dependencies"], "unexpected equality dependency")
         if topic == "reverse_reverse":
