@@ -107,4 +107,39 @@ run_meta do
       | throwError "kernel accepted an unrelated traversal"
     unless failure.endsWith "(mismatched obligation)" do throwError "{failure}"
 
+-- The same two true edges and public statement cannot be presented as
+-- a checked calculation under a table that gives them a different join.
+private def mixed : Program :=
+  let int := RawTy.con "Int"
+  let le := Calculation.row [] "Int.le" (.var 2) (.var 1)
+  let lt := Calculation.row [] "Int.lt" (.var 1) (.var 0)
+  let law : Law := {
+    id := "probe::mixed", args := [("p", .prop), ("a", int), ("b", int), ("c", int)],
+    requires := [("ab", le), ("bc", lt)],
+    ensures := Calculation.row [] "Int.lt" (.var 2) (.var 0)}
+  ⟨site, law, .calc site [(site, le, {}), (site, lt, {})]⟩
+
+run_meta do
+  let r := Intent.registry input mixed
+  let .ok t := plan input mixed | throwError "no mixed calculation"
+  let .ok jobs := Intent.align r mixed t.jobs | throwError "different mixed schedule"
+  let out := `Svr.Proofs.AccountTest.mixedResult
+  let lib := Standard.profile.env.baseName
+  let _ ← t.check Standard.profile.env (t.jobs.toList.map assumption) out
+  let .ok _ ← accountability lib r mixed t.claim jobs out | throwError "missing positive result"
+  let join : CompositionRule := ⟨"Int.le", "Int.lt", "Int.lt", "Int.lt_of_le_of_lt"⟩
+  for table in [[], [join, join], [{join with result := "Int.le"}],
+      [{join with left := "Int.lt", right := "Int.le"}]] do
+    let bad := {input with basis.mixed := table}
+    unless (plan bad mixed).toOption.isNone do throwError "invalid mixed calculation planned"
+    let changed := Intent.registry bad mixed
+    unless (Intent.schedule changed mixed).toOption.isNone do
+      throwError "invalid mixed calculation scheduled"
+    let .error reason ← accountability lib changed mixed t.claim jobs out
+      | throwError "kernel accepted a different composition table"
+    unless reason.endsWith "(mismatched obligation)" do throwError "{reason}"
+  let bad := {input with basis.mixed := [{join with rule := "Int.le_trans"}]}
+  let .error reason := plan bad mixed | throwError "wrong specialized theorem"
+  unless reason == "calc: incompatible composition theorem Int.le_trans" do throwError "{reason}"
+
 end Svr.Proofs.AccountTest

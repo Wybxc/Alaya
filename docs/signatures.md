@@ -252,8 +252,8 @@ Int::le_trans(ac, hcd)
 ```
 
 Each row requires an explicit right hand side. Use `=> auto()` for an
-open edge. Adjacent endpoints must agree. The selected relation's
-registered composition theorem assembles all rows, in order. A calculation
+open edge. Adjacent endpoints must agree. The verifier composes each
+prefix with the next row, in order. A calculation
 can supply a proof argument or a branch result through the same local
 contract and cut as a block. Checking its last endpoint alone would lose
 the author's intermediate obligations. Legacy terminal calculations use
@@ -268,9 +268,47 @@ test with a nonempty path at the fixed relation instance.
 `Calculation.compose` is conditional on transitivity and evidence for all
 edges. `Calculation.replace` preserves connectedness when replacing an
 interior path with the same endpoints. It cannot grant proof permissions.
-The executable planner uses the registered composition rule and the checker
-validates its applications. The current implementation uses a single
-relation instance throughout. There is no mixed-relation coercion.
+`Calculation.homogeneous_iff` proves agreement with this earlier checker
+for a transitive relation when every join yielding it combines that
+relation with itself.
+[Mixed rows](../Svr/Proof/Rows.lean) generalize this test. For example,
+the two applications of a local existential lemma in
+[the strict bound](../corpus/two_steps/README.md) establish `n < a`
+and `a < b`. Both witnesses are arbitrary.
+
+```rust
+let bound = calc! {
+    n + 1 <= a => Int::next_le_of_lt(ha);
+    _ < b => hb;
+};
+(b, bound)
+```
+
+The table contains an ordered pair of relation heads, their result
+and the ID of an existing theorem. For each join exactly one entry
+must exist before permission checking. All heads and the theorem share
+the same type arguments in this fragment. After specializing at
+`x, y, z`, the theorem must read `R(x,y) → S(y,z) → T(x,z)`. No
+coercions, inserted intermediate points or alternative regroupings
+are involved. The first row needs only its own proof.
+
+Rust sees the three relation names to synthesize the type of `bound`.
+It can type a homogeneous expression when its combining theorem is
+disabled, so the independent planner can report the missing rule. The
+planner checks the actual registered theorem at every join, including
+visibility in the enclosing proof. It emits ordinary applications in
+the assembly certificate. Intent separately recomputes the relation
+and endpoint from every row in the fixed program.
+
+`Calculation.authorized_iff` characterizes unique selection and permission.
+`checkRows_iff` describes exactly the accepted sequence. `Continue.replace`
+preserves the incoming and outgoing relations as well as their endpoints.
+`composeRows` is conditional on the interpreted join laws and individual
+edges. It concerns the mathematical fold, without a blanket assumption
+that registration is correct. Alaya checks all the actual applications
+and `CalculationBook.two_steps` installs the concrete Rust proof.
+The Rust parser and profile projection are tested, outside these theorems.
+
 `scripts/calculations.py` tests first-class uses, a captured binder,
 policy narrowing, a missing answer, wrong and disconnected edges and
 independent reconstruction for equality, Nat order and Int order.

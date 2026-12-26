@@ -1,5 +1,5 @@
 import Svr.Proof.Plan
-import Svr.Proof.Calculation
+import Svr.Proof.Rows
 
 /-! An independent interpretation of author requirements. This pass
 interprets lexical binders and contract applications. It has no proof
@@ -36,6 +36,7 @@ structure Registry where
   families : List Family
   defaults : List String
   catalog : List String
+  joins : List CompositionRule
   symbols : List (String × Nat × RawTy)
   definitions : List SpecFn
   covers : List (String × Nat × List (String × Nat))
@@ -372,7 +373,9 @@ private def walk (r : Registry) : Nat → Walk
       let edges ← lines.zipIdx.mapM fun ((site, p, hint), i) => do
         single hint
         return g.require r site s!"line{i}" hint (← fill g.terms 0 p)
-      unless Calculation.check g.goal (edges.map Requirement.target) do
+      let joins := Calculation.authorized r.joins fun id =>
+        r.catalog.contains id && g.boundary.permits id
+      unless Calculation.checkRows joins g.goal (edges.map Requirement.target) do
         throw "intent: disconnected calculation"
       return edges
     | .eliminate site mode arms =>
@@ -458,7 +461,7 @@ def registry (i : Input) (p : Program) : Registry :=
   let symbols := i.basis.env.base.sig.consts.map fun d => (d.id, d.scheme.params, d.scheme.body.erase)
   let extra := i.definitions.map fun f => (f.id, f.typeParams, f.type)
   ⟨rules, i.basis.families, i.basis.defaults, i.basis.env.rules.map Rule.id,
-    extra ++ symbols, i.definitions,
+    i.basis.joins, extra ++ symbols, i.definitions,
     i.basis.covers.map (fun c => (c.id, c.premises, c.cases)), i.ambient⟩
 
 /-- Return jobs in source order, independent of both solver order and

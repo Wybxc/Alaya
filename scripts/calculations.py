@@ -141,6 +141,52 @@ def calculations():
     print("ordered calculations replayed in arguments, lets, blocks, branches, lemmas and binders")
 
 
+def mixed():
+    text = (ROOT / "corpus/two_steps/rows.rs").read_text()
+    strict = lower("strict", text)
+    frozen = ROOT / "proofs/calculations/strict.json"
+    require(strict.read_bytes() == frozen.read_bytes(), "stale mixed expression")
+    jobs = plan(strict)[0]["jobs"]
+    require([j["role"] for j in jobs] ==
+            ["return", "package", "package", "line0", "line1", "assert", "return"],
+            "the two witness calls and row obligations must all remain")
+    left, right, bound, result = [j["claim"]["target"] for j in jobs[-4:]]
+    require(left[1][1] == ["const", "Int.le", []] and right[1][1] == ["const", "Int.lt", []]
+            and left[2] == right[1][2] and bound == result ==
+            ["app", ["app", right[1][1], left[1][2]], right[2]], "wrong mixed relation")
+    rule = "Int.lt_of_le_of_lt"
+    require(rule in direct(strict)[0]["dependencies"], "mixed rule absent")
+    direct(strict, "missing composition rule", flags=("--without", rule))
+    narrowed = text.replace("let bound =", "#[using(ha,hb,Int::next_le_of_lt)] let bound =")
+    direct(lower("deny_join", narrowed), "permission: Int.lt_of_le_of_lt outside enclosing proof")
+    direct(lower("wrong_edge", text.replace("=> hb;", "=> ha;")), "target mismatch")
+    direct(lower("gap", text.replace("_ < b", "n < b")), "gap at line 1")
+    direct(lower("missing_edge", text.replace("_ < b => hb;", "")), "target mismatch")
+
+    # Left-associated accumulation must update the resulting relation,
+    # without inferring a witness or asking a solver to choose a join.
+    long = SINGLE.replace("cd: Proof<{ c <= d }>", "cd: Proof<{ c < d }>").replace(
+        "Proof<{ a <= d }>", "Proof<{ a < d }>").replace(CHAIN, WRITTEN.replace("c <= d", "_ < d"))
+    combined = lower("long", long)
+    require({"Int.le_trans", rule} <= set(direct(combined)[0]["dependencies"]),
+            "lost a join on the longer path")
+    lower("unsupported", long.replace("a <= b", "a < b"), "no registered composition")
+    # An injected frontend table cannot install a join, change its output
+    # relation or disambiguate duplicate registrations.
+    table = json.loads(PROFILE.read_text())
+    entry = ["Int.le", "Int.lt", "Int.lt"]
+    require(table["composition"].count(entry) == 1, "wrong profile")
+    path = save("rows.rs", text)
+    table["composition"].append(entry)
+    run(ELAB, save("duplicate-catalog.json", json.dumps(table)), path,
+        reject="ambiguous composition")
+    table["composition"].pop()
+    table["composition"][table["composition"].index(entry)] = ["Int.le", "Int.lt", "Int.le"]
+    forged = run(ELAB, save("wrong-catalog.json", json.dumps(table)), path)
+    run(CHECK, "plan", save("forged.json", forged), reject="expected Int.le, got Int.lt")
+    print("ordered mixed rules and their restrictions checked independently")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save("profile.json", run(CHECK, "catalog"))
@@ -153,6 +199,7 @@ def main():
             "unexpected direct references")
     recovery()
     calculations()
+    mixed()
 
 
 if __name__ == "__main__":

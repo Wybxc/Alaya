@@ -26,6 +26,32 @@ structure Cover where
   cases : List (String × Nat)
   deriving Repr
 
+/-- An ordered pair of relation heads has one distinguished composition
+theorem. Its type arguments are the common arguments of the relations. -/
+structure CompositionRule where
+  left : String
+  right : String
+  result : String
+  rule : String
+  deriving Repr, Lean.ToExpr, DecidableEq
+
+namespace CompositionRule
+
+def select (rules : List CompositionRule) (a b : String) : Option CompositionRule :=
+  match rules.filter (fun j => j.left == a && j.right == b) with
+  | [j] => some j
+  | _ => none
+
+theorem select_iff (rules : List CompositionRule) (a b : String) (j : CompositionRule) :
+    select rules a b = some j ↔
+      rules.filter (fun k => k.left == a && k.right == b) = [j] := by
+  unfold select
+  cases rules.filter (fun k => k.left == a && k.right == b) with
+  | nil => simp
+  | cons k tail => cases tail <;> simp
+
+end CompositionRule
+
 structure Basis where
   env : Proof.Environment
   families : List Family
@@ -33,6 +59,12 @@ structure Basis where
   covers : List Cover := []
   /-- Relations can share the same reasoning syntax. -/
   composition : List (String × String) := []
+  mixed : List CompositionRule := []
+
+/-- Preserve the homogeneous registration API. The planner sees a
+single table and rejects ambiguity before considering permissions. -/
+def Basis.joins (b : Basis) : List CompositionRule :=
+  (b.composition.map fun (r, id) => ⟨r, r, r, id⟩) ++ b.mixed
 
 /-- A verifier may remove a registered helper when proving a theorem
 with that exact statement. The certificate cannot request this change. -/
@@ -42,7 +74,8 @@ def Basis.without (b : Basis) (id : String) : Basis :=
     defaults := b.defaults.filter (· != id)
     families := b.families.filter (·.principle != id)
     covers := b.covers.filter (·.id != id)
-    composition := b.composition.filter (·.2 != id) }
+    composition := b.composition.filter (·.2 != id)
+    mixed := b.mixed.filter (·.rule != id) }
 
 theorem Basis.without_rules (b : Basis) (id : String) (r : Rule) :
     r ∈ (b.without id).env.rules ↔ r ∈ b.env.rules ∧ r.id ≠ id := by
@@ -115,7 +148,10 @@ def profile : Basis where
     ⟨"Int.le_cases", 0, [("Ordered", 0), ("Reversed", 0)]⟩]
   composition := [("Eq", "Eq.trans"), ("Nat.le", "Nat.le_trans"), ("Int.le", "Int.le_trans")]
 
-run_meta Svr.audit [``conditional, ``disjunction, ``leTrans, ``eqTrans]
+  mixed := [⟨"Int.le", "Int.lt", "Int.lt", "Int.lt_of_le_of_lt"⟩]
+
+run_meta Svr.audit [``conditional, ``disjunction, ``leTrans, ``eqTrans, ``strictEnd,
+  ``CompositionRule.select_iff]
 
 end Standard
 end Svr.Proofs

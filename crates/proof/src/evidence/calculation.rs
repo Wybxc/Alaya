@@ -8,7 +8,7 @@ use crate::{
     lower::message,
     statements::selected,
 };
-use alaya::{Result, Term};
+use alaya::{Result, Term, Ty};
 use syn::{Attribute, Expr, Macro, Token, punctuated::Punctuated};
 
 struct Row {
@@ -42,6 +42,60 @@ pub(super) struct Chain {
     rows: Vec<(Term, Row)>,
 }
 
+fn relation(p: &Term) -> Option<(&str, &[Ty], &Term, &Term)> {
+    if let Term::App(f, y) = p
+        && let Term::App(op, x) = f.as_ref()
+        && let Term::Const(id, types) = op.as_ref()
+    {
+        Some((id, types, x, y))
+    } else {
+        None
+    }
+}
+
+/// This determines the proposition of an unannotated binding. It does
+/// not provide evidence, choose a lemma or extend the verifier's table.
+fn conclusion(scope: &Scope<'_>, m: &Macro, rows: &[(Term, Row)]) -> Result<Term> {
+    let Some(((first, row), rest)) = rows.split_first() else {
+        return Err(error(m, "empty calculation"));
+    };
+    let read = |line: &Row| error(&line.relation, "a calculation needs a binary relation");
+    let (mut op, types, start, mut end) = relation(first).ok_or_else(|| read(row))?;
+    for (p, row) in rest {
+        let (next, actual, _, y) = relation(p).ok_or_else(|| read(row))?;
+        if actual != types {
+            return Err(error(&row.relation, "different relation type arguments"));
+        }
+        let mut matches = scope
+            .profile
+            .composition
+            .iter()
+            .filter(|(r, s, _)| r == op && s == next);
+        op = match (matches.next(), matches.next()) {
+            (Some((_, _, result)), None) => result,
+            // A homogeneous chain has a syntactic expected type even
+            // when the checker removed its transitivity rule as an alias.
+            (None, _) if op == next => op,
+            (None, _) => {
+                return Err(error(
+                    &row.relation,
+                    format!("no registered composition for {op} then {next}"),
+                ));
+            }
+            _ => {
+                return Err(error(
+                    &row.relation,
+                    format!("ambiguous composition for {op} then {next}"),
+                ));
+            }
+        };
+        end = y;
+    }
+    Ok(Term::Const(op.to_owned(), types.to_vec())
+        .app(start.clone())
+        .app(end.clone()))
+}
+
 impl Chain {
     pub(super) fn read(scope: &Scope<'_>, m: &Macro) -> Result<Self> {
         let lines = m
@@ -66,21 +120,9 @@ impl Chain {
                 rhs = None;
             }
             let p = scope.prop(&line.relation)?;
-            if !matches!(&p, Term::App(f,_) if matches!(f.as_ref(), Term::App(r,_) if matches!(r.as_ref(), Term::Const(..))))
-            {
-                return Err(error(
-                    &line.relation,
-                    "a calculation needs a binary relation",
-                ));
-            }
             rows.push((p, line));
         }
-        let (Some((Term::App(left, _), _)), Some((Term::App(_, right), _))) =
-            (rows.first(), rows.last())
-        else {
-            return Err(error(m, "empty calculation"));
-        };
-        let goal = Term::App(left.clone(), right.clone());
+        let goal = conclusion(scope, m, &rows)?;
         Ok(Self {
             at: site(m),
             goal,

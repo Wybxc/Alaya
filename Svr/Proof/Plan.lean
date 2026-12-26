@@ -15,23 +15,28 @@ Every line is independently required, with its own using and solver policy. -/
 def calculate (f : Focus) (lines : List (Site × Raw × Hint)) : Build StepId := do
   if f.witness then throw "witness: calc cannot supply a missing value"
   let (relationId, types, start, finish) ← relation f.goal
-  let some (_, trans) := f.input.basis.composition.find? (·.1 == relationId)
-    | throw s!"calc: missing composition rule for {relationId}"
-  if lines.length > 1 then f.accessible trans
   let mut previous := start
-  let mut proof := none
+  let mut proof : Option (String × StepId) := none
   for (site, p, hint) in lines, i in [:lines.length] do
     let prop ← f.read p
     let (op, ts, x, y) ← relation prop
-    unless op == relationId && ts == types && x == previous do throw s!"calc: gap at line {i}"
+    unless ts == types && x == previous do throw s!"calc: gap at line {i}"
     let step ← f.need site s!"line{i}" prop hint
-    if let some h := proof then
-      let join ← f.reference ⟨trans, types, [start, x, y]⟩
-      proof := some (← f.emit (.apply (← f.emit (.apply join h)) step))
-    else proof := some step
+    if let some (left, h) := proof then
+      let some j := CompositionRule.select f.input.basis.joins left op
+        | throw s!"calc: missing composition rule for {left} then {op}, or ambiguous registration"
+      f.accessible j.rule
+      let (schema, join) ← f.useRule ⟨j.rule, types, [start, x, y]⟩
+      let rel := fun id last => Raw.app (.app (.const id types) start) last
+      unless schema == binary "Imp" (rel left x) (binary "Imp" prop (rel j.result y)) do
+        throw s!"calc: incompatible composition theorem {j.rule}"
+      let combined ← f.emit (.apply (← f.emit (.apply join h)) step)
+      proof := some (j.result, combined)
+    else proof := some (op, step)
     previous := y
-  let some h := proof | throw "calc: empty calculation"
+  let some (op, h) := proof | throw "calc: empty calculation"
   unless previous == finish do throw "calc: wrong final endpoint"
+  unless op == relationId do throw s!"calc: expected {relationId}, got {op}"
   return h
 
 def lawBody (f : Focus) (d : Law) (body : Code) (k : Continue) : Build StepId := do

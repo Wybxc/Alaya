@@ -145,7 +145,10 @@ def basis (b : Basis) : Json :=
   let cover := fun c : Cover => Json.mkObj [("id", c.id), ("premises", toJson c.premises),
     ("cases", .arr (c.cases.map fun (n, k) => Json.arr #[toJson n, toJson k]).toArray)]
   Json.mkObj [("catalog", Protocol.catalog b.env), ("families", .arr (b.families.map family).toArray),
-    ("covers", .arr (b.covers.map cover).toArray)]
+    ("covers", .arr (b.covers.map cover).toArray),
+    -- The elaborator only needs to synthesize the conclusion. The
+    -- verifier retains sole control of the theorem used to assemble it.
+    ("composition", .arr (b.joins.map fun j => toJson [j.left, j.right, j.result]).toArray)]
 
 end Codec
 end Svr.Proofs

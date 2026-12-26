@@ -219,9 +219,14 @@ name = "calculationProgram"
 path = "proofs/calculations/program.json"
 text = true
 
+[[input_file]]
+name = "strictProgram"
+path = "proofs/calculations/strict.json"
+text = true
+
 [[lean_lib]]
 name = "CalculationBook"
-needs = ["calculationProgram"]
+needs = ["calculationProgram", "strictProgram"]
 
 [[input_file]]
 name = "functionProgram"

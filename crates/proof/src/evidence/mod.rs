@@ -189,6 +189,7 @@ pub fn parse_proofs(requests: &Requests, text: &str) -> Result<String> {
             catalog: requests.catalog.clone(),
             families: vec![],
             covers: vec![],
+            composition: vec![],
         };
         for def in &j.claim.definitions {
             profile.catalog.declare(def)?;

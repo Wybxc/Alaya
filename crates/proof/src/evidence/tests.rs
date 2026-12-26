@@ -6,6 +6,7 @@ fn profile() -> Profile {
         catalog: Catalog::standard(),
         families: vec![],
         covers: vec![],
+        composition: vec![],
     }
 }
 
