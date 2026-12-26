@@ -1,4 +1,4 @@
-import Alaya.Examples.ProofLanguage
+import Alaya.Examples.ProofExecution
 
 namespace AlayaTest.ProofLanguage
 
@@ -32,5 +32,29 @@ private def mandatory : Plan (fun b : Bool => b = true) true :=
   .refine (fun _ : Unit => false) (fun _ => rfl) (fun _ => .need false)
 
 example : ¬ mandatory.Covered := fun h => Bool.false_ne_true (h ())
+
+-- A possible successful run does not suffice. Opening an existential is
+-- required to work for every permitted witness, including false.
+private def anyBool : Block Bool := .choose (fun _ : Bool => True) .ret
+
+example : Run anyBool (.returned true) := .choose trivial (.ret true)
+example : ¬ obligations anyBool False (· = true) := by
+  intro h
+  exact Bool.false_ne_true (safe_of_obligations h _ (.choose trivial (.ret false)))
+
+-- Failure is observable even when no witness exists. The universal
+-- quantification over successful runs alone would be vacuous.
+example : Run (.choose (fun _ : Nat => False) .ret) .failed :=
+  .empty fun ⟨_, h⟩ => h
+example (K : Prop) (R : Nat → Prop) :
+    ¬ Safe (.choose (fun _ : Nat => False) .ret) K R :=
+  fun h => h _ (.empty fun ⟨_, hf⟩ => hf)
+
+example : Safe (.seq (.ret 5) (.haveFact False)) False (· = (5 : Nat)) :=
+  safe_of_obligations rfl
+
+example (s : Block Nat) (K : Prop) (R : Nat → Prop) (pre : Prop)
+    (ok : pre → Safe s K R) : pre → obligations s K R :=
+  (weakest s K R pre).mp ok
 
 end AlayaTest.ProofLanguage
