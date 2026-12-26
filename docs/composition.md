@@ -89,7 +89,7 @@ applies to any client block for either provider. `nested_frame` uses
 only the safe client's WP proof to establish the framed result for both.
 The tie case still has distinct final memories.
 
-[Composition.lean](../Svr/Proof/Composition.lean) proves
+[Composition.lean](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Program/Composition.lean) proves
 `fact_equivalence`, `existential_equivalence`, `wp_bindAt`, `wp_cut`
 and `replace_under` in Alaya's block semantics. The last theorem is
 pointwise in every visible valuation and hypothesis. It checks the
@@ -97,6 +97,13 @@ replacement at the same postcondition. `inline` shows that an established
 continuation works for this particular implementation too.
 `no_choice_leak` refutes the converse. None of these semantic results
 assumes that a compiler found a valid certificate.
+
+[Plan.Context.coverage](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Program/Context.lean)
+gives the corresponding decomposition for a tree of obligations. The
+hole fixes the entire task index. The enclosing proof needs the new
+subtree and all siblings along the path. The result is parametric in
+the meaning of a task and assumes sound refinements. The concrete
+planner and its binding and dependency checks are still separate.
 
 ## Checked examples
 

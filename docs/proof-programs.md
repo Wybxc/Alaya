@@ -76,7 +76,7 @@ the quotation theorem. These choices preserve the contract and its WP.
 A law with parameters x, precondition P and result relation Q denotes
 `∀ x, P x → ∃ r, Q x r`. Unit omits the trivial result binder. A call first
 establishes every precondition. Its continuation has to handle every result
-allowed by Q. The [semantic model](../Svr/Proof/Program.lean) lowers finite
+allowed by Q. The [semantic model](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Program/Basic.lean) lowers finite
 programs to Alaya blocks, inherits their weakest-precondition theorem and
 derives the two assembly rules for cut and existential elimination.
 In particular `wp (invoke c valid x rest) K` is equivalent to
@@ -98,7 +98,7 @@ In particular `wp (invoke c valid x rest) K` is equivalent to
 | `#[using(...)]` | Restrict direct references and selected local facts. An unused permission is legal |
 | `#[by(solver)]` | Select a host strategy without changing the proposition |
 
-The general well-founded rule in [Recursion](../Svr/Proof/Recursion.lean)
+The general well-founded rule in [Recursion](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Program/Recursion.lean)
 requires a strict decrease at every recursive use. This surface supports
 structural recursion through registered eliminators. Ordinary matches
 hide inductive premises. Nested matches can also use registered covers
@@ -110,7 +110,7 @@ duplicable context as a freely reusable permission.
 
 ## A resource-sensitive continuation
 
-[Sequence](../Svr/Proof/Sequence.lean) plugs a value continuation into an
+[Sequence](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Program/Sequence.lean) plugs a value continuation into an
 Alaya block, handling fallthrough and early return separately. Its
 `wp_bind` theorem supplies the sequencing law for [Effect](../Svr/Proof/Effect.lean).
 An effect has an executable operation and a logical block on descriptions

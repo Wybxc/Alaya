@@ -1,5 +1,5 @@
 import Svr.Proof.Splice
-import Alaya.Examples.ProofLanguage
+import Alaya.Program.Plan
 
 namespace Svr.Proofs
 open Alaya Alaya.Proof Lean

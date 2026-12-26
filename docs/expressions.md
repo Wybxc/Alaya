@@ -8,8 +8,8 @@ A finished derivation is consumed by Alaya in a separate process.
 
 ## Audit of the pinned backend
 
-[Derivation](https://github.com/Wybxc/Alaya/blob/d5669afc08ba2e37ddda16f6ae09466c3cdddc9c/Alaya/Proof/Derivation.lean)
-has 21 inferences. [Rules](https://github.com/Wybxc/Alaya/blob/d5669afc08ba2e37ddda16f6ae09466c3cdddc9c/Alaya/Proof/Kernel/Rules.lean)
+[Derivation](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Proof/Derivation.lean)
+has 21 inferences. [Rules](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Proof/Kernel/Rules.lean)
 enforces the scope edge of each use. The older surface let an author name
 a local fact, restrict permissions or choose a strategy. None of those
 choices could specify an arbitrary intermediate inference. In particular
@@ -36,20 +36,20 @@ demands the universally quantified implication at the outer scope.
 Fix the signature, interpretation, context Γ, proposition P, declarations
 and direct dependencies. Suppose an Alaya derivation d establishes Γ ⊢ P.
 An accepted derivation must pass `Alaya.Proof.compile` before the kernel
-sees it. [Bounds](https://github.com/Wybxc/Alaya/blob/d5669afc08ba2e37ddda16f6ae09466c3cdddc9c/Alaya/Evidence/Bounds.lean) proves `compile_ordered`
+sees it. [Bounds](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Evidence/Bounds.lean) proves `compile_ordered`
 directly from that function, including the cases of `AtStep.infer` and
 both loops that build scopes and steps. Every argument and parent must
 precede its use. Every reference, including the designated conclusion,
 must be in bounds. These are consequences of successful compilation.
 
-[Expression](https://github.com/Wybxc/Alaya/blob/d5669afc08ba2e37ddda16f6ae09466c3cdddc9c/Alaya/Evidence/Expression.lean) defines a let-normal form of
+[Expression](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Evidence/Expression.lean) defines a let-normal form of
 evidence with distinct names for contexts and subproofs. Arguments refer
 to names. A shared subproof is bound once. Types and terms use the same
 Alaya syntax as the contracts. There is no constructor for inserting a
 certificate. The elaborator resolves names, checks arities and selects
 backend operations. It does not accept a solver argument.
 
-[Quotation](https://github.com/Wybxc/Alaya/blob/d5669afc08ba2e37ddda16f6ae09466c3cdddc9c/Alaya/Evidence/Quotation.lean) proves the following statements.
+[Quotation](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Evidence/Quotation.lean) proves the following statements.
 
 * `holeFree` excludes any hole from `quoteProof d`.
 * `quote_exact` proves `elaborate (quoteProof d) = .ok d` under the

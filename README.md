@@ -20,7 +20,7 @@ large proof modules before checking the default target. CI uses this path.
 
 ## Baseline
 
-[Alaya at d5669af](https://github.com/Wybxc/Alaya/tree/d5669afc08ba2e37ddda16f6ae09466c3cdddc9c)
+[Alaya at edbb3cb](https://github.com/Wybxc/Alaya/tree/edbb3cb15f62fef4e165b92a61caf6f144054ca4)
 supplies the calculus, denotation, open registry, derivation checker, symbolic
 execution model, named evidence and Rust search API. Both package managers select that revision.
 The [runtime](crates/runtime/src/simplifier.rs) and the [per-run proof producer](crates/search/src/lib.rs)

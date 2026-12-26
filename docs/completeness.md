@@ -42,7 +42,7 @@ existential introduction. The same machinery works for nested calls.
 
 ## Three levels of completeness
 
-1. [LogicalReturn.lean](../Svr/Proof/LogicalReturn.lean) proves semantic
+1. [LogicalReturn.lean](https://github.com/Wybxc/Alaya/blob/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Program/LogicalReturn.lean) proves semantic
    completeness of a finite block for any valid pure relation. In Alaya's
    block semantics, `conclude Q` chooses under `Q` and immediately returns
    that bound value. Its WP at `K` is `(∃ r, Q r) ∧ ∀ r, Q r → K r`.

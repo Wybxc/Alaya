@@ -1,6 +1,9 @@
 import Svr.Audit
 import Alaya.Spec.Unfold
 import Svr.Proof.Bounds
+import Alaya.Program
+import Svr.Proof.Composition
+import Svr.Proof.Recursion
 
 /-! Compatibility checks for the original imports. The two spellings
 must denote the same types, algorithms and checked results. -/
@@ -23,5 +26,27 @@ run_meta Svr.audit [``Library.unfoldCall_sound, ``Alaya.Evidence.roundtrip_head,
   ``Alaya.Evidence.compiled_complete]
 #print axioms Alaya.Library.unfoldCall_sound
 #print axioms Alaya.Evidence.compiled_complete
+
+example (p : A → Prop) (q : A → B → Prop) :
+    Svr.Contract.mk p q = Alaya.Program.Contract.mk p q := rfl
+
+example (c : Svr.Contract A B) (run : A → B → Prop) :
+    Svr.Contract.Refines c run ↔ Alaya.Program.Contract.Refines c run := Iff.rfl
+
+example (body : Svr.Script.Program A) (post : A → Prop)
+    (k : A → Svr.Script.Program B) (done : B → Prop) :
+    Script.wp (Script.bindAt body post k) done ↔
+    Alaya.Program.wp (Alaya.Program.bindAt body post k) done := Iff.rfl
+
+example (r : A → Prop) (h : ∃ a : A, r a) : Script.wp (Script.conclude r) r :=
+  (Script.conclude_post r).mpr h
+
+example (c : Svr.Contract A B) (b : A → Script.Program B) (ok : Script.Checks c b) :
+    Alaya.Program.Contract.Valid c := Script.valid ok
+
+run_meta Svr.audit [``Alaya.Program.Block.weakest, ``Alaya.Program.Contract.call_sound,
+  ``Script.checks_iff, ``Script.wp_bind, ``Script.wp_bindAt, ``Script.replace_under, ``Script.recursive,
+  ``Alaya.Program.Plan.Context.replace, ``Alaya.Program.insufficient_for_existence,
+  ``Alaya.Program.byExistence]
 
 end Svr.Migration

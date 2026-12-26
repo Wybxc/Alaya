@@ -50,6 +50,42 @@ across provider replacement. M4 recorded search counts of 0/0 and 2/7
 for library/client after the private and public changes respectively,
 with ten rejections including forced stale evidence.
 
+SVR [887f96d](https://github.com/Wybxc/self-verified-rust/commit/887f96d6915a06e1ac2f20eca4c77aaaddb23d6a)
+is the first downstream revision with these imports.
+
+## Pure programs
+
+[Alaya edbb3cb](https://github.com/Wybxc/Alaya/tree/edbb3cb15f62fef4e165b92a61caf6f144054ca4/Alaya/Program)
+adds the optional `Alaya.Program` umbrella import.
+
+| Earlier import | Alaya module under `Alaya.Program` | Meaning |
+| --- | --- | --- |
+| `Alaya.Examples.ProofLanguage` | `Plan`, `Block` | Indexed refinements and finite blocks |
+| `Alaya.Examples.ProofExecution` | `Execution` | Symbolic outcomes, safety and weakest preconditions |
+| `Svr.Contract` | `Contract` | Pure relation, normal-return refinement, total logical validity |
+| `Svr.Proof.Program` | `Basic` | Derived statements and rules, with `Block` as the program type |
+| `Svr.Proof.Sequence` | `Sequence` | Finite substitution and bind |
+| `Svr.Proof.LogicalReturn` | `LogicalReturn` | Existence, return and the two runtime counterexamples |
+| `Svr.Proof.Composition` | `Composition` | Binding at a declared postcondition, replacement, provider inlining |
+| `Svr.Proof.Recursion` | `Recursion` | Well-founded calls with generalized arguments |
+
+The earlier imports are compatibility entries. The declarations have
+canonical names in Alaya. Clients using quotation of declaration names
+should use those canonical names. `Svr.Script.Program` abbreviates
+`Alaya.Program.Block`. The optional `Context` module proves replacement
+at an indexed hole with all mandatory siblings preserved. That theorem
+does not establish that a front end chose the correct task index.
+The executable planner, permissions and dependency accounting are still
+checked in SVR. The [runtime bridge](../Svr/Proof/Boundary.lean) and
+[resource effect](../Svr/Proof/Effect.lean) require execution and spatial
+evidence on top of the pure WP.
+
+At this pin the old constructor, projection, WP and contract names
+were checked against their new definitions. The full Lean build,
+both Rust test configurations, extraction and Clippy passed. The same
+105 proof round trips, 118 proof rejection probes, 33 M2 rejections,
+the unchanged M3 client and all three M4 links passed again.
+
 ## Reproduction
 
 Upstream runs `lake build`, `lake test`, `lake exe proofBench 0 100`,

@@ -45,7 +45,7 @@ def extra : List (Entry model) := [
 def library : Library model := ⟨extra ++ lib.entries⟩
 
 theorem conditional (P G : Prop) (yes : P → G) (no : (P → False) → G) : G :=
-  Alaya.Examples.Block.establishes
+  Alaya.Program.Block.establishes
     (Script.branch P (Classical.em P) (.ret ()) (.ret ())) ⟨yes, no⟩
 
 theorem disjunction (P Q G : Prop) (h : Or P Q) (left : P → G) (right : Q → G) : G :=
