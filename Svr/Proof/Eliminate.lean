@@ -133,14 +133,20 @@ def induction (f : Focus) (d : Law) (subject : Raw) (arms : Arms)
 original goal. The classical conditional is one registered instance. -/
 def byCover (f : Focus) (site : Site) (inv : Invocation) (premises : Nat) (arms : Arms)
     (k : Continue) : Build StepId := do
+  let [cover] := f.input.basis.covers.filter (·.id == inv.id)
+    | throw s!"coverage: unregistered principle {inv.id}"
+  unless cover.premises == premises && cover.cases.length == arms.length do
+    throw s!"coverage: wrong premise or arm count for {inv.id}"
   let args ← inv.arguments.mapM f.read
   let (p, h) ← f.useRule {inv with arguments := args ++ [f.goal]}
   let (p, h) ← f.discharge site {} ⟨p, h, premises, false⟩
   let mut rest := p
   let mut root := h
   if arms.isEmpty then throw "coverage: empty eliminator"
-  for (label, n, body) in arms, i in [:arms.length] do
-    unless label == s!"case{i}" do throw s!"coverage: expected case{i}"
+  for (label, n) in cover.cases do
+    let [(_, arity, body)] := arms.filter (·.1 == label)
+      | throw s!"coverage: expected exactly one {label} arm"
+    unless n == arity do throw s!"coverage: invalid field count for {label}"
     let (branch, tail) ← liftResult <| binaryArgs "Imp" rest
     let g := {f.atPath label with goal := branch}
     let sub ← g.variables (fun t => (t.slotsFor n).assumptions (fun u => k u body) [""]) n

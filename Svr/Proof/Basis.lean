@@ -20,10 +20,17 @@ structure Family where
   cases : List Constructor
   deriving Repr
 
+structure Cover where
+  id : String
+  premises : Nat
+  cases : List (String × Nat)
+  deriving Repr
+
 structure Basis where
   env : Proof.Environment
   families : List Family
   defaults : List String
+  covers : List Cover := []
   /-- Relations can share the same reasoning syntax. -/
   composition : List (String × String) := []
 
@@ -77,6 +84,9 @@ def profile : Basis where
     "Nat.le_refl", "Nat.succ_le_succ", "Nat.le_step", "Int.le_refl",
     "Expr.subst_const", "Expr.subst_var", "Expr.subst_add", "Expr.subst_mul",
     "Expr.eval_const", "Expr.eval_var", "Expr.eval_add", "Expr.eval_mul"]
+  covers := [⟨"proof.if", 0, [("case0", 0), ("case1", 0)]⟩,
+    ⟨"proof.or", 1, [("Left", 0), ("Right", 0)]⟩,
+    ⟨"Int.le_cases", 0, [("Ordered", 0), ("Reversed", 0)]⟩]
   composition := [("Eq", "Eq.trans"), ("Nat.le", "Nat.le_trans"), ("Int.le", "Int.le_trans")]
 
 run_meta Svr.audit [``conditional, ``disjunction, ``leTrans, ``eqTrans]

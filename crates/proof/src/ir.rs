@@ -5,6 +5,14 @@ use serde::{Deserialize, Serialize};
 pub struct Profile {
     pub catalog: Catalog,
     pub families: Vec<Family>,
+    pub covers: Vec<Cover>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Cover {
+    pub id: String,
+    pub premises: usize,
+    pub cases: Vec<(String, usize)>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

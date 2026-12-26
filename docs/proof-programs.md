@@ -1,0 +1,123 @@
+# Writing proofs in Rust
+
+Read the [collection and expression proofs](../crates/examples/src/core.rs), the
+[local reasoning examples](../crates/examples/src/reasoning.rs) and the
+[lambda calculus](../crates/examples/src/stlc.rs). The three stages have
+distinct semantics.
+
+* Runtime functions such as `simplify` run as ordinary Rust.
+* A proof module describes mathematical values, obligations and the flow of
+  local knowledge. Returning a logical value establishes an existential.
+* Host Rust implements the [Solver](../crates/proof/src/search.rs) trait and
+  can use Alaya tactics, caches or other algorithms to propose certificates.
+
+The annotation on a module embeds its exact source in the host crate.
+A separate driver parses one module per file with syn, resolves lexical
+binders and uses Alaya declarations to infer typed terms. Unsupported
+instructions fail elaboration. The build runs the host and the file driver
+on the same collection proofs and compares their results. Rust compilation
+does not establish any of the theorems.
+
+## Replay
+
+```sh
+lake build
+bash scripts/proofs.sh
+```
+
+For one file after the build, the sequence can be inspected at each step.
+
+```sh
+mkdir -p out/read
+.lake/build/bin/svr-proof catalog > out/read/profile.json
+target/debug/svr-elab out/read/profile.json crates/examples/src/core.rs > out/read/book.json
+.lake/build/bin/svr-proof plan out/read/book.json > out/read/jobs.json
+target/debug/svr-solve out/read/jobs.json > out/read/answers.json
+lake exe svr-proof check out/read/book.json out/read/answers.json
+```
+
+Use `--profile stlc` before each Lean subcommand for the lambda calculus.
+[ProofBook](../ProofBook.lean) and [LambdaBook](../LambdaBook.lean) also
+install the saved proofs at independently written native theorem types.
+They work with no Rust process. The suite exercises the negative paths in
+[proof_tests.py](../scripts/proof_tests.py) and [stlc_tests.py](../scripts/stlc_tests.py).
+
+## From contracts to proofs
+
+A law with parameters x, precondition P and result relation Q denotes
+`∀ x, P x → ∃ r, Q x r`. Unit omits the trivial result binder. A call first
+establishes every precondition. Its continuation has to handle every result
+allowed by Q. The [semantic model](../Svr/Proof/Program.lean) lowers finite
+programs to Alaya blocks, inherits their weakest-precondition theorem and
+derives the two assembly rules for cut and existential elimination.
+In particular `wp (invoke c valid x rest) K` is equivalent to
+`c.pre x ∧ ∀ r, c.post x r → wp (rest r) K`.
+
+| Source | Logical effect |
+| --- | --- |
+| `let y = value;` | Capture-free abbreviation in the lexical environment |
+| `have!(h, p);`, `assert!(p);` | Establish p, then continue under p. Both premises are required |
+| `let h = lemma(x);` | Name a fact or open a witness with its postcondition |
+| `lemma(x);` | Keep the same postcondition as anonymous knowledge |
+| Local theorem | Check its body first, grant its contract in the remaining scope |
+| `match` | Instantiate the registered elimination theorem and discharge every arm |
+| `if p` | Use a registered classical cover for a logical proposition |
+| `#[decreases(t)]` | Generalize the other parameters, allow calls on proved recursive fields |
+| `calc!` | Require each line, check endpoints, compose via the registered transitivity theorem |
+| `show!` | Establish a named intermediate fact and close the postcondition with that fact available |
+| `return value` | Prove the postcondition at this witness. An empty Unit arm still needs a proof |
+| `#[using(...)]` | Restrict direct references and selected local facts. An unused permission is legal |
+| `#[by(solver)]` | Select a host strategy without changing the proposition |
+
+The general well-founded rule in [Recursion](../Svr/Proof/Recursion.lean)
+requires a strict decrease at every recursive use. This surface supports
+structural recursion through registered eliminators. Ordinary matches
+hide inductive premises. Nested matches can also use registered covers
+with fresh variables and hypotheses. Branches are terminal in this version.
+Pure conjunction can be projected in local knowledge. [Boundary](../Svr/Proof/Boundary.lean)
+proves how the same logical calls compose with the simplifier and with a
+specific spatial ownership transfer. A Noel assertion cannot enter this
+duplicable context as a freely reusable permission.
+
+## Independent reconstruction
+
+The verifier owns the current program, profile and linked rules. It runs
+[plan](../Svr/Proof/Plan.lean) again, reconstructs scopes and creates an
+Alaya claim for each obligation, with a stable path, source position,
+direct permissions and solver hint. Search gets a copy. Evidence contains
+only IDs and Alaya derivations. A previous declaration becomes usable
+only after replay. No declaration can refer to its own theorem by name.
+
+Every leaf is checked separately against its current context. A checked
+open judgment is exported by converting its type environment to explicit
+polymorphic binders in the Lean kernel. The reconstructed derivation
+instantiates these facts and discharges their scopes. The verifier requires
+every leaf to be reachable, checks the assembly against the original
+statement and produces a second kernel theorem of type `Covered` containing
+the root and all required judgments. The transitive axiom audit covers both.
+
+The parser, profile selection and source-to-program mapping are explicit
+frontend boundaries. The Lean planner is executable verifier code. The
+WP laws justify the assembly operations. There is no general verified
+compiler theorem for the parser or planner. CI re-extracts the frozen IR
+and checks the intended public mathematical statements independently.
+
+## What the author chooses
+
+The reversal proof displays the helper call and the smaller list. The
+filter proof displays the predicate split and two different order steps.
+Expression substitution displays the two recursive subterms and the
+changed environment in its signature. These decisions were previously
+interleaved with local handles, dynamic syntax construction and manual
+quantifier introduction. The current proofs keep the mathematical choices
+and leave binder management, normalization and routine rewriting to the
+planner and the solver.
+
+The STLC profile registers a new syntax and a cover for application
+reduction. Its object language is the full compatible one-step closure of
+beta on typed lambdas with de Bruijn variables, including reduction under
+a binder. Lean supplies weakening and inversion. Rust proves simultaneous
+substitution for arbitrary source and target contexts and preservation
+for every one-step reduction. The beta branch uses the substitution export.
+`openBeta` checks an open argument going under another lambda and
+`noCapture` rules out the captured result for differing types.

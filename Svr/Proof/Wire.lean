@@ -119,7 +119,10 @@ def basis (b : Basis) : Json :=
     ("fields", toJson c.fields), ("recursive", toJson c.recursive)]
   let family := fun t : Family => Json.mkObj [("id", t.id), ("principle", t.principle),
     ("cases", .arr (t.cases.map ctor).toArray)]
-  Json.mkObj [("catalog", Protocol.catalog b.env), ("families", .arr (b.families.map family).toArray)]
+  let cover := fun c : Cover => Json.mkObj [("id", c.id), ("premises", toJson c.premises),
+    ("cases", .arr (c.cases.map fun (n, k) => Json.arr #[toJson n, toJson k]).toArray)]
+  Json.mkObj [("catalog", Protocol.catalog b.env), ("families", .arr (b.families.map family).toArray),
+    ("covers", .arr (b.covers.map cover).toArray)]
 
 end Codec
 end Svr.Proofs

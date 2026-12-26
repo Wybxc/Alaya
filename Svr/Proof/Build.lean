@@ -102,6 +102,19 @@ def useRule (f : Focus) (c : Invocation) : Build (Raw × StepId) := do
   let p ← liftResult <| schema f.input.basis.env c
   return (p, ← f.reference c)
 
+/-- Logical conjunctions can be used as a whole or through their projections.
+This does not apply to spatial conjunction. The same permission controls all
+projections of a named fact. -/
+private def expose (f : Focus) (name : String) (proof : StepId) :
+    Raw → Build (List (String × Raw × StepId))
+  | .app (.app (.const "And" []) l) r => do
+    let a ← f.emit (.first proof)
+    let b ← f.emit (.second proof)
+    let left ← expose f (name ++ ".left") a l
+    let right ← expose f (name ++ ".right") b r
+    return (name, binary "And" l r, proof) :: (left ++ right)
+  | p => return [(name, p, proof)]
+
 /-- We store a separate closed proof for each request and apply it to
 exactly its authorized open context. Hidden IHs are never solved against. -/
 def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {}) :
@@ -126,9 +139,16 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
   for prop in f.ctx.hypotheses, name in f.names, i in [:f.names.length] do
     if let some n := name then
       if explicit.all (·.contains n) then
-        names := n :: names
-        hyps := prop :: hyps
-        slots := i :: slots
+        let isAnd := (binaryArgs "And" prop).isOk
+        if isAnd then
+          for (label, p, h) in ← f.expose n (← f.emit (.hyp i)) prop do
+            names := label :: names
+            hyps := p :: hyps
+            slots := (some h, i) :: slots
+        else
+          names := n :: names
+          hyps := prop :: hyps
+          slots := (none, i) :: slots
   let ctx := {f.ctx with hypotheses := hyps.reverse}
   let claim : Claim := {
     name := id, definitions := f.input.definitions, allowed, params := f.params,
@@ -140,8 +160,10 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
   let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim⟩
   modify fun s => {s with jobs := s.jobs.push job}
   let mut root ← f.reference ⟨internal id, (List.range f.params).map RawTy.param, arguments f.ctx.vars.length⟩
-  for i in slots do
-    let premise ← f.emit (.hyp i)
+  for (projected, i) in slots do
+    let premise ← match projected with
+      | some h => pure h
+      | none => f.emit (.hyp i)
     root ← f.emit (.apply root premise)
   return root
 

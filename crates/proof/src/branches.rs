@@ -6,6 +6,11 @@ use crate::{
 use alaya::{Result, Ty};
 use syn::{Expr, ExprIf, ExprMatch, Pat, Stmt};
 
+struct Cases {
+    split: Split,
+    bindings: Vec<(String, Vec<Ty>)>,
+}
+
 impl Context<'_> {
     fn arm(&self, e: &Expr, hint: &Hint) -> Result<Code> {
         if let Expr::Block(b) = e {
@@ -37,9 +42,50 @@ impl Context<'_> {
         ))
     }
 
-    pub fn by_value(&self, e: &ExprMatch, hint: &Hint) -> Result<Code> {
-        if !e.attrs.is_empty() {
-            return Err(error(e, "unexpected match attribute"));
+    fn cases(&self, e: &ExprMatch) -> Result<Cases> {
+        // Covers are normal polymorphic rules. The theorem determines the types
+        // of pattern fields. No theorem conclusion is sent to the frontend.
+        if let Expr::Call(call) = &*e.expr
+            && let Expr::Path(path) = &*call.func
+            && let Some(id) = self.rule_id(&path.path)?
+            && let Some(cover) = self.scope.profile.covers.iter().find(|c| c.id == id)
+        {
+            let ts = self.scope.type_args(&path.path)?;
+            let rule = self.scope.profile.catalog.theorem(&id)?;
+            if ts.len() != rule.params {
+                return Err(error(path, "wrong type arity for cover"));
+            }
+            let schema = rule.statement.instantiate(&ts)?;
+            let mut t = &schema;
+            let mut args = vec![];
+            for arg in &call.args {
+                let (ty, rest) = t.bind("Forall")?;
+                args.push(self.scope.value(arg, Some(ty))?.1);
+                t = rest;
+            }
+            let (ty, mut formula) = t.bind("Forall")?;
+            if *ty != Ty::Prop {
+                return Err(error(e, "cover must quantify over the goal"));
+            }
+            for _ in 0..cover.premises {
+                formula = formula.binary_args("Imp")?.2
+            }
+            let mut bindings = vec![];
+            for (label, n) in &cover.cases {
+                let (_, mut arm, next) = formula.binary_args("Imp")?;
+                let mut types = vec![];
+                for _ in 0..*n {
+                    let (ty, rest) = arm.bind("Forall")?;
+                    types.push(ty.clone());
+                    arm = rest;
+                }
+                bindings.push((label.clone(), types));
+                formula = next;
+            }
+            return Ok(Cases {
+                split: Split::Cover(Invocation(id, ts, args), cover.premises),
+                bindings,
+            });
         }
         let (ty, subject) = self.scope.value(&e.expr, None)?;
         let Ty::Con(id, args) = ty else {
@@ -52,6 +98,41 @@ impl Context<'_> {
             .iter()
             .find(|t| t.id == id)
             .ok_or_else(|| error(e, format!("no eliminator for {id}")))?;
+        let mut bindings = vec![];
+        for ctor in &family.cases {
+            let decl = self
+                .scope
+                .profile
+                .catalog
+                .constants
+                .iter()
+                .find(|d| d.id == ctor.id)
+                .ok_or_else(|| error(e, "missing constructor signature"))?;
+            let mut ty = decl.ty.instantiate(&args)?;
+            let mut fields = vec![];
+            for _ in 0..ctor.fields {
+                let Ty::Arrow(dom, cod) = ty else {
+                    return Err(error(e, "not a constructor field"));
+                };
+                fields.push(*dom);
+                ty = *cod;
+            }
+            if ty != Ty::Con(id.clone(), args.clone()) {
+                return Err(error(e, "wrong constructor type"));
+            }
+            bindings.push((ctor.label.clone(), fields));
+        }
+        Ok(Cases {
+            split: Split::Value(subject),
+            bindings,
+        })
+    }
+
+    pub fn by_value(&self, e: &ExprMatch, hint: &Hint) -> Result<Code> {
+        if !e.attrs.is_empty() {
+            return Err(error(e, "unexpected match attribute"));
+        }
+        let cases = self.cases(e)?;
         let mut arms = vec![];
         for arm in &e.arms {
             if !arm.attrs.is_empty() || arm.guard.is_some() {
@@ -79,42 +160,26 @@ impl Context<'_> {
                     }
                     _ => return Err(error(p, "expected a constructor pattern")),
                 };
-                let ctor = family
-                    .cases
+                let (_, types) = cases
+                    .bindings
                     .iter()
-                    .find(|c| c.label == label)
-                    .ok_or_else(|| error(p, format!("unknown constructor {label} for {id}")))?;
-                if ctor.fields != fields.len() {
-                    return Err(error(p, "wrong constructor arity"));
+                    .find(|(n, _)| *n == label)
+                    .ok_or_else(|| error(p, format!("unknown pattern {label}")))?;
+                if fields.len() != types.len() {
+                    return Err(error(p, "wrong pattern arity"));
                 }
-                let decl = self
-                    .scope
-                    .profile
-                    .catalog
-                    .constants
-                    .iter()
-                    .find(|d| d.id == ctor.id)
-                    .ok_or_else(|| error(p, "missing constructor signature"))?;
-                let mut ty = decl.ty.instantiate(&args)?;
                 let mut child = self.clone();
-                for field in fields {
-                    let Ty::Arrow(dom, cod) = ty else {
-                        return Err(error(field, "not a constructor field"));
-                    };
+                for (field, ty) in fields.iter().zip(types) {
                     let name = if matches!(field, Pat::Wild(_)) {
                         String::new()
                     } else {
                         plain(field)?
                     };
-                    child.scope.push(name, *dom)?;
-                    ty = *cod;
+                    child.scope.push(name, ty.clone())?;
                 }
-                if ty != Ty::Con(id.clone(), args.clone()) {
-                    return Err(error(p, "wrong constructor type"));
-                }
-                arms.push((label, ctor.fields, child.arm(&arm.body, hint)?));
+                arms.push((label, types.len(), child.arm(&arm.body, hint)?));
             }
         }
-        Ok(Code::Eliminate(site(e), Split::Value(subject), arms))
+        Ok(Code::Eliminate(site(e), cases.split, arms))
     }
 }

@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook"]
 
 [[require]]
 name = "alaya"
@@ -79,3 +79,12 @@ text = true
 [[lean_lib]]
 name = "ProofBook"
 needs = ["fundamentals"]
+
+[[input_dir]]
+name = "lambdaEvidence"
+path = "proofs/lambda"
+text = true
+
+[[lean_lib]]
+name = "LambdaBook"
+needs = ["lambdaEvidence"]

@@ -76,3 +76,17 @@ python3 scripts/m3.py
 `larger_mut` to an unchanged `increase_max` client and checks both with Noel.
 The proof includes nested loans, deferred observations, invalid pointer
 operations and an explicit overflow boundary.
+
+## Write proof programs
+
+```sh
+lake build
+bash scripts/proofs.sh
+```
+
+The [Rust examples](crates/examples/src/core.rs) include structural induction,
+nested cases, higher-order expressions and local witness contracts.
+[Substitution and preservation](crates/examples/src/stlc.rs) use the same
+language on a new datatype and a registered reduction cover.
+[Proof programs](docs/proof-programs.md) describes the semantics, verifier
+inputs, negative tests and the trust boundary.

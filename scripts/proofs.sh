@@ -16,3 +16,14 @@ target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
 cmp "$dir/evidence.json" proofs/fundamentals/evidence.json
 lake env "$check" check "$dir/program.json" "$dir/evidence.json"
 lake env python3 scripts/proof_tests.py
+
+dir=out/lambda
+mkdir -p "$dir"
+"$check" --profile stlc catalog > "$dir/profile.json"
+target/debug/svr-elab "$dir/profile.json" crates/examples/src/stlc.rs > "$dir/program.json"
+cmp "$dir/program.json" proofs/lambda/program.json
+"$check" --profile stlc plan "$dir/program.json" > "$dir/jobs.json"
+target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
+cmp "$dir/evidence.json" proofs/lambda/evidence.json
+lake env "$check" --profile stlc check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
+lake env python3 scripts/stlc_tests.py
