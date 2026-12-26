@@ -7,6 +7,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out/expressions"
 CHECK = ROOT / ".lake/build/bin/svr-proof"
+QUOTE = ROOT / "target/debug/svr-quote"
 
 
 def write(name, data):
@@ -28,7 +29,17 @@ def run(*args, reject=None):
 
 def check_roundtrip(folder, profile, program, evidence):
     quoted = json.loads(run(CHECK, "quote", evidence))
-    closed = json.loads(run(CHECK, "elaborate", write(folder + ".named.json", quoted)))
+    jobs = write(folder + ".jobs.json", run(CHECK, *profile, "plan", program))
+    src = run(QUOTE, "print", jobs, write(folder + ".named.json", quoted))
+    rust = write(folder + ".rs", src)
+    # Cargo's staging macro retains this very file for the host driver.
+    run("rustc", "--edition=2024", "--crate-type=lib", "--emit=metadata",
+        "--extern", "svr_proof=target/debug/libsvr_proof.rlib",
+        "-L", "dependency=target/debug/deps", rust, "-o", OUT / (folder + ".rmeta"))
+    recovered = json.loads(run(QUOTE, "parse", jobs, rust))
+    if recovered != quoted:
+        raise AssertionError(f"{folder}: Rust source changed the proof")
+    closed = json.loads(run(CHECK, "elaborate", write(folder + ".read.json", recovered)))
     if closed != json.loads(evidence.read_text()):
         raise AssertionError(f"{folder}: quotation changed the derivation")
     path = write(folder + ".replayed.json", closed)

@@ -1,0 +1,343 @@
+use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};
+use crate::logic::{Scope, error, path, plain};
+use alaya::{Direction, Edge, Result, Term};
+use std::collections::BTreeMap;
+use syn::{Expr, ExprCall, Lit, Pat, Path, Stmt};
+
+#[derive(Clone)]
+struct Frame<'a> {
+    name: Option<String>,
+    values: Scope<'a>,
+    names: Names,
+}
+
+struct Parser<'p, 'a> {
+    ctx: &'p Context<'a>,
+    frames: BTreeMap<Option<String>, Frame<'a>>,
+    proof: ProofExpr,
+    shared: BTreeMap<String, String>,
+}
+
+fn ident(x: &Expr) -> Result<String> {
+    if let Expr::Path(p) = x
+        && p.qself.is_none()
+        && let Some(name) = p.path.get_ident()
+    {
+        return Ok(name.to_string());
+    }
+    Err(error(x, "expected a local name"))
+}
+
+fn atom(x: &Expr) -> Result<String> {
+    match x {
+        Expr::Lit(l) => {
+            if let Lit::Str(s) = &l.lit {
+                return Ok(s.value());
+            }
+        }
+        Expr::Path(p)
+            if p.qself.is_none() && p.path.segments.iter().all(|s| s.arguments.is_empty()) =>
+        {
+            return path(&p.path);
+        }
+        _ => {}
+    }
+    Err(error(x, "expected a registered symbol"))
+}
+
+fn number(x: &Expr) -> Result<usize> {
+    if let Expr::Lit(l) = x
+        && let Lit::Int(n) = &l.lit
+        && n.suffix().is_empty()
+    {
+        return n.base10_parse().map_err(crate::lower::message);
+    }
+    Err(error(x, "expected a natural number"))
+}
+
+fn call_path(c: &ExprCall) -> Result<&Path> {
+    if let Expr::Path(p) = c.func.as_ref()
+        && p.qself.is_none()
+    {
+        return Ok(&p.path);
+    }
+    Err(error(c, "expected a proof constructor"))
+}
+
+fn edges(x: &Expr) -> Result<Vec<Edge>> {
+    let Expr::Array(a) = x else {
+        return Err(error(x, "expected an application path"));
+    };
+    a.elems
+        .iter()
+        .map(|e| match ident(e)?.as_str() {
+            "function" => Ok(Edge::Fn),
+            "argument" => Ok(Edge::Arg),
+            _ => Err(error(e, "expected function or argument")),
+        })
+        .collect()
+}
+
+pub(super) fn parse(ctx: &Context<'_>, names: Names, e: &Expr) -> Result<ProofExpr> {
+    let root = Frame {
+        name: None,
+        values: ctx.scope.clone(),
+        names,
+    };
+    let mut p = Parser {
+        ctx,
+        frames: BTreeMap::from([(None, root.clone())]),
+        proof: ProofExpr::default(),
+        shared: BTreeMap::new(),
+    };
+    p.proof.result = p.expr(&root, e, None)?;
+    Ok(p.proof)
+}
+
+impl<'a> Parser<'_, 'a> {
+    fn bind(&mut self, parent: &Frame<'a>, name: String, param: Parameter) -> Result<Frame<'a>> {
+        if self.frames.contains_key(&Some(name.clone()))
+            || self.shared.contains_key(&name)
+            || parent.names.facts.contains(&name)
+            || self.ctx.facts.contains(&name)
+        {
+            return Err(format!("duplicate proof binder {name}"));
+        }
+        let mut f = parent.clone();
+        f.name = Some(name.clone());
+        f.names = parent.names.extend(name.clone(), &param);
+        if let Parameter::Arbitrary(ty) = &param {
+            f.values.push(name.clone(), ty.clone())?;
+        }
+        self.frames.insert(f.name.clone(), f.clone());
+        self.proof
+            .binders
+            .push(Binder(name, parent.name.clone(), param));
+        Ok(f)
+    }
+
+    fn emit(&mut self, f: &Frame<'a>, name: Option<String>, op: Head, args: Vec<String>) -> String {
+        let id = name.unwrap_or_else(|| format!("_step{}", self.proof.lets.len()));
+        self.proof
+            .lets
+            .push(Binding(id.clone(), f.name.clone(), op, args));
+        id
+    }
+
+    fn within<'x>(&self, f: &Frame<'a>, e: &'x Expr) -> Result<(Frame<'a>, &'x Expr)> {
+        if let Expr::Call(c) = e
+            && call_path(c)?.is_ident("within")
+        {
+            let [s, b] = c.args.iter().collect::<Vec<_>>()[..] else {
+                return Err(error(e, "expected within(context, expression)"));
+            };
+            let key = ident(s)?;
+            let frame = self
+                .frames
+                .get(&Some(key.clone()))
+                .ok_or_else(|| error(s, format!("unknown proof context {key}")))?;
+            return Ok((frame.clone(), b));
+        }
+        Ok((f.clone(), e))
+    }
+
+    fn block(
+        &mut self,
+        f: &Frame<'a>,
+        b: &syn::Block,
+        preferred: Option<String>,
+    ) -> Result<String> {
+        let Some((Stmt::Expr(last, None), lets)) = b.stmts.split_last() else {
+            return Err(error(b, "a proof block needs a final evidence expression"));
+        };
+        let outer = self.shared.clone();
+        let frames = self.frames.clone();
+        for s in lets {
+            let Stmt::Local(l) = s else {
+                return Err(error(s, "expected a local proof binding"));
+            };
+            let name = plain(&l.pat)?;
+            if self.shared.contains_key(&name)
+                || self.frames.contains_key(&Some(name.clone()))
+                || self.ctx.facts.contains(&name)
+                || f.names.facts.contains(&name)
+                || name.starts_with("_step")
+            {
+                return Err(error(l, format!("duplicate or reserved proof name {name}")));
+            }
+            let init = l.init.as_ref().ok_or_else(|| error(l, "missing proof"))?;
+            if init.diverge.is_some() || !l.attrs.is_empty() {
+                return Err(error(l, "unexpected proof binding modifier"));
+            }
+            let (frame, x) = self.within(f, &init.expr)?;
+            if let Expr::Call(c) = x {
+                let path = call_path(c)?;
+                match (
+                    crate::logic::path(path)?.as_str(),
+                    c.args.iter().collect::<Vec<_>>().as_slice(),
+                ) {
+                    ("arbitrary", []) => {
+                        let ts = frame.values.type_args(path)?;
+                        let [t] = ts.as_slice() else {
+                            return Err(error(c, "expected arbitrary::<T>()"));
+                        };
+                        self.bind(&frame, name, Parameter::Arbitrary(t.clone()))?;
+                        continue;
+                    }
+                    ("assume", [p]) if path.is_ident("assume") => {
+                        self.bind(&frame, name, Parameter::Assume(frame.values.prop(p)?))?;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            let id = self.expr(&frame, x, Some(name.clone()))?;
+            self.shared.insert(name, id);
+        }
+        let result = self.expr(f, last, preferred)?;
+        self.shared = outer;
+        self.frames = frames;
+        Ok(result)
+    }
+
+    fn expr(&mut self, f: &Frame<'a>, e: &Expr, preferred: Option<String>) -> Result<String> {
+        let head = match e {
+            Expr::Paren(p) => return self.expr(f, &p.expr, preferred),
+            Expr::Block(b) if b.label.is_none() => return self.block(f, &b.block, preferred),
+            Expr::Path(_) => {
+                let name = ident(e)?;
+                if let Some(step) = self.shared.get(&name) {
+                    return Ok(step.clone());
+                }
+                if let Some(i) = f.names.facts.iter().position(|n| n == &name) {
+                    Head::Premise(i)
+                } else if self.ctx.facts.contains(&name) {
+                    Head::LocalFact(name)
+                } else {
+                    return Err(error(e, format!("scope: unknown local evidence {name}")));
+                }
+            }
+            Expr::Infer(_) => Head::Hole(None),
+            Expr::Call(c) => return self.call(f, c, preferred),
+            _ => return Err(error(e, "expected a proof expression")),
+        };
+        Ok(self.emit(f, preferred, head, vec![]))
+    }
+
+    fn abstraction(&mut self, f: &Frame<'a>, p: Option<&Expr>, e: &Expr) -> Result<String> {
+        let Expr::Closure(c) = e else {
+            return Err(error(e, "expected a proof closure"));
+        };
+        if c.inputs.len() != 1
+            || c.asyncness.is_some()
+            || c.capture.is_some()
+            || c.movability.is_some()
+            || c.lifetimes.is_some()
+            || !matches!(c.output, syn::ReturnType::Default)
+        {
+            return Err(error(c, "expected one proof binder"));
+        }
+        let (name, param) = if let Some(p) = p {
+            (plain(&c.inputs[0])?, Parameter::Assume(f.values.prop(p)?))
+        } else {
+            let Pat::Type(b) = &c.inputs[0] else {
+                return Err(error(c, "annotate the introduced variable"));
+            };
+            (plain(&b.pat)?, Parameter::Arbitrary(f.values.ty(&b.ty)?))
+        };
+        let old = self.frames.clone();
+        let sub = self.bind(f, name, param)?;
+        let id = self.expr(&sub, &c.body, None)?;
+        self.frames = old;
+        Ok(id)
+    }
+
+    fn call(&mut self, f: &Frame<'a>, c: &ExprCall, preferred: Option<String>) -> Result<String> {
+        let name = call_path(c)?;
+        let id = path(name)?;
+        let args = c.args.iter().collect::<Vec<_>>();
+        if id != "rule" && id != "instantiate" && !f.values.type_args(name)?.is_empty() {
+            return Err(error(name, "unexpected proof type arguments"));
+        }
+        let val = |x: &Expr| f.values.value(x, None).map(|v| v.1);
+        let prop = |x: &Expr| f.values.prop(x);
+        let terms = |xs: &[&Expr]| xs.iter().map(|x| val(x)).collect::<Result<Vec<Term>>>();
+        let (op, children) = match (id.as_str(), args.as_slice()) {
+            ("within", [s, b]) => {
+                let key = ident(s)?;
+                let frame = self
+                    .frames
+                    .get(&Some(key.clone()))
+                    .ok_or_else(|| error(s, format!("unknown proof context {key}")))?
+                    .clone();
+                return self.expr(&frame, b, preferred);
+            }
+            ("hole", [p]) => (Head::Hole(Some(prop(p)?)), vec![]),
+            ("premise", [i]) => (Head::Premise(number(i)?), vec![]),
+            ("rule", [x]) => (Head::Rule(atom(x)?, f.values.type_args(name)?), vec![]),
+            ("instantiate", [x, rest @ ..]) => {
+                let lemma = self.emit(
+                    f,
+                    None,
+                    Head::Rule(atom(x)?, f.values.type_args(name)?),
+                    vec![],
+                );
+                return Ok(self.emit(f, preferred, Head::Specialize(terms(rest)?), vec![lemma]));
+            }
+            ("imply", [p, b]) => {
+                let arg = self.abstraction(f, Some(p), b)?;
+                return Ok(self.emit(f, preferred, Head::Introduce, vec![arg]));
+            }
+            ("forall" | "funext", [b]) if matches!(b, Expr::Closure(_)) => {
+                let arg = self.abstraction(f, None, b)?;
+                return Ok(self.emit(
+                    f,
+                    preferred,
+                    if id == "forall" {
+                        Head::Introduce
+                    } else {
+                        Head::Funext
+                    },
+                    vec![arg],
+                ));
+            }
+            ("weaken", [h]) => (Head::Lift, vec![*h]),
+            ("intro", [h]) => (Head::Introduce, vec![*h]),
+            ("specialize", [h, xs @ ..]) => (Head::Specialize(terms(xs)?), vec![*h]),
+            ("modus_ponens", [a, b]) => (Head::ModusPonens, vec![*a, *b]),
+            ("And.intro", [a, b]) => (Head::Both, vec![*a, *b]),
+            ("And.left", [h]) => (Head::Left, vec![*h]),
+            ("And.right", [h]) => (Head::Right, vec![*h]),
+            ("Exists.intro", [p, x, h]) => (Head::Witness(prop(p)?, val(x)?), vec![*h]),
+            ("Exists.elim", [a, b, p]) => (Head::Eliminate(prop(p)?), vec![*a, *b]),
+            ("Eq.refl", [x]) => (Head::Refl(val(x)?), vec![]),
+            ("Eq.symm", [h]) => (Head::Symm, vec![*h]),
+            ("Eq.trans", [a, b]) => (Head::Trans, vec![*a, *b]),
+            ("Eq.congr", [a, b]) => (Head::Congr, vec![*a, *b]),
+            ("funext", [h]) => (Head::Funext, vec![*h]),
+            ("rewrite", [h, d, loc, x, y]) => {
+                let dir = match ident(d)?.as_str() {
+                    "forward" => Direction::Forward,
+                    "backward" => Direction::Backward,
+                    _ => return Err(error(d, "expected forward or backward")),
+                };
+                (Head::Rewrite(dir, edges(loc)?, val(x)?, val(y)?), vec![*h])
+            }
+            ("transport", [a, b]) => (Head::Transport, vec![*a, *b]),
+            ("change", [p, h, n]) => (Head::Change(prop(p)?, number(n)?), vec![*h]),
+            ("normalize", [h, n]) => (Head::Normalize(number(n)?), vec![*h]),
+            ("unfold", [x, p, h]) => (Head::Unfold(atom(x)?, prop(p)?), vec![*h]),
+            _ => {
+                return Err(error(
+                    c,
+                    format!("unknown evidence operation or wrong arity {id}"),
+                ));
+            }
+        };
+        let values = children
+            .into_iter()
+            .map(|x| self.expr(f, x, None))
+            .collect::<Result<_>>()?;
+        Ok(self.emit(f, preferred, op, values))
+    }
+}

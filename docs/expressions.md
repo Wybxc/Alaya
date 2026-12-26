@@ -66,8 +66,30 @@ separate from the mathematical result.
 
 ## Executable checks
 
-Run `lake build svr-proof` and `lake env python3 scripts/expressions.py`.
+Run `lake build svr-proof`, `cargo build --locked -p svr-proof` and
+`lake env python3 scripts/expressions.py`.
 The `quote` and `elaborate` commands expose the two deterministic passes.
-The test checks equality of the saved and reconstructed derivations before
-fresh independent replay. Missing names, repeated bindings, wrong arities
+Between those passes `svr-quote print` emits ordinary Rust modules with
+named lets. `rustc` compiles them through the staging macro. Then
+`svr-quote parse` resolves the expressions again using the original
+obligations. Comments display the local context solely for the reader.
+Open-signature symbols that cannot be spelled as a Rust path may be
+escaped individually. The parser still checks their types. The test checks
+equality of both expression trees and of the saved and reconstructed
+derivations before fresh independent replay. Missing names, repeated bindings, wrong arities
 and unfilled holes must fail deterministic elaboration.
+
+The following example leaves a readable module in `out/quote.rs`.
+
+```sh
+mkdir -p out
+proof=.lake/build/bin/svr-proof
+quote=target/debug/svr-quote
+book=proofs/fundamentals
+"$proof" plan "$book/program.json" >out/jobs.json
+"$proof" quote "$book/evidence.json" >out/named.json
+"$quote" print out/jobs.json out/named.json >out/quote.rs
+"$quote" parse out/jobs.json out/quote.rs >out/read.json
+"$proof" elaborate out/read.json >out/closed.json
+lake env "$proof" check "$book/program.json" out/closed.json
+```

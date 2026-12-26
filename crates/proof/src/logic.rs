@@ -61,9 +61,40 @@ pub struct Scope<'a> {
     pub vars: Vec<(String, Ty)>,
 }
 
+// A single foreign identifier can be escaped without introducing a
+// general deserializer for proof or term trees.
+struct Symbol {
+    id: syn::LitStr,
+    args: Vec<Type>,
+}
+
+impl syn::parse::Parse for Symbol {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        let id = input.parse()?;
+        let mut args = vec![];
+        while !input.is_empty() {
+            input.parse::<syn::Token![,]>()?;
+            args.push(input.parse()?);
+        }
+        Ok(Self { id, args })
+    }
+}
+
 type Vars = [(String, Ty, Local)];
 
 impl Scope<'_> {
+    fn symbol(&self, m: &syn::Macro) -> Result<(String, Vec<Ty>)> {
+        let symbol: Symbol = m.parse_body().map_err(crate::lower::message)?;
+        Ok((
+            symbol.id.value(),
+            symbol
+                .args
+                .iter()
+                .map(|t| self.ty(t))
+                .collect::<Result<_>>()?,
+        ))
+    }
+
     pub fn push(&mut self, name: String, ty: Ty) -> Result<()> {
         if !name.is_empty() && self.vars.iter().any(|(n, _)| n == &name) {
             return Err(format!("duplicate binding {name}"));
@@ -89,6 +120,10 @@ impl Scope<'_> {
 
     pub fn ty(&self, t: &Type) -> Result<Ty> {
         let ty = match t {
+            Type::Macro(m) if m.mac.path.is_ident("type_symbol") => {
+                let (id, ts) = self.symbol(&m.mac)?;
+                Ty::Con(id, ts)
+            }
             Type::Paren(p) => return self.ty(&p.elem),
             Type::Path(p) if p.qself.is_none() => {
                 let id = path(&p.path)?;
@@ -170,6 +205,10 @@ impl Scope<'_> {
 
     fn expr(&self, e: &E, expected: Option<&Ty>, vars: &Vars) -> Result<Expr> {
         match e {
+            E::Macro(m) if m.mac.path.is_ident("symbol") => {
+                let (id, ts) = self.symbol(&m.mac)?;
+                Ok(typed(id, ts))
+            }
             E::Paren(p) => self.expr(&p.expr, expected, vars),
             E::Path(p) if p.qself.is_none() => {
                 if let Some((_, _, x)) = vars.iter().rev().find(|v| p.path.is_ident(&v.0)) {
