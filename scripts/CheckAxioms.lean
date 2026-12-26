@@ -10,6 +10,7 @@ import CalculationBook
 import StructuralBook
 import InductionBook
 import LambdaBook
+import TypingBook
 
 /-! Audit the installed statements across the public package boundary.
 The per-module audits cover intermediate theorems as well. -/
@@ -39,7 +40,8 @@ run_meta do
     ``FunctionBook.trans, ``FunctionBook.unpack, ``FunctionBook.apply,
     ``FunctionBook.map, ``FunctionBook.two_steps,
     ``CompositionBook.chain, ``CompositionBook.abstract_value, ``LambdaBook.substitution,
-    ``LambdaBook.preservation]
+    ``LambdaBook.preservation, ``TypingBook.substitution, ``TypingBook.preservation,
+    ``TypingBook.underBinder]
   Svr.audit names
   for name in names do
     logInfo m!"{name}  {← collectAxioms name}"

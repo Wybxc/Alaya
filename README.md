@@ -117,8 +117,16 @@ bash scripts/proofs.sh
 
 The [Rust examples](crates/examples/src/core.rs) include structural induction,
 nested cases, higher-order expressions and local witness contracts.
-[Substitution and preservation](crates/examples/src/stlc.rs) use the same
-language on a new datatype and a registered reduction cover.
+Compare [the earlier STLC program](crates/examples/src/stlc.rs) with
+[explicit substitution and preservation](crates/examples/src/typing.rs).
+The latter binds case evidence directly in patterns and supplies every
+proof. Run `lake build TypingBook` to reconstruct both native theorems
+and an open beta step under a binder, or replay the fixed input directly.
+
+```sh
+lake env .lake/build/bin/svr-proof --profile stlc check --no-search proofs/typing/program.json
+```
+
 [Proof programs](docs/proof-programs.md) describes the semantics, verifier
 inputs, negative tests and the trust boundary.
 [Evidence expressions](docs/expressions.md) explains how to refine a

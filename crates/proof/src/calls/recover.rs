@@ -25,6 +25,14 @@ fn lower(t: &Term, count: usize, nested: usize) -> Result<Term> {
     })
 }
 
+/// A cover binds its motive as the last universally quantified
+/// parameter. The enclosing proof fixes it, and the case obligations
+/// are checked separately by the eliminator.
+pub(crate) enum Target<'a> {
+    Conclusion(Option<&'a Term>),
+    Cover { motive: &'a Term, premises: usize },
+}
+
 struct Slots<'s, 'a> {
     scope: &'s Scope<'a>,
     locals: &'s Locals,
@@ -118,23 +126,35 @@ impl Schema {
         locals: &Locals,
         path: &Path,
         args: &[&Expr],
-        goal: Option<&Term>,
+        target: Target<'_>,
         evidence: impl Fn(&Expr) -> Result<Option<Term>>,
     ) -> Result<(Instantiated, usize)> {
         let domains = self.domains();
-        let m = domains.len();
+        let (goal, motive, limit) = match target {
+            Target::Conclusion(p) => (p, None, self.shape.map(|s| s.1)),
+            Target::Cover { motive, premises } => {
+                if domains.last() != Some(&Ty::Prop) {
+                    return Err(error(path, "cover must quantify over the goal"));
+                }
+                (None, Some(motive), Some(premises))
+            }
+        };
+        let m = domains.len() - usize::from(motive.is_some());
         let mut q = &self.statement;
-        for _ in 0..m {
+        for _ in &domains {
             q = q.bind("Forall")?.1;
         }
         let mut premises = vec![];
-        while self.shape.is_none_or(|s| premises.len() < s.1)
+        while limit.is_none_or(|n| premises.len() < n)
             && let Ok((_, p, rest)) = q.binary_args("Imp")
         {
             premises.push(p);
             q = rest;
         }
         let k = premises.len();
+        if limit.is_some_and(|required| k != required) {
+            return Err(error(path, "incomplete premise telescope"));
+        }
         let n = if args.len() == m + k {
             m
         } else if args.len() == k {
@@ -155,6 +175,9 @@ impl Schema {
             domains,
             values: vec![None; m],
         };
+        if let Some(p) = motive {
+            slots.values.push(Some(p.clone()));
+        }
         let (values, proofs) = args.split_at(n);
         let is_variable = |x: &Expr| {
             let Expr::Path(p) = x else { return false };
@@ -232,7 +255,7 @@ impl Schema {
                 )
             })?;
         let mut actuals = vec![];
-        for (i, value) in slots.values.into_iter().enumerate() {
+        for (i, value) in slots.values.into_iter().take(m).enumerate() {
             let Some(value) = value else {
                 return Err(error(
                     path,

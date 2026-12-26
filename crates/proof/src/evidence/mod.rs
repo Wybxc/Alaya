@@ -250,6 +250,32 @@ impl Context<'_> {
 }
 
 impl crate::Hint {
+    pub(crate) fn projection(source: &str, path: &[bool]) -> Self {
+        let mut term = ProofExpr {
+            result: "root".into(),
+            lets: vec![Binding(
+                "root".into(),
+                None,
+                Head::LocalFact(source.into()),
+                vec![],
+            )],
+            binders: vec![],
+        };
+        for (i, right) in path.iter().enumerate() {
+            let name = format!("part{i}");
+            let op = if *right { Head::Right } else { Head::Left };
+            term.lets
+                .push(Binding(name.clone(), None, op, vec![term.result]));
+            term.result = name;
+        }
+        Self(
+            "auto".into(),
+            Some(crate::Access::Only(vec![source.into()])),
+            vec![term],
+            vec![],
+        )
+    }
+
     pub(crate) fn add(&mut self, ctx: &Context<'_>, e: &Expr) -> Result<()> {
         self.add_at(ctx, e, None)
     }

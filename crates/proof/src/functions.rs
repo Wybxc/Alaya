@@ -1,6 +1,7 @@
 //! Ordinary expressions for staged proof functions. Both declaration
 //! syntaxes produce the same Code and the same mandatory obligations.
 mod binding;
+mod pattern;
 use crate::{
     Code, Hint, Site,
     calls::Context,
@@ -8,6 +9,7 @@ use crate::{
     statements::selected,
 };
 use alaya::Result;
+pub(crate) use pattern::Pattern;
 use syn::{Expr, Item, Stmt};
 
 impl Context<'_> {

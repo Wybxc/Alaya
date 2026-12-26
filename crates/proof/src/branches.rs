@@ -65,7 +65,7 @@ impl Context<'_> {
         ))
     }
 
-    fn cases(&self, e: &ExprMatch) -> Result<Cases> {
+    fn cases(&self, e: &ExprMatch, default: &Hint) -> Result<Cases> {
         // Covers are normal polymorphic rules. The theorem determines the types
         // of pattern fields. No theorem conclusion is sent to the frontend.
         if let Expr::Call(call) = &*e.expr
@@ -73,28 +73,50 @@ impl Context<'_> {
             && let Some(id) = self.rule_id(&path.path)?
             && let Some(cover) = self.scope.profile.covers.iter().find(|c| c.id == id)
         {
-            let ts = self.scope.type_args(&path.path)?;
-            let rule = self.scope.profile.catalog.theorem(&id)?;
-            if ts.len() != rule.params {
-                return Err(error(path, "wrong type arity for cover"));
+            if path.qself.is_some() {
+                return Err(error(path, "qualified self is unsupported in a cover"));
             }
-            let schema = rule.statement.instantiate(&ts)?;
-            let mut t = &schema;
-            let mut args = vec![];
-            for arg in &call.args {
-                let (ty, rest) = t.bind("Forall")?;
-                args.push(self.scope.value(arg, Some(ty))?.1);
-                t = rest;
-            }
-            let applied = schema.specialize(&args)?;
-            let (ty, body) = applied.bind("Forall")?;
-            let target = body.open(&self.goal()?)?;
-            let mut formula = &target;
+            let decl = self
+                .schema(&path.path, self.scope.vars.len())?
+                .ok_or_else(|| error(path, "missing cover declaration"))?;
+            let args: Vec<_> = call.args.iter().collect();
+            let goal = self.goal()?;
+            let (applied, mut hint, consumed) = if self.explicit {
+                let h = crate::statements::selected(self, &e.attrs, default)?;
+                if !h.2.is_empty() {
+                    return Err(error(call, "supply cover evidence as arguments"));
+                }
+                let target = crate::calls::Target::Cover {
+                    motive: &goal,
+                    premises: cover.premises,
+                };
+                let (instance, count) =
+                    decl.recover(&self.scope, &self.facts, &path.path, &args, target, |arg| {
+                        self.proof_type(arg)
+                    })?;
+                (instance, Some(h), count)
+            } else {
+                let instance = decl.apply(&self.scope, &path.path, &args)?;
+                if instance.invocation.2.len() != args.len() {
+                    return Err(error(call, "wrong number of cover arguments"));
+                }
+                (instance, None, args.len())
+            };
+            let (ty, body) = applied.formula.bind("Forall")?;
             if *ty != Ty::Prop {
                 return Err(error(e, "cover must quantify over the goal"));
             }
-            for _ in 0..cover.premises {
-                formula = formula.binary_args("Imp")?.2
+            let target = body.open(&goal)?;
+            let mut formula = &target;
+            for i in 0..cover.premises {
+                let (_, p, next) = formula.binary_args("Imp")?;
+                if let Some(h) = &mut hint {
+                    let arg = args
+                        .get(consumed + i)
+                        .ok_or_else(|| error(call, "missing cover premise"))?;
+                    h.add_at(self, arg, Some(p))?;
+                }
+                formula = next;
             }
             let mut bindings = vec![];
             for (label, n) in &cover.cases {
@@ -110,7 +132,7 @@ impl Context<'_> {
                 formula = next;
             }
             return Ok(Cases {
-                split: Split::Cover(Invocation(id, ts, args), cover.premises, None),
+                split: Split::Cover(applied.invocation, cover.premises, hint),
                 bindings,
             });
         }
@@ -163,13 +185,19 @@ impl Context<'_> {
     }
 
     pub fn by_value(&self, e: &ExprMatch, hint: &Hint) -> Result<Code> {
-        crate::logic::unannotated(&e.expr)?;
-        let mut cases = self.cases(e)?;
+        if self.explicit {
+            crate::logic::evidence_attributes(&e.expr)?;
+        } else {
+            crate::logic::unannotated(&e.expr)?;
+        }
+        let mut cases = self.cases(e, hint)?;
         if !e.attrs.is_empty() {
             let Split::Cover(_, _, spec) = &mut cases.split else {
                 return Err(error(e, "only a cover accepts proofs of premises"));
             };
-            *spec = Some(crate::statements::selected(self, &e.attrs, hint)?);
+            if !self.explicit {
+                *spec = Some(crate::statements::selected(self, &e.attrs, hint)?);
+            }
         }
         let mut arms = vec![];
         for arm in &e.arms {
@@ -213,12 +241,18 @@ impl Context<'_> {
                     .iter()
                     .find(|(n, _, _)| *n == label)
                     .ok_or_else(|| error(p, format!("unknown pattern {label}")))?;
+                let mut fact_pattern = None;
                 let mut name = given.clone();
                 if matches!(&cases.split, Split::Cover(..)) && fields.len() == types.len() + 1 {
                     if name.is_some() {
                         return Err(error(p, "duplicate case binder"));
                     }
-                    name = Some(plain(fields.pop().ok_or("missing case binder")?)?);
+                    let pat = fields.pop().ok_or("missing case binder")?;
+                    if self.explicit {
+                        fact_pattern = Some(pat);
+                    } else {
+                        name = Some(plain(pat)?);
+                    }
                 }
                 if fields.len() != types.len() {
                     return Err(error(p, "wrong pattern arity"));
@@ -232,10 +266,21 @@ impl Context<'_> {
                     };
                     child.push_value(name, ty.clone())?;
                 }
-                if let Some(n) = &name {
-                    child.note(n, premise.clone())?;
+                if self.explicit && matches!(cases.split, Split::Value(_)) {
+                    child.facts.enter_arm(child.scope.vars.len(), premise)?;
                 }
-                arms.push(Arm(label, types.len(), child.arm(&arm.body, hint)?, name));
+                let body = if let Some(pat) = fact_pattern {
+                    let parts = crate::functions::Pattern::bind(&mut child, pat, premise)?;
+                    let (source, code) = parts.wrap(child.arm(&arm.body, hint)?);
+                    name = Some(source);
+                    code
+                } else {
+                    if let Some(n) = &name {
+                        child.note(n, premise.clone())?;
+                    }
+                    child.arm(&arm.body, hint)?
+                };
+                arms.push(Arm(label, types.len(), body, name));
             }
         }
         Ok(Code::Eliminate(site(e), cases.split, arms))

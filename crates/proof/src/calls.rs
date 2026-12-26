@@ -1,4 +1,5 @@
 mod recover;
+pub(crate) use recover::Target;
 
 use crate::{
     Invocation, Law,
@@ -85,16 +86,32 @@ pub(crate) struct Locals {
     goal: Option<(usize, Term)>,
     facts: std::collections::BTreeMap<String, (usize, Term)>,
     lemmas: std::collections::BTreeMap<String, usize>,
-    abbreviations: std::collections::BTreeMap<usize, Term>,
+    // Level of the defined variable -> (depth of definition, right hand side).
+    abbreviations: std::collections::BTreeMap<usize, (usize, Term)>,
+    induct_on: Option<usize>,
 }
 
 impl Locals {
     pub(crate) fn abbreviate(&mut self, depth: usize, value: Term) {
-        self.abbreviations.insert(depth, value);
+        self.abbreviations.insert(depth, (depth, value));
     }
 
-    /// Only let-bound mathematical values have a definition. A package
-    /// witness, an arbitrary variable and an induction field never do.
+    /// Only the initial structural match replaces an argument by a
+    /// constructor. Ordinary case analysis merely adds an equality.
+    /// The fields are fresh, so this definition cannot be cyclic.
+    pub(crate) fn enter_arm(&mut self, depth: usize, equation: &Term) -> Result<()> {
+        let Some(level) = self.induct_on.take() else {
+            return Ok(());
+        };
+        let (_, lhs, rhs) = equation.equation()?;
+        if level < depth && *lhs == Term::Var(depth - 1 - level) {
+            self.abbreviations.insert(level, (depth, rhs.clone()));
+        }
+        Ok(())
+    }
+
+    /// Mathematical lets and structural scrutinees have definitions.
+    /// Package witnesses and fresh constructor fields never do.
     fn unfold(&self, depth: usize, binders: usize, t: &Term) -> Result<Option<Term>> {
         let Term::Var(i) = t else { return Ok(None) };
         let Some(level) = i
@@ -105,7 +122,13 @@ impl Locals {
         };
         self.abbreviations
             .get(&level)
-            .map(|x| x.shift(i + 1))
+            .map(|(at, x)| {
+                x.shift(
+                    (depth + binders)
+                        .checked_sub(*at)
+                        .ok_or("out-of-scope definition")?,
+                )
+            })
             .transpose()
     }
 
@@ -220,7 +243,11 @@ impl Context<'_> {
     pub fn begin(&mut self, law: &Law) {
         self.current = law.id.clone();
         self.result = law.result.clone();
-        self.facts.goal = Some((self.scope.vars.len(), law.goal()));
+        let depth = self.scope.vars.len();
+        self.facts.goal = Some((depth, law.goal()));
+        self.facts.induct_on = law
+            .decreases
+            .and_then(|i| depth.checked_sub(law.args.len())?.checked_add(i));
     }
 
     pub fn goal(&self) -> Result<Term> {

@@ -111,18 +111,16 @@ impl Context<'_> {
             if recursive.is_none() {
                 hint.add_at(self, rhs, Some(&p))?;
             }
-            if let Pat::Tuple(t) = pattern {
+            if let Pat::Tuple(t) = pattern
+                && let Ok((ty, post)) = p.bind("Exists")
+            {
                 if t.elems.len() != 2 {
                     return Err(error(t, "expected a witness and its evidence"));
                 }
                 let name = plain(&t.elems[0])?;
-                let fact = plain(&t.elems[1])?;
-                let (ty, post) = p
-                    .bind("Exists")
-                    .map_err(|_| error(t, "expected an existential package"))?;
                 child.push_value(name, ty.clone())?;
-                child.note(&fact, post.clone())?;
-                let next = child.stmts(tail, end, default)?;
+                let parts = super::Pattern::bind(&mut child, &t.elems[1], post)?;
+                let (fact, next) = parts.wrap(child.stmts(tail, end, default)?);
                 return Ok(match recursive {
                     Some((inv, true)) => Code::Invoke(loc, fact, inv, hint, Box::new(next)),
                     Some((_, false)) => {
@@ -131,9 +129,8 @@ impl Context<'_> {
                     None => Code::Unpack(loc, fact, p, hint, Box::new(next)),
                 });
             }
-            let name = plain(pattern)?;
-            child.note(&name, p.clone())?;
-            let next = child.stmts(tail, end, default)?;
+            let parts = super::Pattern::bind(&mut child, pattern, &p)?;
+            let (name, next) = parts.wrap(child.stmts(tail, end, default)?);
             return Ok(match recursive {
                 Some((inv, false)) => Code::Invoke(loc, name, inv, hint, Box::new(next)),
                 Some((_, true)) => {

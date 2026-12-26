@@ -274,3 +274,63 @@ names before matching. It cannot stand for a structural argument or a
 proof. Its meaning differs from both `infer()` (solve a mathematical
 constraint) and `auto()` (request evidence). This is an experiment in
 the staged language. It has no effect on runtime Rust.
+
+## Binding the parts of a typing derivation
+
+In the [explicit STLC book](../crates/examples/src/typing.rs) the
+conclusion of application inversion is an existential whose predicate is
+a conjunction.
+
+```rust
+let (domain, (hf, hx)) = Typing::app_inv(ht);
+match Step::application(reduces) {
+    Beta(a, body, (redex, shape)) => {
+        let function = Typing::cast_term(hf, redex);
+        let (domain_eq, hbody) = Typing::arrow_inv(function);
+        let argument: proof!(typed(ctx, x, a)) = Typing::cast_type(hx, domain_eq);
+        let image = Typing::singleton(argument);
+        let beta: proof!(typed(ctx, sub(single(x), body), ty)) =
+            substitution(hbody, image);
+        Typing::cast_term(beta, Eq::symm(shape))
+    }
+    Function(g, (inner, shape)) => {
+        let ih: proof!(typed(ctx, g, arr(domain, ty))) = preservation(hf, inner);
+        let app = Typing::apply_term(ih, hx);
+        Typing::cast_term(app, Eq::symm(shape))
+    }
+    Argument(y, (inner, shape)) => {
+        let ih: proof!(typed(ctx, y, domain)) = preservation(hx, inner);
+        let app = Typing::apply_term(hf, ih);
+        Typing::cast_term(app, Eq::symm(shape))
+    }
+}
+```
+
+The outer pair eliminates an existential. The inner pair eliminates a
+pure conjunction by two projections. Each named projection becomes a
+separate cut with a checked derivation from the parent alone. A later
+`using(hf)` can exclude `hx` even when two projections would prove the
+same proposition. This mechanism accepts only the logical `And` and
+does not project separating conjunction.
+
+An application of a registered cover takes the premises as explicit
+evidence. Its final proposition parameter comes from the enclosing
+goal. Here the proposition proved by `reduces` determines the three
+mathematical arguments. The direct spelling is
+`Step::application(f, x, out, reduces)`. The planner independently
+checks the principle, its premise and the coverage and field arity of
+its branches. Only the initial match on the declared decreasing
+argument substitutes a constructor for that argument during matching.
+Ordinary data cases introduce equations. The two mechanisms have
+different proof rules.
+
+[TypingBook](../TypingBook.lean) uses the STLC registry and the new
+fixed program alone. The 20 substitution roots and 38 preservation
+roots are closed. The prior book's claims are compared after erasing
+only the source names of hypotheses. The beta case depends on the
+newly installed substitution theorem. Tests in
+[typing_proofs.py](../scripts/typing_proofs.py) change the binder lift,
+remove the helper and a case, cross case scopes and substitute an
+unauthorized sibling of identical type. The executable checks cover
+the Rust lowering examples. Lean checks the resulting judgments and
+program accounting, without a general proof of the Rust parser.
