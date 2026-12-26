@@ -33,6 +33,35 @@ struct Application<'a> {
     result: Term,
 }
 
+impl Application<'_> {
+    /// A recursive call is an invocation, never a new global fact.
+    /// Explicit lets and calls in proof positions discharge the same premises.
+    fn invoke(self, ctx: &Context<'_>, c: &ExprCall, hint: &mut crate::Hint) -> Result<Invocation> {
+        let Head::Rule(id, types) = self.head else {
+            return Err(error(c, "ambiguous recursive reference"));
+        };
+        let law = ctx
+            .laws
+            .iter()
+            .find(|law| law.id == id)
+            .ok_or("missing induction declaration")?;
+        if law.decreases.is_none() {
+            return Err(error(c, "a recursive result needs a decreasing parameter"));
+        }
+        let mut values = vec![];
+        for arg in self.steps {
+            match arg {
+                Argument::Values(xs) => values.extend(xs),
+                Argument::Evidence(term, p) => hint.add_at(ctx, term, Some(&p))?,
+            }
+        }
+        if hint.2.len() != law.requires.len() || values.len() != law.args.len() {
+            return Err(error(c, "missing explicit induction premise or argument"));
+        }
+        Ok(Invocation(id, types, values))
+    }
+}
+
 impl Context<'_> {
     fn assumption(
         &self,
@@ -74,7 +103,7 @@ impl Context<'_> {
         let Some(schema) = self.schema(symbol, depth)? else {
             return Ok(None);
         };
-        if schema.id == self.current {
+        if self.structural(&schema.id) {
             return Err(error(
                 symbol,
                 "cannot pass a recursive reference as evidence",
@@ -181,24 +210,29 @@ impl Context<'_> {
         &self,
         e: &Expr,
         expected: &Term,
+        unpack: bool,
         hint: &mut crate::Hint,
     ) -> Result<Option<(Invocation, bool)>> {
         if let Expr::Paren(p) = e {
-            return self.induction_step(&p.expr, expected, hint);
+            return self.induction_step(&p.expr, expected, unpack, hint);
         }
         let Expr::Call(c) = e else { return Ok(None) };
         let key = call_path(c)?;
-        if self.facts.contains(&path(key)?) || self.rule_id(key)?.as_deref() != Some(&self.current)
-        {
+        if self.facts.contains(&path(key)?) {
             return Ok(None);
         }
+        let Some(id) = self.rule_id(key)?.filter(|id| self.structural(id)) else {
+            return Ok(None);
+        };
         let law = self
             .laws
             .iter()
-            .find(|l| l.id == self.current)
+            .find(|l| l.id == id)
             .ok_or("missing induction declaration")?;
-        if law.decreases.is_none() {
-            return Err(error(e, "a recursive result needs a decreasing parameter"));
+        // A single name keeps the entire package. Route it through
+        // the same local proof as a package-valued expression.
+        if law.result.is_some() && !unpack {
+            return Ok(None);
         }
         crate::logic::evidence_attributes(e)?;
         let root = Frame {
@@ -210,23 +244,10 @@ impl Context<'_> {
         let app = self
             .application(&root, c, Some(expected))?
             .ok_or("missing recursive application")?;
-        let Head::Rule(id, types) = app.head else {
-            return Err(error(e, "ambiguous recursive reference"));
-        };
         if app.result != *expected {
             return Err(error(e, "recursive binding has a different result type"));
         }
-        let mut values = vec![];
-        for arg in app.steps {
-            match arg {
-                Argument::Values(xs) => values.extend(xs),
-                Argument::Evidence(term, p) => hint.add_at(self, term, Some(&p))?,
-            }
-        }
-        if hint.2.len() != law.requires.len() {
-            return Err(error(c, "missing explicit induction premise"));
-        }
-        Ok(Some((Invocation(id, types, values), law.result.is_some())))
+        Ok(Some((app.invoke(self, c, hint)?, law.result.is_some())))
     }
 
     pub(crate) fn proof_type(&self, e: &Expr) -> Result<Option<Term>> {
@@ -242,6 +263,11 @@ impl Context<'_> {
     /// No search. Unknown subexpressions can still be checked at a fixed
     /// expected type. A named mathematical value never supplies evidence.
     pub(super) fn synthesize(&self, f: &Frame<'_>, e: &Expr) -> Result<Option<Term>> {
+        if self.explicit
+            && let std::borrow::Cow::Owned(expanded) = self.forward(e)?
+        {
+            return self.synthesize(f, &expanded);
+        }
         let ty = match e {
             Expr::Paren(p) => return self.synthesize(f, &p.expr),
             Expr::Macro(m) if m.mac.path.is_ident("calc") => {
@@ -347,8 +373,44 @@ impl<'a> Parser<'_, 'a> {
                 format!("unknown evidence operation or wrong arity {name}"),
             )
         })?;
-        if self.ctx.explicit && matches!(&app.head,Head::Rule(id,_) if *id==self.ctx.current) {
-            return Err(error(c, "bind a recursive result with let before using it"));
+        if self.ctx.explicit
+            && let Head::Rule(id, _) = &app.head
+            && self.ctx.structural(id)
+        {
+            let returns = self
+                .ctx
+                .laws
+                .iter()
+                .find(|d| d.id == *id)
+                .is_some_and(|d| d.result.is_some());
+            let at = crate::logic::site(c);
+            let output = if returns {
+                let (ty, body) = app.result.bind("Exists")?;
+                (Some(ty.clone()), body.clone())
+            } else {
+                (None, app.result.clone())
+            };
+            let sub = super::super::inline::abstracted(
+                self.ctx,
+                &f.values,
+                &f.path,
+                at,
+                output,
+                |child| {
+                    let mut hint = crate::Hint::default();
+                    let invoke = app.invoke(child, c, &mut hint)?;
+                    // The call result is private to this block. If it is a
+                    // package, return its freshly bound witness with its proof.
+                    let fact = "§induction";
+                    let end = crate::Code::Ret(
+                        at,
+                        returns.then_some(Term::Var(0)),
+                        crate::Hint::projection(fact, &[]),
+                    );
+                    Ok(crate::Code::Invoke(at, fact.into(), invoke, hint, Box::new(end)).attach())
+                },
+            )?;
+            return Ok(self.use_block(f, sub, preferred));
         }
         let count = app.steps.len();
         let mut h = self.emit(

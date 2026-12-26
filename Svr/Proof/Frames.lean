@@ -162,13 +162,12 @@ theorem afterPackage (name : String) (p package post : Raw) (ty : RawTy) (hint :
   intro x
   simp [walk, resolved, singleProof, binder, bind, Except.bind]
 
-theorem ordinary (noIH : d.decreases = none) (child : Context)
-    (introduced : (({g with recursive := none} : Context).bind
-      (d.args.map Prod.snd)).beginLaw d = .ok child) :
+theorem ordinary (nonrecursive : d.decreases = none) (child : Context)
+    (introduced : (g.bind (d.args.map Prod.snd)).beginLaw d = .ok child) :
     Frame (enter (walk r fuel) g d) id (walk r fuel child none) := by
   apply same
   intro x
-  simp [enter, noIH, introduced, bind, Except.bind]
+  simp [enter, nonrecursive, introduced, bind, Except.bind]
 
 /-- Only block forms that open the public telescope enter here.
 The canonical unopened judgment has a different interface. -/

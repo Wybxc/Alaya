@@ -48,10 +48,10 @@ enum Binding<'a> {
 }
 
 impl Context<'_> {
-    /// A single range in a recursive let stands for the unchanged
+    /// A single range in a recursive call stands for the unchanged
     /// mathematical parameters at those declared positions. It cannot
     /// hide the decreasing field or introduce evidence arguments.
-    fn forward<'e>(&self, e: &'e Expr) -> Result<Cow<'e, Expr>> {
+    pub(crate) fn forward<'e>(&self, e: &'e Expr) -> Result<Cow<'e, Expr>> {
         let Expr::Call(c) = e else {
             return Ok(Cow::Borrowed(e));
         };
@@ -74,13 +74,12 @@ impl Context<'_> {
             return Err(error(c, "forward in a recursive call"));
         };
         let name = crate::logic::path(&path.path)?;
-        let Some(law) = self.laws.iter().find(|d| d.id == self.current) else {
-            return Err(error(c, "forward in a recursive call"));
-        };
-        if path.qself.is_some()
-            || self.facts.contains(&name)
-            || self.rule_id(&path.path)?.as_deref() != Some(&self.current)
-        {
+        let law = self
+            .rule_id(&path.path)?
+            .filter(|id| self.structural(id))
+            .and_then(|id| self.laws.iter().find(|d| d.id == id))
+            .ok_or_else(|| error(c, "only a recursive call can forward parameters"))?;
+        if path.qself.is_some() || self.facts.contains(&name) {
             return Err(error(c, "only a recursive call can forward parameters"));
         }
         let key = law
@@ -224,7 +223,8 @@ impl Context<'_> {
         if !hint.2.is_empty() {
             return Err(error(l, "a binding supplies its own evidence"));
         }
-        let recursive = self.induction_step(rhs, &p, &mut hint)?;
+        let recursive =
+            self.induction_step(rhs, &p, matches!(pattern, Pat::Tuple(_)), &mut hint)?;
         if recursive.is_none() {
             hint.add_at(self, rhs, Some(&p))?;
         }
@@ -251,10 +251,7 @@ impl Context<'_> {
         Ok(match recursive {
             Some((inv, false)) => Code::Invoke(loc, name, inv, hint, Box::new(next)),
             Some((_, true)) => {
-                return Err(error(
-                    l,
-                    "a recursive package currently needs a pair pattern",
-                ));
+                return Err(error(l, "internal: expected a package pattern"));
             }
             None => Code::Establish(loc, name, p, hint, Box::new(next)),
         })

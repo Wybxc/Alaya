@@ -356,8 +356,8 @@ def CaseScope.read (s : CaseScope) (visit : Walk) (arms : Arms) :
 
 def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
     Except String (List Requirement) := do
-  let g := {g with recursive := none}
   if let some i := d.decreases then
+    let g := {g with recursive := none}
     let .eliminate _ (.value (.var j)) _ := body | throw "intent: expected a structural match"
     unless i + j + 1 == d.args.length do throw "intent: wrong structural subject"
     return ← visit g (some d) body
@@ -384,6 +384,34 @@ def callScope (r : Registry) (g : Context) (site : Site) (name : String)
   else pure (g, post)
   let child := {scope with facts := (name, fact) :: scope.facts}
   return ⟨premises g r site hint pre, child.afterEvidence.down "next"⟩
+
+private theorem bindExcept {α β} {x : Except String α} {k : α → Except String β} {y : β}
+    (ok : x >>= k = .ok y) : ∃ a, x = .ok a ∧ k a = .ok y := by
+  cases x with
+  | error => contradiction
+  | ok a => exact ⟨a, rfl, ok⟩
+
+/-- The independent source interpreter checks the decreasing argument
+after instantiating the lexical environment. -/
+theorem required_field {c : Invocation} {g : Context} {header : Header} {key : Nat} {fields : List Raw}
+    {profile : Registry} {site : Site} {name : String} {hint : Hint} {scope : CallScope}
+    (active : g.recursive = some (header, key, fields)) (named : header.name = c.id)
+    (ok : callScope profile g site name c hint = .ok scope) :
+    ∃ args, c.arguments.mapM (fill g.terms 0) = .ok args ∧
+      ∃ subject ∈ fields, args[key]? = some subject := by
+  unfold callScope at ok
+  obtain ⟨_, checked, _⟩ := bindExcept ok
+  unfold Context.application at checked
+  obtain ⟨args, read, h⟩ := bindExcept checked
+  simp only [active, named, beq_self_eq_true, ↓reduceIte] at h
+  split at h
+  · rename_i arg get
+    split at h
+    · rename_i mem
+      obtain ⟨term, present, eq⟩ := List.any_eq_true.mp mem
+      exact ⟨args, read, term, present, by rw [get, of_decide_eq_true eq]⟩
+    · contradiction
+  · contradiction
 
 def walk (r : Registry) : Nat → Walk
   | 0 => fun _ _ _ => .error "intent: nesting limit"

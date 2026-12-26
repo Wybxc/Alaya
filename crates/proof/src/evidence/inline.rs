@@ -85,7 +85,7 @@ pub(super) fn expression<'a>(
     })
 }
 
-fn abstracted<'a>(
+pub(super) fn abstracted<'a>(
     ctx: &Context<'a>,
     values: &Scope<'a>,
     path: &[(String, Parameter)],

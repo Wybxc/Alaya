@@ -399,10 +399,36 @@ root. The planner checks that the selected argument is an actual recursive
 field, and the independent schedule repeats the check. The current
 declaration is never an axiom in the catalog. An explicit binding keeps
 the induction step visible even when a later row requests automation.
-For now put a recursive application in a let and refer to the resulting
-fact inside expressions. Recursive logical-result calls currently need
-a pair pattern. Ordinary nonrecursive packages also support a single
-name for the whole package.
+A recursive application also fits in a proof position. Compare these
+two rows from [the induction study](../corpus/recursion/README.md).
+
+```rust
+_ == append(one, tail) => Eq::lift(single, ih);
+_ == append(one, tail) => Eq::lift(single, reverse_reverse(tail));
+```
+
+The first follows a binding of `ih`. In the second, both replacements
+and their reasons occur in the same order. The elaborator puts the
+invocation and an immediate use of its result inside a local proof.
+The generated private result can establish only its own postcondition.
+A recursive package may be returned intact or explicitly opened with
+a pair pattern. Passing the recursive function itself as a value would
+lose the check on the argument and is rejected.
+
+An ordinary local lemma, proof closure or block inherits the surrounding
+induction hypothesis. A new decreasing declaration starts with no
+smaller fields of its own. [Capture.checked](../Svr/Proof/Capture.lean)
+proves that success of the planner's active recursive resolver requires
+the specified argument, after lexical substitution, to equal a smaller
+subject in scope. `Capture.common_field` compares successful resolution
+and the independent intent check, assuming matching lexical slots,
+active names and decreasing index. The two lists of available fields
+need not coincide. These theorems concern the lowered application.
+[CaptureBook](../CaptureBook.lean) checks concrete lowered programs and
+the circular variant. [Rust and replay controls](../scripts/recursion.py)
+exercise name resolution, permission restrictions on premises and
+scopes under binders. The Rust parser and lowering remain outside
+the theorem.
 
 A mathematical let has a scope-indexed definition. The argument matcher
 can unfold it when comparing two terms, including under a binder.
@@ -413,9 +439,9 @@ recovered arguments give the same two checked arithmetic derivations
 as supplying the lengths explicitly.
 
 The [substitution comparison](../corpus/eval_subst/README.md) also tests
-a limited forwarding convention. In a recursive let only, one bare
+a limited forwarding convention. In a recursive application, one bare
 `..` occupies a nonempty run of mathematical arguments at the same
-positions in the current declaration. The elaborator copies the bound
+positions in the active decreasing declaration. The elaborator copies the bound
 names before matching. It cannot stand for a structural argument or a
 proof. Its meaning differs from both `infer()` (solve a mathematical
 constraint) and `auto()` (request evidence). This is an experiment in

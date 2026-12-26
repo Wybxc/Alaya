@@ -8,6 +8,7 @@ import WitnessBook
 import FunctionBook
 import CalculationBook
 import StructuralBook
+import CaptureBook
 import InductionBook
 import EnvironmentBook
 import NestingBook
@@ -70,6 +71,10 @@ run_meta do
     ``Svr.Proofs.Review.matching, ``Svr.Proofs.Review.installed_all,
     ``Svr.Proofs.Review.explicit, ``Svr.Proofs.Review.reviewed,
     ``Svr.Proofs.Review.source, ``Svr.Proofs.Review.requirement,
+    ``Svr.Proofs.Capture.inherited, ``Svr.Proofs.Capture.new_induction, ``Svr.Proofs.Capture.selects_iff,
+    ``Svr.Proofs.Capture.checked, ``Svr.Proofs.Capture.no_field, ``Svr.Proofs.Capture.common_field,
+    ``Svr.Proofs.Intent.required_field, ``CaptureBook.reverse_reverse, ``CaptureBook.closure,
+    ``CaptureBook.local_lemma, ``CaptureBook.package, ``CaptureBook.Checked.reverse_reverse.accounted,
     ``Svr.Proofs.Beta.compile, ``Svr.Proofs.Beta.checked, ``Svr.Proofs.Beta.Agree.holds,
     ``Svr.Proofs.Beta.checked_inputs, ``Svr.Proofs.Beta.validated, ``Svr.Proofs.Beta.AgreeAt.agree,
     ``EnvironmentBook.assigned, ``EnvironmentBook.assigned_source, ``EnvironmentBook.reviewed,

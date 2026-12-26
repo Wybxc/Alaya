@@ -15,6 +15,7 @@ We have no reader study.
 | [map](map/README.md) | Which witness survives the call? | Pair pattern, then a direct pair for a one-use proof. Keep the predicate visible in the type. |
 | [reverse_reverse](reverse_reverse/README.md) | Why does the head return to the front? | A calculation with a visible reversal of append. Carry the preceding endpoint. |
 | [le_chain](le_chain/README.md) | Where are the joins? | Complete short rows, or a named intermediate inequality if reused. |
+| [recursion](recursion/README.md) | How far from a transformation should its induction hypothesis be? | Call directly at a single change. State longer judgments where they help explain the new context. |
 | [append_assoc](append_assoc/README.md) | Where does congruence apply? | Keep the single change under the head between two computations. |
 | [filter_length_le](filter_length_le/README.md) | Which length grows in each case? | Name the two lengths and write each inequality beside its reason. |
 | [transport](transport/README.md) | Can one see the induction step inside the computation? | Keep the one comparison in each branch between the endpoint equalities. |

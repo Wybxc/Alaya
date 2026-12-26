@@ -35,15 +35,21 @@ private def viaHyp (f : Focus) (c : Invocation) (law : Law) (index : Nat)
   let proof ← f.applyProof (← f.emit (.hyp index)) args
   return ⟨goal, proof, law.requires.length, law.result.isSome⟩
 
+/-- Match the declared position against an actual field of this branch.
+Even a fully specialized application cannot name its own proof. -/
+def selects (c : Invocation) (r : RecRef) : Bool :=
+  r.law.id == c.id && r.law.decreases.any fun i => c.arguments[i]? == some r.subject
+
+def structural (f : Focus) (id : String) : Bool :=
+  id == f.current || f.inductionId == some id
+
 def resolve (f : Focus) (c : Invocation) : Build Called := do
   let args ← c.arguments.mapM f.read
   let c := {c with arguments := args}
-  if c.id == f.current then
-    for r in f.smaller do
-      if let some key := r.law.decreases then
-        if r.law.id == c.id && args[key]? == some r.subject then
-          return ← f.viaHyp c r.law r.index (some key)
-    throw s!"decreases: {c.id} requires a recursive field of this branch"
+  if f.structural c.id then
+    let some r := f.smaller.find? (selects c)
+      | throw s!"decreases: {c.id} requires a recursive field of this branch"
+    return ← f.viaHyp c r.law r.index r.law.decreases
   if let some l := f.locals.find? (·.law.id == c.id) then
     return ← f.viaHyp c l.law l.index
   f.accessible c.id

@@ -29,6 +29,7 @@ REFERENCES = {
     "two_steps": ("functions", [4]),
     "le_chain": ("calculations", [0]),
     "reverse_reverse": ("fundamentals", [0, 1, 2]),
+    "recursion": ("structural", [0, 1, 2]),
     "append_assoc": ("structural", [0]),
     "filter_length_le": ("induction", [0]),
     "transport": ("induction", [0]),
@@ -254,6 +255,10 @@ def compare_transport(folder):
 
 
 def same_spelling(topic, folder, profile):
+    if topic == "recursion":
+        import recursion
+        recursion.check(folder, profile, rustc)
+        return
     if topic == "substitution":
         import substitution
         substitution.check(folder, profile)
@@ -368,7 +373,7 @@ def check(topic, entries):
     flags = {"trans": ("--without", "Eq.trans"),
              "substitution": ("--profile", "stlc"),
              "preservation": ("--profile", "stlc")}.get(topic, ())
-    timeout = 600 if topic in ("preservation", "substitution") else 180
+    timeout = 600 if topic in ("preservation", "substitution", "recursion") else 180
     profile.write_text(run(CHECK, *flags, "catalog"))
     allowed = [r["id"] for r in json.loads(profile.read_text())["catalog"]["rules"]]
     require("List.append_assoc" not in allowed, "direct append alias")
@@ -418,6 +423,9 @@ def check(topic, entries):
             require(result["ok"], "fresh replay failed")
             proofs = result["theorems"]
         require([p["theorem"] for p in proofs] == earlier, "lost an installed declaration")
+        if topic == "recursion":
+            import recursion
+            recursion.same_dependencies(path.stem, proofs)
         if topic == "substitution":
             import substitution
             substitution.check_style(path.stem, proofs[-1])

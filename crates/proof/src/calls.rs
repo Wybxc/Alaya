@@ -134,6 +134,9 @@ pub(crate) struct Locals {
     // Level of the defined variable -> (depth of definition, right hand side).
     abbreviations: std::collections::BTreeMap<usize, (usize, Term)>,
     induct_on: Option<usize>,
+    // The nearest induction survives ordinary local bindings and blocks.
+    // A match clears induct_on after introducing its fields, not this ID.
+    induction: Option<String>,
 }
 
 impl Locals {
@@ -301,12 +304,19 @@ impl Schema {
 impl Context<'_> {
     pub fn begin(&mut self, law: &Law) {
         self.current = law.id.clone();
+        if law.decreases.is_some() {
+            self.facts.induction = Some(law.id.clone());
+        }
         self.result = law.result.clone();
         let depth = self.scope.vars.len();
         self.facts.goal = Some((depth, law.goal()));
         self.facts.induct_on = law
             .decreases
             .and_then(|i| depth.checked_sub(law.args.len())?.checked_add(i));
+    }
+
+    pub(crate) fn structural(&self, id: &str) -> bool {
+        id == self.current || self.facts.induction.as_deref() == Some(id)
     }
 
     pub fn goal(&self) -> Result<Term> {

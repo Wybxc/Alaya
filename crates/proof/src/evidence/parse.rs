@@ -327,6 +327,9 @@ impl<'a> Parser<'_, 'a> {
             return Ok(self.emit(f, preferred, Head::Hole(Some(goal.clone())), vec![]));
         }
         if self.ctx.explicit {
+            if let std::borrow::Cow::Owned(expanded) = self.ctx.forward(e)? {
+                return self.check(f, &expanded, preferred, expected);
+            }
             match e {
                 Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
                 Expr::Closure(c) => return self.closure(f, c, preferred, expected),

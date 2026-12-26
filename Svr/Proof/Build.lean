@@ -63,6 +63,8 @@ structure Focus where
   ctx : LocalContext := {}
   names : List (Option String) := []
   slots : List Raw := []
+  /-- The nearest structural contract stays in scope inside a local proof. -/
+  inductionId : Option String := none
   smaller : List RecRef := []
   locals : List LocalRef := []
   current : String

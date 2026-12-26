@@ -152,7 +152,7 @@ def find (r : Registry) (p : Program) (turns : List Turn) :
     Except String (InProgram r p) :=
   match structural : p.law.decreases with
   | none =>
-    match ready : (({start p with recursive := none} : Context).bind
+    match ready : ((start p).bind
         (p.law.args.map Prod.snd)).beginLaw p.law with
     | .error err => .error err
     | .ok g =>

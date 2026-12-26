@@ -61,11 +61,21 @@ def calculate (f : Focus) (lines : List (Site × Raw × Hint)) : Build StepId :=
   unless op.types == goal.types do throw "calc: wrong conclusion type arguments"
   return h
 
+/-- Ordinary local laws and embedded blocks inherit the enclosing
+structural hypotheses. Starting a new induction replaces that scope. -/
+def openLaw (f : Focus) (d : Law) (prop : Raw) : Focus :=
+  {f with
+    goal := prop
+    current := d.id
+    witness := d.result.isSome
+    inductionId := if d.decreases.isSome then some d.id else f.inductionId
+    smaller := if d.decreases.isSome then [] else f.smaller}
+
 def lawBody (f : Focus) (d : Law) (body : Code) (k : Continue) : Build StepId := do
   unless f.params == d.params do throw s!"scope: different type binders for {d.id}"
   let prop ← f.read d.statement
   unless (← f.typeOf prop) == .prop do throw s!"contract: invalid {d.id}"
-  let g := {f with goal := prop, current := d.id, witness := d.result.isSome, smaller := []}
+  let g := f.openLaw d prop
   if d.decreases.isSome then
     let .eliminate _ (.value subject) arms := body
       | throw "decreases: structural proof must start by matching the parameter"
@@ -79,7 +89,7 @@ def lawBody (f : Focus) (d : Law) (body : Code) (k : Continue) : Build StepId :=
 cut. An inline block inherits its consumer's direct permissions. -/
 def bindLocal (f : Focus) (d : Law) (body rest : Code) (k : Continue)
     (embedded : Bool) : Build StepId := do
-  if d.id == f.current || f.locals.any (·.law.id == d.id) || f.names.contains (some d.id) ||
+  if f.structural d.id || f.locals.any (·.law.id == d.id) || f.names.contains (some d.id) ||
       f.input.basis.env.rules.any (·.id == d.id) then
     throw s!"scope: duplicate contract {d.id}"
   let mask ← if embedded then do

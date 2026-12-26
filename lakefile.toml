@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook", "BranchBook", "EnvironmentBook", "TransportBook"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook", "BranchBook", "EnvironmentBook", "TransportBook", "CaptureBook"]
 
 [[require]]
 name = "alaya"
@@ -236,6 +236,15 @@ text = true
 [[lean_lib]]
 name = "EnvironmentBook"
 needs = ["environmentProgram"]
+
+[[input_dir]]
+name = "capturedPrograms"
+path = "proofs/recursion"
+text = true
+
+[[lean_lib]]
+name = "CaptureBook"
+needs = ["capturedPrograms"]
 
 [[input_file]]
 name = "structuralProgram"
