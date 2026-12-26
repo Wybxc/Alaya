@@ -11,6 +11,7 @@ import Svr.Replay.Checker
 import Svr.Replay.Installed
 import Svr.Borrow.Client
 import Svr.Borrow.Traces
+import Svr.Borrow.ScopeTest
 import Svr.Borrow.Pointer
 import Svr.Borrow.Link
 import Svr.Proof.Recursion

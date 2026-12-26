@@ -103,6 +103,33 @@ proves how the same logical calls compose with the simplifier and with a
 specific spatial ownership transfer. A Noel assertion cannot enter this
 duplicable context as a freely reusable permission.
 
+## A resource-sensitive continuation
+
+[Sequence](../Svr/Proof/Sequence.lean) plugs a value continuation into an
+Alaya block, handling fallthrough and early return separately. Its
+`wp_bind` theorem supplies the sequencing law for [Effect](../Svr/Proof/Effect.lean).
+An effect has an executable operation and a logical block on descriptions
+of the initial and final states. Its proof must connect every successful
+WP to an actual return and a path of legal [borrow transitions](../Svr/Borrow/Advance.lean).
+A call uses the same `Contract` and `invoke` as a pure program. Its
+continuation must work for every permitted value and successor state.
+A branch threads the chosen state's description to the common continuation.
+
+Noel interprets the permission separately. `Effect.frame` takes a single
+initial ownership assertion and an arbitrary disjoint frame. It transfers
+the permission to the actual result and preserves the frame.
+`Effect.cannot_duplicate` rules out owning both ends of any such path.
+The effect model covers one changing allocation. Descriptions, including
+old copies of a state or a loan name, grant no authority. Actual primitives
+must also enforce the checks for the Rust operations being modeled.
+
+The [scope theorem](../Svr/Borrow/Scope.lean) applies to any checked body
+built under this discipline. It recovers the original parent stack,
+permanently resolves the child, and rules out reopening it. The
+[controls](../Svr/Borrow/ScopeTest.lean) include two nested returns, a
+suspended load, a missing and a duplicate return, a leaked name, and an
+erased false assertion even when execution succeeds.
+
 ## Independent reconstruction
 
 The verifier owns the current program, profile and linked rules. It runs
