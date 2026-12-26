@@ -1,5 +1,5 @@
 import Svr.Runner
-import Svr.Proof.Surface.Module
+import Svr.Proof.Surface.Driver
 import Svr.Stlc.Profile
 import Svr.Tree.Registry
 
@@ -10,6 +10,22 @@ private def importsForReplay : Array Import :=
 
 def execute (defaultInput : Input) : List String → IO (Except String Json)
   | ["catalog"] => return .ok (Codec.basis defaultInput.basis)
+  | ["check-derivation", spec, certificate] => do
+    let declaration ← IO.FS.readFile spec
+    let data ← IO.FS.readFile certificate
+    Svr.inKernel importsForReplay certificate do
+      Rust.original defaultInput declaration data `Svr.Original
+  | ["write-theorem", spec, certificate] => do
+    return Rust.writeTheorem (← IO.FS.readFile spec) (← IO.FS.readFile certificate)
+  | "check-theorem" :: spec :: file :: tail => do
+    let lowered ← match tail with
+      | [] => pure none
+      | [ir] => some <$> IO.FS.readFile ir
+      | _ => return .error "expected at most one Rust lowering"
+    let declaration ← IO.FS.readFile spec
+    let text ← IO.FS.readFile file
+    Svr.inKernel importsForReplay file do
+      Rust.checkTheorem defaultInput declaration text lowered `Svr.Fixed
   | ["quote", file] => do
     let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
     return answers.map fun xs => Svr.Evidence.Codec.expressions (Answers.quoteAll xs)
@@ -44,7 +60,8 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
       return (← fromWire defaultInput ir data `Svr.Verified).report
   | _ => return .error ("usage: svr-proof catalog | plan IR | (quote|source) EVIDENCE | " ++
       "read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
-      "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE")
+      "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
+    "(check-derivation|write-theorem) SPEC CERTIFICATE | check-theorem SPEC SOURCE.rs [IR]")
 
 def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with

@@ -14,6 +14,23 @@ pub fn message(err: syn::Error) -> String {
     format!("{}:{}: {err}", p.line, p.column + 1)
 }
 
+// The canonical writer can refer to a single registered identity even
+// when its spelling is not a Rust path. A string never adds an import.
+enum Permission {
+    Named(Path),
+    Global(syn::LitStr),
+}
+
+impl syn::parse::Parse for Permission {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        if input.peek(syn::LitStr) {
+            input.parse().map(Self::Global)
+        } else {
+            input.parse().map(Self::Named)
+        }
+    }
+}
+
 impl Context<'_> {
     pub fn hint(&self, attrs: &[Attribute]) -> Result<Hint> {
         let mut h = Hint::default();
@@ -36,12 +53,24 @@ impl Context<'_> {
                     .collect::<Result<_>>()?;
             } else if a.path().is_ident("using") && h.1.is_none() {
                 let names = a
-                    .parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)
+                    .parse_args_with(Punctuated::<Permission, Token![,]>::parse_terminated)
                     .map_err(message)?;
                 h.1 = Some(
                     names
                         .iter()
-                        .map(|n| self.permission(n))
+                        .map(|n| match n {
+                            Permission::Named(p) => self.permission(p),
+                            Permission::Global(s) => {
+                                let id = s.value();
+                                if self.laws.iter().any(|law| law.id == id)
+                                    || self.scope.profile.catalog.rules.iter().any(|r| r.id == id)
+                                {
+                                    Ok(id)
+                                } else {
+                                    Err(error(s, "using: unknown registered identity"))
+                                }
+                            }
+                        })
                         .collect::<Result<_>>()?,
                 );
             } else {

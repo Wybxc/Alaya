@@ -146,3 +146,46 @@ directory containing only the program. The negative controls include
 escaping assumptions, witness capture, selecting a favorite value,
 equating two independent results, changing the postcondition to another
 true proposition, unchecked assertions and unfilled holes.
+
+## Producing an entire Rust theorem from a derivation
+
+The [standalone experiment](../scripts/programs.py) starts with ordinary
+Alaya derivations and declarations defined independently. There is no
+input proof program or obligations file. It uses a Unit judgment, a
+two-type-parameter theorem with a higher-order relation and two premises,
+the abstract witness, and a concrete witness using only
+`Int.lt_add_one`. For each one it checks the original Alaya proof,
+prints a full Rust module, runs `rustc` and the real source elaborator,
+and verifies both routes in separate processes with search disabled.
+It requires equality of the entire claim and of every step of the final
+proof. The temporary verification directories contain no original
+certificate or other answers.
+
+```sh
+lake env python3 scripts/programs.py
+p=.lake/build/bin/svr-proof
+d=out/programs
+lake env "$p" check-derivation "$d/unpack.spec.json" "$d/unpack.certificate.json"
+"$p" write-theorem "$d/unpack.spec.json" "$d/unpack.certificate.json" > "$d/unpack.rs"
+target/debug/svr-elab "$d/profile.json" "$d/unpack.rs" > "$d/unpack.program.json"
+lake env "$p" check-theorem "$d/unpack.spec.json" "$d/unpack.rs" "$d/unpack.program.json"
+```
+
+The optional final argument is the proposed Rust lowering.
+[Theorem.lean](../Svr/Proof/Surface/Theorem.lean) proves that the
+canonical file reads back to the constructed program, that matching a
+lowering preserves the actual checker action, and that every accepted
+file reprints exactly. The fixed header is compared against an
+independently supplied declaration and permission list, including both
+binder names and the return type. The verifier also compares the parsed
+Rust program's declaration, two source locations, exports and proof
+expression. It cannot accept a different proposition by changing the
+program and evidence together.
+
+The text proof is about this canonical reader. It is not a proof of
+`syn`, `rustc`, JSON deserialization, the physical file system, or the
+faithfulness of the wider author grammar. The extra Rust interoperability
+experiment covers flat named modules, closed ambient sections, supported
+identifiers, indices that fit on the host, and the tested logical
+signatures. Open Γ is a parameter of the Lean results. It is supplied by
+the verification context rather than exported by the Rust module.

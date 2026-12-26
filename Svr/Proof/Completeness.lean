@@ -25,15 +25,22 @@ theorem check_ok (wf : c.WellFormed i) : c.check i = .ok () := by
     Except.bind, Option.isSome, Bool.false_eq_true, ↓reduceIte]
   rfl
 
+/-- Keep both spans. Replaying a generated source file can therefore
+pin the header as well as the actual proof site. -/
+structure Locations where
+  declaration : Site
+  body : Site
+  deriving Repr, DecidableEq
+
 /-- The evidence expression introduces its own telescope. In the
 result-bearing case it proves the existential, with no term selected. -/
-def program (c : Specification) (s : Site) (e : Evidence.Expression) : Program :=
-  ⟨s, c.law, .contract s ⟨"auto", some c.allowed, [e]⟩⟩
+def program (c : Specification) (s : Locations) (e : Evidence.Expression) : Program :=
+  ⟨s.declaration, c.law, .contract s.body ⟨"auto", some c.allowed, [e]⟩⟩
 
-def root (c : Specification) (i : Input) (s : Site) (e : Evidence.Expression) :=
-  c.job i s "auto" e
+def root (c : Specification) (i : Input) (s : Locations) (e : Evidence.Expression) :=
+  c.job i s.body "auto" e
 
-variable (s : Site) (e : Evidence.Expression)
+variable (s : Locations) (e : Evidence.Expression)
 
 theorem public_law : (c.program s e).law = c.law := rfl
 
@@ -109,7 +116,7 @@ theorem align (e : Evidence.Expression) (wf : c.WellFormed i) :
 
 /-- Independent replay on the original claim, plus the ordinary
 coverage and source-accounting packages of the program checker. -/
-def replay (c : Specification) (i : Input) (s : Site) (e : Evidence.Expression)
+def replay (c : Specification) (i : Input) (s : Locations) (e : Evidence.Expression)
     (d : Proof.Certificate) (out : Lean.Name) : Lean.MetaM (Rule × List Answer) := do
   let o := c.root i s e
   let result ← installRoot i.basis.env o none d out
@@ -137,7 +144,7 @@ def Compiled (c : Specification) (i : Input) (d : Proof.Certificate) : Prop :=
 of the completeness theorem. A realization includes the exact path the
 module checker will take, not just existence of an equivalent formula. -/
 structure Realizes (c : Specification) (i : Input) (d : Proof.Certificate)
-    (s : Site) (p : Program) (e : Evidence.Expression) : Prop where
+    (s : Locations) (p : Program) (e : Evidence.Expression) : Prop where
   body : p = c.program s e
   interface : p.law = c.law
   text : Surface.parseSource (Surface.source [⟨c.law.id,d⟩]) = some [(c.law.id, e)]

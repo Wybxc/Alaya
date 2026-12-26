@@ -55,3 +55,4 @@ lake env "$check" --profile trees check "$dir/program.json" "$dir/evidence.json"
 
 lake env python3 scripts/authored.py
 lake env python3 scripts/witness.py
+lake env python3 scripts/programs.py

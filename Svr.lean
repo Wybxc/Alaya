@@ -16,7 +16,7 @@ import Svr.Borrow.Pointer
 import Svr.Borrow.Link
 import Svr.Proof.LogicalReturn
 import Svr.Proof.Recursion
-import Svr.Proof.Completeness
+import Svr.Proof.Surface.Driver
 import Svr.Proof.Boundary
 import Svr.Proof.Basis
 import Svr.Proof.ExportTest
