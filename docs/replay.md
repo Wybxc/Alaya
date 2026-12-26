@@ -1,4 +1,9 @@
-# Replay a proof certificate
+# Check one exact theorem reference
+
+For scoped derivations, theorem instantiation, rewriting and independent
+JSON files, see [Check a proof from another process](proofs.md). Use the
+smaller interface below when both endpoints already have access to Lean
+objects and the proposal only selects an existing fact.
 
 Give `replay` the facts you allow, the target you want proved, and a
 certificate from the client. Success returns `Evidence I target`. Its
@@ -50,9 +55,9 @@ and any outstanding obligations. See the [client example](../AlayaTest/Client.le
 | `arity` | Check type arguments on constants and the number of type parameters on the fact. |
 
 `Fact.matches` compares syntax only. Use `replay` when the result needs to
-include a proof. The current certificate language supports a single exact
-reference to a closed fact with zero type parameters. It does not perform
-unification, rewriting or induction.
+include a proof. `Alaya.Certificate` supports a single exact reference to
+a closed fact with zero type parameters. `Alaya.Proof.Certificate` carries
+a full derivation.
 
 A `Fact` itself can quantify over type parameters. Its `proof` field takes
 a type assignment. The [append example](../Alaya/Examples/Lists.lean)

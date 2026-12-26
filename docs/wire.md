@@ -1,4 +1,7 @@
-# Read and write JSON
+# Read and write raw expressions as JSON
+
+For claims, rule catalogs, certificates and diagnostics, see the
+[proof protocol](protocol.md).
 
 The `alaya/1` format carries a raw expression and the number of available
 type parameters. The receiving program chooses the signature and the

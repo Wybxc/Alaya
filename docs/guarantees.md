@@ -39,6 +39,44 @@ equations. Supply or prove those laws separately.
 ## A client sent me a proof
 
 Fix the target independently of the proposal and choose the allowed facts.
+Alaya provides two interfaces for different kinds of evidence.
+
+### A derivation with local scopes
+
+[Proof.validate](../Alaya/Proof/Kernel/Validate.lean) checks a scoped
+derivation against a verifier-supplied [claim](proofs.md). It builds a Lean
+declaration of type `Alaya.Proof.Claim.holds lib claim` and checks the
+declaration in a disposable kernel environment. This type mentions the
+original claim, including its definitions and context. Each declared
+function gets the meaning of its checked body. Variables are universally
+quantified and assumptions become implications.
+
+The kernel establishes the proposition relative to the selected library
+and the assumptions of the resulting term. The verifier must supply the
+intended library, its matching native name, the original goal and the
+policy for acceptable evidence. A successful CLI response also relies on
+the running checker, its decoding of the two files and its reporting.
+[Installing the declaration inside Lean](../AlayaTest/ModelReplay.lean)
+allows further proofs to refer directly to the checked theorem.
+
+Keep three dependency questions separate.
+
+1. Which rules may a producer reference? The checker enforces the
+   claim's allowlist on every `fact` step. The policy is separate from
+   the truth of the proposition.
+2. Which rules occur on paths to the conclusion? The CLI reports this
+   subset as `dependencies`. It can be smaller than the allowlist or
+   the set of references anywhere in the file.
+3. Which axioms do those Lean theorems use? Inspect the declarations
+   themselves. A direct rule ID cannot answer this question.
+
+A successful derivation does not establish that every source-level
+assertion was submitted, that a particular search algorithm was used or
+that a Rust program implements a mathematical function. See
+[proof programs and obligations](obligations.md) for counterexamples.
+
+### An exact fact reference
+
 A successful [replay](../Alaya/Proof/Replay.lean) produces
 [`Evidence I target`](../Alaya/Proof/Evidence.lean). In mathematical terms
 it supplies a closed, typed proposition `p` together with both

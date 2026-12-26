@@ -38,11 +38,13 @@ These parts of Alaya serve different purposes in a verification tool.
 | `Interpretation` and `denote` | Give a mathematical meaning to a specification. Alaya exposes this meaning as a Lean value for each interpretation. |
 | `Embedding`, `Compatible`, `Fact.lift` | Reuse results across modules. Alaya requires explicit agreement of the interpretations. |
 | `Fact` | A lemma about a specification, often expressed with a [proof function](https://verus-lang.github.io/verus/guide/spec_vs_proof.html) in Verus. |
-| `Certificate`, `replay`, `Evidence` | Verify a claim about a specification. Verus normally generates solver queries through AIR. Alaya checks a client-supplied reference against an independent target. |
+| `Certificate`, `replay`, `Evidence` | Check one existing fact against a closed target. |
+| `Proof.Claim`, `Proof.Certificate`, `Proof.validate` | Verus normally generates solver queries through AIR. Alaya checks a scoped derivation against a separate target and submits a generated theorem to Lean. |
 
 For example, the definition of tree size and the theorem about the size of
-a node are separate objects. Replaying the latter at a concrete occurrence
-would require instantiation and rewriting, beyond current certificate replay.
+a node are separate objects. A verifier can expose the latter as a rule.
+A Rust client can then instantiate it and rewrite at an occurrence in the
+[scoped protocol](protocol.md).
 
 ## If you use MirrorCore
 
