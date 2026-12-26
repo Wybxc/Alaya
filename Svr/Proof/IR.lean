@@ -24,7 +24,7 @@ structure Law where
   result : Option RawTy := none
   ensures : Raw
   decreases : Option Nat := none
-  deriving Repr
+  deriving Repr, BEq
 
 def Law.goal (d : Law) : Raw :=
   match d.result with
@@ -38,7 +38,7 @@ structure Invocation where
   id : String
   types : List RawTy := []
   arguments : List Raw := []
-  deriving Repr
+  deriving Repr, BEq
 
 inductive Split where
   /-- Match an arbitrary value using the registered family. No IH is exposed. -/

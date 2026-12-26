@@ -117,6 +117,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "svr-limit-client"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "svr-limits",
+ "svr-proof",
+]
+
+[[package]]
+name = "svr-limits"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde_json",
+ "svr-proof",
+]
+
+[[package]]
 name = "svr-proof"
 version = "0.1.0"
 dependencies = [

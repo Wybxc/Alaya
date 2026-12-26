@@ -20,3 +20,5 @@ mod statements;
 pub use lower::elaborate;
 mod search;
 pub use search::*;
+mod interface;
+pub use interface::*;

@@ -59,6 +59,9 @@ theorem nextBound (a b : Int) : Int.lt a b → Int.le (Int.add a (Int.ofNat 1)) 
 theorem strictEnd (a b c : Int) : Int.le a b → Int.lt b c → Int.lt a c :=
   fun h k => Int.lt_of_le_of_lt h k
 
+theorem orLeft (P Q : Prop) : P → Or P Q := Or.inl
+theorem orRight (P Q : Prop) : Q → Or P Q := Or.inr
+
 def coreRules : List Rule := [
   rule%[library] "proof.cut" Script.cut,
   rule%[library] "proof.obtain" Script.any_witness,
@@ -66,6 +69,8 @@ def coreRules : List Rule := [
   rule%[library] "proof.or" disjunction,
   rule%[library] "Int.next_le_of_lt" nextBound,
   rule%[library] "Int.lt_of_le_of_lt" strictEnd,
+  rule%[library] "Or.left" orLeft,
+  rule%[library] "Or.right" orRight,
   rule%[library] "Eq.trans" eqTrans,
   rule%[library] "Nat.le_trans" leTrans
 ]
