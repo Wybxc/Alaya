@@ -1,0 +1,128 @@
+# Explicit proof function signatures
+
+## Roles and staging
+
+Inside `#[svr_proof::module]`, a function with an explicit evidence
+result is a pure proof program. Its ordinary arguments are mathematical
+values. The types `Proof` and `Exists` belong to the staged grammar.
+Rust parses the signatures, patterns and expressions. The outer macro
+keeps the source as host input before Rust type checking. This design
+requires neither const evaluation of a proposition nor a dependent Rust
+ABI. Runtime Rust contracts keep their preconditions and postconditions.
+A runtime return still requires execution evidence.
+
+```rust
+pub fn trans<A>(a: A, b: A, c: A, ab: Proof<{ a == b }>, bc: Proof<{ b == c }>)
+    -> Proof<{ a == c }>
+{
+    Eq::trans(ab, bc)
+}
+
+pub fn map<A>(
+    r: fn(A) -> Prop,
+    s: fn(A) -> Prop,
+    found: Exists<{ |a: A| r(a) }>,
+    step: fn(a: A, ha: Proof<{ r(a) }>) -> Proof<{ s(a) }>,
+) -> Exists<{ |a: A| s(a) }> {
+    let (a, ha) = found;
+    let hs = step(a, ha);
+    (a, hs)
+}
+```
+
+A braced generic argument is a single logic expression. A proposition
+variable can also be written as `Proof<p>`. The explicit binder on
+`Exists` scopes over its predicate only. In particular, `found` above
+is evidence of existence and has no projection of type `A`.
+
+## Translation
+
+Fix the signature, visible pure context Γ, declaration identities and
+allowed direct dependencies before checking evidence. Use three judgments
+for values, evidence and programs as in [composition](composition.md).
+A declaration has a telescope of value parameters followed by named
+proof parameters. An evidence parameter cannot occur inside a term.
+The type parameters remain prenex. The first version rejects interleaved
+value and proof parameters instead of silently reordering them.
+
+| Surface type | Propositional interpretation |
+| --- | --- |
+| `Proof<{ P }>` | P |
+| `Exists<{ \|a: A\| Q(a) }>` | ∃ a : A, Q(a) |
+| `fn(a: A, h: Proof<{ P(a) }>) -> Proof<{ Q(a) }>` | ∀ a : A, P(a) → Q(a) |
+| Mathematical `fn(A) -> Prop` | An object-language function of type A → Prop |
+
+Translate a function to its original `Law` by preserving all mathematical
+arguments and mapping the evidence arguments to ordered implications.
+The output `Proof` sets the Unit postcondition. An output package sets
+the original witness type and open postcondition. Thus the declaration
+denotes ∀ x, P₁(x) → … → Pₙ(x) → R(x), with R possibly existential.
+The public declaration and permission list are independent inputs.
+A function returning a proof of an implication can itself be passed
+as evidence and applied. No logical step can consume a spatial resource.
+Noel permissions remain in the downstream effect semantics.
+
+## Expressions and composition
+
+Elaboration synthesizes a result from a variable, declared application
+or constructor and checks expressions against expected results supplied
+by a parameter, a typed binding, a return position or an enclosing
+constructor. If the interface cannot be inferred uniquely, annotate
+the binding or supply the missing data. The elaborator may construct
+evidence, but only the independent validator can accept it.
+
+* A single name denotes the entire result. Binding evidence is cut.
+  `let h = greater(n);` binds the existential proof. `h` cannot be
+  used as an integer. An unnamed discarded result grants no named fact.
+* `let (a, ha) = e;` requires an existential proof. It binds a fresh
+  mathematical variable and a distinct fact in the continuation. For
+  every a satisfying the predicate the continuation must establish the
+  original goal. Returning `(a, hs)` introduces an existential. Returning
+  an existing package directly proves the existential without choosing a
+  witness. Neither operation extracts executable data.
+* Application instantiates mathematical arguments and consumes explicit
+  premise evidence, including when the callee is a local hypothesis.
+  Structural recursive calls must still resolve to a smaller field.
+* A block, `if` or `match` in an evidence position has a local result
+  interface. All arms must establish it. A block under binders abstracts
+  over its path, then specializes and applies the local theorem. The
+  enclosing expression owns the direct permission boundary. No local
+  step may escape its lexical scope.
+* The tail expression is the result. An explicit `auto()` or `_` asks
+  for a hole at a proof position. No implicit proof argument is added.
+  Disabling search leaves deterministic elaboration and all explicit
+  checks active. An incorrect supplied expression fails even if another
+  proof exists. `#[using(...)]` restricts direct evidence dependencies.
+  It never supplies a missing argument or changes the target.
+
+The validation path is the existing one. Establishments, logical returns,
+subproofs, registered eliminators and contract calls produce mandatory
+roots under `Intent`, followed by evidence reconciliation and independent
+Alaya replay. Substitution requires the same judgment, visibility and
+resource interface. A replacement must validate all of its own roots.
+The surrounding program may receive a different certificate.
+
+## Compatibility and proof obligations
+
+The reference pair at the end of the first migration is
+[Alaya 1eb9ce9](https://github.com/Wybxc/Alaya/commit/1eb9ce9211f9bad6df6eda297993ae0f94ab4801)
+and [SVR 0715053](https://github.com/Wybxc/self-verified-rust/commit/07150539410ee38da1cb48c6f2d1857f3bf3ff6d).
+See [the module map](migration.md) for the first migration.
+
+The older `#[theorem]` files remain supported as a distinct syntax at
+the declaration boundary. A declaration cannot mix the two conventions.
+Both feed the same proof program and certificate semantics. Existing
+runtime fixtures stay fixed. The low-level `by_contract!` form remains
+the reflection entry for a complete derivation of the unopened judgment.
+This preserves sharing, scope extensions and all 21 inference forms.
+Ordinary proof functions use parameters and tail expressions directly.
+
+The implementation must relate the new signature to `Law.statement`,
+show preservation of the fixed specification and planning action for
+canonical source, and reparse that source through Rust. The canonical
+proof covers a named, representable fragment. Ordinary Rust parsing,
+name resolution and bidirectional inference are additional front-end
+obligations. Report separately what Lean proves about the canonical
+reader and reconciled lowering, what the independent planner checks for
+all programs and what is tested on source examples. Keep the
+[existing completeness results](completeness.md) and negative suites.
