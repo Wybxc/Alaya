@@ -6,3 +6,4 @@ import Svr.Runtime.Correct
 import Svr.Replay.Checker
 import Svr.Replay.Installed
 import Svr.Borrow.Client
+import Svr.Borrow.Traces
