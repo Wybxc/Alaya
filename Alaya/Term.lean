@@ -101,9 +101,106 @@ theorem rename_id (x : Term s n Γ a) : x.rename (fun v => v) = x := by
     rw [Ren.up_id]
     exact congrArg Term.lam ih
 
+private theorem rename_comp {s : Signature} {n : Nat} {Γ Δ Ξ : Ctx s n} {a : Ty s.types n}
+    (x : Term s n Γ a) (r : Ren Γ Δ) (q : Ren Δ Ξ) :
+    (x.rename r).rename q = x.rename (fun v => q (r v)) := by
+  induction x generalizing Δ Ξ with
+  | var v => rfl
+  | const => rfl
+  | app f y ihf ihy => simp only [Term.rename, ihf, ihy]
+  | lam body ih =>
+    simp only [Term.rename]
+    apply congrArg Term.lam
+    refine (ih (Ren.up r) (Ren.up q)).trans ?_
+    congr 1
+    funext u v
+    cases v <;> rfl
+
+private theorem weaken_rename_up {s : Signature} {n : Nat} {Γ Δ : Ctx s n}
+    {b : Ty s.types n} {a : Ty s.types n}
+    (x : Term s n Γ a) (q : Ren Γ Δ) :
+    (x.weaken (b := b)).rename (Ren.up q) = (x.rename q).weaken (b := b) := by
+  unfold Term.weaken
+  calc
+    (x.rename Var.there).rename (Ren.up q) = x.rename (fun v => Ren.up q (Var.there v)) :=
+      rename_comp x Var.there (Ren.up q)
+    _ = x.rename (fun v => Var.there (q v)) := by
+      congr 1
+    _ = (x.rename q).rename Var.there := (rename_comp x q Var.there).symm
+
+private theorem rename_subst {s : Signature} {n : Nat} {Γ Δ Ξ : Ctx s n} {a : Ty s.types n}
+    (x : Term s n Γ a) (σ : Sub s Γ Δ) (q : Ren Δ Ξ) :
+    (x.subst σ).rename q = x.subst (fun v => (σ v).rename q) := by
+  induction x generalizing Δ Ξ with
+  | var v => rfl
+  | const => rfl
+  | app f y ihf ihy => simp only [Term.subst, Term.rename, ihf, ihy]
+  | lam body ih =>
+    simp only [Term.subst, Term.rename]
+    apply congrArg Term.lam
+    rw [ih]
+    congr 1
+    funext u v
+    cases v with
+    | here => rfl
+    | there v =>
+      rename_i dom cod
+      simp only [Sub.up]
+      exact weaken_rename_up (σ v) q
+
+private theorem subst_rename {s : Signature} {n : Nat} {Γ Δ Ξ : Ctx s n} {a : Ty s.types n}
+    (x : Term s n Γ a) (r : Ren Γ Δ) (σ : Sub s Δ Ξ) :
+    (x.rename r).subst σ = x.subst (fun v => σ (r v)) := by
+  induction x generalizing Δ Ξ with
+  | var v => rfl
+  | const => rfl
+  | app f y ihf ihy => simp only [Term.rename, Term.subst, ihf, ihy]
+  | lam body ih =>
+    simp only [Term.rename, Term.subst]
+    apply congrArg Term.lam
+    rw [ih]
+    congr 1
+    funext u v
+    cases v with
+    | here => rfl
+    | there v => rfl
+
+private theorem weaken_subst1 {s : Signature} {n : Nat} {Γ Δ : Ctx s n} {a : Ty s.types n}
+    (x : Term s n Γ a) (σ : Sub s Γ Δ) (c : Ty s.types n) :
+    (x.subst σ).weaken (b := c) = (x.weaken (b := c)).subst (Sub.up (b := c) σ) := by
+  unfold Term.weaken
+  calc
+    (x.subst σ).rename Var.there = x.subst (fun v => (σ v).rename Var.there) :=
+      rename_subst x σ Var.there
+    _ = (x.rename Var.there).subst (Sub.up (b := c) σ) :=
+      (subst_rename x Var.there (Sub.up (b := c) σ)).symm
+
+private theorem subst_up_comp {s : Signature} {n : Nat} {Γ Δ Ξ : Ctx s n}
+    {bt : Ty s.types n} (f : Sub s Γ Δ) (g : Sub s Δ Ξ) :
+    ∀ {a : Ty s.types n} (v : Var (bt :: Γ) a),
+      Sub.up (fun v => (f v).subst g) v = (Sub.up f v).subst (Sub.up g) := by
+  intro a v
+  cases v with
+  | here => rfl
+  | there v =>
+    simp only [Sub.up]
+    exact weaken_subst1 (f v) g bt
+
 theorem subst_compose {Ξ : Ctx s n} (x : Term s n Γ a)
     (f : Sub s Γ Δ) (g : Sub s Δ Ξ) :
     (x.subst f).subst g = x.subst (fun v => (f v).subst g) := by
-  sorry
+  induction x generalizing Δ Ξ with
+  | var v => rfl
+  | const => rfl
+  | app h y ihh ihy => simp only [Term.subst, ihh, ihy]
+  | lam body ih =>
+    simp only [Term.subst]
+    rw [ih (Sub.up f) (Sub.up g)]
+    apply congrArg Term.lam
+    congr 1
+    symm
+    funext ty v
+    exact subst_up_comp f g v
+
 
 end Alaya
