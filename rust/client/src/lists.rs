@@ -1,5 +1,5 @@
 //! Four proof programs, one statement, one restricted set of dependencies.
-pub use crate::handwritten::statement;
+pub use crate::handwritten::{induction_claim, statement};
 use alaya::{
     Catalog, Certificate, Claim, Local, ProofResult, Rule, Tactic, Ty, append, cons, eq, nil,
     prove, rev,
@@ -12,16 +12,6 @@ pub fn by_library(db: &Catalog, a: Ty) -> ProofResult<(Claim, Certificate)> {
     let goal = Claim::new("append_assoc", statement(&a)).using(&["List.append_assoc"]);
     let proof = prove(db, &goal, |p| p.exact("List.append_assoc"))?;
     Ok((goal, proof))
-}
-
-pub fn induction_claim() -> Claim {
-    let mut goal = Claim::new("append_assoc_by_induction", statement(&Ty::Param(0))).using(&[
-        "List.induction",
-        "List.nil_append",
-        "List.cons_append",
-    ]);
-    goal.params = 1;
-    goal
 }
 
 fn lists(p: &mut Tactic) -> ProofResult<(Local, Local)> {

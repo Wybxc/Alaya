@@ -18,6 +18,8 @@ pub struct Expr(Node);
 enum Node {
     Local(Local),
     Const(String),
+    Defined(Box<Result<crate::Definition>>),
+    Typed(String, Vec<Ty>),
     App(Box<Expr>, Box<Expr>),
     Lam(Local, Ty, Box<Expr>),
     Literal(Term),
@@ -26,6 +28,12 @@ enum Node {
 impl From<Local> for Expr {
     fn from(x: Local) -> Self {
         Self(Node::Local(x))
+    }
+}
+
+impl From<&Local> for Expr {
+    fn from(x: &Local) -> Self {
+        (*x).into()
     }
 }
 
@@ -47,6 +55,12 @@ impl Expr {
     }
 }
 
+pub fn defined(f: Result<crate::Definition>) -> Expr {
+    Expr(Node::Defined(Box::new(f)))
+}
+pub fn typed(id: impl Into<String>, ts: impl Into<Vec<Ty>>) -> Expr {
+    Expr(Node::Typed(id.into(), ts.into()))
+}
 pub fn constant(id: impl Into<String>) -> Expr {
     Expr(Node::Const(id.into()))
 }
@@ -155,6 +169,17 @@ impl Infer<'_> {
                 .enumerate()
                 .find_map(|(i, (id, ty))| (x == id).then(|| (Term::Var(i), ty.clone())))
                 .ok_or_else(|| "variable is not in scope".into()),
+            Node::Defined(f) => {
+                let f = f.as_ref().as_ref().map_err(Clone::clone)?;
+                let ts: Vec<Ty> = (0..f.params).map(|_| self.fresh()).collect();
+                let result = f.ty().instantiate(&ts)?;
+                Ok((Term::poly(&f.id, ts), result))
+            }
+            Node::Typed(id, ts) => {
+                let t = Term::poly(id, ts.clone());
+                let ty = self.db.infer(self.rigid, &[], &t)?;
+                Ok((t, ty))
+            }
             Node::Const(id) => {
                 let c = self
                     .db

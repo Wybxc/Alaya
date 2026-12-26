@@ -107,6 +107,10 @@ fn replay_from_data_files() {
         "nested",
         "list-nat",
         "list-bool",
+        "surface-even",
+        "surface-program",
+        "surface-have",
+        "surface-calc",
         "induction",
         "declarative",
         "tactic",
@@ -121,7 +125,16 @@ fn replay_from_data_files() {
             result["dependencies"],
             json!(decoded.dependencies().unwrap())
         );
-        if matches!(name, "induction" | "declarative" | "tactic" | "program") {
+        if matches!(
+            name,
+            "induction"
+                | "declarative"
+                | "tactic"
+                | "program"
+                | "surface-program"
+                | "surface-have"
+                | "surface-calc"
+        ) {
             assert_eq!(claim(name), claim("induction"));
             assert_eq!(
                 result["dependencies"],
@@ -215,7 +228,21 @@ fn rust_and_lean_share_inputs() {
             .1
     };
     assert_eq!(lists::statement(&Ty::Param(0)), raw("assoc.json"));
+    use alaya_examples::{arithmetic, surface};
+    let assoc = surface::assoc_statement().unwrap();
+    assert_eq!(assoc.params, 1);
+    assert_eq!(assoc.statement, raw("assoc.json"));
+    assert_eq!(surface::even().unwrap(), arithmetic::even(Ty::int()));
+    assert_eq!(
+        surface::naturals::even().unwrap(),
+        arithmetic::even(Ty::nat())
+    );
+    assert_eq!(
+        surface::naturals::double_is_even().unwrap().statement,
+        arithmetic::double_even(Ty::nat()).target
+    );
     let sample = raw("map.json");
+    assert_eq!(surface::mapped().unwrap().body, sample);
     assert_eq!(db.infer(0, &[], &sample).unwrap(), Ty::list(Ty::bool()));
     assert!(db.infer(0, &[], &raw("bad-map.json")).is_err());
     let f = alaya_examples::arithmetic::even(Ty::nat());

@@ -438,3 +438,46 @@ impl Tactic {
         self.using(facts)
     }
 }
+
+impl Tactic {
+    /// Use a theorem as a forward proof statement. Every premise is proved
+    /// locally before the postcondition is added to the outer context.
+    #[track_caller]
+    pub fn derive<'a>(
+        &mut self,
+        name: &str,
+        rule: impl Into<Rule<'a>>,
+        args: impl IntoIterator<Item = impl Into<Expr>>,
+    ) -> ProofResult<Fact> {
+        self.attempt(|p| {
+            let fact = p.invoke(name, rule, args)?;
+            let (mut statement, mut proof) = p.get(fact)?;
+            p.frame.facts.pop();
+            while let Ok((_, pre, post)) = statement.binary_args("Imp") {
+                let h = p.block(&format!("premise of {name}"), pre.clone(), |p| p.auto())?;
+                proof = p.b.step(p.frame.scope(), I::Apply(proof, h));
+                statement = post.clone();
+            }
+            Ok(p.frame.remember(name, statement, proof))
+        })
+    }
+
+    /// Expose a top-level existential through checked definitions.
+    #[track_caller]
+    pub fn witness(&mut self, value: impl Into<Expr>) -> ProofResult<()> {
+        while self.frame.goal.bind("Exists").is_err() {
+            let mut head = &self.frame.goal;
+            while let Term::App(f, _) = head {
+                head = f;
+            }
+            let Term::Const(name, _) = head else {
+                return Err(self
+                    .frame
+                    .error("expected an existential goal or a definition of one"));
+            };
+            let id = name.clone();
+            self.unfold(&id)?;
+        }
+        self.exists(value)
+    }
+}

@@ -1,5 +1,5 @@
 use alaya::{Catalog, Certificate, Claim, Result, Ty};
-use alaya_examples::{arithmetic, context, lists, simplifier};
+use alaya_examples::{arithmetic, context, lists, simplifier, surface};
 use std::{fs, path::Path};
 
 fn write(dir: &Path, key: &str, (claim, proof): (Claim, Certificate)) -> Result<()> {
@@ -21,6 +21,18 @@ fn main() -> Result<()> {
         let claim = arithmetic::double_even(ty);
         let proof = arithmetic::prove_even(&claim)?;
         write(dir, key, (claim, proof))?;
+    }
+    let integer = arithmetic::double_even(Ty::int());
+    let cert = surface::double_is_even()?.prove(&db, &integer)?;
+    write(dir, "surface-even", (integer, cert))?;
+    for (key, program) in [
+        ("surface-program", surface::append_assoc()?),
+        ("surface-have", surface::append_declarative()?),
+        ("surface-calc", surface::append_calculation()?),
+    ] {
+        let goal = lists::induction_claim();
+        let proof = program.prove(&db, &goal)?;
+        write(dir, key, (goal, proof))?;
     }
     write(dir, "witness", context::witness(&db)?)?;
     write(dir, "nested", context::nested(&db)?)?;

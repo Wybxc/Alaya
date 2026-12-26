@@ -1,5 +1,7 @@
 //! Proof elaboration. Contexts, subgoals and search live in this crate.
 //! Only a forward derivation with explicit indices crosses the wire.
+mod declaration;
+pub use declaration::*;
 mod display;
 mod expr;
 mod search;

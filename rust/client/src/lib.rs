@@ -5,3 +5,4 @@ pub mod context;
 mod handwritten;
 pub mod lists;
 pub mod simplifier;
+pub mod surface;

@@ -1,5 +1,5 @@
 //! Handwritten Logic IR for cross-checking the surface language.
-use alaya::{Term, Ty};
+use alaya::{Claim, Term, Ty};
 
 pub fn assoc(a: &Ty, xs: Term) -> Term {
     let list = Ty::list(a.clone());
@@ -22,4 +22,14 @@ pub fn assoc(a: &Ty, xs: Term) -> Term {
 
 pub fn statement(a: &Ty) -> Term {
     Term::all(Ty::list(a.clone()), assoc(a, Term::Var(0)))
+}
+
+pub fn induction_claim() -> Claim {
+    let mut goal = Claim::new("append_assoc_by_induction", statement(&Ty::Param(0))).using(&[
+        "List.induction",
+        "List.nil_append",
+        "List.cons_append",
+    ]);
+    goal.params = 1;
+    goal
 }
