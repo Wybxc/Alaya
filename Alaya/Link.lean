@@ -102,10 +102,72 @@ structure Compatible (e : Embedding s t) (I : Interpretation s) (J : Interpretat
     cast (Ty.interp_lift types η c.val.scheme.body)
       (J.value ⟨c.val.lift e.types, e.decls c⟩ η) = I.value c η
 
+private theorem List.ofFn_congr_aux {α : Type} : ∀ {k : Nat} {f g : Fin k → α},
+    (∀ i, f i = g i) → List.ofFn f = List.ofFn g
+  | 0, f, g, _ => by rw [List.ofFn_zero, List.ofFn_zero]
+  | k + 1, f, g, h => by
+    rw [List.ofFn_succ, List.ofFn_succ, h 0]
+    congr 1
+    exact List.ofFn_congr_aux (fun i => h i.succ)
+
+/-- A type cast does not change the raw erased syntax. -/
+private theorem erase_term_cast {T : Signature} {m : Nat} {Γ : Ctx T m}
+    {a b : Ty T.types m} (h : a = b) (x : Term T m Γ a) :
+    (h ▸ x).erase = x.erase := by
+  cases h
+  rfl
+
+private theorem erase_ty_lift {S T : TypeSig} {m : Nat} (h : S ⊆ T) (a : Ty S m) :
+    (a.lift h).erase = a.erase := by
+  induction a with
+  | con c args ih =>
+    simp only [Ty.lift, Ty.erase]
+    apply congrArg (fun z => RawTy.con c.val.id z)
+    exact List.ofFn_congr_aux (f := fun i => (Ty.lift h (args i)).erase)
+      (g := fun i => (args i).erase) ih
+  | arr _ _ ha hb => simp only [Ty.lift, Ty.erase, ha, hb]
+  | _ => rfl
+
+private theorem var_map_index {α β : Type} {Γ : List α} {a : α}
+    (f : α → β) (v : Var Γ a) : (v.map f).index = v.index := by
+  induction v with
+  | here => rfl
+  | there v ih => simp only [Var.map, Var.index, ih]
+
+private theorem erase_lift_const {Γ : Ctx s n} (e : Embedding s t)
+    (c : ConstKey s) (args : Fin c.val.scheme.params → Ty s.types n) :
+    (Term.lift e (Term.const (Γ := Γ) c args)).erase =
+      (Term.const (s := s) (Γ := Γ) c args).erase := by
+  let hty := Ty.lift_inst e.types args c.val.scheme.body
+  have hcast : (hty.symm ▸ (Term.const (s := t) (Γ := Γ.map (Ty.lift e.types))
+      ⟨c.val.lift e.types, e.decls c⟩ (fun i => (args i).lift e.types))).erase =
+      (Term.const (s := t) (Γ := Γ.map (Ty.lift e.types))
+        ⟨c.val.lift e.types, e.decls c⟩ (fun i => (args i).lift e.types)).erase :=
+    erase_term_cast hty.symm _
+  change (hty.symm ▸ (Term.const (s := t) (Γ := Γ.map (Ty.lift e.types))
+      ⟨c.val.lift e.types, e.decls c⟩ (fun i => (args i).lift e.types))).erase = _
+  refine hcast.trans ?_
+  rw [Term.erase.eq_2, Term.erase.eq_2]
+  apply congrArg (fun z => Raw.const c.val.id z)
+  exact List.ofFn_congr_aux
+    (f := fun i => (Ty.lift e.types (args i)).erase)
+    (g := fun i => (args i).erase) (fun i => erase_ty_lift e.types (args i))
+
 theorem erase_lift {Γ : Ctx s n} {a : Ty s.types n}
     (e : Embedding s t) (x : Term s n Γ a) :
     (x.lift e).erase = x.erase := by
-  sorry
+  induction x with
+  | var v =>
+    simp only [Term.lift, Term.erase]
+    exact congrArg Raw.var (var_map_index (Ty.lift e.types) v)
+  | const c args => exact erase_lift_const e c args
+  | app f y ihf ihy =>
+    change Raw.app (Term.erase (Term.lift e f)) (Term.erase (Term.lift e y)) = Raw.app f.erase y.erase
+    rw [ihf, ihy]
+  | lam body ih =>
+    change Raw.lam (Ty.erase (Ty.lift e.types _)) (Term.erase (Term.lift e body)) =
+      Raw.lam (Ty.erase _) (Term.erase body)
+    rw [ih, erase_ty_lift e.types]
 
 theorem denote_lift {Γ : Ctx s n} {a : Ty s.types n}
     (e : Embedding s t) (I : Interpretation s) (J : Interpretation t)
