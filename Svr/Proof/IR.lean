@@ -80,6 +80,9 @@ inductive Code where
   | ret (atSite : Site) (value : Option Raw) (hint : Hint)
   | letE (atSite : Site) (value : Raw) (rest : Code)
   | establish (atSite : Site) (name : String) (proposition : Raw) (hint : Hint) (rest : Code)
+  /-- Check the package expression before entering the universally
+  quantified continuation. Only the fact needs a name in this IR. -/
+  | unpack (atSite : Site) (name : String) (package : Raw) (hint : Hint) (rest : Code)
   | invoke (atSite : Site) (name : String) (call : Invocation) (hint : Hint) (rest : Code)
   | eliminate (atSite : Site) (mode : Split) (arms : List (String × Nat × String × Code))
   | localLaw (atSite : Site) (law : Law) (body rest : Code)
@@ -92,7 +95,7 @@ instruction. The subprogram cannot choose its own permission boundary. -/
 def Code.users (name : String) : Code → List Hint
   | .subproof _ _ _ rest => rest.users name
   | .contract _ h | .conclude _ h | .ret _ _ h | .establish _ _ _ h _ |
-      .invoke _ _ _ h _ | .eliminate _ (.cover _ _ h) _ =>
+      .unpack _ _ _ h _ | .invoke _ _ _ h _ | .eliminate _ (.cover _ _ h) _ =>
     if h.mentions name then [h] else []
   | .calc _ lines => (lines.map (·.2.2)).filter (·.mentions name)
   | _ => []

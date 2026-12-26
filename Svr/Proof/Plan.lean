@@ -87,6 +87,11 @@ def planCode : Nat → Continue
       let prop ← f.read p
       let h ← f.need site "assert" prop hint
       f.grant name prop h (fun g => next g rest)
+    | .unpack site name p hint rest =>
+      unless hint.proofs.length == 1 do throw "unpack: expected one package expression"
+      let prop ← f.read p
+      let h ← f.need site "package" prop hint
+      f.obtain name prop h (fun g => next g rest)
     | .invoke site name inv hint rest =>
       f.call site name inv hint (fun g => next g rest)
     | .eliminate site mode arms => match mode with

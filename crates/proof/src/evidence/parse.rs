@@ -263,6 +263,24 @@ impl<'a> Parser<'_, 'a> {
             .fold(step, |h, g| self.emit(&g, None, Head::Lift, vec![h])))
     }
 
+    fn check(
+        &mut self,
+        f: &Frame<'a>,
+        e: &Expr,
+        preferred: Option<String>,
+        expected: Option<&Term>,
+    ) -> Result<String> {
+        if self.ctx.explicit
+            && let Some(goal) = expected
+            && (matches!(e, Expr::Infer(_))
+                || matches!(e, Expr::Call(c)
+                if c.args.is_empty() && call_path(c)?.is_ident("auto")))
+        {
+            return Ok(self.emit(f, preferred, Head::Hole(Some(goal.clone())), vec![]));
+        }
+        self.expr(f, e, preferred)
+    }
+
     fn expr(&mut self, f: &Frame<'a>, e: &Expr, preferred: Option<String>) -> Result<String> {
         let head = match e {
             Expr::Paren(p) => return self.expr(f, &p.expr, preferred),

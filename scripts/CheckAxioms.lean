@@ -28,6 +28,7 @@ run_meta do
     ``LimitLink.actual, ``LimitLink.three, ``ProofBook.reverse_reverse, ``ProofBook.filter_length_le,
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
     ``FunctionBook.trans, ``FunctionBook.unpack, ``FunctionBook.apply,
+    ``FunctionBook.map, ``FunctionBook.two_steps,
     ``CompositionBook.chain, ``CompositionBook.abstract_value, ``LambdaBook.substitution,
     ``LambdaBook.preservation]
   Svr.audit names

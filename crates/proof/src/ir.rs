@@ -101,6 +101,7 @@ pub enum Code {
     Ret(Site, Option<Term>, Hint),
     Let(Site, Term, Box<Code>),
     Establish(Site, String, Term, Hint, Box<Code>),
+    Unpack(Site, String, Term, Hint, Box<Code>),
     Invoke(Site, String, Invocation, Hint, Box<Code>),
     Local(Site, Law, Box<Code>, Box<Code>),
     Subproof(Site, Law, Box<Code>, Box<Code>),
@@ -131,6 +132,7 @@ impl Code {
             | Self::Conclude(_, h)
             | Self::Ret(_, _, h)
             | Self::Establish(_, _, _, h, _)
+            | Self::Unpack(_, _, _, h, _)
             | Self::Invoke(_, _, _, h, _)
             | Self::Eliminate(_, Split::Cover(_, _, Some(h)), _) => pending.append(&mut h.3),
             Self::Calc(_, lines) => {

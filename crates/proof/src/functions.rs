@@ -1,5 +1,6 @@
 //! Ordinary expressions for staged proof functions. Both declaration
 //! syntaxes produce the same Code and the same mandatory obligations.
+mod binding;
 use crate::{
     Code, Hint, Site,
     calls::Context,
@@ -19,6 +20,7 @@ impl Context<'_> {
         };
         let loc = site(s);
         match s {
+            Stmt::Local(l) => self.binding(l, tail, end, default),
             Stmt::Item(Item::Fn(f)) => {
                 let p = self.declaration(f, format!("{}::{}", self.current, f.sig.ident), true)?;
                 let mut next = self.clone();

@@ -78,6 +78,8 @@ def code : Nat → Json → Except String Code
     | "conclude", [s, h] => return .conclude (← site s) (← hint h)
     | "ret", [s, x, h] => return .ret (← site s) (← opt decodeTerm x) (← hint h)
     | "let", [s, x, k] => return .letE (← site s) (← decodeTerm x) (← code n k)
+    | "unpack", [s, name, p, h, k] =>
+      return .unpack (← site s) (← name.getStr?) (← decodeTerm p) (← hint h) (← code n k)
     | "establish", [s, name, p, h, k] =>
       return .establish (← site s) (← name.getStr?) (← decodeTerm p) (← hint h) (← code n k)
     | "invoke", [s, name, call, h, k] =>

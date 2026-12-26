@@ -335,6 +335,13 @@ private def walk (r : Registry) : Nat → Walk
       let prop ← fill g.terms 0 p
       let tail ← next {g with facts := (name, prop) :: g.facts} rest
       return g.require r site "assert" hint prop :: tail
+    | .unpack site name p hint rest =>
+      unless hint.proofs.length == 1 do throw "intent: expected one package expression"
+      let package ← fill g.terms 0 p
+      let (ty, post) ← quantified "Exists" package
+      let scope := g.bind [ty]
+      let tail ← next {scope with facts := (name, post) :: scope.facts} rest
+      return g.require r site "package" hint package :: tail
     | .invoke site name call hint rest =>
       let (s, k, returns) ← g.application r call
       unless hint.proofs.isEmpty || hint.proofs.length == k do
@@ -425,7 +432,7 @@ def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
 private def called : Nat → Code → List String
   | 0, _ => []
   | _+1, .ret .. | _+1, .calc .. | _+1, .contract .. | _+1, .conclude .. => []
-  | n+1, .letE _ _ s | n+1, .establish _ _ _ _ s => called n s
+  | n+1, .letE _ _ s | n+1, .establish _ _ _ _ s | n+1, .unpack _ _ _ _ s => called n s
   | n+1, .invoke _ _ c _ s => c.id :: called n s
   | n+1, .localLaw _ _ body s | n+1, .subproof _ _ body s => called n body ++ called n s
   | n+1, .eliminate _ mode arms =>
