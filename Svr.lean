@@ -14,6 +14,7 @@ import Svr.Borrow.Traces
 import Svr.Borrow.ScopeTest
 import Svr.Borrow.Pointer
 import Svr.Borrow.Link
+import Svr.Proof.LogicalReturn
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Module
 import Svr.Proof.Boundary
