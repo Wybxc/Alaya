@@ -86,12 +86,12 @@ structure Context where
   goal : Raw := .const "True"
   boundary : Boundary := {}
 
-private def Context.afterEvidence (g : Context) : Context :=
+def Context.afterEvidence (g : Context) : Context :=
   {g with
     locals := g.locals.filter (!g.boundary.blocks.contains ·.name)
     boundary.blocks := []}
 
-private def Context.restrict (g : Context) (h : Hint) : Context :=
+def Context.restrict (g : Context) (h : Hint) : Context :=
   match h.usingOnly with
   | none => g
   | some ids =>
@@ -101,7 +101,7 @@ private def Context.restrict (g : Context) (h : Hint) : Context :=
       locals := g.locals.filter (ids.contains ·.name)
       boundary.rules := ids.filter fun id => !known.contains id && g.boundary.permits id}
 
-private def Context.down (g : Context) (tag : String) :=
+def Context.down (g : Context) (tag : String) :=
   {g with path := g.path ++ "/" ++ tag}
 
 /-- Types arrive in source order. Contexts place the newest binder first. -/
@@ -116,16 +116,16 @@ private def Context.raise (g : Context) (types : List RawTy) : Context :=
       ({d with statement := shift n 0 d.statement}, k, args.map (shift n 0))
     goal := shift n 0 g.goal}
 
-private def Context.bind (g : Context) (types : List RawTy) : Context :=
+def Context.bind (g : Context) (types : List RawTy) : Context :=
   let t := g.raise types
   {t with terms := (List.range types.length).map Raw.var ++ t.terms}
 
-private def Context.grant (g : Context) (law : Law) : Except String Context := do
+def Context.grant (g : Context) (law : Law) : Except String Context := do
   let s ← fill g.terms 0 law.statement
   let d : Header := ⟨law.id, s, some (law.requires.length, law.result.isSome)⟩
   return {g with locals := d :: g.locals}
 
-private def Context.beginLaw (g : Context) (law : Law) : Except String Context := do
+def Context.beginLaw (g : Context) (law : Law) : Except String Context := do
   let target ← fill g.terms 0 law.goal
   let facts ← law.requires.mapM fun (name, p) => do return (name, ← fill g.terms 0 p)
   return {g with goal := target, facts := facts.reverse ++ g.facts, witness := law.result.isSome}
@@ -135,7 +135,7 @@ private def expose (name : String) : Raw → List (String × Raw)
     (name, binary "And" a b) :: (expose (name ++ ".left") a ++ expose (name ++ ".right") b)
   | p => [(name, p)]
 
-private def Context.require (g : Context) (r : Registry) (site : Site) (role : String)
+def Context.require (g : Context) (r : Registry) (site : Site) (role : String)
     (hint : Hint) (target : Raw) : Requirement :=
   let localNames := g.facts.map Prod.fst ++ g.locals.map Header.name
   let policy := match hint.usingOnly with
@@ -189,7 +189,7 @@ private def destruct (r : Registry) (type : RawTy) (label : String) (arity : Nat
 
 /-- The derived BEq on the mutual RawTy/RawArgs syntax is opaque to
 kernel reduction. Use the structural decision procedure here. -/
-private def quantified (op : String) : Raw → Except String (RawTy × Raw)
+def quantified (op : String) : Raw → Except String (RawTy × Raw)
   | .app (.const id [a]) (.lam b t) =>
     if id = op ∧ a = b then .ok (a, t) else .error "intent: wrong binder type"
   | _ => .error "intent: expected a quantified formula"
@@ -296,9 +296,9 @@ private def alternatives (g : Context) (r : Registry) (inv : Invocation) (n : Na
     return (label, arity, {child with facts := ("", assume) :: child.facts})
   return (pre, cases)
 
-private abbrev Walk := Context → Option Law → Code → Except String (List Requirement)
+abbrev Walk := Context → Option Law → Code → Except String (List Requirement)
 
-private def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
+def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
     Except String (List Requirement) := do
   let g := {g with recursive := none}
   if let some i := d.decreases then
@@ -307,10 +307,10 @@ private def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
     return ← visit g (some d) body
   visit (← (g.bind (d.args.map Prod.snd)).beginLaw d) none body
 
-private def single (hint : Hint) : Except String Unit := do
+def single (hint : Hint) : Except String Unit := do
   if hint.proofs.length > 1 then throw "intent: a single obligation takes one proof"
 
-private def walk (r : Registry) : Nat → Walk
+def walk (r : Registry) : Nat → Walk
   | 0 => fun _ _ _ => .error "intent: nesting limit"
   | n+1 => fun g inductiveLaw code => do
     let visit := walk r n
@@ -471,6 +471,14 @@ def registry (i : Input) (p : Program) : Registry :=
     i.basis.joins, extra ++ symbols, i.definitions,
     i.basis.covers.map (fun c => (c.id, c.premises, c.cases)), i.ambient⟩
 
+def locate (jobs : Array Obligation) (e : Requirement) :
+    Except String (Nat × Obligation) := do
+  let some (o, index) := jobs.toList.zipIdx.find? (fun (o,_) => o.path == e.name)
+    | throw s!"intent: missing {e.name}"
+  unless e = Requirement.ofJob o do
+    throw s!"intent: wrong obligation {e.name} expected {repr e}, found {repr (Requirement.ofJob o)}"
+  return (index, o)
+
 /-- Return jobs in source order, independent of both solver order and
 the ordinal assigned to a case by a registered eliminator. -/
 def align (r : Registry) (p : Program) (jobs : Array Obligation) :
@@ -478,12 +486,7 @@ def align (r : Registry) (p : Program) (jobs : Array Obligation) :
   let ordered ← schedule r p
   unless jobs.size == ordered.length do throw "intent: omitted or added a requirement"
   unless (ordered.map Requirement.name).Nodup do throw "intent: repeated source path"
-  ordered.mapM fun e => do
-    let some (o, index) := jobs.toList.zipIdx.find? (fun (o,_) => o.path == e.name)
-      | throw s!"intent: missing {e.name}"
-    unless e = Requirement.ofJob o do
-      throw s!"intent: wrong obligation {e.name} expected {repr e}, found {repr (Requirement.ofJob o)}"
-    return (index, o)
+  ordered.mapM (locate jobs)
 
 end Intent
 end Svr.Proofs

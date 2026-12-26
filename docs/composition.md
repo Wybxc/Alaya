@@ -169,3 +169,88 @@ has no such premise. The wire carries a name, with the proposition
 recovered from the actual eliminator by Lean independently of the
 Rust type information. `reverse_reverse` uses no annotations for
 branch hypotheses and its script is unchanged.
+
+## Replacement under a logical witness
+
+[Two complete clients](../corpus/replacement/README.md) differ only in
+the proof of `t(a)`. The reader can choose a short composition
+`second(first(ha))` or expose the intermediate judgment.
+
+```rust
+let (a, ha) = found;
+let ht: proof!(t(a)) = {
+    let hs: proof!(s(a)) = first(ha);
+    second(hs)
+};
+(a, ht)
+```
+
+The client has an arbitrary type A and predicates r, s and t. It receives
+an existence proof, and two pointwise implications. The only retained
+premises are `found`, `first` and `second`. The witness and `ha` enter
+at the package pattern. Only `ht` crosses the inner block boundary.
+
+### What the kernel checks
+
+* [Intent.Frame](../Svr/Proof/Frames.lean) factors the actual independent
+  interpreter. For any successful old reading there is a prefix, the
+  complete old supplier and a suffix. Any new body read successfully at
+  the same inner interface gives exactly the prefix, all new requirements
+  and the suffix. The boundary includes scope, values, facts, local
+  declarations, goal, permissions, registry and remaining interpreter
+  depth. A nested proof argument additionally has one identified consumer.
+  The rules compose through local functions, embedded arguments, mathematical
+  and proof bindings, package elimination and lexical restrictions.
+  A whole-contract reflection has its own entry in the interpreter.
+* [Accounted.replace](../Svr/Proof/Replacement.lean) uses the old account
+  and checks for each new leaf. It derives an account for the edited
+  program with the same semantic root, without requiring a successful
+  reading of the new outer program. The source interpreter must read the
+  new inner body at the designated position. Every new obligation must
+  hold in the same library and satisfy the chosen evidence condition.
+  One such condition is `ClosedLeaf`. Here the path must match the claim
+  name and `Refine.work` must elaborate the actual scoped evidence to a
+  fixed certificate.
+* [Intent.align_iff](../Svr/Proof/Alignment.lean) states the exact success
+  conditions for the real order reconciliation. For well-named source
+  jobs, the planned jobs must be a permutation with no duplicate paths.
+  `aligned` also recovers the original position of each installed lemma.
+  Branch registration order can differ from author order.
+* `CheckedJobs.submit` starts with checked closed jobs, their source
+  reading, a successful plan with those jobs up to permutation and unique
+  paths. It recovers the actual no-search answer sequence and the entire
+  `review` action including installation and source certification. No
+  separate solver answers or alignment premise are needed. At unchanged
+  jobs `FixedAnswers.agree` gives identical leaf certificates. Given a
+  successful Alaya validation run, `FixedAnswer.replay` transfers the
+  action, exact quotation and authorization of every direct reference.
+
+[ReplacementBook](../ReplacementBook.lean) freezes the two Rust lowerings,
+checks that they share the same surrounding code and registry and
+instantiates the frame under an existential binder. The local proof uses
+the old account and precisely the new leaf judgments. The kernel reduces
+`Refine.work` on both the original and added jobs to prove `ClosedLeaf`
+for the recombined list. Both programs also
+run independently through `explicitBook`. The proof of the common formula
+uses the installed output. The program input contains no solver receipt.
+The [corpus test](../scripts/styles.py) compares these inputs with fresh
+Rust lowerings, replays under an empty executable path and rejects stale
+or altered evidence.
+
+### Which checks still run
+
+The logical root of `Accounted` means `Claim.holds`. A proof of this
+mathematical judgment cannot authorize a rule. Each new assembly has its
+own private leaf identities and must be validated against its own list.
+In this example the external assembly rules stay `proof.cut` and
+`proof.obtain`, all leaf rule lists stay empty and the new assembly
+certificate changes. The original one cannot be substituted.
+
+The frame result does not assert that arbitrary edited Rust parses, that
+the new planner succeeds, or that publication is infallible. If a change
+alters which call headers are projected into the registry, one must
+establish a common interface or check the two programs separately.
+The experiment keeps site positions fixed. Adding a line can change
+those positions and generated names. A different layout still has to
+be checked against its own source. Resource substitution uses the
+separate framed rule above.

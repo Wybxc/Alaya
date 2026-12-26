@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook"]
 
 [[require]]
 name = "alaya"
@@ -177,6 +177,20 @@ text = true
 [[lean_lib]]
 name = "EvidenceBook"
 needs = ["authorProgram"]
+
+[[input_file]]
+name = "replacementInline"
+path = "proofs/replacement/inline.json"
+text = true
+
+[[input_file]]
+name = "replacementNamed"
+path = "proofs/replacement/named.json"
+text = true
+
+[[lean_lib]]
+name = "ReplacementBook"
+needs = ["replacementInline", "replacementNamed"]
 
 [[input_file]]
 name = "nestingProgram"

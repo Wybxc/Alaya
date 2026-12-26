@@ -16,7 +16,9 @@ jobs:
       - name: Build and check Lean roots sequentially
         run: bash scripts/build-lean.sh
       - name: Audit transitive assumptions of installed theorems
-        run: lake env lean scripts/CheckAxioms.lean
+        run: |
+          set -o pipefail
+          lake env lean scripts/CheckAxioms.lean 2>&1 | awk -f scripts/lean-output.awk
       - name: Compile and test the Rust workspace
         run: |
           cargo fmt --all --check

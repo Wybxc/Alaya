@@ -23,6 +23,7 @@ REJECTIONS = {("trans", "rows"): "calc: missing composition rule for Eq"}
 REFERENCES = {
     "map": ("functions", [3]),
     "compose": ("nesting", [0, 1]),
+    "replacement": ("nesting", [1]),
     "trans": ("functions", [0]),
     "unpack": ("functions", [1]),
     "two_steps": ("functions", [4]),
@@ -41,6 +42,8 @@ def laws(topic):
     result = [book["programs"][i][1] for i in indices]
     if topic == "le_chain":
         result[0]["id"] = "order::le_chain"
+    if topic == "replacement":
+        result[0]["id"] = "replacement::compose"
     return result
 
 
@@ -122,7 +125,69 @@ def compare_compose(folder):
             "a single premise hole changed other steps, context or permissions")
 
 
+def compare_replacement(folder, profile):
+    frames = []
+    plans = []
+    for name in ("inline", "named", "hole"):
+        program = folder / (name + ".json")
+        if name != "hole":
+            frozen = ROOT / "proofs/replacement" / program.name
+            require(frozen.read_bytes() == program.read_bytes(), "changed installed replacement")
+        source = json.loads(program.read_text())
+        block = source["programs"][0][2]["restrict"][2]["unpack"][-1]["subproof"]
+        # Compare everything except the argument's proof body. In particular
+        # keep the contract, its consumer, all spans and generated names.
+        block[2] = None
+        frames.append(source)
+        [plan] = json.loads((folder / (name + ".jobs.json")).read_text())["plans"]
+        plans.append(plan)
+        external = [x for x in plan["claim"]["allowed"] if not x.startswith("§/")]
+        require(external == ["proof.cut", "proof.obtain"] and
+                all(not j["claim"]["allowed"] for j in plan["jobs"]),
+                "the edit added a dependency")
+    require(frames[0] == frames[1] == frames[2], "the surrounding program changed")
+    old, new, hole = [p["jobs"] for p in plans]
+    require(len(old) == 4 and len(new) == 5 and old[:1] == new[:1] and old[-2:] == new[-2:]
+            and plans[0]["assembly"] != plans[1]["assembly"], "wrong composition boundary")
+    require(hole[:1] == new[:1] and hole[2:] == new[2:] and hole[1]["role"] == "hole"
+            and hole[1]["claim"]["target"] == hole[1]["claim"]["hypotheses"][0]
+            and hole[1]["facts"][0] == "ha", "automation changed more than the premise")
+
+    # A receipt for the old source cannot justify this edit. Even the
+    # fresh assignment must match each step the author has written.
+    old_receipt = folder / "old.answers.json"
+    old_receipt.write_text(run(SOLVE, folder / "inline.jobs.json"))
+    run(CHECK, "check", folder / "named.json", old_receipt, reject="coverage:")
+    filled = json.loads(run(SOLVE, folder / "named.jobs.json"))
+    filled["answers"][1][1] = filled["answers"][0][1]
+    swapped = folder / "swapped.answers.json"
+    swapped.write_text(json.dumps(filled))
+    run(CHECK, "check", folder / "named.json", swapped,
+        reject="supplied proof differs from authored expression")
+
+    text = (CORPUS / "replacement/named.rs").read_text()
+    bad = folder / "bad.rs"
+    bad.write_text(text.replace("(a, ht)", "(a, hs)"))
+    run(ELAB, profile, bad, reject="unknown local evidence hs")
+    for name, edit, reason in [
+        ("denied", text.replace("found, first, second", "found, second"),
+         "unavailable or ambiguous evidence first"),
+        ("ignored", text.replace("second(hs)", "second(first(ha))")
+         .replace("= first(ha);", "= ha;"), "target mismatch"),
+        ("narrow", text.replace("let ht:", "#[using(second, ha)] let ht:"),
+         "unavailable or ambiguous evidence first"),
+    ]:
+        bad.write_text(edit)
+        failed = folder / (name + ".json")
+        failed.write_text(run(ELAB, profile, bad))
+        direct(failed, reason)
+    print("one block after unpack changed, the three outer jobs stayed identical")
+
+
 def same_spelling(topic, folder, profile):
+    if topic == "replacement":
+        compare_replacement(folder, profile)
+        return
     if topic == "compose":
         compare_compose(folder)
         return

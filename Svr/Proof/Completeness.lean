@@ -111,7 +111,7 @@ theorem align (e : Alaya.Evidence.Expression) (wf : c.WellFormed i) :
     Intent.align (Intent.registry i (c.program s e)) (c.program s e) #[c.root i s e] =
       .ok [(0,c.root i s e)] := by
   rw [Intent.align, obligation s e wf]
-  simp [Intent.Requirement.ofJob, root, job, claim, Bind.bind, Except.bind,
+  simp [Intent.locate, Intent.Requirement.ofJob, root, job, claim, Bind.bind, Except.bind,
     List.zipIdx]
   rfl
 

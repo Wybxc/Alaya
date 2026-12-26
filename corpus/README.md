@@ -11,6 +11,7 @@ We have no reader study.
 | [two_steps](two_steps/README.md) | Where does discreteness enter? | Put the discrete lower bound next to the strict second edge. |
 | [congruence](congruence/README.md) | Can we see exactly where the hypotheses enter? | Lift supplied equalities in order through visibly unchanged operations. |
 | [compose](compose/README.md) | What does the client need to prove for an arbitrary witness? | Pass a two-step closure in reading order. Extract a lemma when its statement is useful. |
+| [replacement](replacement/README.md) | What changes when one reason is expanded? | State the middle predicate if a reader would have to reconstruct it. Keep its proof local. |
 | [map](map/README.md) | Which witness survives the call? | Pair pattern, then a direct pair for a one-use proof. Keep the predicate visible in the type. |
 | [reverse_reverse](reverse_reverse/README.md) | Why does the head return to the front? | A calculation with a visible reversal of append. Carry the preceding endpoint. |
 | [le_chain](le_chain/README.md) | Where are the joins? | Complete short rows, or a named intermediate inequality if reused. |

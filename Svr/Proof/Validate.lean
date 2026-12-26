@@ -78,18 +78,16 @@ def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answ
     MetaM (Rule × List Answer) := do
   p.installAll env (← Refine.materialize env p answers out) out
 
+def Refine.Work.fixedAnswer : Refine.Work → Except String Answer
+  | .fixed o d => .ok ⟨o.path, d⟩
+  | .search job | .refine _ (⟨_,job⟩ :: _) =>
+    .error s!"{job.site.line}:{job.site.column}: {job.path}: unfilled hole (search disabled)"
+  | .refine _ [] => .error "evidence: refinement lacks a request"
+
 /-- A complete author program needs no external answer files at all.
 A hole in an unreachable binding or unused assertion still fails. -/
 def Plan.explicitAnswers (p : Plan) (env : Proof.Environment) : Except String (List Answer) := do
-  let tasks ← Refine.assignments env p
-  let mut answers : List Answer := []
-  for task in tasks do
-    match task with
-    | .fixed o d => answers := ⟨o.path, d⟩ :: answers
-    | .search job | .refine _ (⟨_,job⟩ :: _) =>
-      throw s!"{job.site.line}:{job.site.column}: {job.path}: unfilled hole (search disabled)"
-    | .refine _ [] => throw "evidence: refinement lacks a request"
-  return answers.reverse
+  (← Refine.assignments env p).mapM Refine.Work.fixedAnswer
 
 def Plan.checkExplicit (p : Plan) (env : Proof.Environment) (out : Name) :
     MetaM (Rule × List Answer) := do

@@ -10,6 +10,7 @@ import CalculationBook
 import StructuralBook
 import InductionBook
 import NestingBook
+import ReplacementBook
 import LambdaBook
 import TypingBook
 
@@ -27,6 +28,16 @@ run_meta do
     ``Svr.Proofs.Boundary.mem_linked, ``Svr.Proofs.Authored.hole_subset,
     ``Svr.Proofs.Focus.restrict_names, ``Svr.Proofs.Focus.restrict_locals,
     ``Svr.Proofs.Focus.restrict_rules,
+    ``Svr.Proofs.Intent.aligned, ``Svr.Proofs.Intent.matches_source, ``Svr.Proofs.Intent.align_iff,
+    ``Svr.Proofs.Intent.Frame.trans, ``Svr.Proofs.Intent.Frame.program,
+    ``Svr.Proofs.Intent.Frame.localBody, ``Svr.Proofs.Intent.Frame.argument,
+    ``Svr.Proofs.Intent.Frame.afterLet, ``Svr.Proofs.Intent.Frame.afterFact,
+    ``Svr.Proofs.Intent.Frame.underPolicy, ``Svr.Proofs.Intent.Frame.afterPackage,
+    ``Svr.Proofs.Accounted.replace, ``Svr.Proofs.FixedAnswer.replay, ``Svr.Proofs.FixedAnswers.agree,
+    ``Svr.Proofs.CheckedJobs.no_search, ``Svr.Proofs.CheckedJobs.submit,
+    ``ReplacementBook.Argument.focused, ``ReplacementBook.same_interface,
+    ``ReplacementBook.old_closed, ``ReplacementBook.added_closed,
+    ``ReplacementBook.recombine, ``ReplacementBook.compose,
     ``Svr.Proofs.ProofSignature.lower_statement, ``Svr.Proofs.ProofSignature.lower_ofLaw,
     ``Svr.Proofs.ProofSignature.relative_complete, ``Svr.Proofs.unpack_wp,
     ``Svr.Proofs.Specification.relative_complete, ``Svr.Proofs.Acceptance.complete,

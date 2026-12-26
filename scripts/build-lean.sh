@@ -5,9 +5,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 for root in svr-check svr-proof svr-link Svr.Runtime.Reference Svr.Runtime.Correct \
-    Svr.Replay.Installed ProofBook TreeBook EvidenceBook WitnessBook CompositionBook FunctionBook CalculationBook StructuralBook InductionBook NestingBook TransformProof ComposeBook LambdaBook TypingBook \
+    Svr.Replay.Installed ProofBook TreeBook EvidenceBook WitnessBook CompositionBook FunctionBook CalculationBook StructuralBook InductionBook NestingBook ReplacementBook TransformProof ComposeBook LambdaBook TypingBook \
     LimitExports LimitClient LimitLink BorrowExperiment Svr; do
     echo "Building $root"
-    lake build "$root"
+    lake build "$root" 2>&1 | awk -f scripts/lean-output.awk
 done
-lake build
+lake build 2>&1 | awk -f scripts/lean-output.awk
