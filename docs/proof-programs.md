@@ -53,6 +53,19 @@ proof recurses on the tail and uses the defining append equations.
 `reverse_append` then calls this checked result. `reverse_reverse` composes
 the helper with its own induction hypothesis.
 
+## Adding a polymorphic family
+
+[The tree profile](../Svr/Tree/Registry.lean) imports Alaya's polymorphic
+Tree and its denotation of size by folding. It registers both fold equations
+and the induction principle by quoting native theorem types with `rule%`.
+The [baseline test](../Svr/Baseline.lean) separately checks the exact binder
+positions of the induction schema. The [Rust proofs](../crates/examples/src/trees.rs)
+use the same match and recursive-call elaboration as the list and expression
+proofs, plus one explicit commutativity fact for the size result.
+[TreeBook](../TreeBook.lean) checks both native statements. The general
+validator, semantics and Rust elaborator require no additional cases for
+Tree. Use `--profile trees` with `svr-proof`.
+
 ## From contracts to proofs
 
 A law with parameters x, precondition P and result relation Q denotes

@@ -40,3 +40,13 @@ target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
 cmp "$dir/evidence.json" proofs/lambda/evidence.json
 lake env "$check" --profile stlc check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
 lake env python3 scripts/stlc_tests.py
+
+dir=out/trees
+mkdir -p "$dir"
+"$check" --profile trees catalog > "$dir/profile.json"
+target/debug/svr-elab "$dir/profile.json" crates/examples/src/trees.rs > "$dir/program.json"
+cmp "$dir/program.json" proofs/trees/program.json
+"$check" --profile trees plan "$dir/program.json" > "$dir/jobs.json"
+target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
+cmp "$dir/evidence.json" proofs/trees/evidence.json
+lake env "$check" --profile trees check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"

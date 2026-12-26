@@ -1,5 +1,5 @@
 import Alaya.Examples.Arithmetic
-import Alaya.Examples.TreeFacts
+import Svr.Tree.Registry
 import Alaya.Protocol.Wire
 import Svr.Audit
 
@@ -37,7 +37,24 @@ private def inspect (raw : Raw) : Except String RawTy := do
   | .error e => e == "type: expected List Nat, got List Bool"
   | .ok _ => false
 
-#guard Trees.inductionFact.matches Trees.inductionLaw
+/-- Schema adapted from Alaya/Examples/TreeFacts.lean, Apache-2.0.
+Same first-order schema as the original Alaya induction fact. Check
+the exact binder positions separately from the reflection elaborator. -/
+private def treeLaw : Raw :=
+  let a := RawTy.param 0
+  let t := RawTy.con "Tree" [a]
+  let implies := fun l r => Inputs.bin "Imp" l r
+  let leaf := Raw.app (.const "Tree.leaf" [a]) (.var 0)
+  let step := Inputs.bin "Tree.node" (.var 1) (.var 0) [a]
+  let app := Raw.app (.var 2)
+  let base := Inputs.all a (.app (.var 1) leaf)
+  let node := Inputs.all t (Inputs.all t
+    (implies (app (.var 1)) (implies (app (.var 0)) (app step))))
+  Inputs.all (.arr t .prop)
+    (implies base (implies node (Inputs.all t (.app (.var 1) (.var 0)))))
+
+#guard TreeRegistry.rules.any fun r =>
+  r.id == "Tree.induction" && r.params == 1 && r.statement == treeLaw
 #guard (check Trees.sig 1 [] Trees.sizeIR).toOption.isSome
 #guard (check sig 1 [] Trees.sizeIR).toOption.isNone
 #guard (Examples.evenTerm.lift Trees.embedding).erase == Inputs.even
