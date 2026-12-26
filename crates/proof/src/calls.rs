@@ -85,9 +85,49 @@ pub(crate) struct Locals {
     goal: Option<(usize, Term)>,
     facts: std::collections::BTreeMap<String, (usize, Term)>,
     lemmas: std::collections::BTreeMap<String, usize>,
+    abbreviations: std::collections::BTreeMap<usize, Term>,
 }
 
 impl Locals {
+    pub(crate) fn abbreviate(&mut self, depth: usize, value: Term) {
+        self.abbreviations.insert(depth, value);
+    }
+
+    /// Only let-bound mathematical values have a definition. A package
+    /// witness, an arbitrary variable and an induction field never do.
+    fn unfold(&self, depth: usize, binders: usize, t: &Term) -> Result<Option<Term>> {
+        let Term::Var(i) = t else { return Ok(None) };
+        let Some(level) = i
+            .checked_sub(binders)
+            .and_then(|j| depth.checked_sub(j + 1))
+        else {
+            return Ok(None);
+        };
+        self.abbreviations
+            .get(&level)
+            .map(|x| x.shift(i + 1))
+            .transpose()
+    }
+
+    fn agrees(&self, depth: usize, binders: usize, a: &Term, b: &Term) -> Result<bool> {
+        if a == b {
+            return Ok(true);
+        }
+        if let Some(x) = self.unfold(depth, binders, a)? {
+            return self.agrees(depth, binders, &x, b);
+        }
+        if let Some(y) = self.unfold(depth, binders, b)? {
+            return self.agrees(depth, binders, a, &y);
+        }
+        match (a, b) {
+            (Term::App(f, x), Term::App(g, y)) => {
+                Ok(self.agrees(depth, binders, f, g)? && self.agrees(depth, binders, x, y)?)
+            }
+            (Term::Lam(t, p), Term::Lam(u, q)) if t == u => self.agrees(depth, binders + 1, p, q),
+            _ => Ok(false),
+        }
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         self.facts.contains_key(name)
     }

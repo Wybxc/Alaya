@@ -1,6 +1,6 @@
 //! First-order matching in the telescope of an already selected head.
 //! There is no tactic, rewrite, overload or proof lookup in the matcher.
-use super::{Instantiated, Invocation, Schema, Scope, bind_types, error};
+use super::{Instantiated, Invocation, Locals, Schema, Scope, bind_types, error};
 use alaya::{Result, Term, Ty};
 use syn::{Expr, Path};
 
@@ -27,6 +27,7 @@ fn lower(t: &Term, count: usize, nested: usize) -> Result<Term> {
 
 struct Slots<'s, 'a> {
     scope: &'s Scope<'a>,
+    locals: &'s Locals,
     types: Vec<Option<Ty>>,
     domains: Vec<Ty>,
     values: Vec<Option<Term>>,
@@ -35,7 +36,10 @@ struct Slots<'s, 'a> {
 impl Slots<'_, '_> {
     fn assign(&mut self, i: usize, actual: Term) -> Result<()> {
         if let Some(previous) = &self.values[i] {
-            if previous != &actual {
+            if !self
+                .locals
+                .agrees(self.scope.vars.len(), 0, previous, &actual)?
+            {
                 return Err(format!(
                     "inference: conflicting mathematical parameter {}",
                     i + 1
@@ -62,6 +66,13 @@ impl Slots<'_, '_> {
 
     fn constrain(&mut self, pattern: &Term, actual: &Term, depth: usize) -> Result<()> {
         let n = self.values.len();
+        let outer = self.scope.vars.len();
+        if let Some(x) = self.locals.unfold(outer, depth + n, pattern)? {
+            return self.constrain(&x, actual, depth);
+        }
+        if let Some(y) = self.locals.unfold(outer, depth, actual)? {
+            return self.constrain(pattern, &y, depth);
+        }
         match (pattern, actual) {
             (Term::Var(i), _) if *i >= depth && *i - depth < n => {
                 self.assign(n - 1 - (*i - depth), lower(actual, depth, 0)?)
@@ -104,6 +115,7 @@ impl Schema {
     pub(crate) fn recover(
         &self,
         scope: &Scope<'_>,
+        locals: &Locals,
         path: &Path,
         args: &[&Expr],
         goal: Option<&Term>,
@@ -138,6 +150,7 @@ impl Schema {
         };
         let mut slots = Slots {
             scope,
+            locals,
             types: self.types(scope, path)?,
             domains,
             values: vec![None; m],

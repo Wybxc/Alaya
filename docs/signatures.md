@@ -257,3 +257,20 @@ For now put a recursive application in a let and refer to the resulting
 fact inside expressions. Recursive logical-result calls currently need
 a pair pattern. Ordinary nonrecursive packages also support a single
 name for the whole package.
+
+A mathematical let has a scope-indexed definition. The argument matcher
+can unfold it when comparing two terms, including under a binder.
+An abstract witness obtained from an existential has no definition.
+Only the independent planner instantiates the actual proof obligations.
+In the [filter comparison](../corpus/filter_length_le/README.md) the
+recovered arguments give the same two checked arithmetic derivations
+as supplying the lengths explicitly.
+
+The [substitution comparison](../corpus/eval_subst/README.md) also tests
+a limited forwarding convention. In a recursive let only, one bare
+`..` occupies a nonempty run of mathematical arguments at the same
+positions in the current declaration. The elaborator copies the bound
+names before matching. It cannot stand for a structural argument or a
+proof. Its meaning differs from both `infer()` (solve a mathematical
+constraint) and `auto()` (request evidence). This is an experiment in
+the staged language. It has no effect on runtime Rust.

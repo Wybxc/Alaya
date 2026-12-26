@@ -52,7 +52,11 @@ impl Context<'_> {
                 .get(&name, depth)?
                 .map(|p| (Head::LocalFact(name.clone()), p)),
         };
-        let recover = |s: &Schema| s.recover(scope, symbol, &args, goal, |e| self.synthesize(f, e));
+        let recover = |s: &Schema| {
+            s.recover(scope, &self.facts, symbol, &args, goal, |e| {
+                self.synthesize(f, e)
+            })
+        };
         let (head, values, mut p, consumed) = if let Some((op, p)) = assumption {
             if !scope.type_args(symbol)?.is_empty() {
                 return Err(error(symbol, "a hypothesis is monomorphic"));

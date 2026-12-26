@@ -6,9 +6,12 @@ We have no reader study.
 
 | Read these together | What to look for | Current preference |
 | --- | --- | --- |
-| [map](map/README.md) | Which witness survives the call? | Pair pattern, then a direct pair for a one-use proof. Try the lighter type notation. |
-| [reverse_reverse](reverse_reverse/README.md) | Why does the head return to the front? | A calculation with a visible reversal of append. Try carrying the preceding endpoint. |
+| [map](map/README.md) | Which witness survives the call? | Pair pattern, then a direct pair for a one-use proof. Keep the predicate visible in the type. |
+| [reverse_reverse](reverse_reverse/README.md) | Why does the head return to the front? | A calculation with a visible reversal of append. Carry the preceding endpoint. |
 | [le_chain](le_chain/README.md) | Where are the joins? | Complete short rows, or a named intermediate inequality if reused. |
+| [append_assoc](append_assoc/README.md) | Where does congruence apply? | Keep the single change under the head between two computations. |
+| [filter_length_le](filter_length_le/README.md) | Which length grows in each case? | Name the two lengths and write each inequality beside its reason. |
+| [eval_subst](eval_subst/README.md) | Which parameters stay fixed and why does the environment change? | Pass both functions explicitly. Expose the variable case. |
 
 ## Controls
 

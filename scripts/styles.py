@@ -21,6 +21,9 @@ REFERENCES = {
     "map": ("functions", [3]),
     "le_chain": ("calculations", [0]),
     "reverse_reverse": ("fundamentals", [0, 1, 2]),
+    "append_assoc": ("structural", [0]),
+    "filter_length_le": ("induction", [0]),
+    "eval_subst": ("induction", [1]),
 }
 
 
@@ -72,13 +75,32 @@ def rustc(path, output):
 
 def same_spelling(topic, folder, profile):
     pairs = {"map": ("named", "roles"), "le_chain": ("rows", "carry"),
-             "reverse_reverse": ("rows", "carry")}
+             "reverse_reverse": ("rows", "carry"), "eval_subst": ("calls", "forward")}
+    if topic == "filter_length_le":
+        def assertions(name):
+            plans = json.loads((folder / (name + ".jobs.json")).read_text())["plans"]
+            roots = [j for j in plans[0]["jobs"] if j["role"] == "assert"]
+            for j in roots:
+                j.pop("site")
+                j["claim"].pop("name")  # two additional lexical let sites
+            return roots
+
+        steps = assertions("values")
+        require(len(steps) == 2 and assertions("change") == steps == assertions("bounds"),
+                "the recovered specializations or evidence differ")
+        mutation(topic, "bounds", folder, profile, [
+            ("let kept = length(filter(keep, tail))", "let kept = length(tail)",
+             "conflicting mathematical parameter"),
+        ])
+        return
     if topic not in pairs:
         return
     a, b = pairs[topic]
     require((folder / (a + ".json")).read_bytes() == (folder / (b + ".json")).read_bytes(),
             f"{topic} layout changed the complete program")
     text = (CORPUS / topic / (b + ".rs")).read_text()
+    require((folder / (a + ".jobs.json")).read_bytes() == (folder / (b + ".jobs.json")).read_bytes(),
+            f"{topic} layout changed the obligations")
     if topic == "reverse_reverse":
         for name, old, new, diagnostic in [
             ("circular", "reverse_reverse(tail)", "reverse_reverse(xs)", "decreases:"),
@@ -96,12 +118,22 @@ def same_spelling(topic, folder, profile):
                 run(CHECK, "plan", prog, reject=diagnostic)
         return
     bad = {
+        "eval_subst": [("eval_subst(x, ..)", "eval_subst(..)", "write the decreasing argument"),
+                       ("eval_subst(x, ..)", "eval_subst(x, .., ..)", "use one forwarding range"),
+                       ("eval_subst(x, ..)", "Expr::subst_var(..)", "only a recursive call"),
+                       ("env: fn(Nat) -> Int,", "env: fn(Nat) -> Int, h: proof!(True),",
+                        "supply every proof")],
         "map": [("s(a)) {", "a) {", "type mismatch between Prop and A"),
                 ("exists!(a: A, r(a))", "exists!(r: A, r(r))", "duplicate binding r"),
                 ("let (a, ha) = found;", "let h = step(a, found);", "unknown value a")],
         "le_chain": [("a <= b =>", "_ <= b =>", "no preceding infix endpoint")],
     }
-    for i, (needle, replacement, reason) in enumerate(bad[topic]):
+    mutation(topic, b, folder, profile, bad[topic])
+
+
+def mutation(topic, name, folder, profile, changes):
+    text = (CORPUS / topic / (name + ".rs")).read_text()
+    for i, (needle, replacement, reason) in enumerate(changes):
         require(needle in text, "stale mutation")
         trial = folder / f"bad_layout_{i}.rs"
         trial.write_text(text.replace(needle, replacement))
