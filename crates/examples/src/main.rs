@@ -1,7 +1,7 @@
 use std::{env, fs};
 use svr_examples::{
     calculations, composition, evidence, functions, fundamentals, induction, nesting,
-    simplification, structural, transport, typing, witness,
+    simplification, simplify_law, structural, transport, typing, witness,
 };
 use svr_proof::Profile;
 
@@ -12,6 +12,7 @@ fn main() -> Result<(), String> {
     let src = match env::args().nth(2).as_deref() {
         None | Some("fundamentals") => fundamentals::BOOK,
         Some("simplification") => simplification::BOOK,
+        Some("simplify_law") => simplify_law::BOOK,
         Some("evidence") => evidence::BOOK,
         Some("composition") => composition::BOOK,
         Some("functions") => functions::BOOK,
@@ -24,7 +25,7 @@ fn main() -> Result<(), String> {
         Some("witness") => witness::BOOK,
         _ => {
             return Err(
-                "expected fundamentals, evidence, witness, composition, functions, calculations, structural, induction, nesting, typing, transport or simplification"
+                "expected fundamentals, evidence, witness, composition, functions, calculations, structural, induction, nesting, typing, transport, simplification or simplify_law"
                     .to_string(),
             );
         }

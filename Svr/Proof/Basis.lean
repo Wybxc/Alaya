@@ -66,20 +66,32 @@ single table and rejects ambiguity before considering permissions. -/
 def Basis.joins (b : Basis) : List CompositionRule :=
   (b.composition.map fun (r, id) => ⟨r, r, r, id⟩) ++ b.mixed
 
+/-- Narrow the independent registry in one place, including the rules
+used by induction, default search and calculation composition. -/
+def Basis.filterRules (b : Basis) (keep : String → Bool) : Basis :=
+  { b with
+    env := { b.env with rules := b.env.rules.filter (keep ·.id) }
+    defaults := b.defaults.filter keep
+    families := b.families.filter (keep ·.principle)
+    covers := b.covers.filter (keep ·.id)
+    composition := b.composition.filter (keep ·.2)
+    mixed := b.mixed.filter (keep ·.rule) }
+
+theorem Basis.filtered_rules (b : Basis) (keep : String → Bool) (r : Rule) :
+    r ∈ (b.filterRules keep).env.rules ↔ r ∈ b.env.rules ∧ keep r.id = true :=
+  List.mem_filter
+
+theorem Basis.filtered_defaults (b : Basis) (keep : String → Bool) (id : String) :
+    id ∈ (b.filterRules keep).defaults ↔ id ∈ b.defaults ∧ keep id = true :=
+  List.mem_filter
+
 /-- A verifier may remove a registered helper when proving a theorem
 with that exact statement. The certificate cannot request this change. -/
-def Basis.without (b : Basis) (id : String) : Basis :=
-  { b with
-    env := { b.env with rules := b.env.rules.filter (·.id != id) }
-    defaults := b.defaults.filter (· != id)
-    families := b.families.filter (·.principle != id)
-    covers := b.covers.filter (·.id != id)
-    composition := b.composition.filter (·.2 != id)
-    mixed := b.mixed.filter (·.rule != id) }
+def Basis.without (b : Basis) (id : String) : Basis := b.filterRules (· != id)
 
 theorem Basis.without_rules (b : Basis) (id : String) (r : Rule) :
     r ∈ (b.without id).env.rules ↔ r ∈ b.env.rules ∧ r.id ≠ id := by
-  simp [Basis.without]
+  simp [Basis.without, Basis.filtered_rules]
 
 namespace Standard
 open Alaya.Examples.Expressions

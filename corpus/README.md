@@ -20,6 +20,7 @@ We have no reader study.
 | [filter_length_le](filter_length_le/README.md) | Which length grows in each case? | Name the two lengths and write each inequality beside its reason. |
 | [transport](transport/README.md) | Can one see the induction step inside the computation? | Keep the one comparison in each branch between the endpoint equalities. |
 | [decision](decision/README.md) | Which step depends on the test? | Name that bound, then read the three surrounding steps as a single calculation. |
+| [simplifier](simplifier/README.md) | Where does deleting zero enter the induction? | State the effect of the smart constructor separately from the two recursive calls. |
 | [environment](environment/README.md) | Why is this the right environment after substitution? | Name it once before induction and show the change of notation in the variable case. |
 | [eval_subst](eval_subst/README.md) | Which parameters stay fixed and why does the environment change? | Pass both functions explicitly. Expose the variable case. |
 | [substitution](substitution/README.md) | Which judgment survives a binder? | Show the lifted context and the rebuilt typing judgment before transporting it. |
@@ -71,6 +72,9 @@ follows from the examples.
 * **Replayed with explicit holes** also requires that search-disabled
   replay fail, that every unassigned job be an explicit hole and that a
   separate verifier accept the filled program.
+* **Legacy comparison** is a single preserved M2 script. We require
+  exactly the four implicit postconditions of that script under the
+  common simplifier profile and replay its answers separately.
 * **Compiled and lowered, rejected by the planner** is a negative
   control. Both the planner and replay must reject the fixed program
   for the recorded reason.

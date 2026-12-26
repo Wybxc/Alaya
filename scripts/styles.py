@@ -10,10 +10,11 @@ from witness import ELAB, direct, require
 CORPUS = ROOT / "corpus"
 OUT = ROOT / "out/styles"
 SOLVE = ROOT / "target/debug/svr-solve"
-SAMPLE = re.compile(r"<!-- sample (\w+) (closed|search|draft|rejected) -->.*?<!-- /sample -->", re.S)
+SAMPLE = re.compile(r"<!-- sample (\w+) (closed|search|legacy|draft|rejected) -->.*?<!-- /sample -->", re.S)
 STATUS = {
     "closed": "Replayed without search",
     "search": "Replayed with explicit holes",
+    "legacy": "Legacy comparison, replayed with implicit search",
     "draft": "Layout draft, rustfmt only",
     "rejected": "Compiled and lowered, rejected by the planner",
 }
@@ -34,6 +35,7 @@ REFERENCES = {
     "filter_length_le": ("induction", [0]),
     "transport": ("induction", [0]),
     "decision": ("induction", [0]),
+    "simplifier": ("simplification", [0]),
     "eval_subst": ("induction", [1]),
     "environment": ("induction", [1]),
     "substitution": ("typing", [0]),
@@ -43,7 +45,10 @@ REFERENCES = {
 
 def laws(topic):
     fixture, indices = REFERENCES[topic]
-    book = json.loads((ROOT / "proofs" / fixture / "program.json").read_text())
+    path = ROOT / "proofs" / fixture / "program.json"
+    if topic == "simplifier":
+        path = ROOT / "fixtures/m2/law.program.json"
+    book = json.loads(path.read_text())
     result = [book["programs"][i][1] for i in indices]
     if topic == "le_chain":
         result[0]["id"] = "order::le_chain"
@@ -57,10 +62,16 @@ def examples(topic, update):
     readme = folder / "README.md"
     original = readme.read_text()
     entries = []
+    files = {p.stem: p for p in folder.glob("*.rs")}
+    if topic == "simplifier":
+        for name in ("simplification", "simplify_law"):
+            require(name not in files, "shadowed a workspace example")
+            files[name] = ROOT / "crates/examples/src" / (name + ".rs")
 
     def display(match):
         name, mode = match.groups()
-        path = folder / (name + ".rs")
+        path = files[name]
+        link = path.name if path.parent == folder else "../../" + str(path.relative_to(ROOT))
         entries.append((path, mode))
         text = path.read_text().rstrip()
         shared = {
@@ -75,11 +86,11 @@ def examples(topic, update):
             first = (folder / (first_name + ".rs")).read_text()
             require(text[:pos] == first[:first.index(marker)], "the shared helpers differ")
             text = "\n".join(line[4:] for line in text[pos:].splitlines()[:-1])
-        return (f"<!-- sample {name} {mode} -->\n[{path.name}]({path.name}) · "
+        return (f"<!-- sample {name} {mode} -->\n[{path.name}]({link}) · "
                 f"**{STATUS[mode]}**\n\n```rust\n{text}\n```\n<!-- /sample -->")
 
     rendered = SAMPLE.sub(display, original)
-    require(sorted(x[0] for x in entries) == sorted(folder.glob("*.rs")),
+    require(sorted(x[0] for x in entries) == sorted(files.values()),
             f"{topic} has missing or repeated examples")
     if update:
         readme.write_text(rendered)
@@ -256,6 +267,10 @@ def compare_transport(folder):
 
 
 def same_spelling(topic, folder, profile):
+    if topic == "simplifier":
+        import simplifier
+        simplifier.check(folder, profile)
+        return
     if topic == "recursion":
         import recursion
         recursion.check(folder, profile, rustc)
@@ -376,6 +391,7 @@ def check(topic, entries):
     folder.mkdir(parents=True, exist_ok=True)
     profile = folder / "profile.json"
     flags = {"trans": ("--without", "Eq.trans"),
+             "simplifier": ("--profile", "simplify"),
              "substitution": ("--profile", "stlc"),
              "preservation": ("--profile", "stlc")}.get(topic, ())
     timeout = 600 if topic in ("preservation", "substitution", "recursion") else 180
@@ -404,6 +420,11 @@ def check(topic, entries):
         jobs.write_text(run(CHECK, *flags, "plan", program))
         plans = json.loads(jobs.read_text())["plans"]
         require(len(plans) == len(ref), "changed the number of theorems")
+        if mode == "legacy":
+            import simplifier
+            require(topic == "simplifier" and path.stem == "simplification", "unknown implicit example")
+            simplifier.legacy(program, jobs, profile)
+            continue
         earlier = []
         holes = []
         for decl, plan in zip(ref, plans):
@@ -443,6 +464,9 @@ def check(topic, entries):
                 "Bool.cases_true", "Nat.succ_le_succ", "Bool.cases_false", "Nat.le_step",
                 "Bool.induction", "Eq.trans", "List.induction", "proof.cut"},
                 "the filter proofs no longer use the same mathematical dependencies")
+        if topic == "simplifier":
+            import simplifier
+            simplifier.dependencies(path.stem, proofs)
         if topic == "environment":
             import environment
             require(set(proofs[-1]["dependencies"]) == environment.DEPS,

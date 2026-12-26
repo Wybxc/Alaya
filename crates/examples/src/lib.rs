@@ -3,6 +3,11 @@ include!("core.rs");
 include!("reasoning.rs");
 include!("stlc.rs");
 include!("simplification.rs");
+// Replay the explicit proof and the search comparison in separate books.
+mod universal {
+    include!("simplify_law.rs");
+}
+pub use universal::simplification as simplify_law;
 include!("trees.rs");
 include!("evidence.rs");
 include!("witness.rs");

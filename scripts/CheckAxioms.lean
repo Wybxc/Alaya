@@ -31,6 +31,8 @@ run_meta do
     ``Alaya.Evidence.validated_replay, ``Alaya.Program.Plan.Context.replace,
     ``Alaya.Program.byExistence, ``Alaya.Program.replace_under,
     ``Svr.Evidence.Surface.relative_complete, ``Svr.Evidence.Surface.same_checker,
+    ``Svr.Proofs.Basis.filtered_rules, ``Svr.Proofs.Basis.filtered_defaults,
+    ``Svr.Owned.law_rule, ``Svr.Owned.law_default,
     ``Svr.Proofs.Boundary.mem_linked, ``Svr.Proofs.Authored.hole_subset,
     ``Svr.Proofs.Focus.restrict_names, ``Svr.Proofs.Focus.restrict_locals,
     ``Svr.Proofs.Focus.restrict_rules,

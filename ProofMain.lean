@@ -1,4 +1,5 @@
 import Svr.Runner
+import Svr.Runtime.Law
 import Svr.Proof.Surface.Driver
 import Svr.Stlc.Profile
 import Svr.Tree.Registry
@@ -75,6 +76,7 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
 def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with
     | "--profile" :: "stlc" :: xs => (Svr.Stlc.Registry.profile, xs)
+    | "--profile" :: "simplify" :: xs => (Svr.Owned.lawBasis, xs)
     | "--profile" :: "trees" :: xs => (Svr.TreeRegistry.profile, xs)
     | xs => (Standard.profile, xs)
   if let "--without" :: id :: _ := args then

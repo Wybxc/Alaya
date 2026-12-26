@@ -3,6 +3,7 @@ import Alaya.Examples.Expressions
 import Alaya.Program
 import Alaya.Protocol.Proof
 import Svr.Runtime.Refinement
+import Svr.Runtime.Law
 import Svr.Runtime.Correct
 import Svr.Runtime.Reference
 import Svr.Transform.Interface
