@@ -153,8 +153,14 @@ needs = ["limitImplementation", "limitRoot", "limitInterface"]
 [[lean_lib]]
 name = "LimitLink"
 
+[[input_dir]]
+name = "substitutionLaw"
+path = "proofs/substitution_law"
+text = true
+
 [[lean_lib]]
 name = "TransformProof"
+needs = ["substitutionLaw"]
 
 [[input_dir]]
 name = "compositionReceipts"

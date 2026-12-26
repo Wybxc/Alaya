@@ -22,6 +22,7 @@ We have no reader study.
 | [decision](decision/README.md) | Which step depends on the test? | Name that bound, then read the three surrounding steps as a single calculation. |
 | [zero](zero/README.md) | Which zero does the implementation test? | Separate the shape of the right child from the equation about its value. |
 | [simplifier](simplifier/README.md) | Where does deleting zero enter the induction? | State the effect of the smart constructor separately from the two recursive calls. |
+| [variables](variables/README.md) | What must agree before the induction can start? | State the variable equation and keep each smaller subtree visible at the recursive use. |
 | [environment](environment/README.md) | Why is this the right environment after substitution? | Name it once before induction and show the change of notation in the variable case. |
 | [eval_subst](eval_subst/README.md) | Which parameters stay fixed and why does the environment change? | Pass both functions explicitly. Expose the variable case. |
 | [substitution](substitution/README.md) | Which judgment survives a binder? | Show the lifted context and the rebuilt typing judgment before transporting it. |

@@ -37,6 +37,7 @@ REFERENCES = {
     "decision": ("induction", [0]),
     "simplifier": ("simplification", [0]),
     "zero": ("smart_add", [0]),
+    "variables": ("substitution_law", [0, 1]),
     "eval_subst": ("induction", [1]),
     "environment": ("induction", [1]),
     "substitution": ("typing", [0]),
@@ -64,7 +65,8 @@ def examples(topic, update):
     original = readme.read_text()
     entries = []
     files = {p.stem: p for p in folder.glob("*.rs")}
-    workspace = {"simplifier": ("simplification", "simplify_law"), "zero": ("smart_add",)}
+    workspace = {"simplifier": ("simplification", "simplify_law"), "zero": ("smart_add",),
+                 "variables": ("substitution_law",)}
     for name in workspace.get(topic, ()):
         require(name not in files, "shadowed a workspace example")
         files[name] = ROOT / "crates/examples/src" / (name + ".rs")
@@ -268,6 +270,10 @@ def compare_transport(folder):
 
 
 def same_spelling(topic, folder, profile):
+    if topic == "variables":
+        import variables
+        variables.check(folder, profile)
+        return
     if topic == "zero":
         import zero
         zero.check(folder, profile)
@@ -398,9 +404,10 @@ def check(topic, entries):
     flags = {"trans": ("--without", "Eq.trans"),
              "simplifier": ("--profile", "simplify"),
              "zero": ("--profile", "zero"),
+             "variables": ("--profile", "substitution"),
              "substitution": ("--profile", "stlc"),
              "preservation": ("--profile", "stlc")}.get(topic, ())
-    timeout = 600 if topic in ("preservation", "substitution", "recursion") else 180
+    timeout = 600 if topic in ("preservation", "substitution", "recursion", "variables") else 180
     profile.write_text(run(CHECK, *flags, "catalog"))
     allowed = [r["id"] for r in json.loads(profile.read_text())["catalog"]["rules"]]
     require("List.append_assoc" not in allowed, "direct append alias")
@@ -470,6 +477,9 @@ def check(topic, entries):
                 "Bool.cases_true", "Nat.succ_le_succ", "Bool.cases_false", "Nat.le_step",
                 "Bool.induction", "Eq.trans", "List.induction", "proof.cut"},
                 "the filter proofs no longer use the same mathematical dependencies")
+        if topic == "variables":
+            import variables
+            variables.dependencies(path.stem, proofs)
         if topic == "zero":
             import zero
             zero.dependencies(path.stem, proofs)

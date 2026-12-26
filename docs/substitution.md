@@ -39,8 +39,46 @@ independent of that height. This implies determinism, termination under
 sufficient fuel and absence of invalid moves. The wrong guard and a
 double-move mutation have explicit counterexamples.
 
-[The link](../TransformProof.lean) uses the higher-order
-[Rust theorem](../crates/examples/src/core.rs) at a finite update.
+## Agreement on variables
+
+The [Rust proof](../crates/examples/src/substitution_law.rs) splits the
+mathematical argument at the variable case. Its private lemma
+`eval_with` takes a pointwise premise
+
+```rust
+variables: fn(i: Nat) -> proof!(eval(s(i), env) == mapped(i))
+```
+
+and proves `eval(subst(s, e), env) == eval(e, mapped)` by induction.
+The variable branch uses `variables(i)`. An addition or multiplication
+passes the very same premise on to **both** smaller trees. The public
+theorem supplies the function `|i| eval(s(i), env)` and proves the
+premise by beta conversion. [Five complete versions](../corpus/variables/README.md)
+compare how much of this structure is visible in the Rust file.
+
+The [initial profile](../Svr/Transform/Law.lean) has eight constructor
+equations, induction, cut and equality transitivity. The [module
+checker](expressions.md#a-whole-explicit-file) reconstructs 26 fixed
+helper obligations and one public obligation. The [program](../proofs/substitution_law/program.json)
+is 14,850 bytes and its [canonical Rust evidence](../proofs/substitution_law/proof.rs)
+is 6,107 bytes. Its 6,284-byte JSON counterpart is a round-trip control.
+The [source tests](../scripts/variables.py) include mismatched variable
+indices, the old environment in place of the new one, a discarded
+premise and a changed verifier profile.
+
+[The link](../TransformProof.lean) supplies an independent Lean type for
+the public theorem and specializes it to the one-slot replacement.
+[Dependency checks](../scripts/CheckAxioms.lean) trace
+`Svr.Compose.inline_and_simplify` through the public theorem and the
+private helper. The earlier `ProofBook.eval_subst` remains in the
+comparison suite and is excluded from this execution proof.
+
+```sh
+lake build svr-proof TransformProof ComposeBook
+cargo build --locked -p svr-proof -p svr-examples
+lake env python3 scripts/styles.py variables
+```
+
 `Svr.Substitution.correct` proves that for every legal request, normal
 result and environment ρ, evaluating the input in ρ updated at the slot
 with the value of the replacement in **the old ρ** equals evaluating

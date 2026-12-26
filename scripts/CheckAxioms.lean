@@ -52,6 +52,11 @@ run_meta do
     ``Svr.Owned.Smart.drop_zero, ``Svr.Owned.Smart.keep_add,
     ``Svr.Owned.Smart.permitted, ``Svr.Owned.Smart.no_shortcut,
     ``Svr.Owned.Smart.other_can_be_zero,
+    ``Svr.Substitution.law_rule, ``Svr.Substitution.law_default, ``Svr.Substitution.no_shortcut,
+    ``Svr.Substitution.Checked.eval_with, ``Svr.Substitution.Checked.eval_with.complete,
+    ``Svr.Substitution.Checked.eval_with.accounted, ``Svr.Substitution.Checked.eval_subst,
+    ``Svr.Substitution.Checked.eval_subst.complete, ``Svr.Substitution.Checked.eval_subst.accounted,
+    ``Svr.Substitution.model_sound, ``Svr.Substitution.correct, ``Svr.Substitution.callable,
     ``Svr.Owned.law_rule, ``Svr.Owned.law_default,
     ``Svr.Proofs.Boundary.mem_linked, ``Svr.Proofs.Authored.hole_subset,
     ``Svr.Proofs.Focus.restrict_names, ``Svr.Proofs.Focus.restrict_locals,
@@ -155,6 +160,12 @@ run_meta do
     [``TypingBook.Checked.substitution, ``Svr.Stlc.castTm, ``Svr.Stlc.castTp] []
   Svr.DependencyAudit.check [``TransportBook.preservation]
     [``TransportBook.Checked.substitution] [``Svr.Stlc.castTm, ``Svr.Stlc.castTp]
+  Svr.DependencyAudit.check [``Svr.Compose.inline_and_simplify]
+    [``Svr.Substitution.correct, ``Svr.Substitution.runs_iff, ``Svr.Substitution.linked,
+     ``Svr.Substitution.Checked.eval_subst.judgment, ``Svr.Substitution.Checked.eval_with.judgment,
+     ``Alaya.Examples.Expressions.substVar]
+    [``ProofBook.eval_subst, ``ProofBook.Checked.eval_subst, ``EnvironmentBook.eval_subst]
+  Svr.DependencyAudit.check [``Svr.Replay.polynomial_by_execution] [] [``Svr.Substitution.correct]
   for root in [``Svr.Replay.polynomial_by_execution, ``Svr.Compose.inline_and_simplify] do
     Svr.DependencyAudit.check [root]
       [``Svr.Owned.correct, ``Svr.Owned.Smart.value_sum, ``Svr.Owned.Smart.Checked.value_sum.judgment,

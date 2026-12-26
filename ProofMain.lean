@@ -1,5 +1,6 @@
 import Svr.Runner
 import Svr.Runtime.SmartProof
+import Svr.Transform.Law
 import Svr.Proof.Exclusions
 import Svr.Proof.Surface.Driver
 import Svr.Proof.Surface.ModuleClosed
@@ -89,7 +90,7 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     let data ← IO.FS.readFile evidence
     Svr.inKernel (importsForReplay defaultInput) file do
       return (← fromWire defaultInput ir data `Svr.Verified).report
-  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify|simplify-baseline|zero] [--without RULE]... catalog | plan IR | (quote|source) EVIDENCE | " ++
+  | _ => return .error ("usage: svr-proof [--profile stlc|trees|substitution|simplify|simplify-baseline|zero] [--without RULE]... catalog | plan IR | (quote|source) EVIDENCE | " ++
       "closed-source [--module] IR | read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
       "check-closed [--module] IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
@@ -105,6 +106,7 @@ private def exclusions : List String → List String × List String
 def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with
     | "--profile" :: "stlc" :: xs => (Svr.Stlc.Registry.profile, xs)
+    | "--profile" :: "substitution" :: xs => (Svr.Substitution.lawBasis, xs)
     | "--profile" :: "zero" :: xs => (Svr.Owned.Smart.profile, xs)
     | "--profile" :: "simplify" :: xs => (Svr.Owned.Smart.client, xs)
     | "--profile" :: "simplify-baseline" :: xs => (Svr.Owned.lawBasis, xs)

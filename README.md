@@ -94,8 +94,9 @@ cargo build --locked -p svr-search
 lake env python3 scripts/compose.py
 ```
 
-[Substitution](docs/substitution.md) turns the book's higher-order Rust theorem
-into a contract for a second visitor. A let-bound goal is solved by running
+[Substitution](docs/substitution.md) uses a [two-function Rust proof](crates/examples/src/substitution_law.rs)
+to establish a contract for a second visitor. The [five versions](corpus/variables/README.md)
+separate agreement on variables from the induction on trees. A let-bound goal is solved by running
 the two Rust functions and checking both results. [ComposeBook](ComposeBook.lean)
 contains the native quantified conclusion and kernel rejection tests.
 
