@@ -154,9 +154,11 @@ def main():
     if opts.record:
         result = {"system": platform.system(), "arch": platform.machine(),
                   "toolchain": (ROOT / "lean-toolchain").read_text().strip(),
-                  "shared_proof_ir_bytes": (FIX / "law.program.json").stat().st_size,
-                  "shared_model_source_bytes": (FIX / "law.proof.rs").stat().st_size,
-                  "shared_model_certificate_bytes": (FIX / "law.evidence.json").stat().st_size,
+                  "author_file": "crates/examples/src/simplify_law.rs",
+                  "author_bytes": (ROOT / "crates/examples/src/simplify_law.rs").stat().st_size,
+                  "shared_proof_ir_bytes": (FIX / "explicit.program.json").stat().st_size,
+                  "shared_model_source_bytes": (FIX / "explicit.proof.rs").stat().st_size,
+                  "shared_model_certificate_bytes": (FIX / "explicit.evidence.json").stat().st_size,
                   "results": results}
         opts.record.write_text(json.dumps(result, indent=2) + "\n")
 

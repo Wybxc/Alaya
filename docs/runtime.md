@@ -22,9 +22,12 @@ The checked chain is
 * `computes` characterizes every call-depth budget. Below tree height execution
   exhausts the budget. At or above it the result agrees exactly with the Alaya
   expression function. No invalid move occurs.
-* The [Rust induction](../crates/examples/src/simplification.rs) requests
-  both recursive results and the semantic lemma for the smart constructor.
-  `Checked.eval_simplify` replays the four leaves and their assembly.
+* The [Rust induction](../crates/examples/src/simplify_law.rs) exhibits
+  both recursive results and the evaluation of the smart constructor
+  in separate steps of the addition case. `Checked.eval_simplify`
+  replays sixteen fixed obligations and their assembly. A
+  [separate comparison](../corpus/simplifier/README.md) also checks
+  the earlier four-branch solver script under the same rule ceiling.
   [Correct.lean](../Svr/Runtime/Correct.lean) checks this proof against the
   independently written target `model_sound` and inspects actual proof terms
   along the path to `correct`. The upstream derivation from

@@ -29,17 +29,47 @@ reported, while the rewrite route works in that environment.
 
 ## Shared proof
 
-[Correct.lean](../Svr/Runtime/Correct.lean) now derives the simplifier's
-general law from 1,300 bytes of fixed program IR and 11,628 bytes of
-[canonical Rust evidence](../fixtures/m2/law.proof.rs). The independent
-Lean reader reconstructs all four leaf proofs. The 12,367-byte JSON
-file remains a reproducibility check on the producer. It is neither
-imported by this theorem nor required alongside the Rust proof text.
-`scripts/proofs.sh` regenerates both formats and compares them byte for byte.
+Start with the [Rust induction](../crates/examples/src/simplify_law.rs).
+The addition case has four lines. It unfolds simplification, evaluates
+the smart constructor, uses the two smaller calls, and folds evaluation
+back up. The second line accounts for dropping the simplified right
+child when it is zero.
 
-## Measurement
+[Correct.lean](../Svr/Runtime/Correct.lean) now reads a completely explicit
+proof program. It requires the canonical text of the derivations determined
+by that program and independently rechecks those derivations. The verifier
+owns a [catalog of twelve rules](../Svr/Runtime/Law.lean). The law uses ten.
+There is no `eval_simplify` assumption. The [old proof](../crates/examples/src/simplification.rs)
+is an independently replayed comparison. See the [five full scripts](../corpus/simplifier/README.md).
 
-The recorded [samples](../measurements/m2.json) were taken on Apple Silicon
+| Once per shared law | Original search script | Installed explicit script |
+| --- | ---: | ---: |
+| Fixed program IR, bytes | 1,300 | [9,692](../fixtures/m2/explicit.program.json) |
+| Canonical Rust evidence, bytes | 11,628 | [3,894](../fixtures/m2/explicit.proof.rs) |
+| JSON for round-trip tests, bytes | 12,367 | [3,835](../fixtures/m2/explicit.evidence.json) |
+| Checked obligations | 4 | 16 |
+| Solver requests | 4 | 0 |
+
+The JSON receipt is a test output. Only the first two rows enter the
+implementation proof. The explicit version moves work into program IR,
+so the evidence size alone would be a misleading comparison. Neither
+file is sent with a per-run certificate.
+
+```sh
+lake build svr-proof Svr.Runtime.Correct
+cargo build --locked -p svr-proof -p svr-examples
+lake env python3 scripts/closed.py
+```
+
+[The test](../scripts/closed.py) recreates both inputs, checks them with
+no executable search path and also checks a different valid proof of the
+same statement. Interchanging their evidence fails. Changing both files
+to agree on an ill-typed proof still fails in Alaya. The [Lean results](expressions.md#one-explicit-program)
+explain what is recovered from a successful check.
+
+## Earlier measurement
+
+Before the switch to the explicit script, the recorded [samples](../measurements/m2.json) were taken on Apple Silicon
 with the checker and Rust proof program from `b9a3c64`. Each check used an isolated process with an
 empty executable search directory and the same independently supplied claim.
 The order alternated across five trials. Times below are medians in ms.

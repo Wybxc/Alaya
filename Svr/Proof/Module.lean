@@ -66,7 +66,7 @@ def review (i : Input) (p : Program) (submitted : Option (List Answer)) (out : N
 /-- Regenerate all goals. No plan, scope, or permission set is read from
 the answers. Exports become available only after the corresponding proofs
 are installed and their axiom dependencies have been checked. -/
-private def verifyBook (initial : Input) (book : Book) (submitted : Option (List Answer)) (out : Name) :
+def verifyBook (initial : Input) (book : Book) (submitted : Option (List Answer)) (out : Name) :
     MetaM CheckedModule := do
   unless initial.closed do throwError "module: close ambient hypotheses before exporting"
   let mut added : List (Law × Rule) := []

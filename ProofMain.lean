@@ -1,6 +1,7 @@
 import Svr.Runner
 import Svr.Runtime.Law
 import Svr.Proof.Surface.Driver
+import Svr.Proof.Surface.Closed
 import Svr.Stlc.Profile
 import Svr.Tree.Registry
 
@@ -38,6 +39,9 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
   | ["quote", file] => do
     let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
     return answers.map fun xs => Svr.Evidence.Codec.expressions (Answers.quoteAll xs)
+  | ["closed-source", file] => do
+    let ir ← IO.FS.readFile file
+    return (Svr.Evidence.Surface.closedSource defaultInput ir).map Json.str
   | ["source", file] => do
     let answers := (Json.parse (← IO.FS.readFile file)).bind Svr.Proofs.Codec.answers
     return answers.map fun xs => .str (Svr.Evidence.Surface.source xs)
@@ -48,6 +52,11 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     return ((Answers.parse (← IO.FS.readFile file)).bind Answers.close).map Answers.encode
   | ["plan", file] => do
     return (Json.parse (← IO.FS.readFile file)).bind Codec.book |>.bind (requests defaultInput)
+  | ["check-closed", file, expressions] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile expressions
+    Svr.inKernel importsForReplay file do
+      return (← Svr.Evidence.Surface.checkClosed defaultInput ir data `Svr.Verified).report
   | ["check-source", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
@@ -67,8 +76,8 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     let data ← IO.FS.readFile evidence
     Svr.inKernel importsForReplay file do
       return (← fromWire defaultInput ir data `Svr.Verified).report
-  | _ => return .error ("usage: svr-proof [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
-      "read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
+  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify] [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
+      "closed-source IR | read-source FILE | elaborate EXPRESSIONS | (check-source|check-closed) IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
       "(check-derivation|write-theorem|write-function) SPEC CERTIFICATE | " ++
       "(check-theorem|check-function) SPEC SOURCE.rs [IR]")

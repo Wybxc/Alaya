@@ -175,6 +175,39 @@ printer, file codecs and the compiler remains an interoperability test.
 The theorem uses mathematical naturals and strings. Real frontends also
 have limits on memory, stack, identifiers, indices and fuel.
 
+### One explicit program
+
+For a single fully explicit declaration we can remove the premise about
+having a list of compiled answers. The [closed printer](../Svr/Proof/Surface/Closed.lean)
+decodes the program, reruns planning and source alignment and asks for
+every fixed answer, in order. It can print a syntactically complete
+but invalid proof. Only the verifier installs declarations.
+
+* [`Review.first`](../Svr/Proof/Book.lean) follows the successful
+  `verifyBook` action through the first iteration of the module loop.
+  It obtains the real `review` action in the initial environment.
+* [`Surface.write_closed`](../Svr/Proof/Surface/ClosedReview.lean)
+  starts from a single-program decode and a successful run of
+  `explicitBook`. Each actual `validate` supplies the compilation needed
+  by `recover_source`. The result identifies the output of
+  `closed-source`, all recovered certificates and the `checkBook`
+  action selected by `closedReplay` at an arbitrary destination name.
+* `Surface.checked_closed` goes the other way. From successful
+  `checkClosed` on the two input strings it derives the single-program
+  decode, the plan, the exact source and recovered answers, and
+  `Review.Covers` with a successful validation for every source
+  requirement. The proof uses the explicit assignment of each job and
+  the validation run during ordinary submitted-answer replay. It
+  requires no injectivity hypothesis for JSON or the printer.
+
+Here success means the [`Runs` equation](../Svr/Proof/Review.lean) about
+a specific Lean meta action. These are conditional theorems. They do not
+predict a successful second kernel invocation in an arbitrary state or
+prove that the user's Rust file produced the intended program IR.
+The [M2 example](replay.md#shared-proof) tests both of those transitions
+in fresh processes. General books and partial expressions retain the
+ordinary `source` and `check-source` path.
+
 ## Refining a proof in place
 
 Start with the same assumptions and conclusion in each case.

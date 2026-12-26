@@ -1,4 +1,5 @@
-import Svr.Proof.Surface.Module
+import Svr.Proof.Surface.Closed
+import Svr.Runtime.Law
 import Svr.Runtime.Interface
 import Svr.Runtime.Refinement
 
@@ -11,11 +12,14 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
 run_meta do
-  -- The only input to the leaf-evidence reader is canonical Rust text.
-  let _ ← Svr.Evidence.Surface.checkSource {basis := Standard.profile}
-    (include_str "../../fixtures/m2/law.program.json")
-    (include_str "../../fixtures/m2/law.proof.rs")
+  -- The program must fix every leaf. The evidence reader independently
+  -- parses canonical Rust text before the ordinary verifier runs.
+  let checked ← Svr.Evidence.Surface.checkClosed {basis := lawBasis}
+    (include_str "../../fixtures/m2/explicit.program.json")
+    (include_str "../../fixtures/m2/explicit.proof.rs")
     `Svr.Owned.Checked
+  unless checked.exports.map (·.1.id) == ["simplification::eval_simplify"] do
+    throwError "expected a single public simplifier law"
 
 theorem model_sound (e : Expr) (ρ : Nat → Int) : (e.simplify).eval ρ = e.eval ρ :=
   Checked.eval_simplify e ρ
@@ -43,7 +47,8 @@ run_meta do
   if (← Lean.getEnv).contains `Svr.Owned.modelChecked then
     throwError "the upstream comparison may not be imported in the implementation proof"
 
-run_meta Svr.audit [``Checked.eval_simplify.complete, ``model_sound, ``correct, ``total, ``deterministic, ``callable]
+run_meta Svr.audit [``Checked.eval_simplify.complete, ``Checked.eval_simplify.accounted,
+  ``model_sound, ``correct, ``total, ``deterministic, ``callable]
 #print axioms Svr.Owned.correct
 
 end Svr.Owned

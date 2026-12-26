@@ -45,7 +45,10 @@ See [the module map](docs/migration.md) and [acceptance requirements](docs/accep
 
 [The execution semantics](docs/runtime.md) checks the source of the Rust
 module and proves the normal-return contract in
-[`Svr.Owned.correct`](Svr/Runtime/Correct.lean). The [mathematical induction](crates/examples/src/simplification.rs) is a Rust proof program.
+[`Svr.Owned.correct`](Svr/Runtime/Correct.lean). The [mathematical induction](crates/examples/src/simplify_law.rs)
+is an explicit Rust proof program. Compare [five versions](corpus/simplifier/README.md)
+to see why dropping a zero preserves the sum. Lean independently checks
+all sixteen obligations of the selected version without search.
 The execution-to-model refinement, exact fuel bound, source linkage and
 proof program checker are new here.
 

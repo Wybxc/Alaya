@@ -31,6 +31,7 @@ cmp fixtures/m2/law.evidence.json "$dir/evidence.json"
 cmp fixtures/m2/law.proof.rs "$dir/law.proof.rs"
 lake env "$check" check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
 python3 scripts/check_law.py
+lake env python3 scripts/closed.py
 
 dir=out/lambda
 mkdir -p "$dir"

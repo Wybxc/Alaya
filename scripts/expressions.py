@@ -75,6 +75,8 @@ def main():
         q = check_roundtrip(folder, profile, root / "program.json", root / "evidence.json")
     root = ROOT / "fixtures/m2"
     check_roundtrip("simplification", [], root / "law.program.json", root / "law.evidence.json")
+    check_roundtrip("explicit", ["--profile", "simplify"], root / "explicit.program.json",
+                    root / "explicit.evidence.json")
 
     root = ROOT / "proofs/limits/public"
     check_roundtrip("limits", [], root / "program.json", root / "evidence.json", root / "api.json")
@@ -112,7 +114,7 @@ def coverage():
                    "refl symm trans congr funext rewrite transport convert beta unfold".split())
     steps, scopes = Counter(), Counter()
     count = 0
-    for folder in ["lambda", "trees", "fundamentals", "simplification", "limits", "authored"]:
+    for folder in ["lambda", "trees", "fundamentals", "simplification", "explicit", "limits", "authored"]:
         for _, proof in json.loads((OUT / f"{folder}.replayed.json").read_text())["answers"]:
             steps.update(op[0] for _, op in proof["steps"])
             scopes.update(kind for _, kind, _ in proof["scopes"])

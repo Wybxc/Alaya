@@ -25,6 +25,7 @@ import Svr.Proof.Capture
 import Svr.Proof.Mixed
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
+import Svr.Proof.Surface.ClosedReview
 import Svr.Migration
 import Svr.Proof.Acceptance
 import Svr.Proof.Signature
