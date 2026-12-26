@@ -5,7 +5,7 @@ defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBoo
 [[require]]
 name = "alaya"
 git = "https://github.com/Wybxc/Alaya.git"
-rev = "30d1332ba31c85e3bc61c2553fbce84195babdca"
+rev = "1eb9ce9211f9bad6df6eda297993ae0f94ab4801"
 
 [[lean_lib]]
 name = "Svr"

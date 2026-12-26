@@ -124,6 +124,35 @@ passed all 105 round trips and the four-way replacement experiment,
 with 118 proof, 33 M2 and ten link rejections. Both builds of the Rust
 workspace passed 19 tests, and the provider swap retained the client.
 
+The downstream acceptance change is
+[26b54d3](https://github.com/Wybxc/self-verified-rust/commit/26b54d318d9e4c5e9e9b5897484248add2743ad4).
+
+## Source compatibility
+
+[Alaya 1eb9ce9](https://github.com/Wybxc/Alaya/commit/1eb9ce9211f9bad6df6eda297993ae0f94ab4801)
+also exports the qualified recursors and case splitters for the old
+`Alaya.Examples` imports. Merely exporting the type left
+`Alaya.Examples.Block.rec` unresolved. The downstream compatibility
+modules expose qualified constructors, projections and methods such as
+`Svr.Evidence.Head.apply` and `Svr.Evidence.Ordered.inBounds`.
+The old `Checked` projections specialize the upstream indices to
+`Specification` and `Input`, so field notation works as before.
+
+Rebuild clients from source after upgrading. There is no guarantee of
+binary compatibility for compiled objects or exact namespace strings
+obtained through reflection. The committed tests compare representative
+qualified terms by definitional equality. A separate local check resolved
+110 public spellings taken from the pre-migration source, including
+the pure program definitions and evidence methods.
+
+At the final pin an independent source tree without previous build
+outputs fetched the five locked Lean dependencies, rebuilt all 370
+Lean jobs and ran Rust formatting, Clippy, the two test configurations
+and extraction. The 32 installed axiom reports matched the existing
+workspace exactly. Both M2 paths and the composition checks agreed
+apart from timing. The main workspace also passed the full proof,
+provider replacement and public interface regressions at this pin.
+
 ## Reproduction
 
 Upstream runs `lake build`, `lake test`, `lake exe proofBench 0 100`,
@@ -132,6 +161,11 @@ Rust solver and `alaya-check` commands in its CI. Downstream runs
 [the full workflow](../.github/workflows/ci.yml). After both builds,
 `python3 scripts/check_pins.py` checks the Lake declaration, manifest
 and checkout along with Cargo metadata obtained using `--locked --offline`.
+Run [`lake env lean scripts/CheckAxioms.lean`](../scripts/CheckAxioms.lean)
+after the Lean build to list the transitive assumptions of installed
+theorems from both packages. The command fails if it finds any other
+axiom. Module-specific checks cover additional intermediate proofs.
+
 A fixed SHA is required in both package managers. The check also rejects
 local changes in the checked-out Alaya Lean sources and configuration.
 Six in-memory negative probes independently vary the Lake declaration,

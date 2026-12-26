@@ -15,6 +15,8 @@ jobs:
           test: "false"
       - name: Build and check Lean roots sequentially
         run: bash scripts/build-lean.sh
+      - name: Audit transitive assumptions of installed theorems
+        run: lake env lean scripts/CheckAxioms.lean
       - name: Compile and test the Rust workspace
         run: |
           cargo fmt --all --check

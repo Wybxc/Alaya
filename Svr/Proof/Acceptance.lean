@@ -9,7 +9,7 @@ open Lean Alaya Alaya.Proof
 export Alaya.Proof.Acceptance (World Session Runs pure_ok bind_ok effect through next)
 
 namespace Session
-export Alaya.Proof.Acceptance.Session (mk mctx mref core cref)
+export Alaya.Proof.Acceptance.Session (mk mctx mref core cref rec recOn casesOn)
 end Session
 
 variable {s : Session} {w w' : World}
@@ -18,6 +18,19 @@ variable {c : Specification} {i : Input} {d : Proof.Certificate}
 
 abbrev Checked (c : Specification) (i : Input) (d : Proof.Certificate) :=
   Alaya.Proof.Acceptance.Checked i.basis.env (c.claim i) d
+
+namespace Checked
+-- Specialize the indices too, so Lean field notation still recognizes
+-- the original receiver type.
+abbrev mk {c : Specification} {i : Input} {d : Proof.Certificate} :=
+  @Alaya.Proof.Acceptance.Checked.mk i.basis.env (c.claim i) d
+abbrev compilation (h : Checked c i d) := Alaya.Proof.Acceptance.Checked.compilation h
+abbrev allowed (h : Checked c i d) := Alaya.Proof.Acceptance.Checked.allowed h
+abbrev typed (h : Checked c i d) := Alaya.Proof.Acceptance.Checked.typed h
+
+example (h : Checked c i d) : Checked c i d :=
+  Checked.mk h.compilation h.allowed h.typed
+end Checked
 
 theorem candidate_checked
     (h : Runs s (Alaya.Proof.candidate i.basis.env (c.claim i) d name) w (.ok decl) w') :

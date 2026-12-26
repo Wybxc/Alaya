@@ -11,6 +11,23 @@ must denote the same types, algorithms and checked results. -/
 namespace Svr.Migration
 open Alaya
 
+-- An export of a type alone does not restore these qualified names.
+example : Svr.Evidence.Parameter.extension = Alaya.Evidence.Parameter.extension := rfl
+example : Svr.Evidence.Binder.lower = Alaya.Evidence.Binder.lower := rfl
+example : Svr.Evidence.Binding.lower = Alaya.Evidence.Binding.lower := rfl
+example : Svr.Evidence.Head.apply = Alaya.Evidence.Head.apply := rfl
+example : Svr.Evidence.Expression.header = Alaya.Evidence.Expression.header := rfl
+example : Svr.Evidence.Expression.HoleFree = Alaya.Evidence.Expression.HoleFree := rfl
+example : @Svr.Evidence.Ordered.inBounds = @Alaya.Evidence.Ordered.inBounds := rfl
+
+example (d : Alaya.Proof.Certificate) (h : Svr.Evidence.Ordered d) :
+    Svr.Evidence.InBounds d := Svr.Evidence.Ordered.inBounds h
+
+example : Svr.Evidence.Expression.lets
+    (Svr.Evidence.Expression.mk [] [Svr.Evidence.Binding.mk "p" none
+      Svr.Evidence.Head.trans ["h₁", "h₂"]] "p") =
+    [Alaya.Evidence.Binding.mk "p" none .trans ["h₁", "h₂"]] := rfl
+
 example (e : Svr.Evidence.Expression) :
     Svr.Evidence.elaborate e = Alaya.Evidence.elaborate e := rfl
 

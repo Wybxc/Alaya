@@ -20,7 +20,7 @@ large proof modules before checking the default target. CI uses this path.
 
 ## Baseline
 
-[Alaya at 30d1332](https://github.com/Wybxc/Alaya/tree/30d1332ba31c85e3bc61c2553fbce84195babdca)
+[Alaya at 1eb9ce9](https://github.com/Wybxc/Alaya/tree/1eb9ce9211f9bad6df6eda297993ae0f94ab4801)
 supplies the calculus, denotation, open registry, derivation checker, symbolic
 execution model, relational WP laws, named evidence, validation theorems
 and Rust search API. Both package managers select that revision.

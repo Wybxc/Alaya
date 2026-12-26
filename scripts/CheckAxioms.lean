@@ -1,0 +1,31 @@
+import Svr
+import ProofBook
+import ComposeBook
+import BorrowExperiment
+import LimitLink
+import CompositionBook
+import WitnessBook
+import LambdaBook
+
+/-! Audit the installed statements across the public package boundary.
+The per-module audits cover intermediate theorems as well. -/
+open Lean
+
+run_meta do
+  let names := [
+    ``Alaya.Library.unfoldCall_sound, ``Alaya.Evidence.compiled_complete,
+    ``Alaya.Proof.Acceptance.validated_iff, ``Alaya.Evidence.validated_facts,
+    ``Alaya.Evidence.validated_replay, ``Alaya.Program.Plan.Context.replace,
+    ``Alaya.Program.byExistence, ``Alaya.Program.replace_under,
+    ``Svr.Evidence.Surface.relative_complete, ``Svr.Evidence.Surface.same_checker,
+    ``Svr.Proofs.Specification.relative_complete, ``Svr.Proofs.Acceptance.complete,
+    ``Svr.Proofs.Acceptance.text_complete, ``Svr.Proofs.Acceptance.permittedFacts,
+    ``Svr.Owned.correct, ``Svr.Replay.polynomial_by_execution, ``Svr.Compose.inline_and_simplify,
+    ``BorrowExperiment.first, ``BorrowExperiment.replace_in_block, ``BorrowExperiment.nested_frame,
+    ``LimitLink.actual, ``LimitLink.three, ``ProofBook.reverse_reverse, ``ProofBook.filter_length_le,
+    ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
+    ``CompositionBook.chain, ``CompositionBook.abstract_value, ``LambdaBook.substitution,
+    ``LambdaBook.preservation]
+  Svr.audit names
+  for name in names do
+    logInfo m!"{name}  {← collectAxioms name}"
