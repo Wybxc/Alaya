@@ -27,6 +27,16 @@ In the isolated CLI test the module defining the implementation theorem is
 also omitted from a fresh import environment. A missing entry must be
 reported, while the rewrite route works in that environment.
 
+## Shared proof
+
+[Correct.lean](../Svr/Runtime/Correct.lean) now derives the simplifier's
+general law from 1,300 bytes of fixed program IR and 11,628 bytes of
+[canonical Rust evidence](../fixtures/m2/law.proof.rs). The independent
+Lean reader reconstructs all four leaf proofs. The 12,367-byte JSON
+file remains a reproducibility check on the producer. It is neither
+imported by this theorem nor required alongside the Rust proof text.
+`scripts/proofs.sh` regenerates both formats and compares them byte for byte.
+
 ## Measurement
 
 The recorded [samples](../measurements/m2.json) were taken on Apple Silicon

@@ -27,6 +27,8 @@ cmp fixtures/m2/law.program.json "$dir/program.json"
 "$check" plan "$dir/program.json" > "$dir/jobs.json"
 target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
 cmp fixtures/m2/law.evidence.json "$dir/evidence.json"
+"$check" source "$dir/evidence.json" > "$dir/law.proof.rs"
+cmp fixtures/m2/law.proof.rs "$dir/law.proof.rs"
 lake env "$check" check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
 python3 scripts/check_law.py
 

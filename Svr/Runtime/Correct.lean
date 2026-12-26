@@ -1,4 +1,4 @@
-import Svr.Proof.Module
+import Svr.Proof.Surface.Module
 import Svr.Runtime.Interface
 import Svr.Runtime.Refinement
 
@@ -11,9 +11,10 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
 run_meta do
-  let _ ← fromWire {basis := Standard.profile}
+  -- The only input to the leaf-evidence reader is canonical Rust text.
+  let _ ← Svr.Evidence.Surface.checkSource {basis := Standard.profile}
     (include_str "../../fixtures/m2/law.program.json")
-    (include_str "../../fixtures/m2/law.evidence.json")
+    (include_str "../../fixtures/m2/law.proof.rs")
     `Svr.Owned.Checked
 
 theorem model_sound (e : Expr) (ρ : Nat → Int) : (e.simplify).eval ρ = e.eval ρ :=
