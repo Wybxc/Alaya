@@ -2,6 +2,9 @@
 //! Only a forward derivation with explicit indices crosses the wire.
 mod display;
 mod expr;
+mod search;
+pub use search::*;
+pub(crate) const BETA_FUEL: usize = 4096;
 pub use display::*;
 pub use expr::*;
 
@@ -49,6 +52,9 @@ enum Pending {
     Intro(ScopeId),
     Witness(Term, Term),
     Unfold(String, Term),
+    Apply(StepId),
+    Transport(StepId),
+    Convert(Term),
 }
 
 #[derive(Clone)]
@@ -278,7 +284,7 @@ impl Tactic {
         let Some(f) = self.claim.definitions.iter().find(|f| f.id == name) else {
             return Err(self.frame.error(format!("unknown definition {name}")));
         };
-        let new = self.check(f.unfold(&self.frame.goal))?;
+        let new = self.check(f.unfold(&self.frame.goal).and_then(|x| x.normal()))?;
         self.frame.pending.push(Pending::Unfold(
             f.id.clone(),
             std::mem::replace(&mut self.frame.goal, new),
@@ -295,6 +301,9 @@ impl Tactic {
                     I::Intro(proof)
                 }
                 Pending::Witness(p, x) => I::Witness(p, x, proof),
+                Pending::Apply(h) => I::Apply(h, proof),
+                Pending::Transport(h) => I::Transport(h, proof),
+                Pending::Convert(p) => I::Convert(p, proof, BETA_FUEL),
                 Pending::Unfold(id, p) => I::Unfold(id, p, proof),
             };
             proof = self.b.step(scope, rule);
@@ -305,6 +314,7 @@ impl Tactic {
     #[track_caller]
     pub fn refl(&mut self) -> ProofResult<()> {
         self.open()?;
+        self.beta()?;
         let (_, l, r) = self.check(self.frame.goal.equation())?;
         if l != r {
             return Err(self

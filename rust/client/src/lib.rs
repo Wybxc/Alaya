@@ -3,3 +3,4 @@
 pub mod arithmetic;
 pub mod context;
 pub mod lists;
+pub mod simplifier;

@@ -1,5 +1,5 @@
 use alaya::{Catalog, Certificate, Claim, Result, Ty};
-use alaya_examples::{arithmetic, context, lists};
+use alaya_examples::{arithmetic, context, lists, simplifier};
 use std::{fs, path::Path};
 
 fn write(dir: &Path, key: &str, (claim, proof): (Claim, Certificate)) -> Result<()> {
@@ -24,6 +24,16 @@ fn main() -> Result<()> {
     }
     write(dir, "witness", context::witness(&db)?)?;
     write(dir, "nested", context::nested(&db)?)?;
+    for (key, input, expected) in simplifier::examples() {
+        let claim = simplifier::equivalent(&input, &expected);
+        let output = simplifier::simplify(input);
+        if output != expected {
+            return Err(format!("{key}: unexpected result"));
+        }
+        let proof = simplifier::certify(&db, &claim)?;
+        write(dir, key, (claim, proof))?;
+    }
+    write(dir, "under-lambda", simplifier::under_lambda(&db)?)?;
     write(dir, "list-nat", lists::by_library(&db, Ty::nat())?)?;
     write(dir, "list-bool", lists::by_library(&db, Ty::bool())?)?;
     write(dir, "induction", lists::by_induction(&db)?)

@@ -100,6 +100,9 @@ fn replay_from_data_files() {
     for name in [
         "even",
         "integer",
+        "addition",
+        "product",
+        "under-lambda",
         "witness",
         "nested",
         "list-nat",
@@ -112,6 +115,29 @@ fn replay_from_data_files() {
         let result = check(&claim(name), &data, &verifier);
         assert_eq!(result["ok"], true, "{name}: {result}");
     }
+    // Freeze the client's intended problem before inspecting the proposal.
+    for (name, input, expected) in alaya_examples::simplifier::examples() {
+        let expected = alaya_examples::simplifier::equivalent(&input, &expected);
+        let original = serde_json::to_value(expected).unwrap();
+        assert_eq!(original, claim(name));
+        let mut flipped = proof(name);
+        assert_eq!(flipped["steps"][2][1][0], "rewrite");
+        flipped["steps"][2][1][2] = json!("backward");
+        let err = check(&original, &flipped, &verifier);
+        assert_eq!(err["step"], 2, "{err}");
+        assert!(err["message"].as_str().unwrap().contains("direction"));
+        let mut forged = proof(name);
+        forged["steps"][2][1][5] = json!(Term::int(0));
+        let err = check(&original, &forged, &verifier);
+        assert_eq!(err["step"], 2, "{err}");
+        assert!(err["message"].as_str().unwrap().contains("wrong output"));
+        let mut missing = proof(name);
+        missing["steps"][2][1][1] = json!(99999);
+        let err = check(&original, &missing, &verifier);
+        assert_eq!(err["step"], 2, "{err}");
+        assert!(err["message"].as_str().unwrap().contains("reference"));
+    }
+
     let mut target = claim("even");
     target["target"] = json!(Term::symbol("True"));
     let bad = check(&target, &proof("even"), &verifier);

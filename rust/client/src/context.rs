@@ -40,10 +40,10 @@ pub fn nested(db: &Catalog) -> Result<(Claim, Certificate)> {
     );
     let proof = prove(db, &goal, |ctx| {
         let x = ctx.intro_named("x")?;
-        ctx.assume_named("hx")?;
+        let hx = ctx.assume_named("hx")?;
         ctx.intro_named("flag")?;
         ctx.assume_named("unrelated")?;
-        ctx.both(|p| p.show(eq(x, x), |p| p.assumption()), |p| p.assumption())
+        ctx.both(|p| p.show(eq(x, x), |p| p.exact(hx)), |p| p.assumption())
     })?;
     Ok((goal, proof))
 }

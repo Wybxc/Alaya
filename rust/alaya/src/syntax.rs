@@ -208,6 +208,38 @@ impl Term {
             .try_fold(self.clone(), |p, x| p.bind("Forall")?.1.open(x))
     }
 
+    /// One leftmost outermost beta step, including below binders.
+    fn reduce(&self) -> Result<Option<Term>> {
+        match self {
+            Self::App(f, x) => {
+                if let Self::Lam(_, body) = f.as_ref() {
+                    return Ok(Some(body.open(x)?));
+                }
+                if let Some(g) = f.reduce()? {
+                    return Ok(Some(g.app((**x).clone())));
+                }
+                Ok(x.reduce()?.map(|y| (**f).clone().app(y)))
+            }
+            Self::Lam(a, t) => Ok(t.reduce()?.map(|u| Self::lam(a.clone(), u))),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn normal(&self) -> Result<Term> {
+        let mut t = self.clone();
+        for _ in 0..crate::tactic::BETA_FUEL {
+            let Some(next) = t.reduce()? else {
+                return Ok(t);
+            };
+            t = next;
+        }
+        if t.reduce()?.is_none() {
+            Ok(t)
+        } else {
+            Err("beta reduction limit reached".into())
+        }
+    }
+
     pub fn encode(&self, params: usize) -> serde_json::Result<String> {
         serde_json::to_string(&("alaya/1", params, self))
     }
