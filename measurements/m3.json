@@ -1,0 +1,15 @@
+{
+  "unchanged": {
+    "crates/borrow/src/client.rs": "ab3c7a0b3417b6fa191d08f0463ec92068d631c5978040330ccd031224b381c9",
+    "Svr/Borrow/Client.lean": "163ece34763ef0d785b25161397bd635a4db0372b0e297ebcac55b1706d2e9a8",
+    "Svr/Borrow/Interface.lean": "01ab1f5bb05db67f8bddd8f47029f8f2bf23a06d46255e7bf907970fafae4c98",
+    "Svr/Borrow/Link.lean": "114f5f5d3468a50514b2e7aa8fca82e306773502af24a5c03d28f844e918ea03",
+    ".lake/build/lib/lean/Svr/Borrow/Client.olean": "582a30b0278c361c90926947df6ca26f4437393d14b4c5f6fd0348d0202e843b",
+    ".lake/build/lib/lean/Svr/Borrow/Link.olean": "e59de00c6b11f0d93ae51d8488c89a365a40f51778998389fcd67c33d88114ab"
+  },
+  "client_mir": "a01b327264e6037477cf55010f777d77c4a51e362524149cb0c41c7b3dba177a",
+  "provider_mir": [
+    "065ee6b12aba08cbe34044b846d55a7b2a2cc97ef335b161463604d828d9e57e",
+    "7116dc37d27ea193123178e7cf8dec36b997692be25522b5f9b540abd4831f04"
+  ]
+}

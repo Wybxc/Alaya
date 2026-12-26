@@ -65,3 +65,14 @@ implementation theorem. The same receipt then fails in the dependency phase.
 Run `bash scripts/extract.sh` to re-extract the implementation. The driver
 saves the compiler's MIR in `out/driver/runtime.mir` and compares the lowered
 program to the one used by Lean.
+
+## Replace an implementation with raw pointers
+
+```sh
+python3 scripts/m3.py
+```
+
+[The borrowing experiment](docs/borrowing.md) links two implementations of
+`larger_mut` to an unchanged `increase_max` client and checks both with Noel.
+The proof includes nested loans, deferred observations, invalid pointer
+operations and an explicit overflow boundary.
