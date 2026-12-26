@@ -1,6 +1,6 @@
 import Alaya.Module.Embedding
 import Alaya.Module.Registry
-import Alaya.Semantics.Denotation
+import Alaya.Semantics.Locality
 
 /-! Conditions under which a signature extension preserves the meanings of terms. -/
 
@@ -69,6 +69,22 @@ structure Compatible (e : Embedding s t) (I : Interpretation s) (J : Interpretat
     cast (Ty.interp_lift types η c.val.scheme.body)
       (J.value ⟨c.val.lift e.types, e.decls c⟩ η) = I.value c η
 
+/-- Keep the type embedding fixed and require value agreement only on the given IDs. -/
+structure CompatibleOn (e : Embedding s t) (I : Interpretation s) (J : Interpretation t)
+    (ids : IdSet) : Prop where
+  types : TypeCompatible e.types I.types J.types
+  values : ∀ (c : ConstKey s), c.val.id ∈ ids → ∀ η : TyEnv c.val.scheme.params,
+    cast (Ty.interp_lift types η c.val.scheme.body)
+      (J.value ⟨c.val.lift e.types, e.decls c⟩ η) = I.value c η
+
+theorem CompatibleOn.mono {e : Embedding s t} {I : Interpretation s} {J : Interpretation t}
+    {D E : IdSet} (h : CompatibleOn e I J D) (incl : ∀ id, id ∈ E → id ∈ D) :
+    CompatibleOn e I J E := ⟨h.types, fun c hc => h.values c (incl _ hc)⟩
+
+theorem Compatible.on {e : Embedding s t} {I : Interpretation s} {J : Interpretation t}
+    (h : Compatible e I J) (D : IdSet) : CompatibleOn e I J D :=
+  ⟨h.types, fun c _ => h.values c⟩
+
 private theorem cast_arrow_apply {A A' B B' : Type} (hA : A' = A) (hB : B' = B)
     (hF : (A' → B') = (A → B)) (f : A' → B') (x : A) :
     cast hF f x = cast hB (f (cast hA.symm x)) := by
@@ -115,14 +131,13 @@ private theorem cast_trans_aux {α β γ : Sort u} (h : α = β) (h' : β = γ) 
   cases h'
   rfl
 
-/-- Lifting a term preserves its denotation in compatible interpretations and environments. -/
-theorem denote_lift {Γ : Ctx s n} {a : Ty s.types n}
+/-- Lifting only needs semantic agreement on the constants used by the term. -/
+theorem denote_lift_on {Γ : Ctx s n} {a : Ty s.types n}
     (e : Embedding s t) (I : Interpretation s) (J : Interpretation t)
-    (hc : Compatible e I J) (η : TyEnv n) (ρ : Env I η Γ)
+    (x : Term s n Γ a) (hc : CompatibleOn e I J x.support) (η : TyEnv n) (ρ : Env I η Γ)
     (δ : Env J η (Γ.map (Ty.lift e.types)))
     (agree : ∀ {u} (v : Var Γ u),
-      cast (Ty.interp_lift hc.types η u) (δ (v.map (Ty.lift e.types))) = ρ v)
-    (x : Term s n Γ a) :
+      cast (Ty.interp_lift hc.types η u) (δ (v.map (Ty.lift e.types))) = ρ v) :
     cast (Ty.interp_lift hc.types η a) (denote J η δ (x.lift e)) =
       denote I η ρ x := by
   induction x with
@@ -175,7 +190,7 @@ theorem denote_lift {Γ : Ctx s n} {a : Ty s.types n}
       cast_trans_aux Ebody TI.symm (J.value c' origVal)
     rw [hcast]
     have hcompat : cast Ebody (J.value c' origVal) = I.value c origVal := by
-      simpa only [Ebody, c'] using hc.values c origVal
+      simpa only [Ebody, c'] using hc.values c (by simp [Term.support]) origVal
     rw [hcompat]
   | app f y ihf ihy =>
     rename_i dom cod
@@ -191,8 +206,9 @@ theorem denote_lift {Γ : Ctx s n} {a : Ty s.types n}
         (dom.interp I.types η → cod.interp I.types η) := hAB
     change cast hB (F u) = denote I η ρ f (denote I η ρ y)
     rw [← cast_apply_aux (hA := hA) (hB := hB) (hF := hF) (f := F) (x := u)]
-    have hif : cast hF F = denote I η ρ f := ihf ρ δ agree
-    rw [hif, ihy ρ δ agree]
+    have hif : cast hF F = denote I η ρ f :=
+      ihf (hc.mono fun _ hm => Std.TreeSet.mem_union_of_left hm) ρ δ agree
+    rw [hif, ihy (hc.mono fun _ hm => Std.TreeSet.mem_union_of_right hm) ρ δ agree]
   | lam body ih =>
     rename_i dom ctx cod
     let hA := Ty.interp_lift hc.types η dom
@@ -207,10 +223,22 @@ theorem denote_lift {Γ : Ctx s n} {a : Ty s.types n}
     change cast hAB F = (fun z => denote I η (Env.cons ρ z) body)
     funext z
     rw [cast_arrow_apply (hA := hA) (hB := hB) (hF := hAB) (f := F) (x := z)]
-    exact ih (Env.cons ρ z) (Env.cons δ (cast hA.symm z)) (by
+    exact ih hc (Env.cons ρ z) (Env.cons δ (cast hA.symm z)) (by
       intro u v
       cases v with
       | here => exact cast_symm_cancel hA z
       | there v => exact agree v)
+
+/-- Lifting a term preserves its denotation in compatible interpretations and environments. -/
+theorem denote_lift {Γ : Ctx s n} {a : Ty s.types n}
+    (e : Embedding s t) (I : Interpretation s) (J : Interpretation t)
+    (hc : Compatible e I J) (η : TyEnv n) (ρ : Env I η Γ)
+    (δ : Env J η (Γ.map (Ty.lift e.types)))
+    (agree : ∀ {u} (v : Var Γ u),
+      cast (Ty.interp_lift hc.types η u) (δ (v.map (Ty.lift e.types))) = ρ v)
+    (x : Term s n Γ a) :
+    cast (Ty.interp_lift hc.types η a) (denote J η δ (x.lift e)) =
+      denote I η ρ x := by
+  exact denote_lift_on e I J x (hc.on x.support) η ρ δ agree
 
 end Alaya

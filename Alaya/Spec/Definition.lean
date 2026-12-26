@@ -1,5 +1,5 @@
 import Alaya.Module.ValidRegistry
-import Alaya.Semantics.Denotation
+import Alaya.Semantics.Locality
 
 /-! A specification function defines a new symbol in terms of a prior signature.
 Its Lean implementation is obtained from the checked body. -/
@@ -69,6 +69,19 @@ variable {s : Signature} {f : SpecFn}
 def Definition.entry (d : Definition s f) (I : Interpretation s) : Entry I.types where
   decl := ⟨f.id, f.id, none, f.typeParams, d.ty⟩
   value η := denote I η Env.empty d.term
+
+/-- A new environment gives the same implementation when the direct references agree. -/
+theorem Definition.entry_congr (d : Definition s f) {I J : Interpretation s}
+    (h : AgreeOn I J d.term.support) :
+    cast (congrArg Entry h.types) (d.entry J) = d.entry I := by
+  cases I with | mk m p =>
+  cases J with | mk m' q =>
+  have eq : m' = m := h.types
+  subst m'
+  simp only [cast_eq, entry]
+  congr 1
+  funext η
+  exact denote_congr (η := η) d.term h Env.empty Env.empty (fun v => nomatch v)
 
 /-- Extend a library with a definition checked against that exact library signature. -/
 def Library.define {S : TypeSig} {I : TypeInterp S} (L : Library I)
