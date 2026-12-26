@@ -236,8 +236,68 @@ a specific Lean meta action. These are conditional theorems. They do not
 predict a successful second kernel invocation in an arbitrary state or
 prove that the user's Rust file produced the intended program IR.
 The [M2 example](replay.md#shared-proof) tests both of those transitions
-in fresh processes. General books and partial expressions retain the
-ordinary `source` and `check-source` path.
+in fresh processes. Partial expressions retain the ordinary
+`source` and `check-source` path.
+
+### A whole explicit file
+
+The ordinary Rust file remains the place to read the proof. For
+example, in [an induction step](../corpus/recursion/at_use.rs) the
+line
+
+```rust
+_ == append(one, tail) => Eq::lift(single, reverse_reverse(tail));
+```
+
+shows both the calculation on the singleton and the hypothesis on the
+smaller list. The caller got the preceding equality from a private
+helper. To preserve the exact reasoning at every declaration, derive a
+second, canonical Rust file for replay.
+
+```sh
+proof=.lake/build/bin/svr-proof
+mkdir -p out
+"$proof" catalog >out/catalog.json
+target/debug/svr-elab out/catalog.json corpus/recursion/at_use.rs >out/reversal.json
+"$proof" closed-source --module out/reversal.json >out/reversal.proof.rs
+lake env "$proof" check-closed --module out/reversal.json out/reversal.proof.rs
+```
+
+[The module printer](../Svr/Proof/Surface/ModuleClosed.lean) runs the
+planner, aligns every program and emits only fixed assignments. It
+predicts the earlier root rules from the plans and chosen destination
+name, without publishing them. The real verifier has to install each
+root before proceeding. `singleton_answers` and `singleton_replay`
+identify the existing one-declaration interface exactly on its domain.
+Leaving out `--module` keeps the stricter arity check, including for M2.
+
+[The module theorems](../Svr/Proof/Surface/ModuleReview.lean) use a
+fixed verifier input and destination name.
+
+* `write_module` starts from successful no-search verification of
+  arbitrary program IR text. It derives the decode, every plan,
+  the evidence file and the exact `checkBook` action selected by
+  the reader. It requires no list of answers.
+* `checked_module` starts from successful checking of two arbitrary
+  strings. It recovers those same properties and a successful check
+  of the recovered certificates. `FileProof.focus` identifies the
+  earlier declarations, this program's fixed evidence segment and all
+  its source obligations before continuing to the remaining programs.
+* This is a result about actual actions in Lean. It does not predict a
+  second execution in a different kernel state. Canonical evidence
+  alone does not identify the original proof program. The verifier
+  supplies the program independently. Rust macro expansion and
+  `syn` lowering are tested separately.
+
+[The process tests](../scripts/closed_module.py) compare the two
+readers and every assigned certificate. The reversal file checks
+9, 11 and 12 jobs in 8,016 canonical bytes. The five-function
+[example](../crates/examples/src/functions.rs) checks 12 in 2,157
+bytes, including a witness-free use of an existing existential. It
+requires `--without Eq.trans` to exclude a direct alias. Adding
+`--without Int.next_le_of_lt` makes the same program and evidence fail
+at the lower-bound step. The [exclusion laws](../Svr/Proof/Exclusions.lean)
+preserve exactly the remaining rules and default search bounds.
 
 ## Refining a proof in place
 

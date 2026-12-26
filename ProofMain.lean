@@ -1,7 +1,8 @@
 import Svr.Runner
 import Svr.Runtime.SmartProof
+import Svr.Proof.Exclusions
 import Svr.Proof.Surface.Driver
-import Svr.Proof.Surface.Closed
+import Svr.Proof.Surface.ModuleClosed
 import Svr.Stlc.Profile
 import Svr.Tree.Registry
 
@@ -43,6 +44,9 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
   | ["quote", file] => do
     let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
     return answers.map fun xs => Svr.Evidence.Codec.expressions (Answers.quoteAll xs)
+  | ["closed-source", "--module", file] => do
+    let ir ← IO.FS.readFile file
+    return (Svr.Evidence.Surface.moduleSource defaultInput ir `Svr.Verified).map Json.str
   | ["closed-source", file] => do
     let ir ← IO.FS.readFile file
     return (Svr.Evidence.Surface.closedSource defaultInput ir).map Json.str
@@ -56,6 +60,11 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     return ((Answers.parse (← IO.FS.readFile file)).bind Answers.close).map Answers.encode
   | ["plan", file] => do
     return (Json.parse (← IO.FS.readFile file)).bind Codec.book |>.bind (requests defaultInput)
+  | ["check-closed", "--module", file, expressions] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile expressions
+    Svr.inKernel (importsForReplay defaultInput) file do
+      return (← Svr.Evidence.Surface.checkModule defaultInput ir data `Svr.Verified).report
   | ["check-closed", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
@@ -80,11 +89,18 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     let data ← IO.FS.readFile evidence
     Svr.inKernel (importsForReplay defaultInput) file do
       return (← fromWire defaultInput ir data `Svr.Verified).report
-  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify|simplify-baseline|zero] [--without RULE] catalog | plan IR | (quote|source) EVIDENCE | " ++
-      "closed-source IR | read-source FILE | elaborate EXPRESSIONS | (check-source|check-closed) IR FILE | " ++
+  | _ => return .error ("usage: svr-proof [--profile stlc|trees|simplify|simplify-baseline|zero] [--without RULE]... catalog | plan IR | (quote|source) EVIDENCE | " ++
+      "closed-source [--module] IR | read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
+      "check-closed [--module] IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
       "(check-derivation|write-theorem|write-function) SPEC CERTIFICATE | " ++
       "(check-theorem|check-function) SPEC SOURCE.rs [IR]")
+
+private def exclusions : List String → List String × List String
+  | "--without" :: id :: args =>
+    let (ids, rest) := exclusions args
+    (id :: ids, rest)
+  | args => ([], args)
 
 def main (args : List String) : IO UInt32 := do
   let (profile, args) := match args with
@@ -94,12 +110,10 @@ def main (args : List String) : IO UInt32 := do
     | "--profile" :: "simplify-baseline" :: xs => (Svr.Owned.lawBasis, xs)
     | "--profile" :: "trees" :: xs => (Svr.TreeRegistry.profile, xs)
     | xs => (Standard.profile, xs)
-  if let "--without" :: id :: _ := args then
+  let (ids, args) := exclusions args
+  for id in ids do
     unless profile.env.rules.any (·.id == id) do
-      throw (IO.userError s!"unknown rule to remove: {id}")
-  let (profile, args) := match args with
-    | "--without" :: id :: xs => (profile.without id, xs)
-    | xs => (profile, xs)
-  match ← execute {basis := profile} args with
+      return ← Svr.report (.error s!"unknown rule to remove: {id}")
+  match ← execute {basis := profile.excluding ids} args with
   | .ok (.str source) => IO.print source; return 0
   | result => Svr.report result

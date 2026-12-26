@@ -499,3 +499,8 @@ proof. [The Lean laws](../../Svr/Proof/Capture.lean) concern the two
 readings of an application after lowering. They do not prove the Rust
 parser correct. The checked forms are staged Rust, formatted with
 rustfmt and compiled through the proof module.
+
+For the direct calls, [whole-file replay](../../docs/expressions.md#a-whole-explicit-file)
+also reconstructs every fixed derivation, including those of
+`reverse_append`. Its proof is checked in the file. Clients see the two
+public functions.

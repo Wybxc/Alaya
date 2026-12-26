@@ -12,7 +12,7 @@ variable {s : Session} {w w' : World} {i : Input} {out : Name}
     {book : Book} {result : CheckedModule} {env : Proof.Environment}
     {p : Program} {tree : Plan} {xs : List Answer} {text ir : String}
 
-private theorem compiled {jobs} (fixed : Fixed env jobs xs)
+theorem compiled_fixed {jobs} (fixed : Fixed env jobs xs)
     (checked : ∀ j ∈ jobs, CheckedJob s env j) :
     ∀ a ∈ xs, Answers.Compiled a.evidence := by
   induction fixed with
@@ -42,7 +42,7 @@ private theorem assigned {jobs : List Obligation}
     · rw [List.mapM_cons, close]
       rfl
 
-private theorem allFixed (checked : ∀ j ∈ tree.jobs.toList, CheckedJob s env j) :
+theorem allFixed (checked : ∀ j ∈ tree.jobs.toList, CheckedJob s env j) :
     ∃ xs, tree.explicitAnswers env = .ok xs := by
   obtain ⟨tasks, answers, prod, close⟩ := assigned checked
   refine ⟨answers, ?_⟩
@@ -61,7 +61,7 @@ theorem print_closed (head : book.programs = [p])
   obtain ⟨planned, ⟨_, aligned⟩, checked⟩ := reviewed ready run
   obtain ⟨answers, exactAnswers⟩ := allFixed checked
   have fixed := explicit_answers exactAnswers
-  have valid := compiled fixed checked
+  have valid := compiled_fixed fixed checked
   have generated : closedAnswers i book = .ok answers := by
     simp only [closedAnswers, head, planned, aligned, Bind.bind, Except.bind]
     exact exactAnswers
@@ -71,7 +71,7 @@ theorem print_closed (head : book.programs = [p])
   exact same_checker i book answers name valid
 
 
-private theorem fixedChecks {jobs submitted} (fixed : Fixed env jobs xs)
+theorem fixedChecks {jobs submitted} (fixed : Fixed env jobs xs)
     (checked : ∀ j ∈ jobs, MixedJob s env submitted j) :
     ∀ j ∈ jobs, CheckedJob s env j := by
   induction fixed with
@@ -160,7 +160,7 @@ theorem checked_closed (ok : Runs s (checkClosed i ir text out) w result w') :
   obtain ⟨same, alignment, mixedChecks⟩ := mixed prepared run
   cases Except.ok.inj (planned.symm.trans same)
   have checked := fixedChecks fixed mixedChecks
-  have valid := compiled fixed checked
+  have valid := compiled_fixed fixed checked
   have exactRead := recover_source xs valid
   rw [eq] at exactRead
   cases Except.ok.inj (parsed.symm.trans exactRead)
@@ -170,7 +170,7 @@ theorem checked_closed (ok : Runs s (checkClosed i ir text out) w result w') :
   simp only [saved, Bind.bind, Except.bind, eq]
   rfl
 
-run_meta Svr.audit [``print_closed, ``write_closed, ``checked_closed]
+run_meta Svr.audit [``compiled_fixed, ``allFixed, ``fixedChecks, ``print_closed, ``write_closed, ``checked_closed]
 #print axioms write_closed
 #print axioms checked_closed
 

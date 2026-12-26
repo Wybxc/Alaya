@@ -25,13 +25,17 @@ def exact(name, data):
     return write(name, data)
 
 
-def isolated(label, program, evidence=None, *, reject=None, command="check-closed"):
+def closed_process(label, program, evidence=None, *, flags=(), whole=False,
+                   reject=None, command="check-closed"):
     # Supply only the fixed inputs. No solver, profile file, JSON receipt or
     # binary from the producer is present in this directory or on PATH.
     with tempfile.TemporaryDirectory() as directory:
         here = Path(directory)
         (here / "program.json").write_bytes(program.read_bytes())
-        args = [CHECK, *FLAGS, command, "program.json"]
+        args = [CHECK, *flags, command]
+        if whole:
+            args.append("--module")
+        args.append("program.json")
         if evidence:
             (here / "proof.rs").write_bytes(evidence.read_bytes())
             args.append("proof.rs")
@@ -47,7 +51,13 @@ def isolated(label, program, evidence=None, *, reject=None, command="check-close
         return checked.stdout
     result = json.loads(checked.stdout)
     require(result["ok"], "failed to publish the replayed theorem")
-    dependencies("simplify_law", result["theorems"])
+    return result
+
+
+def isolated(label, program, evidence=None, *, reject=None, command="check-closed"):
+    result = closed_process(label, program, evidence, flags=FLAGS, command=command, reject=reject)
+    if isinstance(result, dict):
+        dependencies("simplify_law", result["theorems"])
     return result
 
 

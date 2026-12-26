@@ -23,10 +23,11 @@ import Svr.Proof.Agreement
 import Svr.Proof.Abbreviations
 import Svr.Proof.BetaHistory
 import Svr.Proof.Capture
+import Svr.Proof.Exclusions
 import Svr.Proof.Publication
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
-import Svr.Proof.Surface.ClosedReview
+import Svr.Proof.Surface.ModuleReview
 import Svr.Migration
 import Svr.Proof.Acceptance
 import Svr.Proof.Signature
