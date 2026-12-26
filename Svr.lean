@@ -5,6 +5,8 @@ import Alaya.Protocol.Proof
 import Svr.Runtime.Refinement
 import Svr.Runtime.Correct
 import Svr.Runtime.Reference
+import Svr.Transform.Interface
+import Svr.Transform.Refinement
 import Svr.Replay.Checker
 import Svr.Replay.Installed
 import Svr.Borrow.Client

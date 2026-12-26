@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof"]
 
 [[require]]
 name = "alaya"
@@ -9,7 +9,12 @@ rev = "6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3"
 
 [[lean_lib]]
 name = "Svr"
-needs = ["runtimeSources", "evidence", "borrowClient", "firstSource"]
+needs = ["runtimeSources", "evidence", "borrowClient", "firstSource", "transformSource"]
+
+[[input_file]]
+name = "transformSource"
+path = "crates/transform/src/lib.rs"
+text = true
 
 [[input_dir]]
 name = "runtimeSources"
@@ -137,3 +142,6 @@ needs = ["limitImplementation", "limitRoot", "limitInterface"]
 
 [[lean_lib]]
 name = "LimitLink"
+
+[[lean_lib]]
+name = "TransformProof"

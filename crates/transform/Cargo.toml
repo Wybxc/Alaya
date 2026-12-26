@@ -1,0 +1,8 @@
+[package]
+name = "svr-transform"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+svr-runtime.workspace = true

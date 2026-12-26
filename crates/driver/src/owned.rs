@@ -6,7 +6,7 @@ use syn::{Expr, Item, Pat, Stmt, UnOp};
 
 type Result<T> = std::result::Result<T, String>;
 
-fn spelling(t: &impl ToTokens) -> String {
+pub(super) fn spelling(t: &impl ToTokens) -> String {
     t.to_token_stream().to_string().replace(' ', "")
 }
 
@@ -19,7 +19,7 @@ fn name(t: &impl ToTokens) -> Result<&'static str> {
     }
 }
 
-fn place(e: &Expr) -> Result<Json> {
+pub(super) fn place(e: &Expr) -> Result<Json> {
     match e {
         Expr::Path(_) => Ok(json!({"local": {"x": name(e)?}})),
         Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => {

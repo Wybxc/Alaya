@@ -5,7 +5,8 @@ specification nor its proof is used by the interpreter. -/
 namespace Svr.Owned
 open Alaya.Examples.Expressions
 
-private def both (combine : Expr → Expr → Expr) (first second : Result Expr) : Result Expr :=
+/-- Left-to-right result of two fallible computations. -/
+def both (combine : Expr → Expr → Expr) (first second : Result Expr) : Result Expr :=
   match first with
   | .error err => .error err
   | .ok a => match second with
