@@ -7,6 +7,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::OnceLock,
 };
 
 fn root() -> PathBuf {
@@ -19,10 +20,27 @@ fn read(path: impl AsRef<Path>) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+// Resolve the project's pinned Lean once before leaving the checkout. In
+// particular, don't assume that elan has a global default toolchain.
+fn sysroot() -> &'static str {
+    static PREFIX: OnceLock<String> = OnceLock::new();
+    PREFIX.get_or_init(|| {
+        let out = Command::new("lean")
+            .current_dir(root())
+            .arg("--print-prefix")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    })
+}
+
 fn check(claim: &Value, proof: &Value, dir: &Path) -> Value {
     fs::write(dir.join("claim.json"), serde_json::to_vec(claim).unwrap()).unwrap();
     fs::write(dir.join("proof.json"), serde_json::to_vec(proof).unwrap()).unwrap();
     let out = Command::new(root().join(".lake/build/bin/alaya-check"))
+        .env("LEAN_SYSROOT", sysroot())
+        .env("PATH", dir) // No Rust program or build tool on the checker's search path.
         .env("LEAN_PATH", root().join(".lake/build/lib/lean"))
         .current_dir(dir)
         .args(["claim.json", "proof.json"])
@@ -67,13 +85,16 @@ fn replay_from_data_files() {
     let producer = base.join("proposals");
     let verifier = base.join("isolated");
     fs::create_dir_all(&verifier).unwrap();
+    let executable = base.join("produce");
+    fs::copy(env!("CARGO_BIN_EXE_alaya-examples"), &executable).unwrap();
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_alaya-examples"))
+        Command::new(&executable)
             .arg(&producer)
             .status()
             .unwrap()
             .success()
     );
+    fs::remove_file(executable).unwrap();
     let claim = |s: &str| read(producer.join(format!("{s}.claim.json")));
     let proof = |s: &str| read(producer.join(format!("{s}.proof.json")));
     for name in ["even", "integer", "list-nat", "list-bool", "induction"] {
