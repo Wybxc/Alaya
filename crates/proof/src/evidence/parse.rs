@@ -1,5 +1,6 @@
 mod application;
 mod binders;
+mod congruence;
 mod targets;
 
 use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};
@@ -504,6 +505,9 @@ impl<'a> Parser<'_, 'a> {
             ("Eq.symm", [h]) => (Head::Symm, vec![*h]),
             ("Eq.trans", [a, b]) => (Head::Trans, vec![*a, *b]),
             ("Eq.congr", [a, b]) => (Head::Congr, vec![*a, *b]),
+            ("Eq.lift", _) if self.ctx.explicit => {
+                return self.lift_equalities(f, c, expected, preferred);
+            }
             ("funext", [h]) => (Head::Funext, vec![*h]),
             ("rewrite", [h, d, loc, x, y]) => {
                 let dir = match ident(d)?.as_str() {

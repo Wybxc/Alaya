@@ -196,3 +196,5 @@ The main chain still has the same pivot, the step using reverse_append.
 The nested congruence terms explain exactly which occurrence is changed
 but obscure that pivot when read continuously. I would use the short
 chain above for review, and expand a row locally when debugging.
+There is also a [closed version with compact congruence steps](../congruence/README.md)
+that keeps both the singleton proof and the induction hypothesis visible.

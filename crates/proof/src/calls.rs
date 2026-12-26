@@ -132,6 +132,16 @@ impl Locals {
             .transpose()
     }
 
+    /// Reveal just the head constructor of a lexical abbreviation.
+    /// Binder bodies and opaque mathematical functions are untouched.
+    pub(crate) fn head<'t>(&self, depth: usize, t: &'t Term) -> Result<std::borrow::Cow<'t, Term>> {
+        let mut term = std::borrow::Cow::Borrowed(t);
+        while let Some(v) = self.unfold(depth, 0, &term)? {
+            term = std::borrow::Cow::Owned(v);
+        }
+        Ok(term)
+    }
+
     pub(crate) fn agrees(&self, depth: usize, binders: usize, a: &Term, b: &Term) -> Result<bool> {
         if a == b {
             return Ok(true);

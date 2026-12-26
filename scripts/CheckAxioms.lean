@@ -38,6 +38,8 @@ run_meta do
     ``LimitLink.actual, ``LimitLink.three, ``ProofBook.reverse_reverse, ``ProofBook.filter_length_le,
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
     ``Svr.Proofs.Calculation.check_iff, ``Svr.Proofs.Calculation.compose, ``Svr.Proofs.Calculation.replace,
+    ``Svr.Proofs.Congruence.exact_inputs, ``Svr.Proofs.Congruence.Tree.transfer,
+    ``Svr.Proofs.Congruence.denote_eq,
     ``Svr.Proofs.CompositionRule.select_iff, ``Svr.Proofs.Calculation.authorized_iff,
     ``Svr.Proofs.Calculation.checkRows_iff, ``Svr.Proofs.Calculation.Continue.replace,
     ``Svr.Proofs.Calculation.composeRows, ``Svr.Proofs.Calculation.homogeneous_iff,

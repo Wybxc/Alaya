@@ -299,10 +299,15 @@ def main():
     parser.add_argument("--render", action="store_true", help="refresh code excerpts only")
     parser.add_argument("topics", nargs="*")
     args = parser.parse_args()
-    for topic in args.topics or REFERENCES:
-        require(topic in REFERENCES, "unknown corpus problem")
+    for topic in args.topics or [*REFERENCES, "congruence"]:
+        require(topic in REFERENCES or topic == "congruence", "unknown corpus problem")
         entries = examples(topic, args.render)
-        if not args.render:
+        if args.render:
+            continue
+        if topic == "congruence":
+            import lifting
+            lifting.check(entries, rustc)
+        else:
             check(topic, entries)
 
 
