@@ -19,6 +19,7 @@ import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
 import Svr.Migration
 import Svr.Proof.Acceptance
+import Svr.Proof.Signature
 import Svr.Proof.Boundary
 import Svr.Proof.Basis
 import Svr.Proof.ExportTest
