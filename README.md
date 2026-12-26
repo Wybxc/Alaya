@@ -72,6 +72,7 @@ proofs without the standard libraries, reflection notation or JSON support.
 | Diagnose a type error, reduce a term or match under a binder | [Check and transform terms](docs/terms.md) |
 | Define a polymorphic function or recurse over a tree | [Write specification functions](docs/functions.md) |
 | Register a Lean function, combine libraries or reuse a proof | [Build a library](docs/libraries.md) |
+| Reuse checked bodies and proofs after a change | [Work with incremental registries](docs/incremental.md) |
 | Translate between Lean and Alaya and prove agreement | [Quote and unquote expressions](docs/reflection.md) |
 | Check a theorem reference against a fixed target | [Replay proof certificates](docs/replay.md) |
 | Exchange raw expressions with another program | [Read and write JSON](docs/wire.md) |

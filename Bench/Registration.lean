@@ -1,4 +1,4 @@
-import Alaya.Spec.Definition
+import Alaya.Spec.Local
 
 /-! Registration workload from Alaya #1. Run explicitly with
 `lake exe registrationBench`. The first round warms the allocator. -/
@@ -30,6 +30,13 @@ def identity (trial i : Nat) : SpecFn where
       | .error _ => 0
     | .error _ => 0
 
+@[noinline] def bySupport (trial : Nat) (r : ValidRegistry TypeInterp.empty) : Nat → Nat
+  | 0 => r.decls.length
+  | i + 1 =>
+    match r.register (identity trial i) with
+    | .ok next => bySupport trial next i
+    | .error _ => 0
+
 def empty : ValidRegistry TypeInterp.empty := ValidRegistry.read ⟨[]⟩
 
 private def time (label : String) (run : Nat → Nat) (trial n : Nat) : IO Unit := do
@@ -48,3 +55,4 @@ def main : IO Unit := do
       if n ≤ 1024 then
         Bench.time "bare" (Bench.bare trial ⟨[]⟩) trial n
       Bench.time "indexed" (Bench.indexed trial Bench.empty) trial n
+      Bench.time "local" (Bench.bySupport trial Bench.empty) trial n

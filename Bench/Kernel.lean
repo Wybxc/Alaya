@@ -10,12 +10,14 @@ open Lean
 def Bench.bareCount (n : Nat) := Bench.bare 0 ⟨[]⟩ n
 def Bench.indexedCount (n : Nat) := Bench.indexed 0 Bench.empty n
 
+def Bench.localCount (n : Nat) := Bench.bySupport 0 Bench.empty n
+
 set_option maxHeartbeats 0 in
 run_meta do
   let env ← getEnv
   IO.println "method,definitions,microseconds,heartbeats"
   for n in [4, 8, 16, 32, 64] do
-    for method in [``Bench.bareCount, ``Bench.indexedCount] do
+    for method in [``Bench.bareCount, ``Bench.indexedCount, ``Bench.localCount] do
       let expected := mkNatLit n
       let actual := mkApp (mkConst method) expected
       let start ← IO.monoNanosNow

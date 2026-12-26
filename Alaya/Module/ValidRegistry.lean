@@ -63,6 +63,14 @@ theorem fresh (r : ValidRegistry I) {id : Id} (h : r.index.table[id]? = none) :
 def lookup (r : ValidRegistry I) (id : Id) : Option (ConstKey r.sig) :=
   (r.index.lookup id).map fun e => ⟨e.val.decl, r.decl_mem.mpr ⟨e.val, e.property, rfl⟩⟩
 
+theorem lookup_self (r : ValidRegistry I) (c : ConstKey r.sig) :
+    r.lookup c.val.id = some c := by
+  obtain ⟨d, hd⟩ := c
+  obtain ⟨e, he, rfl⟩ := r.decl_mem.mp hd
+  unfold lookup
+  rw [show r.index.lookup e.decl.id = some ⟨e, he⟩ from r.index.lookup_self ⟨e, he⟩]
+  rfl
+
 def resolver (r : ValidRegistry I) : Resolver r.sig :=
   ⟨r.types.lookup, r.lookup⟩
 
@@ -82,9 +90,37 @@ def entry (r : ValidRegistry I) (c : ConstKey r.sig) : {e : Entry I // e.decl = 
       rw [h] at hv
       contradiction)
 
+theorem entry_of_mem (r : ValidRegistry I) (c : ConstKey r.sig) (e : Entry I)
+    (he : e ∈ r.library.entries) (hd : e.decl = c.val) : (r.entry c).val = e := by
+  have hit := (r.index.spec c.val.id e).mpr ⟨he, congrArg Decl.id hd⟩
+  unfold entry
+  split
+  · rename_i v hv
+    exact Option.some.inj (hv.symm.trans hit)
+  · rename_i hv
+    rw [hv] at hit
+    contradiction
+
+theorem entry_mem (r : ValidRegistry I) (c : ConstKey r.sig) :
+    (r.entry c).val ∈ r.library.entries := by
+  obtain ⟨e, he, hd⟩ := r.decl_mem.mp c.property
+  rw [r.entry_of_mem c e he hd]
+  exact he
+
+private def typedValue {d : Decl S} (e : {v : Entry I // v.decl = d}) :
+    (η : TyEnv d.scheme.params) → d.scheme.body.interp I η :=
+  e.property ▸ e.val.value
+
 def interp (r : ValidRegistry I) : Interpretation r.sig where
   types := I
-  value c := (r.entry c).property ▸ (r.entry c).val.value
+  value c := typedValue (r.entry c)
+
+/-- Across snapshots, the same entry has the same typed interpretation. -/
+theorem value_eq (r t : ValidRegistry I) {d : Decl S} (a : d ∈ r.decls) (b : d ∈ t.decls)
+    (h : (r.entry ⟨d, a⟩).val ∈ t.library.entries) :
+    r.interp.value ⟨d, a⟩ = t.interp.value ⟨d, b⟩ := by
+  have he := t.entry_of_mem ⟨d, b⟩ _ h (r.entry ⟨d, a⟩).property
+  exact congrArg (typedValue (I := I) (d := d)) (Subtype.ext he.symm)
 
 end ValidRegistry
 end Alaya

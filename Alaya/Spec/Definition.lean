@@ -21,7 +21,7 @@ structure SpecFn where
   result : RawTy
   body : Raw
   transparency : Transparency := .transparent
-  deriving Repr
+  deriving Repr, BEq, DecidableEq
 
 def SpecFn.type (f : SpecFn) : RawTy := f.args.foldr RawTy.arr f.result
 
