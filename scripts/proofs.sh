@@ -17,6 +17,19 @@ cmp "$dir/evidence.json" proofs/fundamentals/evidence.json
 lake env "$check" check "$dir/program.json" "$dir/evidence.json"
 lake env python3 scripts/proof_tests.py
 
+dir=out/simplification
+mkdir -p "$dir"
+"$check" catalog > "$dir/profile.json"
+target/debug/svr-examples "$dir/profile.json" simplification > "$dir/embedded.json"
+target/debug/svr-elab "$dir/profile.json" crates/examples/src/simplification.rs > "$dir/program.json"
+cmp "$dir/embedded.json" "$dir/program.json"
+cmp fixtures/m2/law.program.json "$dir/program.json"
+"$check" plan "$dir/program.json" > "$dir/jobs.json"
+target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
+cmp fixtures/m2/law.evidence.json "$dir/evidence.json"
+lake env "$check" check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
+python3 scripts/check_law.py
+
 dir=out/lambda
 mkdir -p "$dir"
 "$check" --profile stlc catalog > "$dir/profile.json"

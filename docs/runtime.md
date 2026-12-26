@@ -22,9 +22,15 @@ The checked chain is
 * `computes` characterizes every call-depth budget. Below tree height execution
   exhausts the budget. At or above it the result agrees exactly with the Alaya
   expression function. No invalid move occurs.
-* `modelChecked` installs the pinned Alaya Rust producer's saved derivation
-  (from `AlayaTest/proofs/simplify-sound.proof.json`, Apache-2.0). The independent
-  target and allowlist live in `Svr/Runtime/Correct.lean`.
+* The [Rust induction](../crates/examples/src/simplification.rs) requests
+  both recursive results and the semantic lemma for the smart constructor.
+  `Checked.eval_simplify` replays the four leaves and their assembly.
+  [Correct.lean](../Svr/Runtime/Correct.lean) checks this proof against the
+  independently written target `model_sound` and inspects actual proof terms
+  along the path to `correct`. The upstream derivation from
+  `AlayaTest/proofs/simplify-sound.proof.json` (Apache-2.0) is replayed
+  separately in [Reference](../Svr/Runtime/Reference.lean). An import of
+  that comparison into the implementation proof fails the build.
 * `correct` proves both source linkage and refinement. For every valid input
   and every normal return, the output is representable and has the same
   evaluation for **every** environment. `total` and `deterministic` apply

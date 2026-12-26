@@ -94,7 +94,8 @@ def profile : Basis where
     "List.filter_nil", "List.filter_cons", "Bool.cases_true", "Bool.cases_false",
     "Nat.le_refl", "Nat.succ_le_succ", "Nat.le_step", "Int.le_refl",
     "Expr.subst_const", "Expr.subst_var", "Expr.subst_add", "Expr.subst_mul",
-    "Expr.eval_const", "Expr.eval_var", "Expr.eval_add", "Expr.eval_mul"]
+    "Expr.eval_const", "Expr.eval_var", "Expr.eval_add", "Expr.eval_mul",
+    "Expr.simplify_const", "Expr.simplify_var", "Expr.simplify_add", "Expr.simplify_mul"]
   covers := [⟨"proof.if", 0, [("case0", 0), ("case1", 0)]⟩,
     ⟨"proof.or", 1, [("Left", 0), ("Right", 0)]⟩,
     ⟨"Int.le_cases", 0, [("Ordered", 0), ("Reversed", 0)]⟩]

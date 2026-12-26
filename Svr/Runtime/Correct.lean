@@ -1,34 +1,23 @@
-import Alaya.Examples.Expressions
-import Alaya.Protocol.Proof
+import Svr.Proof.Module
 import Svr.Runtime.Interface
 import Svr.Runtime.Refinement
 
-/-! The model certificate is the pinned upstream derivation, replayed under
-our own claim. The bridge to the Rust implementation is proved here. -/
+/-! The mathematical part of the verification is a replayed Rust proof
+program. Execution refinement and the source link are separate premises. -/
 namespace Svr.Owned
-open Alaya Alaya.Proof Alaya.Examples.Expressions
+open Alaya.Examples.Expressions Svr.Proofs
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
-def modelClaim : Claim := {
-  name := "svr.model.eval"
-  target := quote%[lib] (∀ (e : Expr) (ρ : Nat → Int), (e.simplify).eval ρ = e.eval ρ)
-  allowed := ["Expr.induction", "Expr.simplify_const", "Expr.simplify_var",
-    "Expr.simplify_add", "Expr.eval_smartAdd", "Expr.eval_add",
-    "Expr.simplify_mul", "Expr.eval_mul"]
-}
-
 run_meta do
-  let .ok data := Lean.Json.parse (include_str "../../fixtures/m2/model.proof.json")
-    | throwError "invalid model proof JSON"
-  let .ok cert := Protocol.decodeCertificate data | throwError "invalid model derivation"
-  match ← validate environment modelClaim cert `Svr.Owned.modelChecked with
-  | .error e => throwError "{repr e}"
-  | .ok decl => Lean.addDecl decl
+  let _ ← fromWire {basis := Standard.profile}
+    (include_str "../../fixtures/m2/law.program.json")
+    (include_str "../../fixtures/m2/law.evidence.json")
+    `Svr.Owned.Checked
 
 theorem model_sound (e : Expr) (ρ : Nat → Int) : (e.simplify).eval ρ = e.eval ρ :=
-  modelChecked Fin.elim0 e ρ
+  Checked.eval_simplify e ρ
 
 theorem correct : Implements source simplify spec := by
   refine ⟨⟨root_linked, linked⟩, ?_⟩
@@ -45,7 +34,15 @@ theorem deterministic {e a b : Expr} (ha : Runs simplify e a) (hb : Runs simplif
 theorem callable : spec.Valid :=
   spec.valid_of_total correct.2 fun e _ => total e
 
-run_meta Svr.audit [``modelChecked, ``model_sound, ``correct, ``total, ``deterministic, ``callable]
+run_meta do
+  for (outer, inner) in [(``correct, ``model_sound), (``model_sound, ``Checked.eval_simplify),
+      (``Checked.eval_simplify, ``Checked.eval_simplify.judgment)] do
+    let .thmInfo d ← Lean.getConstInfo outer | throwError "missing theorem {outer}"
+    unless d.value.getUsedConstants.contains inner do throwError "{outer} bypasses {inner}"
+  if (← Lean.getEnv).contains `Svr.Owned.modelChecked then
+    throwError "the upstream comparison may not be imported in the implementation proof"
+
+run_meta Svr.audit [``Checked.eval_simplify.complete, ``model_sound, ``correct, ``total, ``deterministic, ``callable]
 #print axioms Svr.Owned.correct
 
 end Svr.Owned

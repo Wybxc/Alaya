@@ -2,3 +2,4 @@
 include!("core.rs");
 include!("reasoning.rs");
 include!("stlc.rs");
+include!("simplification.rs");

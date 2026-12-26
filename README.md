@@ -33,8 +33,9 @@ axiom audit excluding that admission. See [acceptance requirements](docs/accepta
 
 [The execution semantics](docs/runtime.md) checks the source of the Rust
 module and proves the normal-return contract in
-[`Svr.Owned.correct`](Svr/Runtime/Correct.lean). The execution-to-model
-refinement, exact fuel bound and source linkage are new here.
+[`Svr.Owned.correct`](Svr/Runtime/Correct.lean). The [mathematical induction](crates/examples/src/simplification.rs) is a Rust proof program.
+The execution-to-model refinement, exact fuel bound, source linkage and
+proof program checker are new here.
 
 ## Replay the simplifier
 
