@@ -22,3 +22,5 @@ mod search;
 pub use search::*;
 mod interface;
 pub use interface::*;
+mod cache;
+pub use cache::*;

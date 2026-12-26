@@ -24,7 +24,20 @@ fn main() -> Result<(), String> {
                 serde_json::to_string(&req.solve(&Bounds)?).map_err(|e| e.to_string())?
             );
         }
-        _ => return Err("limits-export export PROFILE PUBLIC BOOK | solve JOBS".into()),
+        [action, path, store, report] if action == "cached" => {
+            let evidence =
+                svr_proof::cached_search(&Bounds, &read(path)?, store.as_ref(), report.as_ref())?;
+            println!(
+                "{}",
+                serde_json::to_string(&evidence).map_err(|e| e.to_string())?
+            );
+        }
+        _ => {
+            return Err(
+                "limits-export export PROFILE PUBLIC BOOK | solve JOBS | cached JOBS STORE REPORT"
+                    .into(),
+            );
+        }
     }
     Ok(())
 }

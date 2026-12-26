@@ -19,6 +19,11 @@ private def execute : List String → IO (Except String Json)
   | [mode, header, ir] => do
     unless mode == "library" || mode == "client" do return .error "expected library or client"
     return prepare (mode == "library") (← IO.FS.readFile header) (← IO.FS.readFile ir)
+  | ["exports", header, ir, evidence] => do
+    let api ← IO.FS.readFile header
+    let book ← IO.FS.readFile ir
+    let proof ← IO.FS.readFile evidence
+    Svr.inKernel #[{module := `Svr.Link.Public}] ir (checkedExports api book proof)
   | ["provider", header, file, crate] => do
     let api ← IO.FS.readFile header
     let body ← IO.FS.readFile file
@@ -31,6 +36,6 @@ private def execute : List String → IO (Except String Json)
     let body ← IO.FS.readFile source
     let dispatch ← IO.FS.readFile root
     Svr.inKernel publicModules ir (clientWP api program receipts body dispatch)
-  | _ => return .error "svr-link catalog | (library|client) API IR | provider API FILE ROOT | verify API IR EVIDENCE FILE ROOT"
+  | _ => return .error "svr-link catalog | (library|client) API IR | exports API IR EVIDENCE | provider API FILE ROOT | verify API IR EVIDENCE FILE ROOT"
 
 def main (args : List String) : IO UInt32 := do Svr.report (← execute args)

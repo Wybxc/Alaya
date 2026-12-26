@@ -90,3 +90,15 @@ nested cases, higher-order expressions and local witness contracts.
 language on a new datatype and a registered reduction cover.
 [Proof programs](docs/proof-programs.md) describes the semantics, verifier
 inputs, negative tests and the trust boundary.
+
+## Check a cross-crate update
+
+```sh
+lake build
+cargo test --workspace --locked --all-features
+lake env python3 scripts/m4.py
+```
+
+[The library and client experiment](docs/cross-crate.md) exports a predicate,
+contract, theorem and Rust strategy. It independently checks three revisions,
+measures searches at obligation granularity and forces stale cache hits.
