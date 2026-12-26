@@ -74,6 +74,26 @@ the running checker, its decoding of the two files and its reporting.
 [Installing the declaration inside Lean](../AlayaTest/ModelReplay.lean)
 allows further proofs to refer directly to the checked theorem.
 
+The optional [instruction history](../Alaya/Proof/History.lean) relates
+individual steps to this declaration. Given a successful run of
+`Proof.validate`, `Acceptance.validated_history` recovers the actual
+number of type parameters, root context, child extensions and checked
+nodes. For each instruction `History.visit` gives the input frame and
+prefix, the successful inference and proposition check, and the exact
+output statement and Lean proof expression. `History.reference` connects
+a successful same-scope lookup to the earlier instruction at that index.
+The designated root node supplies the value closed over the claim, even
+when further instructions follow it. The history is a theorem about the
+existing compiler. It adds no field to a certificate or runtime log.
+
+[The conversion example](../AlayaTest/History.lean) uses this interface
+to prove that the conclusion agrees with a particular hypothesis under
+every interpretation. Changing the cited node to a child assumption
+makes validation impossible even if the same proposition occurs in
+the root. A hypothesis about a successful `MetaM` run is distinct from a
+process exit code. The example separately runs the validator, installs
+the valid declaration and checks the failing instruction.
+
 Keep three dependency questions separate.
 
 1. Which rules may a producer reference? The checker enforces the
@@ -113,7 +133,9 @@ directly in Lean.
 ```lean
 import Alaya
 import Alaya.Proof.Conversion
+import Alaya.Proof.History
 
+#print axioms Alaya.Proof.Acceptance.validated_history
 #print axioms Alaya.Proof.AtStep.convert_sound
 #print axioms Alaya.checker_complete
 #print axioms Alaya.normalize_sound

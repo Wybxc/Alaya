@@ -1,6 +1,5 @@
 import Alaya.Evidence.Quotation
-import Lean.Elab.Tactic.ElabTerm
-import Lean.Meta.Tactic.Delta
+import Alaya.Proof.History
 
 /-! Derive the structural premise of quotation from successful compilation
 by the certificate compiler. No client needs to assume reference bounds. -/
@@ -15,12 +14,6 @@ private theorem bindOk {α β ε} {x : Except ε α} {f : α → Except ε β} {
   cases x with
   | error => contradiction
   | ok a => exact ⟨a, rfl, ok⟩
-
-private theorem mapOk {α ε δ} {x : Except ε α} {f : ε → δ} {y : α}
-    (ok : Except.mapError f x = .ok y) : x = .ok y := by
-  cases x with
-  | error => contradiction
-  | ok a => simpa [Except.mapError] using ok
 
 /-- Every explicit fact, including one not needed to prove the final
 step, must be present in the compiler's permitted map. -/
@@ -69,34 +62,6 @@ private theorem inferBounds {r : Inference} {v} (h : c.infer r = .ok v) :
       exact ⟨sameBound first, sameBound second⟩
 end
 
-/-- Every successful iteration appends exactly one item. Record the
-size before each push to express strict precedence in the certificate. -/
-private theorem foldChecked {A B : Type} {xs : Array A} {start stop : Array B}
-    {f : A → Array B → CheckedResult (ForInStep (Array B))}
-    (ok : forIn xs start f = .ok stop)
-    (P : A → Nat → Prop)
-    (push : ∀ x ys next, f x ys = .ok next →
-      ∃ z, next = .yield (ys.push z) ∧ P x ys.size) :
-    stop.size = start.size + xs.size ∧ ∀ p ∈ xs.toList.zipIdx start.size, P p.1 p.2 := by
-  rw [← Array.forIn_toList] at ok
-  rw [← Array.length_toList (xs := xs)]
-  generalize xs.toList = list at ok ⊢
-  induction list generalizing start with
-  | nil =>
-    simp only [List.forIn_nil] at ok
-    cases ok
-    simp
-  | cons x xs ih =>
-    rw [List.forIn_cons] at ok
-    obtain ⟨res,h,rest⟩ := bindOk ok
-    obtain ⟨z,rfl,step⟩ := push x start res h
-    obtain ⟨size,tail⟩ := ih (start := start.push z) rest
-    simp only [Array.size_push] at size tail
-    constructor
-    · rw [List.length_cons]; omega
-    · simp only [List.zipIdx_cons, List.forall_mem_cons]
-      exact ⟨step, tail⟩
-
 /-- Each parent and each proof argument precedes its use. -/
 structure Ordered (d : Proof.Certificate) : Prop where
   result : d.conclusion < d.steps.size
@@ -125,60 +90,26 @@ theorem Ordered.inBounds {d : Proof.Certificate} (ord : Ordered d) : InBounds d 
     obtain ⟨i,hi,lt⟩ := indexOfMem 0 hx
     simpa using Nat.lt_trans ((ord.steps _ hi).2 j hj) lt
 
--- Keep the two compiler helpers private. Expanding their definitions here
--- changes no kernel code or visibility. The kernel checks every equality.
-open Lean.Elab.Tactic in
-local elab "unfoldChecks " id:ident : tactic => withMainContext do
-  let names := #[`Alaya.Proof.checkStep, `Alaya.Proof.checkFrame]
-  let var ← getFVarId id
-  let type ← Lean.instantiateMVars (← var.getType)
-  let expanded ← Lean.Meta.deltaExpand type (fun n => names.contains (Lean.privateToUserName n))
-  let m ← getMainGoal
-  replaceMainGoal [← m.replaceLocalDeclDefEq var expanded]
-
 theorem compile_checks {s : Signature} {r : Resolver s} {tr : Translation} {claim : Claim}
     {rules : Std.TreeMap Alaya.Id (Rule × Lean.Expr)} {d : Proof.Certificate} {value}
     (ok : Alaya.Proof.compile r tr claim rules d = .ok value) :
     Ordered d ∧ ∀ x ∈ d.steps.toList, Resolved rules x.rule := by
-  unfold Alaya.Proof.compile at ok
-  obtain ⟨root,_,start⟩ := bindOk ok
-  obtain ⟨frames,hf,next⟩ := bindOk start
-  obtain ⟨nodes,hn,last⟩ := bindOk next
-  obtain ⟨frameSize,parents⟩ := foldChecked hf (fun x n => x.parent < n) (by
-    intro scope fs next success
-    obtain ⟨frame,checked,eq⟩ := bindOk success
-    have good := mapOk checked
-    unfoldChecks good
-    split at good
-    · cases eq
-      exact ⟨frame, rfl, boundGet (by assumption)⟩
-    · contradiction)
-  have size : frames.size = 1 + d.scopes.size := frameSize
-  obtain ⟨nodeSize,uses⟩ := foldChecked hn (fun x n => x.scope ≤ d.scopes.size ∧
-      (∀ j ∈ x.rule.references, j < n) ∧ Resolved rules x.rule) (by
-    intro step ns next success
-    obtain ⟨entry,checked,eq⟩ := bindOk success
-    have good := mapOk checked
-    unfoldChecks good
-    split at good
-    · rename_i frame lookup
-      have bound : step.scope < frames.size := boundGet lookup
-      rw [size, Nat.add_comm] at bound
-      obtain ⟨_,_,mid⟩ := bindOk good
-      obtain ⟨_,inferred,_⟩ := bindOk mid
-      cases eq
-      exact ⟨entry, rfl, Nat.le_of_lt_succ bound, inferBounds inferred, inferResolved inferred⟩
-    · contradiction)
-  refine ⟨⟨?_, parents, fun p hp => ⟨(uses p hp).1, (uses p hp).2.1⟩⟩, ?_⟩
-  · dsimp only at last
-    split at last
-    · rename_i final lookup
-      have bound := boundGet lookup
-      simpa [nodeSize] using bound
-    · contradiction
+  obtain ⟨history⟩ := compile_history ok
+  refine ⟨⟨?_, history.parents, ?_⟩, ?_⟩
+  · have result := boundGet history.conclusion
+    rwa [history.nodeCount] at result
+  · intro p mem
+    obtain ⟨c, v, site⟩ := history.steps p mem
+    have bound := boundGet site.frame
+    rw [history.frameCount, Nat.add_comm] at bound
+    have seen := inferBounds site.inferred
+    rw [site.index] at seen
+    exact ⟨Nat.le_of_lt_succ bound, seen⟩
   · intro x mem
-    obtain ⟨_, atIndex, _⟩ := indexOfMem 0 mem
-    exact (uses _ atIndex).2.2
+    obtain ⟨i, hi, _⟩ := indexOfMem 0 mem
+    obtain ⟨c, v, site⟩ := history.steps (x,i) hi
+    rw [← site.allowed]
+    exact inferResolved site.inferred
 
 theorem compile_ordered {s : Signature} {r : Resolver s} {tr : Translation} {claim : Claim}
     {rules : Std.TreeMap Alaya.Id (Rule × Lean.Expr)} {d : Proof.Certificate} {value}
