@@ -120,6 +120,14 @@ single obligation all the way to a proof with search disabled. See the
 [explicit examples](crates/examples/src/evidence.rs) and the Lean
 [relative completeness theorem about source text](Svr/Proof/Surface/Module.lean).
 
+[Logical returns](crates/examples/src/witness.rs) includes an abstract
+witness, a client that handles every possible result, and full proofs of
+unintroduced contracts. Run `lake build WitnessBook` to check the native
+statements and `lake env .lake/build/bin/svr-proof check --no-search proofs/witness/program.json`
+to replay just the staged program. The [program completeness
+proof](Svr/Proof/Completeness.lean) constructs both the program and the
+evidence from a derivation of the fixed public contract.
+
 ## Check a cross-crate update
 
 ```sh

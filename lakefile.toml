@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook"]
 
 [[require]]
 name = "alaya"
@@ -177,3 +177,12 @@ text = true
 [[lean_lib]]
 name = "EvidenceBook"
 needs = ["authorProgram"]
+
+[[input_file]]
+name = "witnessProgram"
+path = "proofs/witness/program.json"
+text = true
+
+[[lean_lib]]
+name = "WitnessBook"
+needs = ["witnessProgram"]

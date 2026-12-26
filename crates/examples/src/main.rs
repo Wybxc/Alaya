@@ -1,5 +1,5 @@
 use std::{env, fs};
-use svr_examples::{evidence, fundamentals, simplification};
+use svr_examples::{evidence, fundamentals, simplification, witness};
 use svr_proof::Profile;
 
 fn main() -> Result<(), String> {
@@ -10,7 +10,8 @@ fn main() -> Result<(), String> {
         None | Some("fundamentals") => fundamentals::BOOK,
         Some("simplification") => simplification::BOOK,
         Some("evidence") => evidence::BOOK,
-        _ => return Err("expected fundamentals, evidence or simplification".to_string()),
+        Some("witness") => witness::BOOK,
+        _ => return Err("expected fundamentals, evidence, witness or simplification".to_string()),
     };
     let book = src.lower(&profile, &[])?;
     println!(
