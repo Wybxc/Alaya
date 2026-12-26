@@ -112,6 +112,40 @@ lake env lean scripts/ProviderControls.lean
 lake env python3 scripts/styles.py zero simplifier
 ```
 
+## Measurement with the linked helper
+
+The [recorded runs](../measurements/m2-linked.json) use the public
+[provider experiment](https://github.com/Wybxc/self-verified-rust/commit/a48325964b74031b675b8ff50323da21c1a0273e)
+on Darwin arm64 with Lean 4.34.1. The producer ran once and was removed.
+For each claim the harness alternated the routes across five trials.
+Each trial ran in its own process with a restricted executable path.
+Other builds and tests were running on this machine, so these medians
+describe this sample only. Check time includes validation, kernel
+submission, installation and dependency audit. Process time also
+includes startup, decoding and imports. Both columns are in milliseconds.
+
+| Goal | Input → output nodes | Claim bytes | Rewrite bytes | Run bytes | Rewrite check / process | Run check / process |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| single | 3 → 1 | 484 | 714 | 79 | 480.91 / 1096.11 | 485.83 / 1093.66 |
+| addition | 9 → 3 | 904 | 3985 | 135 | 664.19 / 1493.18 | 665.47 / 1516.99 |
+| product | 9 → 3 | 1129 | 5464 | 137 | 579.41 / 1252.16 | 654.17 / 1311.55 |
+| polynomial | 23 → 7 | 2000 | 24712 | 263 | 754.36 / 1477.78 | 788.77 / 1550.70 |
+
+For the polynomial, charging both shared program inputs once gives
+24,225 bytes on the run route, compared with 24,712 bytes for the
+rewrite certificate. This comparison omits the common claim and the
+size of the checker, extracted program and compiled proofs. It describes
+the evidence interface only. Timing excludes producing the receipts
+and building the shared theorems. The shorter per-goal evidence did
+not yield lower median check times here. The audited assumptions on
+both paths were `propext`, `Quot.sound` and `Classical.choice`. The
+[execution assumptions](runtime.md) still apply to the run route.
+
+```sh
+cargo build -p svr-search --locked
+lake env python3 scripts/m2.py --samples 5 --record out/m2-linked.json
+```
+
 ## Earlier measurement
 
 Before the switch to the explicit script, the recorded [samples](../measurements/m2.json) were taken on Apple Silicon
