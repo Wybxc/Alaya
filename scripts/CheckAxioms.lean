@@ -19,6 +19,7 @@ run_meta do
     ``Alaya.Evidence.validated_replay, ``Alaya.Program.Plan.Context.replace,
     ``Alaya.Program.byExistence, ``Alaya.Program.replace_under,
     ``Svr.Evidence.Surface.relative_complete, ``Svr.Evidence.Surface.same_checker,
+    ``Svr.Proofs.Boundary.mem_linked, ``Svr.Proofs.Authored.hole_subset,
     ``Svr.Proofs.ProofSignature.lower_statement, ``Svr.Proofs.ProofSignature.lower_ofLaw,
     ``Svr.Proofs.ProofSignature.relative_complete, ``Svr.Proofs.unpack_wp,
     ``Svr.Proofs.Specification.relative_complete, ``Svr.Proofs.Acceptance.complete,

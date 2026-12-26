@@ -34,6 +34,7 @@ structure Registry where
   rules : List Header
   families : List Family
   defaults : List String
+  catalog : List String
   symbols : List (String × Nat × RawTy)
   definitions : List SpecFn
   covers : List (String × Nat × List (String × Nat))
@@ -136,14 +137,14 @@ private def Context.require (g : Context) (r : Registry) (site : Site) (role : S
     (hint : Hint) (target : Raw) : Requirement :=
   let localNames := g.facts.map Prod.fst ++ g.locals.map Header.name
   let policy := match hint.usingOnly with
-    | none => r.defaults.filter g.boundary.permits
+    | none => (if hint.linked then r.catalog else r.defaults).filter g.boundary.permits
     | some ids => ids.filter fun i => !localNames.contains i && g.boundary.permits i
   let hypotheses := g.facts.flatMap fun (name, p) =>
     if hint.usingOnly.all (·.contains name) then expose name p else []
   let locals := hypotheses ++ g.locals.filterMap fun d =>
     if g.boundary.capture hint d.name then some (d.name, d.statement) else none
   ⟨g.path ++ "/" ++ role, site, role, hint.solver, policy, g.params, r.definitions,
-    g.vars, locals.map Prod.fst, locals.map Prod.snd, target, hint.author g.terms⟩
+    g.vars, locals.map Prod.fst, locals.map Prod.snd, target, hint.author g.terms r.defaults⟩
 
 /-- Read the types of data binders from the registered constructor.
 Type arguments may refer to the theorem's own type parameters. -/
@@ -418,7 +419,7 @@ def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
     let args := (List.range r.ambient.vars.length).map Raw.var
     return [⟨p.law.id, s, "contract", hint.solver, hint.usingOnly.getD r.defaults,
       p.law.params, r.definitions, r.ambient.vars, [], r.ambient.hypotheses, p.law.statement,
-      some ⟨e, args, true⟩⟩]
+      some ⟨e, args, true, none⟩⟩]
   | _ =>
     if r.ambient.vars.isEmpty && r.ambient.hypotheses.isEmpty then
       let g : Context := {path := p.law.id, params := p.law.params}
@@ -452,7 +453,8 @@ def registry (i : Input) (p : Program) : Registry :=
     else none
   let symbols := i.basis.env.base.sig.consts.map fun d => (d.id, d.scheme.params, d.scheme.body.erase)
   let extra := i.definitions.map fun f => (f.id, f.typeParams, f.type)
-  ⟨rules, i.basis.families, i.basis.defaults, extra ++ symbols, i.definitions,
+  ⟨rules, i.basis.families, i.basis.defaults, i.basis.env.rules.map Rule.id,
+    extra ++ symbols, i.definitions,
     i.basis.covers.map (fun c => (c.id, c.premises, c.cases)), i.ambient⟩
 
 /-- Return jobs in source order, independent of both solver order and

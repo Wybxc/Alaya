@@ -251,6 +251,9 @@ impl Context<'_> {
 impl crate::Hint {
     pub(crate) fn add(&mut self, ctx: &Context<'_>, e: &Expr) -> Result<()> {
         let (term, blocks) = parse::parse(ctx, Names::default(), e)?;
+        if ctx.explicit && self.1.is_none() {
+            self.1 = Some(crate::Access::Linked);
+        }
         self.2.push(term);
         self.3.extend(blocks);
         Ok(())

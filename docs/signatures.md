@@ -126,3 +126,30 @@ obligations. Report separately what Lean proves about the canonical
 reader and reconciled lowering, what the independent planner checks for
 all programs and what is tested on source examples. Keep the
 [existing completeness results](completeness.md) and negative suites.
+
+## Direct references and hole permissions
+
+Ordinary explicit sites select the linked policy. The checker takes the
+IDs of the current environment, in link order, and intersects them with
+the enclosing block boundary. This includes previously checked declarations.
+The current declaration, future declarations and any rule removed by the
+verifier are absent. Direct statement aliases fail before planning. A
+reference requests an instance of an existing rule and contributes to the
+dependency report only when present in the checked derivation. It never
+adds an ID to the policy. The source and answer file are separate inputs.
+
+The verifier records the narrower default search palette for holes. On
+splicing, it validates each proposal against that palette intersected with
+the parent's permission list before checking the complete expression.
+An explicit `#[using(...)]` selects only those linked IDs and local facts
+for that site, including its holes. Ordinary `let` and applications need
+no such annotations. Outer block restrictions still apply. The legacy
+implicit obligations retain their old defaults. A reflected
+`by_contract!` judgment retains the exact ordered permission list from
+the fixed specification.
+
+`Boundary.mem_linked` characterizes the filtered catalog and
+`Authored.hole_subset` proves containment for arbitrary palettes.
+`Intent` independently reconstructs the policy and the kernel checks
+the schedule in each installed `accounted` theorem. The Rust annotations
+and their wire encoding remain part of the staging boundary.

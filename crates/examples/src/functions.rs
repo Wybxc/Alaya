@@ -39,16 +39,13 @@ pub mod functions {
     }
 
     pub fn two_steps(n: Int) -> Exists<{ |b: Int| n + 1 < b }> {
-        #[using(Int::lt_add_one)]
         fn greater(start: Int) -> Exists<{ |a: Int| start < a }> {
             (start + 1, Int::lt_add_one(start))
         }
 
         let (a, ha) = greater(n);
         let (b, hb) = greater(a);
-        #[using(ha, Int::next_le_of_lt)]
         let first = Int::next_le_of_lt(n, a, ha);
-        #[using(first, hb, Int::lt_of_le_of_lt)]
         let bound = Int::lt_of_le_of_lt(n + 1, a, b, first, hb);
         (b, bound)
     }

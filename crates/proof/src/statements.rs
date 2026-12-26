@@ -115,6 +115,7 @@ impl Context<'_> {
                 // The proof introduces its own telescope. Even arguments
                 // with the same spelling are unavailable until then.
                 let mut root = self.clone();
+                root.explicit = false;
                 root.scope.vars.clear();
                 root.facts = Default::default();
                 hint.add(&root, e)?;
@@ -160,7 +161,12 @@ impl Context<'_> {
             let ret = Code::Ret(
                 s,
                 None,
-                Hint("auto".into(), Some(vec![name.clone()]), final_step, vec![]),
+                Hint(
+                    "auto".into(),
+                    Some(crate::Access::Only(vec![name.clone()])),
+                    final_step,
+                    vec![],
+                ),
             );
             return Ok(Code::Establish(
                 s,

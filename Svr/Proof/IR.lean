@@ -16,6 +16,9 @@ structure Hint where
   solver : String := "auto"
   usingOnly : Option (List String) := none
   proofs : List Alaya.Evidence.Expression := []
+  /-- The verifier supplies the linked catalog. This is not a set of
+  identifiers extracted from the expression. -/
+  linked : Bool := false
   deriving Repr, Inhabited, BEq
 
 def Hint.forPremise (h : Hint) (i : Nat) := {h with proofs := h.proofs[i]?.toList}
@@ -28,10 +31,25 @@ structure Authored where
   /-- An unintroduced judgment has no lexical lets. Its term indices and
   premise numbers are already relative to the verifier's ambient context. -/
   judgment : Bool := false
+  /-- A hole can have a smaller palette than its enclosing expression. -/
+  search : Option (List String) := none
   deriving Repr, BEq, Lean.ToExpr
 
-def Hint.author (h : Hint) (slots : List Raw) : Option Authored :=
-  h.proofs.head?.map fun e => ⟨e, slots, false⟩
+def Hint.author (h : Hint) (slots : List Raw) (defaults : List String) : Option Authored :=
+  h.proofs.head?.map fun e => ⟨e, slots, false, if h.linked then some defaults else none⟩
+
+def Authored.forHole (a : Authored) (allowed : List String) : List String :=
+  match a.search with
+  | none => allowed
+  | some palette => palette.filter (allowed.contains ·)
+
+theorem Authored.hole_subset (a : Authored) (allowed : List String) :
+    a.forHole allowed ⊆ allowed := by
+  intro id h
+  unfold forHole at h
+  split at h
+  · exact h
+  · exact List.contains_iff_mem.mp (List.mem_filter.mp h).2
 
 structure Law where
   id : String

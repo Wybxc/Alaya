@@ -36,7 +36,7 @@ structure Locations where
 /-- The evidence expression introduces its own telescope. In the
 result-bearing case it proves the existential, with no term selected. -/
 def program (c : Specification) (s : Locations) (e : Alaya.Evidence.Expression) : Program :=
-  ⟨s.declaration, c.law, .contract s.body ⟨"auto", some c.allowed, [e]⟩⟩
+  ⟨s.declaration, c.law, .contract s.body ⟨"auto", some c.allowed, [e], false⟩⟩
 
 def root (c : Specification) (i : Input) (s : Locations) (e : Alaya.Evidence.Expression) :=
   c.job i s.body "auto" e

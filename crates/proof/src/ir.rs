@@ -32,10 +32,20 @@ pub struct Constructor {
 
 pub type Site = (usize, usize);
 
+/// Linked means the verifier's own catalog, independently of which
+/// names occur in the proof. Lists narrow the available context.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    Linked,
+    #[serde(untagged)]
+    Only(Vec<String>),
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Hint(
     pub String,
-    pub Option<Vec<String>>,
+    pub Option<Access>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub Vec<crate::ProofExpr>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub(crate) Vec<Subproof>,
 );

@@ -54,7 +54,7 @@ impl Context<'_> {
                 let names = a
                     .parse_args_with(Punctuated::<Permission, Token![,]>::parse_terminated)
                     .map_err(message)?;
-                h.1 = Some(
+                h.1 = Some(crate::Access::Only(
                     names
                         .iter()
                         .map(|n| match n {
@@ -71,7 +71,7 @@ impl Context<'_> {
                             }
                         })
                         .collect::<Result<_>>()?,
-                );
+                ));
             } else {
                 return Err(error(a, "unknown or repeated solver annotation"));
             }

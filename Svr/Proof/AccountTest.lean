@@ -13,7 +13,7 @@ private def d : Law := {
   id := "account_test::from_two", args := [("p", .prop), ("q", .prop)]
   requires := [("hp", .var 1), ("hq", .var 0)], ensures := .var 0 }
 
-private def endProof : Code := .ret ⟨8,5⟩ none ⟨"assumption", some ["hq"], []⟩
+private def endProof : Code := .ret ⟨8,5⟩ none ⟨"assumption", some ["hq"], [], false⟩
 private def program (expression : Raw) (s := site) (hint : Hint := {}) : Program :=
   ⟨site, d, .letE ⟨6,5⟩ expression (.establish s "chosen" (.var 0) hint endProof)⟩
 
@@ -48,8 +48,8 @@ run_meta do
   compare ⟨site, d, endProof⟩ `Svr.Proofs.AccountTest.dropped false
   compare (program (.var 0)) `Svr.Proofs.AccountTest.changed false
   compare (program (.var 1) ⟨9,1⟩) `Svr.Proofs.AccountTest.relocated false
-  compare (program (.var 1) site ⟨"assumption", none, []⟩) `Svr.Proofs.AccountTest.strategy false
-  compare (program (.var 1) site ⟨"auto", some ["hp"], []⟩) `Svr.Proofs.AccountTest.permission false
+  compare (program (.var 1) site ⟨"assumption", none, [], false⟩) `Svr.Proofs.AccountTest.strategy false
+  compare (program (.var 1) site ⟨"auto", some ["hp"], [], false⟩) `Svr.Proofs.AccountTest.permission false
   let evidence : Alaya.Evidence.Expression := ⟨[], [⟨"h",none,.localFact "hp",[]⟩], "h"⟩
   compare (program (.var 1) site {proofs := [evidence]}) `Svr.Proofs.AccountTest.pinned false
   let duplicate := program (.var 1) site {proofs := [evidence, evidence]}
@@ -61,7 +61,7 @@ run_meta do
   -- Both hypotheses have type Prop. Reverse their public names and
   -- repair the hint so the candidate proof still succeeds by itself.
   let swapped := {d with requires := [("hq", .var 1), ("hp", .var 0)]}
-  let last := Code.ret ⟨8,5⟩ none ⟨"assumption", some ["hp"], []⟩
+  let last := Code.ret ⟨8,5⟩ none ⟨"assumption", some ["hp"], [], false⟩
   let other := Program.mk site swapped (.letE ⟨6,5⟩ (.var 1)
     (.establish site "chosen" (.var 0) {} last))
   compare other `Svr.Proofs.AccountTest.swapped false

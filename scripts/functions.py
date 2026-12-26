@@ -36,6 +36,13 @@ def check_variants():
         no_search(program, "unfilled hole")
         requests = write(f"requests{i}.json", run(CHECK, *FLAGS, "plan", program))
         receipt = write(f"receipt{i}.json", run(SOLVE, requests))
+        if i == 0:
+            hole = json.loads(requests.read_text())["plans"][0]["jobs"][0]["claim"]
+            require("Int.lt_add_one" not in hole["allowed"], "hole inherited the full catalog")
+            bad = json.loads(receipt.read_text())
+            bad["answers"][0][1]["steps"].append([0, ["fact", "Int.lt_add_one", []]])
+            run(CHECK, *FLAGS, "check", program, write("extra-rule.json", json.dumps(bad)),
+                reject="permission: rule Int.lt_add_one is not allowed")
         require(json.loads(run(CHECK, *FLAGS, "check", program, receipt))["ok"],
                 "the explicitly requested hole did not replay")
     no_search(lower("wrong", TEXT.replace(goal, "Eq::trans(bc, bc)")), "transitivity")
@@ -62,7 +69,7 @@ def check_bindings(plans, report):
     named = "let package = found; let (a, ha) = package;"
     no_search(lower("named", TEXT.replace(pair, named)))
     # The exact same elimination consumes a fully applied public function.
-    call = "#[using(unpack, found)] let (a, ha) = unpack(r, found);"
+    call = "let (a, ha) = unpack(r, found);"
     no_search(lower("called", TEXT.replace(pair, call)))
     lower("package_as_value", TEXT.replace(pair, "let a = found;"), "unknown value a")
     lower("witness_as_fact", TEXT.replace("step(a, ha);", "step(a, a);"),
@@ -78,6 +85,37 @@ def check_bindings(plans, report):
     no_search(lower("wrong_witness", TEXT.replace("(b, bound)", "(a, bound)")), "target mismatch")
     no_search(lower("foreign", TEXT.replace(pair, "#[using(step)] " + pair)),
               "unavailable or ambiguous evidence found")
+
+
+def check_access(plans):
+    # The linked ceiling is identical even at sites mentioning no rule.
+    names = [r["id"] for r in json.loads((OUT / "profile.json").read_text())["catalog"]["rules"]]
+    earlier = []
+    for plan in plans:
+        for job in plan["jobs"]:
+            require(job["claim"]["allowed"] == names + earlier, "proof picked its own palette")
+        earlier.append(plan["claim"]["name"])
+    first = "let first = Int::next_le_of_lt(n, a, ha);"
+    narrow = TEXT.replace(first, "#[using(ha, Int::next_le_of_lt)] " + first)
+    narrowed = lower("narrow", narrow)
+    no_search(narrowed)
+    jobs = json.loads(run(CHECK, *FLAGS, "plan", narrowed))["plans"][4]["jobs"]
+    require(jobs[3]["claim"]["allowed"] == ["Int.next_le_of_lt"]
+            and jobs[3]["facts"] == ["ha"], "narrowing lost")
+    no_search(lower("no_rule", TEXT.replace(first, "#[using(ha)] " + first)),
+              "permission: rule Int.next_le_of_lt is not allowed")
+    no_search(lower("no_fact", TEXT.replace(first, "#[using(Int::next_le_of_lt)] " + first)),
+              "unavailable or ambiguous evidence ha")
+    # Generate with the full host profile, then remove a rule independently
+    # at the verifier. A reference in the source cannot restore that rule.
+    solo = "#[svr_proof::module] pub mod functions { " + TEXT[TEXT.index("pub fn two_steps"):]
+    direct(lower("removed", solo), "permission: rule Int.next_le_of_lt is not allowed",
+           flags=("--without", "Int.next_le_of_lt"))
+    restricted = TEXT.replace("pub fn trans", "#[using(ab)] pub fn trans")
+    hole = lower("narrow_hole", restricted.replace("Eq::trans(ab, bc)", "Eq::trans(hole(a == b), hole(b == c))"))
+    requests = json.loads(run(CHECK, *FLAGS, "plan", hole))["plans"][0]["jobs"]
+    require(len(requests) == 2 and all(not j["claim"]["allowed"] and j["facts"] == ["ab"]
+                                       for j in requests), "holes escaped an explicit restriction")
 
 
 def main():
@@ -101,6 +139,7 @@ def main():
     print("explicit functions replayed without search or access to Eq.trans")
     check_variants()
     check_bindings(plans, report)
+    check_access(plans)
 
 
 if __name__ == "__main__":

@@ -41,7 +41,8 @@ def hint (j : Json) : Except String Hint := do
     | [] => pure []
     | [es] => many Svr.Evidence.Codec.decode es
     | _ => throw "protocol: expected one evidence list"
-  return ⟨← solver.getStr?, ← opt (many Json.getStr?) policy, proofs⟩
+  if policy == .str "linked" then return ⟨← solver.getStr?, none, proofs, true⟩
+  return ⟨← solver.getStr?, ← opt (many Json.getStr?) policy, proofs, false⟩
 
 def invocation (j : Json) : Except String Invocation := do
   let [id, ts, args] ← arr j | throw "protocol: expected reference"

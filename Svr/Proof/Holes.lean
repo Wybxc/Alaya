@@ -103,7 +103,8 @@ def make (env : Proof.Environment) (job : Obligation) : Except String Work := do
     let some target := expected.or (known knownTypes b.name)
       | throw s!"evidence: ambiguous hole {b.name}, supply hole(proposition)"
     let name := job.path ++ s!"/hole{n}"
-    let claim := {job.claim with name, context := v.ctx, target}
+    let allowed := author.forHole job.claim.allowed
+    let claim := {job.claim with name, context := v.ctx, target, allowed}
     let _ ← (v.ctx.check registry.resolver claim.params target).mapError Wire.diagnostic
     let next := {job with claim, path := name, role := "hole", facts := v.names, authored := none}
     holes := Hole.mk b next :: holes

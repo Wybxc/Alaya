@@ -43,6 +43,15 @@ structure Boundary where
 def Boundary.permits (b : Boundary) (name : String) : Bool :=
   b.rules.all (·.contains name)
 
+/-- A fixed catalog and the enclosing lexical mask determine the upper
+bound. Neither author references nor solver answers participate. -/
+def Boundary.linked (b : Boundary) (catalog : List String) : List String :=
+  catalog.filter b.permits
+
+theorem Boundary.mem_linked (b : Boundary) (catalog : List String) (id : String) :
+    id ∈ b.linked catalog ↔ id ∈ catalog ∧ b.permits id = true :=
+  List.mem_filter
+
 def Boundary.capture (b : Boundary) (hint : Hint) (name : String) : Bool :=
   hint.mentions name && (b.blocks.contains name || hint.usingOnly.all (·.contains name))
 
@@ -172,7 +181,10 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
       allowed := name :: allowed
     allowed := allowed.reverse
   else
-    allowed := f.input.basis.defaults.filter f.boundary.permits
+    if hint.linked then
+      if hint.proofs.isEmpty then throw "permission: linked access requires an evidence expression"
+      allowed := f.boundary.linked (f.input.basis.env.rules.map Rule.id)
+    else allowed := f.input.basis.defaults.filter f.boundary.permits
   for prop in f.ctx.hypotheses, name in f.names, i in [:f.names.length] do
     if let some n := name then
       if explicit.all (·.contains n) then
@@ -202,7 +214,7 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
   let _ ← liftResult <| env.authorize claim.allowed
   let .ok r := env.registry claim | throw "profile: invalid declarations"
   let _ ← liftResult <| (ctx.check r.resolver f.params p).mapError Wire.diagnostic
-  let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim, hint.author f.slots⟩
+  let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim, hint.author f.slots f.input.basis.defaults⟩
   modify fun s => {s with jobs := s.jobs.push job}
   let mut root ← f.reference ⟨internal id, (List.range f.params).map RawTy.param, arguments f.ctx.vars.length⟩
   for (projected, i) in slots do

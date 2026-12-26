@@ -148,7 +148,7 @@ def check (c : Specification) (i : Input) : Except String Unit := do
 def job (c : Specification) (i : Input) (s : Site) (solver : String)
     (e : Alaya.Evidence.Expression) : Obligation :=
   let vars := (List.range i.ambient.vars.length).map Raw.var
-  ⟨s, c.law.id, "contract", solver, [], c.claim i, some ⟨e, vars, true⟩⟩
+  ⟨s, c.law.id, "contract", solver, [], c.claim i, some ⟨e, vars, true, none⟩⟩
 
 end Specification
 
@@ -185,6 +185,7 @@ the telescope, its one obligation is exactly the full contract. -/
 def plan (input : Input) (p : Program) : Except String Plan := do
   match p.code with
   | .contract site hint =>
+    if hint.linked then throw "contract: specify the permission set of the fixed judgment"
     let [e] := hint.proofs | throw "contract: expected one proof expression"
     let spec : Specification := ⟨p.law, hint.usingOnly.getD input.basis.defaults⟩
     spec.check input
