@@ -9,6 +9,9 @@ open Prelude
 set_option maxHeartbeats 1800000
 set_option maxRecDepth 4096
 
+/-- Select only arithmetic and logical declarations in the combined type table. -/
+def arithmetic : Library model := ⟨logic ++ arith⟩
+
 def reverseLib : Library model := ⟨logic ++ lists ++ arith⟩
 
 theorem intoLeft : arithmetic.sig.consts ⊆ lib.sig.consts := by

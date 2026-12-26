@@ -1,6 +1,4 @@
-import Alaya.Examples.TreeFacts
-import Alaya.Examples.Modules
-import Alaya.Examples.Arithmetic
+import Alaya.Examples
 
 namespace AlayaTest.Extensions
 open Alaya
@@ -24,5 +22,14 @@ example : (Modules.source.promote Modules.intoLeft).erase = Modules.source.erase
 
 def liftedEven := Examples.evenTerm.lift Trees.embedding
 #guard liftedEven.erase == Inputs.even
+
+
+def leafIR : Raw := reify%[Trees.lib] (Trees.Tree.leaf 2)
+example : leafIR = .app (.const "Tree.leaf" [Inputs.N]) (Inputs.num 2) := rfl
+def leaf : Trees.Tree Nat := native%[Trees.lib] leafIR
+example : leaf = .leaf 2 := rfl
+
+def verifiedLeaf : ClosedCorrespondence Trees.I leafIR (Trees.tree Trees.nat) leaf :=
+  Correspondence.ofCheck rfl rfl
 
 end AlayaTest.Extensions

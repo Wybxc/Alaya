@@ -26,9 +26,9 @@ def appendAssoc : Fact I where
   proof η := (assoc_correspondence η).mpr (@List.append_assoc (η 0))
 
 theorem assocNat : ∀ xs ys zs : List Nat, (xs ++ ys) ++ zs = xs ++ (ys ++ zs) :=
-  appendAssoc.proof (fun _ => Nat)
+  (assoc_correspondence (fun _ => Nat)).mp (appendAssoc.proof (fun _ => Nat))
 theorem assocBool : ∀ xs ys zs : List Bool, (xs ++ ys) ++ zs = xs ++ (ys ++ zs) :=
-  appendAssoc.proof (fun _ => Bool)
+  (assoc_correspondence (fun _ => Bool)).mp (appendAssoc.proof (fun _ => Bool))
 
 /-- An independent proof with no access to the registered fact. -/
 theorem assocByInduction {A : Type} (xs ys zs : List A) :

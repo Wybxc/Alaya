@@ -9,7 +9,7 @@ structure TypeDecl where
   id : Id
   arity : Nat
   native : String
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 abbrev TypeSig := List TypeDecl
 abbrev TypeKey (S : TypeSig) := { d : TypeDecl // d ∈ S }

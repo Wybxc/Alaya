@@ -37,6 +37,14 @@ def TypeCompatible (h : S ⊆ T) (I : TypeInterp S) (J : TypeInterp T) : Prop :=
   ∀ (c : TypeKey S) (args : TyEnv c.val.arity),
     J ⟨c.val, h c.property⟩ args = I c args
 
+/-- Extending the type table with a fresh declaration preserves all existing interpretations. -/
+theorem TypeInterp.extend_compatible (I : TypeInterp S) {d : TypeDecl}
+    (family : TyEnv d.arity → Type) (fresh : d ∉ S) :
+    TypeCompatible (List.subset_cons_of_subset d (List.Subset.refl S)) I (I.extend d family) := by
+  intro c args
+  have h : c.val ≠ d := fun eq => fresh (eq ▸ c.property)
+  simp only [TypeInterp.extend, h, ↓reduceDIte]
+
 theorem Ty.interp_lift {I : TypeInterp S} {J : TypeInterp T} {h : S ⊆ T}
     (compat : TypeCompatible h I J) (η : TyEnv n) (a : Ty S n) :
     (a.lift h).interp J η = a.interp I η := by

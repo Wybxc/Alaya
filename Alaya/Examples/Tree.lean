@@ -19,23 +19,17 @@ def treeD : TypeDecl := ⟨"Tree", 1, "Alaya.Trees.Tree"⟩
 def types : TypeSig := treeD :: Prelude.types
 theorem incl : Prelude.types ⊆ types := fun _ h => List.mem_cons_of_mem _ h
 
-def model : TypeInterp types := fun c =>
-  if h : c.val = treeD then fun η => Tree (η ⟨0, by rw [h]; decide⟩)
-  else Prelude.model ⟨c.val, (List.mem_cons.mp c.property).resolve_left h⟩
+def model : TypeInterp types := Prelude.model.extend treeD (fun η => Tree (η ⟨0, by decide⟩))
 
-theorem compat : TypeCompatible incl Prelude.model model := by
-  intro c η
-  have h : c.val ≠ treeD := by
-    intro e
-    have m : treeD ∈ Prelude.types := e ▸ c.property
-    simp [Prelude.types, treeD, Prelude.natD, Prelude.boolD, Prelude.listD] at m
-  unfold model
-  simp only [h, ↓reduceDIte]
+theorem compat : TypeCompatible incl Prelude.model model :=
+  TypeInterp.extend_compatible (d := treeD) Prelude.model
+    (fun η => Tree (η ⟨0, by decide⟩))
+    (by decide)
 
 def tree {n : Nat} (a : Ty types n) : Ty types n :=
   .con ⟨treeD, by simp [types]⟩ (tabulate _ (fun _ => a))
 def nat {n : Nat} : Ty types n :=
-  .con ⟨Prelude.natD, by simp [types, Prelude.types]⟩ Fin.elim0
+  .con ⟨Arithmetic.natD, by simp [types, Prelude.types, Arithmetic.types]⟩ Fin.elim0
 
 def entries : List (Entry model) := [
   ⟨⟨"Tree.leaf", "leaf", "Alaya.Trees.Tree.leaf", 1, .param 0 ⇒ᵀ tree (.param 0)⟩,

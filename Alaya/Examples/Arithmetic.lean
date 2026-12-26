@@ -13,6 +13,10 @@ def even : Nat → Prop := native% Inputs.even
 
 theorem even_correspondence : closed I evenTerm = even := rfl
 
+/-- The original input and the emitted predicate share a checked meaning. -/
+def checkedEven : ClosedCorrespondence I Inputs.even (nat ⇒ᵀ .prop) even :=
+  Correspondence.ofCheck rfl even_correspondence
+
 theorem even_spec (n : Nat) : even n ↔ ∃ k : Nat, n = 2 * k := Iff.rfl
 
 theorem double_even (n : Nat) : even (2 * n) := ⟨n, rfl⟩

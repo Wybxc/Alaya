@@ -1,27 +1,24 @@
-import Alaya.Library.Types
+import Alaya.Library.Connectives
 import Alaya.Module.Registry
 
-/-! Higher-order logic over the shared type table. -/
+/-! Higher-order logic over any interpretation of type constructors. -/
 
-namespace Alaya.Prelude
+namespace Alaya.HOL
 
-def allP (A : Type) (p : A → Prop) : Prop := ∀ x, p x
-def exP (A : Type) (p : A → Prop) : Prop := ∃ x, p x
-def eqP (A : Type) (x y : A) : Prop := x = y
-def impP (p q : Prop) : Prop := p → q
-
-def logic : List (Entry model) := [
-  ⟨⟨"Forall", "forall", "Alaya.Prelude.allP", 1, (.param 0 ⇒ᵀ .prop) ⇒ᵀ .prop⟩,
-    fun η => allP (η 0)⟩,
-  ⟨⟨"Exists", "exists", "Alaya.Prelude.exP", 1, (.param 0 ⇒ᵀ .prop) ⇒ᵀ .prop⟩,
-    fun η => exP (η 0)⟩,
-  ⟨⟨"Eq", "eq", "Alaya.Prelude.eqP", 1, .param 0 ⇒ᵀ .param 0 ⇒ᵀ .prop⟩,
-    fun η => eqP (η 0)⟩,
+/-- Add quantifiers, equality, truth, conjunction and implication to any model. -/
+def entries {S : TypeSig} (I : TypeInterp S) : List (Entry I) := [
+  ⟨⟨"Forall", "forall", "Alaya.Logic.all", 1, (.param 0 ⇒ᵀ .prop) ⇒ᵀ .prop⟩,
+    fun η => Logic.all (η 0)⟩,
+  ⟨⟨"Exists", "exists", "Exists", 1, (.param 0 ⇒ᵀ .prop) ⇒ᵀ .prop⟩,
+    fun η => @Exists (η 0)⟩,
+  ⟨⟨"Eq", "eq", "Eq", 1, .param 0 ⇒ᵀ .param 0 ⇒ᵀ .prop⟩,
+    fun η => @Eq (η 0)⟩,
   ⟨⟨"True", "true", "True", 0, .prop⟩, fun _ => True⟩,
   ⟨⟨"And", "and", "And", 0, .prop ⇒ᵀ .prop ⇒ᵀ .prop⟩, fun _ => And⟩,
-  ⟨⟨"Imp", "implies", "Alaya.Prelude.impP", 0, .prop ⇒ᵀ .prop ⇒ᵀ .prop⟩, fun _ => impP⟩
+  ⟨⟨"Imp", "implies", "Alaya.Logic.implies", 0, .prop ⇒ᵀ .prop ⇒ᵀ .prop⟩, fun _ => Logic.implies⟩
 ]
 
-def base : Library model := ⟨logic⟩
+/-- Logic alone, with no domain-specific type constructors. -/
+def lib : Library TypeInterp.empty := ⟨entries _⟩
 
-end Alaya.Prelude
+end Alaya.HOL

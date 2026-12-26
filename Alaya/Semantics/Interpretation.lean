@@ -9,6 +9,15 @@ abbrev TyEnv (n : Nat) := Fin n → Type
 /-- The Lean type denoted by each fully applied type constructor. -/
 abbrev TypeInterp (S : TypeSig) := (c : TypeKey S) → TyEnv c.val.arity → Type
 
+/-- Start a library without any primitive type constructors. -/
+def TypeInterp.empty : TypeInterp [] := fun c => False.elim (List.not_mem_nil c.property)
+
+/-- Assign a meaning to a new constructor and delegate the rest to the old model. -/
+def TypeInterp.extend {S : TypeSig} (I : TypeInterp S) (d : TypeDecl)
+    (family : TyEnv d.arity → Type) : TypeInterp (d :: S) := fun c =>
+  if h : c.val = d then fun args => family (h ▸ args)
+  else I ⟨c.val, (List.mem_cons.mp c.property).resolve_left h⟩
+
 def Ty.interp {S : TypeSig} {n : Nat} (I : TypeInterp S) (η : TyEnv n) : Ty S n → Type
   | .param i => η i
   | .con c ts => I c (fun i => (ts i).interp I η)

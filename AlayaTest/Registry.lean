@@ -12,8 +12,15 @@ namespace AlayaTest.Registry
 #guard matchesError (typeOf sig (.const "List.magic")) (.unknownConst "List.magic")
 #guard matchesError (typeOf sig (.const "Eq" [.param 0])) (.typeParam 0 0)
 #guard matchesError (checkAs sig 0 [] sample nat) (.mismatch N (L B))
-#guard matchesError (typeOf arithmetic.sig sample) (.unknownConst "List.map")
-#guard matchesError (typeOf sequences.sig addZero) (.unknownConst "Nat.add")
+#guard matchesError (typeOf Arithmetic.lib.sig sample) (.unknownConst "List.map")
+#guard matchesError (typeOf Lists.lib.sig addZero) (.unknownType "Nat")
+
+#guard HOL.lib.sig.types.isEmpty
+#guard (Booleans.lib.sig.types.map TypeDecl.id) == ["Bool"]
+#guard (Arithmetic.lib.sig.types.map TypeDecl.id) == ["Nat", "Bool"]
+#guard (Lists.lib.sig.types.map TypeDecl.id) == ["List"]
+#guard matchesError (typeOf Lists.lib.sig (.const "Nat.add")) (.unknownConst "Nat.add")
+#guard (check Lists.lib.sig 1 [] (assoc (.param 0))).toOption.isSome
 
 def testMerge (a b : Manifest) : Bool :=
   match a.merge b with
@@ -27,8 +34,8 @@ def testMerge (a b : Manifest) : Bool :=
         | .error _ => false
         | .ok result => result.term.erase == raw
 
-#guard testMerge arithmetic.manifest sequences.manifest
-#guard testMerge sequences.manifest arithmetic.manifest
+#guard testMerge Arithmetic.lib.manifest Lists.lib.manifest
+#guard testMerge Lists.lib.manifest Arithmetic.lib.manifest
 
 def fake : Manifest :=
   { lib.manifest with consts := lib.manifest.consts.map fun d =>
