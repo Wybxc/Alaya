@@ -47,11 +47,18 @@ theorem disjunction (P Q G : Prop) (h : Or P Q) (left : P → G) (right : Q → 
 theorem leTrans (a b c : Nat) : Nat.le a b → Nat.le b c → Nat.le a c := Nat.le_trans
 theorem eqTrans (A : Type) (a b c : A) : a = b → b = c → a = c := Eq.trans
 
+theorem nextBound (a b : Int) : Int.lt a b → Int.le (Int.add a (Int.ofNat 1)) b :=
+  fun h => Int.add_one_le_of_lt h
+theorem strictEnd (a b c : Int) : Int.le a b → Int.lt b c → Int.lt a c :=
+  fun h k => Int.lt_of_le_of_lt h k
+
 def coreRules : List Rule := [
   rule%[library] "proof.cut" Script.cut,
   rule%[library] "proof.obtain" Script.any_witness,
   rule%[library] "proof.if" conditional,
   rule%[library] "proof.or" disjunction,
+  rule%[library] "Int.next_le_of_lt" nextBound,
+  rule%[library] "Int.lt_of_le_of_lt" strictEnd,
   rule%[library] "Eq.trans" eqTrans,
   rule%[library] "Nat.le_trans" leTrans
 ]

@@ -25,7 +25,7 @@ theorem eval_subst (e : Expr) (s : Nat → Expr) (env : Nat → Int) :
     (e.subst s).eval env = e.eval (fun i => (s i).eval env) :=
   Checked.eval_subst e s env
 
-theorem two_steps (n : Int) : ∃ r : Int, n ≤ r :=
+theorem two_steps (n : Int) : ∃ r : Int, n + 1 < r :=
   Checked.two_steps n
 
 run_meta Svr.audit [``reverse_reverse, ``filter_length_le, ``eval_subst, ``two_steps]

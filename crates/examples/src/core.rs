@@ -58,7 +58,7 @@ pub mod fundamentals {
     }
 
     #[theorem]
-    #[ensures(n <= result)]
+    #[ensures(n + 1 < result)]
     pub fn two_steps(n: Int) -> Int {
         #[theorem]
         #[ensures(start < result)]
@@ -69,10 +69,10 @@ pub mod fundamentals {
 
         let a = greater(n);
         let b = greater(a);
-        let first = Int::le_of_lt(n, a);
-        let second = Int::le_of_lt(a, b);
-        #[using(first, second)]
-        let bound = Int::le_trans(n, a, b);
+        #[using(a)]
+        let first = Int::next_le_of_lt(n, a);
+        #[using(first, b)]
+        let bound = Int::lt_of_le_of_lt(n + 1, a, b);
         #[using(bound)]
         return b;
     }

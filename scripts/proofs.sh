@@ -15,3 +15,4 @@ cmp "$dir/program.json" proofs/fundamentals/program.json
 target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
 cmp "$dir/evidence.json" proofs/fundamentals/evidence.json
 lake env "$check" check "$dir/program.json" "$dir/evidence.json"
+lake env python3 scripts/proof_tests.py
