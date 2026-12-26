@@ -1,0 +1,148 @@
+# From a derivation to a pure proof program
+
+Fix the interpretation before giving the checker a proof. In the public
+[example](../crates/examples/src/witness.rs) the only value in scope is a
+predicate. There is no variable of type `A`, closed term of type `A`, or rule
+for choosing a witness.
+
+```rust
+#[theorem]
+#[using(h)]
+#[requires(h, Exists(|a: A| r(a)))]
+#[ensures(r(result))]
+pub fn unpack<A>(r: fn(A) -> Prop) -> A {
+    return_proof!(h);
+}
+```
+
+The result is logical. The goal at this line is the existential itself.
+The only step in the resulting Alaya proof is `hyp 0`. A client may use
+the result as a fresh logical variable.
+
+```rust
+#[theorem]
+#[requires(found, Exists(|a: A| r(a)))]
+#[requires(step, Forall(|a: A| Imp(r(a), s(a))))]
+#[ensures(s(result))]
+pub fn map<A>(r: fn(A) -> Prop, s: fn(A) -> Prop) -> A {
+    #[using(found)]
+    #[proof(found)]
+    let a = unpack(r);
+    #[using(a, step)]
+    #[proof(modus_ponens(specialize(step, a), a))]
+    return a;
+}
+```
+
+Here `a` names the value in a logical term and the knowledge `r(a)` in
+a proof expression. Each namespace has its own scope. The client discharges
+the precondition of `unpack`, then proves the continuation under an
+**arbitrary** `a` and its postcondition. The final `return a` uses ordinary
+existential introduction. The same machinery works for nested calls.
+
+## Three levels of completeness
+
+1. [LogicalReturn.lean](../Svr/Proof/LogicalReturn.lean) proves semantic
+   completeness of a finite block for any valid pure relation. In Alaya's
+   block semantics, `conclude Q` chooses under `Q` and immediately returns
+   that bound value. Its WP at `K` is `(∃ r, Q r) ∧ ∀ r, Q r → K r`.
+   At `K = Q` this is equivalent to `∃ r, Q r`. All admissible results are
+   possible outcomes. An empty relation fails. No selection operator or
+   uniqueness assumption occurs in this proof. Theorems `checks_iff` and
+   `conclude_post` have empty axiom sets.
+2. [Completeness.lean](../Svr/Proof/Completeness.lean) proves relative
+   completeness of actual Proof IR. For every well-formed specification
+   `C` under input `i`, site `s`, and Alaya derivation `d` compiled for
+   `C.claim i`, there exist a program `p` and a hole-free expression `e`
+   satisfying `Specification.Realizes C i d s p e`. No program, list of
+   answers or successful planning run is given. `construct` exhibits both
+   objects. `unit_complete` specializes the conclusion to the ordinary
+   postcondition, and `returning_complete` keeps the original return type
+   and existential binder.
+3. [WitnessBook.lean](../WitnessBook.lean) installs five actual Rust
+   programs as native Lean theorems. The real Rust front end and kernel
+   replay are exercised separately from the Lean construction theorem.
+   Their transitive axiom audits allow only `propext`, `Classical.choice`
+   and `Quot.sound`. This includes the logical foundations of the backend.
+
+## What is fixed
+
+A specification is a public law plus the exact allowed rule IDs. Its law
+contains an ID, a number of prenex type parameters, a list of typed
+arguments, named preconditions, an optional logical return type and a
+postcondition. Its statement binds arguments by universals, premises by
+implications and a result by an existential. `Unit` has no existential.
+Alaya checks it as a proposition under the verifier's ambient context Γ.
+The signature, interpretation, local definitions, previous imports and Γ
+all come from `Input`. The declaration must have a fresh, non-reserved ID,
+no registered alias of its closed goal, compatible linked imports,
+authorized permissions and a valid typed registry. A structural recursion
+annotation describes one implementation and is absent on a pure
+declaration.
+
+Open Γ is supported for a single judgment. A module closes its section by
+using a law's arguments and preconditions. Export with a nonempty ambient
+context is rejected. The theorem is for finite, representable Alaya syntax.
+It makes no completeness claim for BI resources, a runtime Rust function,
+total recursive definitions, or an arbitrary mathematical proposition
+outside the registered logic.
+
+## How the construction works
+
+The proof of a whole contract can introduce the telescope in the proof
+expression itself. This is the identity case of obligation composition.
+
+```rust
+#[theorem]
+#[using()]
+#[requires(eq, x == y)]
+#[ensures(y == x)]
+pub fn symmetry<A>(x: A, y: A) {
+    by_contract!(forall(|a: A| forall(|b: A| imply(a == b, |h| Eq::symm(h)))));
+}
+```
+
+The constructor uses `by_contract!` with `quoteProof d`. It does not
+split an arbitrary existential derivation in search of a concrete witness.
+The planner checks the declaration and emits one mandatory root, preserving
+the context, permissions and target. It uses no private lemma and no
+assembly certificate. The same optimization applies if a single open job
+closes syntactically to the entire statement. Other proof programs retain
+the usual cut, eliminator and call rules. A whole-contract proof in a
+continuation is rejected. A branch-local `return_proof!` must prove the
+current existential and cannot erase earlier requirements.
+
+* `plans`, `obligation` and `align` prove success of the actual planner,
+  independent intent schedule and alignment pass. They depend only on
+  declaration well-formedness.
+* `no_search` proves deterministic reconstruction of the only answer.
+  `same_action` reduces the module verifier's `review i p none out` to
+  putting the original proof through `installRoot` and certifying the
+  source schedule. No theorem of the target is in the input rule table.
+* `Realizes.logical` proves equivalence of the full `Accounted` proposition
+  and Alaya's `Claim.holds` on the original judgment. `Realizes.validator`
+  preserves the exact independent validator action. Successful compilation
+  is an intermediate result of Alaya's candidate builder and is sufficient
+  for this construction. **Validation is still required.** An invalid
+  kernel proof stays invalid.
+* The Lean equality of MetaM actions does not model execution of Lean's
+  kernel, name allocation, loading an incompatible environment or running
+  out of resources. The checker needs the chosen library and rule
+  implementations installed under their declared names, a fresh target
+  namespace, and sufficient resources. Construction gives no extra
+  permissions if those conditions fail.
+
+## Replay
+
+```sh
+lake build WitnessBook Svr.Proof.Completeness svr-proof
+cargo build --locked -p svr-proof -p svr-examples
+lake env python3 scripts/witness.py
+```
+
+The runner compares the two Rust staging paths to the fixed program,
+removes the producer from the search path and runs a new checker in a
+directory containing only the program. The negative controls include
+escaping assumptions, witness capture, selecting a favorite value,
+equating two independent results, changing the postcondition to another
+true proposition, unchecked assertions and unfilled holes.

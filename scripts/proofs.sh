@@ -54,3 +54,4 @@ cmp "$dir/evidence.json" proofs/trees/evidence.json
 lake env "$check" --profile trees check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
 
 lake env python3 scripts/authored.py
+lake env python3 scripts/witness.py

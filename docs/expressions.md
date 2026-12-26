@@ -114,8 +114,10 @@ that replay from the printed text yields the original `checkBook`
 action. This action regenerates the obligations and rechecks the
 dependencies, assembly and kernel declarations.
 
-These theorems give no decision procedure or completeness theorem for
-the program planner. The verified reader covers the canonical spelling.
+[Pure program completeness](completeness.md) goes further by constructing
+the program and proving planning succeeds from a derivation of the fixed
+public contract. No theorem gives a decision procedure. The verified
+reader here covers the canonical spelling.
 The correspondence to Rust's lexer, `syn`, the author-facing pretty
 printer, file codecs and the compiler remains an interoperability test.
 The theorem uses mathematical naturals and strings. Real frontends also

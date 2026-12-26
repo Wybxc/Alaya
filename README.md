@@ -120,7 +120,7 @@ single obligation all the way to a proof with search disabled. See the
 [explicit examples](crates/examples/src/evidence.rs) and the Lean
 [relative completeness theorem about source text](Svr/Proof/Surface/Module.lean).
 
-[Logical returns](crates/examples/src/witness.rs) includes an abstract
+[Logical returns](docs/completeness.md) explains the [Rust proof program](crates/examples/src/witness.rs) with an abstract
 witness, a client that handles every possible result, and full proofs of
 unintroduced contracts. Run `lake build WitnessBook` to check the native
 statements and `lake env .lake/build/bin/svr-proof check --no-search proofs/witness/program.json`
