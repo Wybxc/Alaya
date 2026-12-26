@@ -86,6 +86,44 @@ both Rust test configurations, extraction and Clippy passed. The same
 105 proof round trips, 118 proof rejection probes, 33 M2 rejections,
 the unchanged M3 client and all three M4 links passed again.
 
+The downstream switch is [e8a9c10](https://github.com/Wybxc/self-verified-rust/commit/e8a9c102ef854891e34cf45a96fafdf2a1001fde).
+
+## From a successful validator run
+
+[Alaya 30d1332](https://github.com/Wybxc/Alaya/commit/30d1332ba31c85e3bc61c2553fbce84195babdca)
+adds optional postconditions outside the checker. The import
+`Alaya.Proof.Acceptance` provides `Session`, `Runs`, `Compiled`,
+`Checked` and the projections from successful `validate` actions.
+`validated_iff` characterizes the complete transition using the actual
+authorized rule loader, compiler output, theorem declaration and kernel
+check. `Alaya.Proof.Authorization` proves lookup preservation in both
+table-building passes. `Alaya.Evidence.Acceptance` proves
+`compiled_replay`, `validated_complete`, `validated_replay` and
+`validated_facts`. The last theorem covers direct fact identifiers in
+all submitted steps. It does not infer a transitive dependency policy.
+
+[SVR acceptance](../Svr/Proof/Acceptance.lean) now specializes the
+upstream facts to a fixed specification. Its additional premises are
+declaration linking, absence of an implementation-specific termination
+annotation and, for canonical text, representable names. The proof still
+constructs a real plan, reconciles every obligation and relates review
+to publication after validation. Publishing a theorem can fail for
+reasons such as an occupied name. A successful kernel check in the
+validator's disposable environment does not guarantee installation.
+See [the precise completeness boundary](completeness.md).
+
+The 370-job Lean build passed at this revision. The upstream
+`validated_iff`, `validated_facts` and `validated_replay` theorems and the
+downstream `complete` and `text_complete` theorems depend only on
+`propext`, `Classical.choice` and `Quot.sound`. A clean Alaya source
+archive built the 62-job default target without loading the optional
+layers and then compiled an external client using both layers.
+The kernel files, Alaya root import and both upstream dependency
+manifests are unchanged relative to `037cbd1`. Downstream checks again
+passed all 105 round trips and the four-way replacement experiment,
+with 118 proof, 33 M2 and ten link rejections. Both builds of the Rust
+workspace passed 19 tests, and the provider swap retained the client.
+
 ## Reproduction
 
 Upstream runs `lake build`, `lake test`, `lake exe proofBench 0 100`,
@@ -94,4 +132,8 @@ Rust solver and `alaya-check` commands in its CI. Downstream runs
 [the full workflow](../.github/workflows/ci.yml). After both builds,
 `python3 scripts/check_pins.py` checks the Lake declaration, manifest
 and checkout along with Cargo metadata obtained using `--locked --offline`.
-A fixed SHA is required in both package managers.
+A fixed SHA is required in both package managers. The check also rejects
+local changes in the checked-out Alaya Lean sources and configuration.
+Six in-memory negative probes independently vary the Lake declaration,
+checkout and manifest, one Cargo dependency and the resolutions for
+both Alaya Rust packages.

@@ -1,3 +1,4 @@
+import Alaya.Evidence.Acceptance
 import Svr.Proof.Surface.Module
 import Svr.Proof.LogicalReturn
 
@@ -134,11 +135,8 @@ theorem same_action (wf : c.WellFormed i) (free : e.HoleFree) (ok : elaborate e 
 /-- The compilation trace is an intermediate result of Alaya's actual
 candidate builder on the *fixed* judgment. This is weaker than acceptance.
 The conclusion must therefore preserve validation even when it fails. -/
-def Compiled (c : Specification) (i : Input) (d : Proof.Certificate) : Prop :=
-  ∃ (reg : ValidRegistry i.basis.env.model) (tr : Translation)
-    (rules : Std.TreeMap Alaya.Id (Rule × Lean.Expr)) (value : Lean.Expr),
-    i.basis.env.registry (c.claim i) = .ok reg ∧
-    Alaya.Proof.compile reg.resolver tr (c.claim i) rules d = .ok value
+abbrev Compiled (c : Specification) (i : Input) (d : Proof.Certificate) : Prop :=
+  Alaya.Proof.Acceptance.Compiled i.basis.env (c.claim i) d
 
 /-- No proof-bearing input program or answer list occurs on the left
 of the completeness theorem. A realization includes the exact path the
@@ -165,15 +163,14 @@ structure Realizes (c : Specification) (i : Input) (d : Proof.Certificate)
 
 theorem construct (wf : c.WellFormed i) (compiled : c.Compiled i d) :
     c.Realizes i d s (c.program s (quoteProof d)) (quoteProof d) := by
-  obtain ⟨_, _, _, _, _, ok⟩ := compiled
-  obtain ⟨free, exactProof, replayProof⟩ := compiled_complete ok
+  obtain ⟨free, exactProof, replayProof⟩ := compiled_replay compiled
   exact {
     body := rfl, interface := rfl
     text := Svr.Evidence.Surface.parse_source [⟨c.law.id,d⟩]
     explicit := free, exact_proof := exactProof, planned := plans _ _ wf, original := rfl
     obligations := obligation _ _ wf, answers := no_search _ _ _ free exactProof
     logical := ⟨fun h => h.conclusion.2, accounted _ _ wf⟩
-    validator := replayProof _
+    validator := replayProof
     checker := same_action _ wf free exactProof }
 
 /-- The theorem fragment, including telescopes of parameters and premises. -/

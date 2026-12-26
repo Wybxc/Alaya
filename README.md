@@ -20,9 +20,10 @@ large proof modules before checking the default target. CI uses this path.
 
 ## Baseline
 
-[Alaya at edbb3cb](https://github.com/Wybxc/Alaya/tree/edbb3cb15f62fef4e165b92a61caf6f144054ca4)
+[Alaya at 30d1332](https://github.com/Wybxc/Alaya/tree/30d1332ba31c85e3bc61c2553fbce84195babdca)
 supplies the calculus, denotation, open registry, derivation checker, symbolic
-execution model, named evidence and Rust search API. Both package managers select that revision.
+execution model, relational WP laws, named evidence, validation theorems
+and Rust search API. Both package managers select that revision.
 The [runtime](crates/runtime/src/simplifier.rs) and the [per-run proof producer](crates/search/src/lib.rs)
 are separated adaptations of its simplifier example, covered by [Apache-2.0](LICENSE-Alaya).
 The Rust smoke test runs the implementation and produces candidate derivations.

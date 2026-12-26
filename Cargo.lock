@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "alaya"
 version = "0.1.0"
-source = "git+https://github.com/Wybxc/Alaya.git?rev=edbb3cb15f62fef4e165b92a61caf6f144054ca4#edbb3cb15f62fef4e165b92a61caf6f144054ca4"
+source = "git+https://github.com/Wybxc/Alaya.git?rev=30d1332ba31c85e3bc61c2553fbce84195babdca#30d1332ba31c85e3bc61c2553fbce84195babdca"
 dependencies = [
  "alaya-macros",
  "serde",
@@ -15,7 +15,7 @@ dependencies = [
 [[package]]
 name = "alaya-macros"
 version = "0.1.0"
-source = "git+https://github.com/Wybxc/Alaya.git?rev=edbb3cb15f62fef4e165b92a61caf6f144054ca4#edbb3cb15f62fef4e165b92a61caf6f144054ca4"
+source = "git+https://github.com/Wybxc/Alaya.git?rev=30d1332ba31c85e3bc61c2553fbce84195babdca#30d1332ba31c85e3bc61c2553fbce84195babdca"
 dependencies = [
  "proc-macro2",
  "quote",

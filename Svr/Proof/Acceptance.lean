@@ -1,82 +1,44 @@
+import Alaya.Proof.Acceptance
 import Svr.Proof.Surface.Theorem
 
-/-! From an actual successful return of the pinned Alaya validator to a
-whole proof program. We expose the Lean definition of MetaM down to its
-EST result. State references, the kernel and primitives are left opaque. -/
+/-! From successful validation to program planning, exact Rust text
+and publication. The generic validator analysis lives in Alaya. -/
 namespace Svr.Proofs.Acceptance
 open Lean Alaya Alaya.Proof
 
-abbrev World := Void IO.RealWorld
+export Alaya.Proof.Acceptance (World Session Runs pure_ok bind_ok effect through next)
 
-structure Session where
-  mctx : Meta.Context
-  mref : IO.Ref Meta.State
-  core : Core.Context
-  cref : IO.Ref Core.State
+namespace Session
+export Alaya.Proof.Acceptance.Session (mk mctx mref core cref)
+end Session
 
-def Runs (s : Session) (act : MetaM α) (before : World) (a : α) (after : World) : Prop :=
-  act s.mctx s.mref s.core s.cref before = EST.Out.ok a after
-
-variable {s : Session} {w w' : World} {a : α} {b : β}
-
-theorem pure_ok {b : α} (h : Runs s (pure a) w b w') : a = b ∧ w = w' := by
-  change EST.Out.ok (ε := Lean.Exception) a w = .ok b w' at h
-  cases h
-  exact ⟨rfl,rfl⟩
-
-theorem bind_ok {x : MetaM α} {k : α → MetaM β} (h : Runs s (x >>= k) w b w') :
-    ∃ a u, Runs s x w a u ∧ Runs s (k a) u b w' := by
-  change EST.bind (x s.mctx s.mref s.core s.cref)
-    (fun a => k a s.mctx s.mref s.core s.cref) w = .ok b w' at h
-  unfold EST.bind at h
-  split at h
-  · rename_i a u ok
-    exact ⟨a, u, ok, h⟩
-  · cases h
-
+variable {s : Session} {w w' : World}
 variable {c : Specification} {i : Input} {d : Proof.Certificate}
     {name : Lean.Name} {decl : Declaration}
 
-structure Checked (c : Specification) (i : Input) (d : Proof.Certificate) : Prop where
-  compilation : c.Compiled i d
-  allowed : ∃ table, i.basis.env.authorize c.allowed = .ok table
-  typed : ∃ reg, i.basis.env.registry (c.claim i) = .ok reg ∧
-    ∃ judgment, i.ambient.check reg.resolver c.law.params c.law.statement = .ok judgment
+abbrev Checked (c : Specification) (i : Input) (d : Proof.Certificate) :=
+  Alaya.Proof.Acceptance.Checked i.basis.env (c.claim i) d
 
 theorem candidate_checked
     (h : Runs s (Alaya.Proof.candidate i.basis.env (c.claim i) d name) w (.ok decl) w') :
-    Checked c i d := by
-  unfold Alaya.Proof.candidate at h
-  split at h
-  · cases (pure_ok h).1
-  · rename_i reg registry
-    split at h
-    · cases (pure_ok h).1
-    · rename_i typed
-      split at h
-      · cases (pure_ok h).1
-      · obtain ⟨_,u,_,h⟩ := bind_ok h
-        obtain ⟨tr,_,_,h⟩ := bind_ok h
-        split at h
-        · cases (pure_ok h).1
-        · refine ⟨⟨reg,tr,_,_,registry,by assumption⟩, ?_, reg,registry,?_⟩
-          · exact ⟨_,by assumption⟩
-          · cases typedResult : i.ambient.check reg.resolver c.law.params c.law.statement with
-            | ok j => exact ⟨j, rfl⟩
-            | error e => exact (typed e typedResult).elim
+    Checked c i d := Alaya.Proof.Acceptance.candidate_checked h
 
 theorem validated_checked
     (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d name) w (.ok decl) w') :
-    Checked c i d := by
-  unfold Alaya.Proof.validate at h
-  obtain ⟨result,_,made,h⟩ := bind_ok h
-  cases result with
-  | error e => cases (pure_ok h).1
-  | ok _ => exact candidate_checked made
+    Checked c i d := Alaya.Proof.Acceptance.validated_checked h
 
 theorem validated_compiled
     (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d name) w (.ok decl) w') :
-    c.Compiled i d := (validated_checked h).compilation
+    c.Compiled i d := Alaya.Proof.Acceptance.validated_compiled h
+
+/-- Direct references in the entire certificate respect the independent
+specification, including steps unused by its final conclusion. -/
+theorem permittedFacts
+    (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d name) w (.ok decl) w')
+    {x : Alaya.Proof.Step} (mem : x ∈ d.steps.toList)
+    {id : Alaya.Id} {args : List RawTy} (fact : x.rule = .fact id args) :
+    id ∈ c.allowed ∧ ∃ rule ∈ i.basis.env.rules, rule.id = id :=
+  Alaya.Evidence.validated_facts h mem fact
 
 theorem wellFormed
     (linked : i.check c.law = .ok ()) (pureLaw : c.law.decreases = none)
@@ -84,20 +46,6 @@ theorem wellFormed
     c.WellFormed i :=
   let checked := validated_checked h
   ⟨linked, pureLaw, checked.allowed, checked.typed⟩
-
-def effect (s : Session) (x : MetaM α) (w : World) :=
-  x s.mctx s.mref s.core s.cref w
-
-theorem through {x y : MetaM α} (k : α → MetaM β) (h : effect s x w = effect s y w') :
-    effect s (x >>= k) w = effect s (y >>= k) w' := by
-  change EST.bind _ _ _ = EST.bind _ _ _
-  unfold EST.bind
-  unfold effect at h
-  rw [h]
-
-theorem next {x : MetaM α} (k : α → MetaM β) (h : Runs s x w a w') :
-    effect s (x >>= k) w = effect s (k a) w' :=
-  through (s := s) (x := x) (y := pure a) (w := w) (w' := w') k h
 
 theorem installed
     (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d (name ++ `judgment))
@@ -167,7 +115,7 @@ theorem text_complete
     after_validation _ h⟩
 
 run_meta Svr.audit [``pure_ok, ``bind_ok, ``candidate_checked, ``validated_checked, ``validated_compiled,
-  ``wellFormed, ``through, ``next, ``installed, ``after_validation, ``complete, ``text_complete]
+  ``wellFormed, ``permittedFacts, ``through, ``next, ``installed, ``after_validation, ``complete, ``text_complete]
 #print axioms validated_compiled
 #print axioms complete
 #print axioms text_complete

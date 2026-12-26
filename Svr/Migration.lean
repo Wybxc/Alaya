@@ -1,6 +1,7 @@
 import Svr.Audit
 import Alaya.Spec.Unfold
 import Svr.Proof.Bounds
+import Alaya.Evidence.Acceptance
 import Alaya.Program
 import Svr.Proof.Composition
 import Svr.Proof.Recursion
@@ -48,5 +49,9 @@ run_meta Svr.audit [``Alaya.Program.Block.weakest, ``Alaya.Program.Contract.call
   ``Script.checks_iff, ``Script.wp_bind, ``Script.wp_bindAt, ``Script.replace_under, ``Script.recursive,
   ``Alaya.Program.Plan.Context.replace, ``Alaya.Program.insufficient_for_existence,
   ``Alaya.Program.byExistence]
+
+run_meta Svr.audit [``Alaya.Proof.Acceptance.validated_iff,
+  ``Alaya.Proof.Acceptance.validated_checked, ``Alaya.Evidence.validated_facts,
+  ``Alaya.Evidence.compiled_replay, ``Alaya.Evidence.validated_replay]
 
 end Svr.Migration

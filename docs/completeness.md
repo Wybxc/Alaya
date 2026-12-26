@@ -195,11 +195,15 @@ the verification context rather than exported by the Rust module.
 [Acceptance.lean](../Svr/Proof/Acceptance.lean) removes the separate
 `Compiled` premise. `Runs` is an equation on the actual Lean `MetaM`
 action at given meta and core contexts, state references and input and
-output world tokens. `candidate_checked` unfolds the pinned Alaya
-candidate builder. `validated_checked` projects a successful return of
-`Alaya.Proof.validate` to compilation, authorization and typing in the
-given registry. These steps use the definitions of the reader and state
-monads. They need no law about what an opaque primitive returns.
+output world tokens. The optional upstream
+[validation interface](https://github.com/Wybxc/Alaya/blob/30d1332ba31c85e3bc61c2553fbce84195babdca/Alaya/Proof/Acceptance.lean)
+provides `validated_checked` for compilation, authorization and typing
+and `validated_iff` for the full transition through the kernel.
+[Quotation and permissions](https://github.com/Wybxc/Alaya/blob/30d1332ba31c85e3bc61c2553fbce84195babdca/Alaya/Evidence/Acceptance.lean)
+give exact reconstruction and the provenance of every direct fact.
+The downstream `permittedFacts` theorem instantiates the latter on the
+independently fixed specification. No SVR theorem unfolds the candidate
+builder. The analysis leaves opaque IO primitives and the kernel intact.
 
 `Acceptance.complete` assumes a fresh, compatible, alias-free input
 declaration, absence of an implementation-specific decreases annotation,
