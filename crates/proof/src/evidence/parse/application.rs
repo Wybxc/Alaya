@@ -106,6 +106,61 @@ impl Context<'_> {
         }))
     }
 
+    /// A recursive reference is never emitted as a catalog rule.
+    /// Keep its ordinary instantiation and all premise expressions,
+    /// then let Focus.resolve check the smaller constructor field.
+    pub(crate) fn induction_step(
+        &self,
+        e: &Expr,
+        expected: &Term,
+        hint: &mut crate::Hint,
+    ) -> Result<Option<(Invocation, bool)>> {
+        if let Expr::Paren(p) = e {
+            return self.induction_step(&p.expr, expected, hint);
+        }
+        let Expr::Call(c) = e else { return Ok(None) };
+        let key = call_path(c)?;
+        if self.facts.contains(&path(key)?) || self.rule_id(key)?.as_deref() != Some(&self.current)
+        {
+            return Ok(None);
+        }
+        let law = self
+            .laws
+            .iter()
+            .find(|l| l.id == self.current)
+            .ok_or("missing induction declaration")?;
+        if law.decreases.is_none() {
+            return Err(error(e, "a recursive result needs a decreasing parameter"));
+        }
+        crate::logic::evidence_attributes(e)?;
+        let root = Frame {
+            name: None,
+            values: self.scope.clone(),
+            names: Default::default(),
+            path: vec![],
+        };
+        let app = self
+            .application(&root, c, Some(expected))?
+            .ok_or("missing recursive application")?;
+        let Head::Rule(id, types) = app.head else {
+            return Err(error(e, "ambiguous recursive reference"));
+        };
+        if app.result != *expected {
+            return Err(error(e, "recursive binding has a different result type"));
+        }
+        let mut values = vec![];
+        for arg in app.steps {
+            match arg {
+                Argument::Values(xs) => values.extend(xs),
+                Argument::Evidence(term, p) => hint.add_at(self, term, Some(&p))?,
+            }
+        }
+        if hint.2.len() != law.requires.len() {
+            return Err(error(c, "missing explicit induction premise"));
+        }
+        Ok(Some((Invocation(id, types, values), law.result.is_some())))
+    }
+
     pub(crate) fn proof_type(&self, e: &Expr) -> Result<Option<Term>> {
         let root = Frame {
             name: None,
@@ -190,6 +245,9 @@ impl<'a> Parser<'_, 'a> {
                 format!("unknown evidence operation or wrong arity {name}"),
             )
         })?;
+        if self.ctx.explicit && matches!(&app.head,Head::Rule(id,_) if *id==self.ctx.current) {
+            return Err(error(c, "bind a recursive result with let before using it"));
+        }
         let count = app.steps.len();
         let mut h = self.emit(
             f,

@@ -40,7 +40,10 @@ impl Context<'_> {
             if !hint.2.is_empty() {
                 return Err(error(l, "a binding supplies its own evidence"));
             }
-            hint.add_at(self, rhs, Some(&p))?;
+            let recursive = self.induction_step(rhs, &p, &mut hint)?;
+            if recursive.is_none() {
+                hint.add_at(self, rhs, Some(&p))?;
+            }
             if let Pat::Tuple(t) = pattern {
                 if t.elems.len() != 2 {
                     return Err(error(t, "expected a witness and its evidence"));
@@ -53,12 +56,27 @@ impl Context<'_> {
                 child.push_value(name, ty.clone())?;
                 child.note(&fact, post.clone())?;
                 let next = child.stmts(tail, end, default)?;
-                return Ok(Code::Unpack(loc, fact, p, hint, Box::new(next)));
+                return Ok(match recursive {
+                    Some((inv, true)) => Code::Invoke(loc, fact, inv, hint, Box::new(next)),
+                    Some((_, false)) => {
+                        return Err(error(t, "bind a recursive proof before unpacking it"));
+                    }
+                    None => Code::Unpack(loc, fact, p, hint, Box::new(next)),
+                });
             }
             let name = plain(pattern)?;
             child.note(&name, p.clone())?;
             let next = child.stmts(tail, end, default)?;
-            return Ok(Code::Establish(loc, name, p, hint, Box::new(next)));
+            return Ok(match recursive {
+                Some((inv, false)) => Code::Invoke(loc, name, inv, hint, Box::new(next)),
+                Some((_, true)) => {
+                    return Err(error(
+                        l,
+                        "a recursive package currently needs a pair pattern",
+                    ));
+                }
+                None => Code::Establish(loc, name, p, hint, Box::new(next)),
+            });
         }
         if !l.attrs.is_empty() {
             return Err(error(l, "solver annotations require an evidence binding"));

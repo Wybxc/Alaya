@@ -11,8 +11,8 @@ subsequent excerpt shows the entire replacement function. The header
 
 ## Name just the two ingredients
 
-<!-- sample calls draft -->
-[calls.rs](calls.rs) · **Layout draft, rustfmt only**
+<!-- sample calls search -->
+[calls.rs](calls.rs) · **Replayed with explicit holes**
 
 ```rust
 #[svr_proof::module]
@@ -68,8 +68,8 @@ how the equations line up.
 
 ## State the change of order
 
-<!-- sample named draft -->
-[named.rs](named.rs) · **Layout draft, rustfmt only**
+<!-- sample named search -->
+[named.rs](named.rs) · **Replayed with explicit holes**
 
 ```rust
 #[decreases(xs)]
@@ -98,8 +98,8 @@ The proposition and its reason end up far apart.
 
 ## Put the change in a local proof
 
-<!-- sample local draft -->
-[local.rs](local.rs) · **Layout draft, rustfmt only**
+<!-- sample local search -->
+[local.rs](local.rs) · **Replayed with explicit holes**
 
 ```rust
 #[decreases(xs)]
@@ -126,8 +126,8 @@ small example the two solver requests hide which reductions occur.
 
 ## Trace the transformations
 
-<!-- sample rows draft -->
-[rows.rs](rows.rs) · **Layout draft, rustfmt only**
+<!-- sample rows search -->
+[rows.rs](rows.rs) · **Replayed with explicit holes**
 
 ```rust
 #[decreases(xs)]
@@ -156,8 +156,8 @@ starts costing a whole extra line.
 
 ## Keep the previous endpoint
 
-<!-- sample carry draft -->
-[carry.rs](carry.rs) · **Layout draft, rustfmt only**
+<!-- sample carry search -->
+[carry.rs](carry.rs) · **Replayed with explicit holes**
 
 ```rust
 #[decreases(xs)]
@@ -179,8 +179,9 @@ pub fn reverse_reverse<A>(xs: List<A>) -> Proof<{ reverse(reverse(xs)) == xs }> 
 ```
 <!-- /sample -->
 
-This is the variant I would try first. The sequence of right sides reads
+This is the variant I would use first. The sequence of right sides reads
 top to bottom, and the nontrivial lemma sits at the change of order.
 The carried term is a deterministic copy. The two calls to auto ask for
 proofs. An explicit left side should remain available when a reader needs
-a standalone assertion.
+a standalone assertion. Here the two calculation layouts lower to identical programs,
+including row sites. The shared helpers still contain four explicit holes.

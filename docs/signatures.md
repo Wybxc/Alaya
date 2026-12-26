@@ -243,3 +243,17 @@ The map and short-order comparisons test equality of the entire emitted
 program, including the original row sites. The older expression macro
 `proof!(target, block)` remains a distinct compatibility form in term
 position. The new code uses ordinary blocks in that position.
+
+## Recursive calls
+
+A binding such as `let ih = reverse_reverse(tail);` uses the ordinary
+argument matcher. Its head resolves through the existing structural
+invocation instruction. Each supplied premise gets its own mandatory
+root. The planner checks that the selected argument is an actual recursive
+field, and the independent schedule repeats the check. The current
+declaration is never an axiom in the catalog. An explicit binding keeps
+the induction step visible even when a later row requests automation.
+For now put a recursive application in a let and refer to the resulting
+fact inside expressions. Recursive logical-result calls currently need
+a pair pattern. Ordinary nonrecursive packages also support a single
+name for the whole package.

@@ -71,13 +71,30 @@ def rustc(path, output):
 
 
 def same_spelling(topic, folder, profile):
-    pairs = {"map": ("named", "roles"), "le_chain": ("rows", "carry")}
+    pairs = {"map": ("named", "roles"), "le_chain": ("rows", "carry"),
+             "reverse_reverse": ("rows", "carry")}
     if topic not in pairs:
         return
     a, b = pairs[topic]
     require((folder / (a + ".json")).read_bytes() == (folder / (b + ".json")).read_bytes(),
             f"{topic} layout changed the complete program")
     text = (CORPUS / topic / (b + ".rs")).read_text()
+    if topic == "reverse_reverse":
+        for name, old, new, diagnostic in [
+            ("circular", "reverse_reverse(tail)", "reverse_reverse(xs)", "decreases:"),
+            ("nonfield", "reverse_reverse(tail)", "reverse_reverse(one)", "decreases:"),
+            ("wrong_branch", "Cons(x, tail)", "Cons(x, tail) if True", "arm guards"),
+        ]:
+            require(old in text, "stale recursion mutation")
+            src = folder / (name + ".rs")
+            src.write_text(text.replace(old, new))
+            if name == "wrong_branch":
+                run(ELAB, profile, src, reject=diagnostic)
+            else:
+                prog = folder / (name + ".json")
+                prog.write_text(run(ELAB, profile, src))
+                run(CHECK, "plan", prog, reject=diagnostic)
+        return
     bad = {
         "map": [("s(a)) {", "a) {", "type mismatch between Prop and A"),
                 ("exists!(a: A, r(a))", "exists!(r: A, r(r))", "duplicate binding r"),
