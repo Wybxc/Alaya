@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink"]
 
 [[require]]
 name = "alaya"
@@ -97,3 +97,43 @@ text = true
 [[lean_lib]]
 name = "LimitExports"
 needs = ["limitInterface"]
+
+[[lean_exe]]
+name = "svr-link"
+root = "LinkMain"
+
+[[input_dir]]
+name = "limitClientBook"
+path = "proofs/limits/client"
+text = true
+
+[[input_file]]
+name = "limitClientRoot"
+path = "crates/limit-client/src/lib.rs"
+text = true
+
+[[input_file]]
+name = "limitClientSource"
+path = "crates/limit-client/src/consumer.rs"
+text = true
+
+[[input_file]]
+name = "limitImplementation"
+path = "crates/limits/src/implementation.rs"
+text = true
+
+[[input_file]]
+name = "limitRoot"
+path = "crates/limits/src/lib.rs"
+text = true
+
+[[lean_lib]]
+name = "LimitClient"
+needs = ["limitClientBook", "limitClientRoot", "limitClientSource", "limitInterface"]
+
+[[lean_lib]]
+name = "LimitProvider"
+needs = ["limitImplementation", "limitRoot", "limitInterface"]
+
+[[lean_lib]]
+name = "LimitLink"
