@@ -145,6 +145,21 @@ def main():
     solve(plan(elab(pick)), "no local assumption matches")
     failed = change(SAMPLE, "assert!(x <= y);", "assert!(x < y);")
     solve(plan(elab(failed)), "no local assumption matches")
+    # Search diagnostics are supplementary. Demand an independent rejection
+    # of the shortcut with an actual attempted derivation for each leaf.
+    invalid, _ = one(elab(pick), {"answers": []}, "two_steps")
+    proposed = solve(plan(one(elab(CORE), {"answers": []}, "two_steps")[0]))
+    steps = dict(proposed["answers"])
+    first = deepcopy(valid["answers"][0][1])
+    forged_answers = []
+    for job in plan(invalid)["plans"][0]["jobs"]:
+        key = job["claim"]["name"]
+        forged_answers.append([key, steps.get(key, first)])
+    check(invalid, {**valid, "answers": forged_answers}, "assert / conclusion: target mismatch")
+    bad_ir = deepcopy(fixed)
+    bad_ir["programs"][0][2] = {"invoke": [[1, 1], "", ["reasoning::future", [], []],
+                                            ["auto", None], bad_ir["programs"][0][2]]}
+    plan(bad_ir, "rule: unknown or ambiguous reasoning::future")
     write("checks.json", {"accepted": report, "rejected": RESULTS})
     print(f"{len(receipt['answers'])} mandatory leaves checked, {len(RESULTS)} rejection probes passed")
 

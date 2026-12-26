@@ -28,6 +28,15 @@ theorem eval_subst (e : Expr) (s : Nat → Expr) (env : Nat → Int) :
 theorem two_steps (n : Int) : ∃ r : Int, n + 1 < r :=
   Checked.two_steps n
 
+theorem no_preferred_witness (n : Int) : ∃ a : Int, n < a ∧ a ≠ n + 1 :=
+  ⟨n + 2, by omega⟩
+
+theorem bad_assertion : ¬ (∀ x y : Int, x ≤ y → x < y) :=
+  fun h => Int.lt_irrefl 0 (h 0 0 (Int.le_refl 0))
+
+theorem bad_else : ∃ (test : Prop) (x bound : Int), (test → x ≤ bound) ∧ ¬ test ∧ ¬ x ≤ bound :=
+  ⟨False, 1, 0, False.elim, id, by decide⟩
+
 run_meta Svr.audit [``reverse_reverse, ``filter_length_le, ``eval_subst, ``two_steps]
 #print axioms eval_subst
 #print axioms Checked.two_steps.complete

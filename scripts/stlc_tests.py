@@ -34,6 +34,8 @@ def main():
     # Forget to lift the simultaneous substitution under a lambda.
     capture = lower(change(source, "up(sigma), b);", "sigma, b);"))
     command(SOLVE, write("capture.json", plan(capture)), reject="lambda::substitution/Abs/")
+    command(CHECK, "--profile", "stlc", "check", write("capture-program.json", capture),
+            directory / "evidence.json", reject="conclusion: target mismatch")
     original = json.loads((directory / "program.json").read_text())
     forged = deepcopy(original)
     # Try to give a constructor pattern the wrong number of fields in the IR.
