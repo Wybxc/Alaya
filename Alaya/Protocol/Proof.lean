@@ -86,6 +86,8 @@ private def encodeRule : Inference → Json
   | .rewrite i dir path left right => tuple ["rewrite", toJson i,
       if dir == .forward then "forward" else "backward",
       tuple (path.map fun e => if e == .fn then "fn" else "arg"), encodeTerm left, encodeTerm right]
+  | .transport i j => tuple ["transport", toJson i, toJson j]
+  | .convert goal i budget => tuple ["convert", encodeTerm goal, toJson i, toJson budget]
   | .beta i fuel => tuple ["beta", toJson i, toJson fuel]
   | .unfold id goal i => tuple ["unfold", id, encodeTerm goal, toJson i]
 
@@ -120,6 +122,8 @@ private def decodeRule (j : Json) : Except String Inference := do
   | [.str "rewrite", i, .str dir, path, l, r] =>
     return .rewrite (← i.getNat?) (← direction dir) (← (← list path).mapM edge)
       (← decodeTerm l) (← decodeTerm r)
+  | [.str "transport", i, j] => return .transport (← i.getNat?) (← j.getNat?)
+  | [.str "convert", goal, i, budget] => return .convert (← decodeTerm goal) (← i.getNat?) (← budget.getNat?)
   | [.str "beta", i, budget] => return .beta (← i.getNat?) (← budget.getNat?)
   | [.str "unfold", .str id, goal, i] => return .unfold id (← decodeTerm goal) (← i.getNat?)
   | _ => throw "unknown proof tag or wrong field count"

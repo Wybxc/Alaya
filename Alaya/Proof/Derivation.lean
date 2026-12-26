@@ -47,6 +47,10 @@ inductive Inference where
   | congr (functions arguments : StepId)
   | funext (body : StepId)
   | rewrite (proof : StepId) (direction : Direction) (path : List Edge) (before after : Raw)
+  /-- Given P = Q and a proof of Q, conclude P. -/
+  | transport (equality proof : StepId)
+  /-- Change the statement only up to checked β-equivalence. -/
+  | convert (goal : Raw) (proof : StepId) (fuel : Nat)
   | beta (proof : StepId) (fuel : Nat)
   | unfold (id : Id) (goal : Raw) (proof : StepId)
   deriving Repr

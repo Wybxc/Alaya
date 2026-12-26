@@ -199,6 +199,17 @@ def infer : Inference → Except String (Raw × Expr)
     return (equality (.arr dom cod) f g,
       mkApp5 (mkConst ``funext [.one, .one]) a b (← c.value f) (← c.value g) h)
   | .rewrite i dir path before after => c.rewrite i dir path before after
+  | .transport i j => do
+    let eq ← c.same i
+    let h ← c.same j
+    let (.prop, p, q) ← equation eq.statement | throw "transport: expected equality of propositions"
+    unless h.statement == q do throw "transport: wrong premise"
+    return (p, mkApp4 (mkConst ``Eq.mpr [.zero]) (← c.value p) (← c.value q) eq.proof h.proof)
+  | .convert p i fuel => do
+    let h ← c.same i
+    unless (← c.normal p fuel) == (← c.normal h.statement fuel) do
+      throw "conversion: propositions have different normal forms"
+    return (p, h.proof)
   | .beta i fuel => do
     let h ← c.same i
     return (← c.normal h.statement fuel, h.proof)

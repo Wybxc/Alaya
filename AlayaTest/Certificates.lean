@@ -60,6 +60,14 @@ private def reject (claim : Claim) (cert : Certificate) (phase : String) (idx : 
 
 run_meta do
   check identityClaim identityProof
+  let applied := Raw.app (.lam .prop (.var 0)) top
+  let logic : Claim := {name := "transport", target := top, allowed := ["True.intro"]}
+  check logic ⟨#[], #[⟨0, .refl top⟩, ⟨0, .fact "True.intro"⟩, ⟨0, .transport 0 1⟩], 2⟩
+  check {logic with target := applied}
+    ⟨#[], #[⟨0, .fact "True.intro"⟩, ⟨0, .convert applied 0 1⟩], 1⟩
+  reject logic ⟨#[], #[⟨0, .refl top⟩, ⟨0, .transport 0 0⟩], 1⟩ "step" (some 1)
+  reject logic ⟨#[], #[⟨0, .refl top⟩, ⟨0, .convert top 0 100⟩], 1⟩ "step" (some 1)
+  reject logic ⟨#[], #[⟨0, .fact "True.intro"⟩, ⟨0, .convert applied 0 0⟩], 1⟩ "step" (some 1)
   check composeClaim composeProof
   check congrClaim congrProof
   check {name := "shared", context := ⟨[.prop], [r]⟩, target := r}

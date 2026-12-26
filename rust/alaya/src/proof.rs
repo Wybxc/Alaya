@@ -84,6 +84,8 @@ tagged! {
         "congr" => Congr(functions: StepId, arguments: StepId),
         "funext" => Funext(proof: StepId),
         "rewrite" => Rewrite(proof: StepId, direction: Direction, path: Vec<Edge>, before: Term, after: Term),
+        "transport" => Transport(equality: StepId, proof: StepId),
+        "convert" => Convert(goal: Term, proof: StepId, fuel: usize),
         "beta" => Beta(proof: StepId, fuel: usize),
         "unfold" => Unfold(id: String, goal: Term, proof: StepId),
     }
