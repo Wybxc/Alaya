@@ -1,4 +1,5 @@
 import Svr.Proof.Wire
+import Svr.Proof.Account
 
 namespace Svr.Proofs
 open Alaya Alaya.Proof Lean
@@ -21,6 +22,7 @@ def requests (initial : Input) (book : Book) : Except String Json := do
   for p in book.programs do
     let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
     let tree ← plan i p
+    let _ ← Intent.align (Intent.registry i p) p tree.jobs
     plans := plans.push tree.encode
     added := added ++ [(p.law, ⟨p.law.id, p.law.params, p.law.statement, .anonymous⟩)]
   let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
@@ -54,12 +56,14 @@ def checkBook (initial : Input) (book : Book) (answers : List Answer) (out : Nam
     let name := out ++ Name.mkSimple ((id.splitOn "::").getLast?.getD id)
     let relevant := answers.filter fun a => a.path.startsWith (id ++ "/")
     let r ← tree.check i.basis.env relevant name
+    checkSource i p tree name
     let used := (relevant.flatMap (·.evidence.dependencies) ++ tree.assembly.dependencies).eraseDups
     let exported := book.exports.contains id
     reports := reports.push <| Json.mkObj [
       ("theorem", id), ("exported", exported), ("required", toJson tree.jobs.size),
       ("dependencies", toJson (used.filter fun s => !s.startsWith "§/")),
-      ("axioms", ← axiomNames name), ("package_axioms", ← axiomNames (name ++ `complete))]
+      ("axioms", ← axiomNames name), ("package_axioms", ← axiomNames (name ++ `complete)),
+      ("program_axioms", ← axiomNames (name ++ `accounted))]
     added := added ++ [(p.law, r)]
     if exported then published := (p.law, r) :: published
   return ⟨published.reverse, Json.mkObj [("ok", true), ("module", book.moduleId),

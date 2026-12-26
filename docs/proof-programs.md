@@ -120,6 +120,22 @@ every leaf to be reachable, checks the assembly against the original
 statement and produces a second kernel theorem of type `Covered` containing
 the root and all required judgments. The transitive axiom audit covers both.
 
+A second interpreter, [Intent](../Svr/Proof/Intent.lean), walks the frozen
+Proof IR in source order. It has no access to the derivation builder or the
+solver's answers. It reconstructs lexical term substitutions, the obligation
+for each assertion and calculation line, call premises, local bodies and
+all branch exits. It also checks stable paths, sites, solver names and
+global permissions. [Accounted](../Svr/Proof/Account.lean) includes the
+actual program and the projected registry in its type. The kernel reduces
+the independent schedule, compares it to the checked jobs, then checks
+`Covered` again in source order. `Accounted.all_required` extracts the
+checked judgment corresponding to any listed source requirement.
+
+[The kernel tests](../Svr/Proof/AccountTest.lean) check several genuinely
+provable programs with the same final theorem. A theorem proved with an
+assertion deleted, replaced, relocated or subject to a different solver
+policy still has to be rejected for the original program.
+
 The parser, profile selection and source-to-program mapping are explicit
 frontend boundaries. The Lean planner is executable verifier code. The
 WP laws justify the assembly operations. There is no general verified

@@ -40,5 +40,6 @@ theorem noCapture (b : Tp) (different : b ≠ .base) :
 run_meta Svr.audit [``substitution, ``preservation, ``openBeta, ``noCapture]
 #print axioms preservation
 #print axioms Checked.preservation.complete
+#print axioms Checked.preservation.accounted
 
 end LambdaBook

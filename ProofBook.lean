@@ -62,5 +62,6 @@ run_meta Svr.audit [``append_assoc, ``reverse_reverse, ``filter_length_le, ``eva
 #print axioms append_assoc
 #print axioms eval_subst
 #print axioms Checked.two_steps.complete
+#print axioms Checked.two_steps.accounted
 
 end ProofBook
