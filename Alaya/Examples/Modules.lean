@@ -1,5 +1,7 @@
 import Alaya.Examples.Inputs
-import Alaya.Link
+import Alaya.Library.Prelude
+import Alaya.Module.Linking
+import Alaya.Typing.Checker
 
 namespace Alaya.Modules
 open Prelude
@@ -31,7 +33,7 @@ theorem left_compatible :
   congr 1
   funext c
   rcases c with ⟨c, hc⟩
-  iterate 11
+  repeat
     rcases List.mem_cons.mp hc with e | hc
     · subst c; rfl
   exact False.elim (List.not_mem_nil hc)
@@ -42,7 +44,7 @@ theorem right_compatible :
   congr 1
   funext c
   rcases c with ⟨c, hc⟩
-  iterate 11
+  repeat
     rcases List.mem_cons.mp hc with e | hc
     · subst c; rfl
   exact False.elim (List.not_mem_nil hc)

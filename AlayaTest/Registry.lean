@@ -1,12 +1,9 @@
 import Alaya.Examples.Lists
+import AlayaTest.Support
+
 open Alaya Alaya.Prelude Alaya.Inputs
 
 namespace AlayaTest.Registry
-
-def matchesError {α : Type u} (r : Result α) (e : Error) : Bool :=
-  match r with
-  | .error actual => actual == e
-  | .ok _ => false
 
 #guard matchesError (typeOf sig badSample) (.mismatch (L N) (L B))
 #guard matchesError (typeOf sig (.const "List.map" [N])) (.arity "List.map" 2 1)
@@ -46,7 +43,7 @@ def fake : Manifest :=
 #guard (lib.manifest.consts.filter (·.name == "true")).map (·.id) == ["True", "Bool.true"]
 #guard (typeOf sig (.const "True")).toOption == some .prop
 #guard (typeOf sig (.const "Bool.true")).toOption == some B
-#guard matchesError (Examples.appendAssoc.replay (.const "True")) .targetMismatch
-#guard (Examples.appendAssoc.replay (assoc (.param 0))).toOption.isSome
+#guard !Examples.appendAssoc.matches (.const "True")
+#guard (Examples.appendAssoc.matches (assoc (.param 0)))
 
 end AlayaTest.Registry

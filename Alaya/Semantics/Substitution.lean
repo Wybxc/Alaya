@@ -1,4 +1,7 @@
-import Alaya.Term
+import Alaya.Syntax.Substitution
+import Alaya.Semantics.Denotation
+
+/-! Renaming, substitution and β-contraction commute with denotation. -/
 
 namespace Alaya
 variable {s : Signature} {n : Nat} {Γ Δ : Ctx s n} {a b : Ty s.types n}

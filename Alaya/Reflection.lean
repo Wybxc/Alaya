@@ -1,5 +1,6 @@
 import Lean
-import Alaya.Prelude
+import Alaya.Library.Prelude
+import Alaya.Typing.Checker
 
 /-! Both translators are *candidate generators*. Neither is an inference rule.
 A client proves a separate equation against the checked, fixed source. -/

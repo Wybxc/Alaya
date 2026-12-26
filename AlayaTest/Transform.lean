@@ -1,4 +1,7 @@
-import Alaya.Pattern
+import Alaya.Library.Prelude
+import Alaya.Transform.Reduction
+import Alaya.Transform.Strengthen
+import Alaya.Transform.Pattern
 import Alaya.Examples.Inputs
 
 namespace AlayaTest.Transform

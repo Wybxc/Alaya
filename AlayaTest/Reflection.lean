@@ -1,4 +1,6 @@
 import Alaya.Examples.Arithmetic
+import AlayaTest.Support
+
 open Alaya Alaya.Prelude Alaya.Examples
 
 namespace AlayaTest.Reflection
@@ -13,16 +15,10 @@ example : outer 7 9 = 7 := rfl
 example : inner 7 9 = 9 := rfl
 example : outer ≠ inner := reject_swap
 
-def validTrue : Fact I where
-  id := "True.intro"
-  params := 0
-  statement := readTerm sig 0 [] (.const "True") .prop rfl
-  proof _ := True.intro
-
-#guard (addZeroFact.replay Inputs.addZero).toOption.isSome
-#guard (validTrue.replay (.const "True")).toOption.isSome
-#guard !(validTrue.replay Inputs.addZero).toOption.isSome
-#guard !(addZeroFact.replay (reify% (∀ x : Nat, x + 1 = x))).toOption.isSome
+#guard (addZeroFact.matches Inputs.addZero)
+#guard (validTrue.matches (.const "True"))
+#guard !(validTrue.matches Inputs.addZero)
+#guard !(addZeroFact.matches (reify% (∀ x : Nat, x + 1 = x)))
 example : (reify% (∀ x : Nat, x + 0 = x)) = Inputs.addZero := rfl
 
 end AlayaTest.Reflection

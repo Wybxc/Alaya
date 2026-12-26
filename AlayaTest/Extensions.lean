@@ -9,10 +9,10 @@ open Alaya
 #guard (check Trees.sig 1 [] Trees.sizeIR).toOption.isSome
 #guard !(check Prelude.sig 1 [] Trees.sizeIR).toOption.isSome
 #guard (Trees.facts.map (·.id)) == ["Tree.fold_leaf", "Tree.fold_node", "Tree.induction"]
-#guard (Trees.leafEq.replay Trees.leafLaw).toOption.isSome
-#guard (Trees.nodeEq.replay Trees.nodeLaw).toOption.isSome
-#guard (Trees.inductionFact.replay Trees.inductionLaw).toOption.isSome
-#guard !(Trees.nodeEq.replay Trees.leafLaw).toOption.isSome
+#guard (Trees.leafEq.matches Trees.leafLaw)
+#guard (Trees.nodeEq.matches Trees.nodeLaw)
+#guard (Trees.inductionFact.matches Trees.inductionLaw)
+#guard !(Trees.nodeEq.matches Trees.leafLaw)
 
 example : Trees.size (.node (.leaf true) (.node (.leaf false) (.leaf true))) = 5 := by
   simp

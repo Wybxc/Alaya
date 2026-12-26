@@ -1,4 +1,4 @@
-import Alaya.Transform
+import Alaya.Typing.Checker
 
 /-! One-way matching. Pattern holes live outside the object language.
 They are always solved in the caller's context, never the pattern's binders. -/
@@ -68,6 +68,7 @@ structure Match (s : Signature) (n : Nat) (Γ : Ctx s n) (p : Pattern) (input : 
   solutions : Solutions s n Γ
   reconstructs : p.fill solutions 0 = some input
 
+/-- Check the input and find typed solutions that reconstruct it without capturing binders. -/
 def Pattern.run (s : Signature) (n : Nat) (Γ : Ctx s n) (holes : List (Ty s.types n))
     (p : Pattern) (input : Raw) : Except MatchError (Match s n Γ p input) := do
   let c ← (check s n Γ input).mapError MatchError.illTyped
@@ -101,8 +102,6 @@ theorem lower_exact (x y : Raw) (k d : Nat) (h : x.lower k d = some y) :
       · rename_i hle
         simp only [Option.some.injEq] at h
         subst y
-        have hdiff : d + k ≤ i := hle
-        have hle' : d + k ≤ i := hle
         have hnot : ¬ (i - k < d) := by omega
         simp only [Raw.shift, hnot, ↓reduceIte]
         congr 1
@@ -220,14 +219,12 @@ private theorem solve_mem (holes : List (Ty s.types n)) (p : Pattern) :
       have hbody := heq.2
       subst dom
       subst body
-      -- Split on the actual type equality currently in `h`, and conditionally use the IH.
       split at h
       · rename_i hmatch
         intro a b hb
         exact ih (depth + 1) σ pat σ' h hσ a b hb
       · rename_i hne
         cases h
-
 
 theorem match_types (holes : List (Ty s.types n)) (p : Pattern) (raw : Raw)
     (m : Match s n Γ p raw) (ok : Pattern.run s n Γ holes p raw = .ok m) :

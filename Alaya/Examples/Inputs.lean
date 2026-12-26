@@ -1,4 +1,4 @@
-import Alaya.Prelude
+import Alaya.Syntax.Raw
 
 /-! Fixed, untrusted inputs. No native declarations or proof terms here. -/
 namespace Alaya.Inputs

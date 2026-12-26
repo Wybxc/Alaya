@@ -1,8 +1,9 @@
-import Alaya.Strategy
-import AlayaTest.Reflection
+import Alaya.Proof.Strategy
+import Alaya.Examples.Arithmetic
+import AlayaTest.Support
 
 namespace AlayaTest.Strategy
-open Alaya Alaya.Strategy Alaya.Examples AlayaTest.Reflection
+open Alaya Alaya.Strategy Alaya.Examples
 
 def facts := [validTrue, addZeroFact]
 def task : Goal := .both (.atom Inputs.addZero) (.atom (.const "True"))
@@ -16,7 +17,7 @@ def search := allGoals (first [
 #guard (match run facts (allGoals (applyFact "True.intro")) task with
   | some (.error .targetMismatch) => true
   | _ => false)
-#guard (match Strategy.check facts task (.useFact "Nat.add_zero") with
+#guard (match replay facts task (.useFact "Nat.add_zero") with
   | .error .targetMismatch => true
   | _ => false)
 

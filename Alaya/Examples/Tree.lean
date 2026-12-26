@@ -1,5 +1,7 @@
-import Alaya.Link
 import Alaya.Examples.Inputs
+import Alaya.Library.Prelude
+import Alaya.Module.Linking
+import Alaya.Typing.Checker
 
 /-! A client-defined inductive and its eliminator. No change to Ty, Term or denote. -/
 namespace Alaya.Trees

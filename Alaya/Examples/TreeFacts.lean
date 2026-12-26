@@ -1,4 +1,5 @@
 import Alaya.Examples.Tree
+import Alaya.Module.Fact
 
 namespace Alaya.Trees
 open Inputs

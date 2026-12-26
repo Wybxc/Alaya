@@ -1,8 +1,8 @@
-import Alaya.Term
+import Alaya.Syntax.Substitution
 
-/-! Strong normalization of the typed full β relation.  The main theorem of
-this module is independent of the executable normalization strategy; it is
-connected to it in `Alaya.Transform`. -/
+/-! Strong normalization of the full typed β relation. The proof uses reducibility
+and is independent of the reduction strategy in `Alaya.Transform.Reduction`. -/
+
 namespace Alaya
 
 variable {s : Signature} {n : Nat} {Γ Δ Ξ : Ctx s n} {a b : Ty s.types n}

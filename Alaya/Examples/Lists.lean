@@ -1,4 +1,7 @@
 import Alaya.Examples.Inputs
+import Alaya.Library.Prelude
+import Alaya.Module.Fact
+import Alaya.Typing.Checker
 
 namespace Alaya.Examples
 open Prelude

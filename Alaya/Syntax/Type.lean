@@ -1,10 +1,10 @@
-import Std
+import Alaya.Syntax.Raw
 
-/-! Open, first-order type codes. Only arrows and Prop are privileged. -/
+/-! Type codes over an open collection of constructors. -/
+
 namespace Alaya
 
-abbrev Id := String
-
+/-- A type constructor with a fixed arity and a Lean name for reflection. -/
 structure TypeDecl where
   id : Id
   arity : Nat
@@ -14,6 +14,7 @@ structure TypeDecl where
 abbrev TypeSig := List TypeDecl
 abbrev TypeKey (S : TypeSig) := { d : TypeDecl // d ∈ S }
 
+/-- Types with exactly `n` available parameters. A constructor key carries its membership proof. -/
 inductive Ty (S : TypeSig) (n : Nat) where
   | param : Fin n → Ty S n
   | con (c : TypeKey S) (args : Fin c.val.arity → Ty S n)
@@ -58,12 +59,14 @@ termination_by structural x
 
 instance : DecidableEq (Ty S n) := dec
 
+/-- Simultaneously instantiate the parameters of a type. -/
 def inst (θ : Fin n → Ty S m) : Ty S n → Ty S m
   | .param i => θ i
   | .con c ts => .con c (tabulate _ (fun i => (ts i).inst θ))
   | .prop => .prop
   | .arr a b => .arr (a.inst θ) (b.inst θ)
 
+/-- Reuse a type in a larger table of constructors. -/
 def lift {T : TypeSig} (h : S ⊆ T) : Ty S n → Ty T n
   | .param i => .param i
   | .con c ts => .con ⟨c.val, h c.property⟩ (fun i => (ts i).lift h)
@@ -78,44 +81,11 @@ theorem lift_inst {T : TypeSig} (h : S ⊆ T) (θ : Fin n → Ty S m) (t : Ty S 
   | _ => rfl
 end Ty
 
-abbrev TyEnv (n : Nat) := Fin n → Type
-abbrev TypeInterp (S : TypeSig) := (c : TypeKey S) → TyEnv c.val.arity → Type
-
-def Ty.interp {S : TypeSig} {n : Nat} (I : TypeInterp S) (η : TyEnv n) : Ty S n → Type
-  | .param i => η i
-  | .con c ts => I c (fun i => (ts i).interp I η)
-  | .prop => Prop
-  | .arr a b => a.interp I η → b.interp I η
-
-theorem Ty.interp_inst {S : TypeSig} {m n : Nat} (I : TypeInterp S)
-    (η : TyEnv m) (θ : Fin n → Ty S m) (t : Ty S n) :
-    (t.inst θ).interp I η = t.interp I (fun i => (θ i).interp I η) := by
-  induction t with
-  | con c ts ih => simp only [inst, tabulate_eq]; exact congrArg (I c) (funext ih)
-  | arr _ _ ha hb => simp only [inst, interp, ha, hb]
-  | _ => rfl
-
-structure Scheme (S : TypeSig) where
-  params : Nat
-  body : Ty S params
-  deriving DecidableEq
-
-structure Decl (S : TypeSig) where
-  id : Id
-  name : String
-  native : String
-  scheme : Scheme S
-  deriving DecidableEq
-
-structure Signature where
-  types : TypeSig
-  consts : List (Decl types)
-
-abbrev ConstKey (s : Signature) := { d : Decl s.types // d ∈ s.consts }
-
-structure Interpretation (s : Signature) where
-  types : TypeInterp s.types
-  value : (c : ConstKey s) → (η : TyEnv c.val.scheme.params) →
-    c.val.scheme.body.interp types η
+/-- Forget constructor membership and arity proofs. -/
+def Ty.erase {S : TypeSig} {n : Nat} : Ty S n → RawTy
+  | .param i => .param i
+  | .prop => .prop
+  | .arr a b => .arr a.erase b.erase
+  | .con c ts => .con c.val.id (List.ofFn fun i => (ts i).erase)
 
 end Alaya

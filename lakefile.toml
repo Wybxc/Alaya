@@ -1,6 +1,11 @@
 name = "alaya"
 version = "0.1.0"
-defaultTargets = ["Alaya", "alaya"]
+description = "An extensible, typed logic IR with denotational semantics and proof replay in Lean."
+keywords = ["logic", "reflection", "formal-verification"]
+homepage = "https://github.com/Wybxc/Alaya"
+license = "Apache-2.0"
+
+defaultTargets = ["Alaya"]
 testDriver = "AlayaTest"
 
 [[lean_lib]]
@@ -8,7 +13,10 @@ name = "Alaya"
 
 [[lean_lib]]
 name = "AlayaTest"
+globs = ["AlayaTest.+"]
+needs = ["fixtures"]
 
-[[lean_exe]]
-name = "alaya"
-root = "Main"
+[[input_dir]]
+name = "fixtures"
+path = "AlayaTest/fixtures"
+text = true

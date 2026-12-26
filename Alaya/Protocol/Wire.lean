@@ -1,5 +1,5 @@
 import Lean.Data.Json
-import Alaya.Check
+import Alaya.Typing.Error
 
 /-! Versioned, language-independent transport. A document contains a type
 parameter count and a term. Only the caller selects the declaration environment. -/

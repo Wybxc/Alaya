@@ -1,5 +1,5 @@
-import Alaya.Check
-import Alaya.MetaTheory
+import Alaya.Typing.Checker
+import Alaya.Semantics.Substitution
 
 namespace AlayaTest.Core
 open Alaya

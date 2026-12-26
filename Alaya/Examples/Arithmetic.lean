@@ -1,4 +1,5 @@
 import Alaya.Examples.Inputs
+import Alaya.Module.Fact
 import Alaya.Reflection
 
 namespace Alaya.Examples
