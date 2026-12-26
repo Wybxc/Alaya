@@ -1,4 +1,5 @@
 import Svr.Proof.Plan
+import Svr.Proof.ExpressionWire
 
 namespace Svr.Proofs
 open Lean Alaya Alaya.Proof
@@ -35,8 +36,12 @@ def site (j : Json) : Except String Site := do
   return ⟨← ln.getNat?, ← col.getNat?⟩
 
 def hint (j : Json) : Except String Hint := do
-  let [solver, policy] ← arr j | throw "protocol: expected solver and policy"
-  return ⟨← solver.getStr?, ← opt (many Json.getStr?) policy⟩
+  let solver :: policy :: rest ← arr j | throw "protocol: expected solver and policy"
+  let proofs ← match rest with
+    | [] => pure []
+    | [es] => many Svr.Evidence.Codec.decode es
+    | _ => throw "protocol: expected one evidence list"
+  return ⟨← solver.getStr?, ← opt (many Json.getStr?) policy, proofs⟩
 
 def invocation (j : Json) : Except String Invocation := do
   let [id, ts, args] ← arr j | throw "protocol: expected reference"
@@ -56,8 +61,12 @@ def split (j : Json) : Except String Split := do
   match (← j.getObj?).toList with
   | [("value", x)] => return .value (← decodeTerm x)
   | [("cover", c)] =>
-    let [r, n] ← arr c | throw "protocol: expected cover"
-    return .cover (← invocation r) (← n.getNat?)
+    let r :: n :: rest ← arr c | throw "protocol: expected cover"
+    let h ← match rest with
+      | [] => pure ({} : Hint)
+      | [v] => hint v
+      | _ => throw "protocol: malformed cover evidence"
+    return .cover (← invocation r) (← n.getNat?) h
   | _ => throw "protocol: invalid eliminator"
 
 def code : Nat → Json → Except String Code

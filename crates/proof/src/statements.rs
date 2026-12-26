@@ -7,11 +7,34 @@ use crate::{
 use alaya::{Result, Ty};
 use syn::{Attribute, Block, Expr, Item, Macro, Pat, Stmt, Token, punctuated::Punctuated};
 
-fn selected(ctx: &Context<'_>, attrs: &[Attribute], default: &Hint) -> Result<Hint> {
+// Parse the policy before the expression. syn otherwise attaches a
+// leading attribute to the left operand of a binary relation.
+struct Line {
+    attrs: Vec<Attribute>,
+    relation: Expr,
+}
+
+impl syn::parse::Parse for Line {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+        Ok(Self {
+            attrs: input.call(Attribute::parse_outer)?,
+            relation: input.parse()?,
+        })
+    }
+}
+
+pub(crate) fn selected(ctx: &Context<'_>, attrs: &[Attribute], default: &Hint) -> Result<Hint> {
     if attrs.is_empty() {
         Ok(default.clone())
     } else {
-        ctx.hint(attrs)
+        let mut h = ctx.hint(attrs)?;
+        if !attrs.iter().any(|a| a.path().is_ident("by")) {
+            h.0 = default.0.clone()
+        }
+        if h.1.is_none() {
+            h.1 = default.1.clone()
+        }
+        Ok(h)
     }
 }
 
@@ -54,16 +77,13 @@ impl Context<'_> {
             if !attrs.is_empty() || !tail.is_empty() {
                 return Err(error(m, "calc must close a branch"));
             }
-            let lines = m.parse_body_with(Block::parse_within).map_err(message)?;
+            let lines = m
+                .parse_body_with(Punctuated::<Line, Token![;]>::parse_terminated)
+                .map_err(message)?;
             let mut result = vec![];
-            for s in &lines {
-                let Stmt::Expr(e, None | Some(_)) = s else {
-                    return Err(error(s, "expected a relation"));
-                };
-                let Expr::Binary(b) = e else {
-                    return Err(error(e, "expected a binary relation"));
-                };
-                let h = selected(self, &b.attrs, default)?;
+            for line in lines {
+                let e = &line.relation;
+                let h = selected(self, &line.attrs, default)?;
                 result.push((site(e), self.scope.prop(e)?, h));
             }
             return Ok(Code::Calc(site(m), result));
@@ -73,17 +93,44 @@ impl Context<'_> {
             .map_err(message)?
             .into_iter()
             .collect::<Vec<_>>();
-        let hint = selected(self, attrs, default)?;
+        let mut hint = selected(self, attrs, default)?;
         let s = site(m);
+        let mut xs = xs.as_slice();
+        let has_evidence = (m.path.is_ident("assert") || m.path.is_ident("show")) && xs.len() == 2
+            || m.path.is_ident("have") && xs.len() == 3
+            || m.path.is_ident("exact") && xs.len() == 1;
+        if has_evidence {
+            if !hint.2.is_empty() {
+                return Err(error(m, "duplicate evidence"));
+            }
+            let (expression, rest) = xs.split_last().ok_or("missing evidence")?;
+            hint.2.push(self.proof_expression(expression, vec![])?);
+            xs = rest;
+        }
+        if m.path.is_ident("exact") {
+            if !has_evidence || !tail.is_empty() || self.result.is_some() {
+                return Err(error(m, "exact!(proof) must finish a Unit proof"));
+            }
+            return Ok(Code::Ret(s, None, hint));
+        }
         if m.path.is_ident("show") {
-            let [p] = xs.as_slice() else {
+            let [p] = xs else {
                 return Err(error(m, "show!(proposition)"));
             };
             if !tail.is_empty() || self.result.is_some() {
                 return Err(error(m, "show must finish a Unit proof"));
             }
             let name = "$shown".to_owned();
-            let ret = Code::Ret(s, None, Hint("auto".into(), Some(vec![name.clone()])));
+            let final_step = if hint.2.is_empty() {
+                vec![]
+            } else {
+                vec![crate::ProofExpr::local(name.clone())]
+            };
+            let ret = Code::Ret(
+                s,
+                None,
+                Hint("auto".into(), Some(vec![name.clone()]), final_step),
+            );
             return Ok(Code::Establish(
                 s,
                 name,
@@ -92,7 +139,7 @@ impl Context<'_> {
                 Box::new(ret),
             ));
         }
-        let (name, p) = match xs.as_slice() {
+        let (name, p) = match xs {
             [p] if m.path.is_ident("assert") => (String::new(), p),
             [Expr::Path(n), p] if m.path.is_ident("have") => (
                 n.path

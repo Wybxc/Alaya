@@ -1,4 +1,5 @@
 import Svr.Proof.Basis
+import Svr.Proof.Expression
 
 /-! First-order proof programs over the Alaya logic. Terms index lexical
 value bindings. Logical assumptions use a separate, verifier-owned stack.
@@ -14,7 +15,20 @@ structure Site where
 structure Hint where
   solver : String := "auto"
   usingOnly : Option (List String) := none
+  proofs : List Evidence.Expression := []
   deriving Repr, Inhabited, BEq
+
+def Hint.forPremise (h : Hint) (i : Nat) := {h with proofs := h.proofs[i]?.toList}
+
+/-- Preserve the source expression together with its lexical substitution.
+Resolving that substitution is part of independent replay. -/
+structure Authored where
+  expression : Evidence.Expression
+  values : List Raw
+  deriving Repr, BEq, Lean.ToExpr
+
+def Hint.author (h : Hint) (slots : List Raw) : Option Authored :=
+  h.proofs.head?.map fun e => ⟨e, slots⟩
 
 structure Law where
   id : String
@@ -44,7 +58,7 @@ inductive Split where
   /-- Match an arbitrary value using the registered family. No IH is exposed. -/
   | value (subject : Raw)
   /-- Use a registered cover with argument G following the supplied arguments. -/
-  | cover (principle : Invocation) (premises : Nat)
+  | cover (principle : Invocation) (premises : Nat) (hint : Hint := {})
   deriving Repr
 
 /-- Each terminal branch supplies an explicit return, including the implicit
@@ -74,6 +88,7 @@ structure Obligation where
   solver : String
   facts : List String
   claim : Claim
+  authored : Option Authored := none
   deriving Repr
 
 def internal (path : String) := "§/" ++ path

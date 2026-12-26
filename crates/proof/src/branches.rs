@@ -37,7 +37,7 @@ impl Context<'_> {
         };
         Ok(Code::Eliminate(
             site(e),
-            Split::Cover(principle, 0),
+            Split::Cover(principle, 0, None),
             vec![("case0".into(), 0, yes), ("case1".into(), 0, no)],
         ))
     }
@@ -83,7 +83,7 @@ impl Context<'_> {
                 formula = next;
             }
             return Ok(Cases {
-                split: Split::Cover(Invocation(id, ts, args), cover.premises),
+                split: Split::Cover(Invocation(id, ts, args), cover.premises, None),
                 bindings,
             });
         }
@@ -129,10 +129,13 @@ impl Context<'_> {
     }
 
     pub fn by_value(&self, e: &ExprMatch, hint: &Hint) -> Result<Code> {
+        let mut cases = self.cases(e)?;
         if !e.attrs.is_empty() {
-            return Err(error(e, "unexpected match attribute"));
+            let Split::Cover(_, _, spec) = &mut cases.split else {
+                return Err(error(e, "only a cover accepts proofs of premises"));
+            };
+            *spec = Some(crate::statements::selected(self, &e.attrs, hint)?);
         }
-        let cases = self.cases(e)?;
         let mut arms = vec![];
         for arm in &e.arms {
             if !arm.attrs.is_empty() || arm.guard.is_some() {

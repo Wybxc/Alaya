@@ -50,6 +50,7 @@ structure Requirement where
   facts : List String
   hypotheses : List Raw
   target : Raw
+  authored : Option Authored
   deriving Repr, Lean.ToExpr, BEq
 
 def Requirement.claim (e : Requirement) : Claim where
@@ -62,7 +63,7 @@ def Requirement.claim (e : Requirement) : Claim where
 
 def Requirement.ofJob (o : Obligation) : Requirement :=
   ⟨o.claim.name, o.site, o.role, o.solver, o.claim.allowed, o.claim.params,
-    o.claim.definitions, o.claim.context.vars, o.facts, o.claim.context.hypotheses, o.claim.target⟩
+    o.claim.definitions, o.claim.context.vars, o.facts, o.claim.context.hypotheses, o.claim.target, o.authored⟩
 
 /-- The environment maps lexical names to Alaya terms in the current
 binder context. A pure let creates no new logical variable. -/
@@ -119,7 +120,7 @@ private def Context.require (g : Context) (r : Registry) (site : Site) (role : S
   let locals := g.facts.flatMap fun (name, p) =>
     if hint.usingOnly.all (·.contains name) then expose name p else []
   ⟨g.path ++ "/" ++ role, site, role, hint.solver, policy, g.params, r.definitions,
-    g.vars, locals.map Prod.fst, locals.map Prod.snd, target⟩
+    g.vars, locals.map Prod.fst, locals.map Prod.snd, target, hint.author g.terms⟩
 
 /-- Read the types of data binders from the registered constructor.
 Type arguments may refer to the theorem's own type parameters. -/
@@ -207,7 +208,7 @@ private def implications (p : Raw) (count : Nat) :
 
 private def premises (g : Context) (r : Registry) (site : Site) (hint : Hint)
     (pre : List Raw) : List Requirement :=
-  pre.zipIdx.map fun (prop, i) => g.require r site s!"pre{i}" hint prop
+  pre.zipIdx.map fun (prop, i) => g.require r site s!"pre{i}" (hint.forPremise i) prop
 
 private def introFields (p : Raw) : Nat → Except String (List RawTy × Raw)
   | 0 => .ok ([], p)
@@ -277,6 +278,9 @@ private def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
     return ← visit g (some d) body
   visit (← (g.bind (d.args.map Prod.snd)).beginLaw d) none body
 
+private def single (hint : Hint) : Except String Unit := do
+  if hint.proofs.length > 1 then throw "intent: a single obligation takes one proof"
+
 private def walk (r : Registry) : Nat → Walk
   | 0 => fun _ _ _ => .error "intent: nesting limit"
   | n+1 => fun g inductiveLaw code => do
@@ -284,9 +288,11 @@ private def walk (r : Registry) : Nat → Walk
     let next := fun (s : Context) => visit (s.down "next") none
     match code with
     | .ret site none hint =>
+      single hint
       if g.witness then throw "intent: missing return value"
       return [g.require r site "post" hint g.goal]
     | .ret site (some e) hint =>
+      single hint
       unless g.witness do throw "intent: unexpected return value"
       let (_, body) ← quantified "Exists" g.goal
       let value ← fill g.terms 0 e
@@ -295,11 +301,14 @@ private def walk (r : Registry) : Nat → Walk
       let value ← fill g.terms 0 e
       next {g with terms := value :: g.terms} rest
     | .establish site name p hint rest =>
+      single hint
       let prop ← fill g.terms 0 p
       let tail ← next {g with facts := (name, prop) :: g.facts} rest
       return g.require r site "assert" hint prop :: tail
     | .invoke site name call hint rest =>
       let (s, k, returns) ← g.application r call
+      unless hint.proofs.isEmpty || hint.proofs.length == k do
+        throw "intent: wrong number of precondition proofs"
       let (pre, post) ← implications s k
       let (scope, fact) ← if returns then do
         let (ty, prop) ← quantified "Exists" post
@@ -314,11 +323,16 @@ private def walk (r : Registry) : Nat → Walk
     | .calc _ lines =>
       if g.witness || lines.isEmpty then throw "intent: missing conclusion"
       lines.zipIdx.mapM fun ((site, p, hint), i) => do
+        single hint
         return g.require r site s!"line{i}" hint (← fill g.terms 0 p)
     | .eliminate site mode arms =>
-      let (pre, cases) ← match mode with
-        | .value _ => pure ([], [])
-        | .cover inv k => alternatives g r inv k
+      let (pre, cases, hint) ← match mode with
+        | .value _ => pure ([], [], ({} : Hint))
+        | .cover inv k h => do
+          unless h.proofs.isEmpty || h.proofs.length == k do
+            throw "intent: wrong number of cover proofs"
+          let (pre, cases) ← alternatives g r inv k
+          pure (pre, cases, h)
       let expected ← match mode with
         | .cover .. => pure (cases.map Prod.fst)
         | .value x => do
@@ -344,7 +358,7 @@ private def walk (r : Registry) : Nat → Walk
               | throw s!"intent: unknown case {label}"
             pure selected
         visit scope none body
-      return premises g r site {} pre ++ branches.flatten
+      return premises g r site hint pre ++ branches.flatten
 
 def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
   enter (walk r 2048) {path := p.law.id, params := p.law.params} p.law p.code
@@ -359,7 +373,7 @@ private def called : Nat → Code → List String
     let data := arms.flatMap fun a => called n a.2.2
     match mode with
     | .value _ => data
-    | .cover c _ => c.id :: data
+    | .cover c _ _ => c.id :: data
 
 /-- Project only the signatures occurring in this component. No proof
 names enter the kernel description of the source requirements. -/

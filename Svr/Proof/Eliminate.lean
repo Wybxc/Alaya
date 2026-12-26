@@ -131,7 +131,7 @@ def induction (f : Focus) (d : Law) (subject : Raw) (arms : Arms)
 
 /-- A general cover consumes premises and branches and must reconstruct the
 original goal. The classical conditional is one registered instance. -/
-def byCover (f : Focus) (site : Site) (inv : Invocation) (premises : Nat) (arms : Arms)
+def byCover (f : Focus) (site : Site) (inv : Invocation) (premises : Nat) (hint : Hint) (arms : Arms)
     (k : Continue) : Build StepId := do
   let [cover] := f.input.basis.covers.filter (·.id == inv.id)
     | throw s!"coverage: unregistered principle {inv.id}"
@@ -139,7 +139,7 @@ def byCover (f : Focus) (site : Site) (inv : Invocation) (premises : Nat) (arms 
     throw s!"coverage: wrong premise or arm count for {inv.id}"
   let args ← inv.arguments.mapM f.read
   let (p, h) ← f.useRule {inv with arguments := args ++ [f.goal]}
-  let (p, h) ← f.discharge site {} ⟨p, h, premises, false⟩
+  let (p, h) ← f.discharge site hint ⟨p, h, premises, false⟩
   let mut rest := p
   let mut root := h
   if arms.isEmpty then throw "coverage: empty eliminator"

@@ -11,6 +11,10 @@ pub struct Obligation {
     pub site: (usize, usize),
     pub solver: String,
     pub facts: Vec<String>,
+    /// Deterministic elaboration of a complete author expression. The
+    /// verifier independently recomputes this exact proposal at replay.
+    #[serde(default)]
+    pub assigned: Option<Certificate>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,12 +109,31 @@ impl Requests {
         Ok(requests)
     }
 
+    /// No tactics, cache or fallback. Report the first unresolved obligation.
+    pub fn close(&self) -> Result<Evidence> {
+        let mut out = Evidence::default();
+        for job in self.plans.iter().flat_map(|p| &p.jobs) {
+            let cert = job.assigned.clone().ok_or_else(|| {
+                format!(
+                    "{}:{}: {}: unfilled hole (search disabled)",
+                    job.site.0, job.site.1, job.claim.name
+                )
+            })?;
+            out.answers.push((job.claim.name.clone(), cert));
+        }
+        Ok(out)
+    }
+
     pub fn solve(&self, solver: &impl Solver) -> Result<Evidence> {
         let mut out = Evidence::default();
         for job in self.plans.iter().flat_map(|p| &p.jobs) {
-            let cert = solver
-                .propose(&self.catalog, job)
-                .map_err(|e| format!("{}:{}: {}: {e}", job.site.0, job.site.1, job.claim.name))?;
+            let cert = if let Some(proof) = &job.assigned {
+                proof.clone()
+            } else {
+                solver.propose(&self.catalog, job).map_err(|e| {
+                    format!("{}:{}: {}: {e}", job.site.0, job.site.1, job.claim.name)
+                })?
+            };
             out.answers.push((job.claim.name.clone(), cert));
         }
         Ok(out)

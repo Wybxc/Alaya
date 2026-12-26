@@ -1,4 +1,4 @@
-import Svr.Proof.IR
+import Svr.Proof.Splice
 import Alaya.Examples.ProofLanguage
 
 namespace Svr.Proofs
@@ -43,9 +43,10 @@ def Plan.matchAnswers (p : Plan) (answers : List Answer) : Except String (List A
 
 /-- Revalidate leaves independently of each other. Only the generated
 assembly may refer to the resulting private lemmas. -/
-def Plan.check (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
-    MetaM Rule := do
-  let sorted ← match p.matchAnswers answers with
+def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
+    MetaM (Rule × List Answer) := do
+  let completed ← Refine.materialize env p answers out
+  let sorted ← match p.matchAnswers completed with
     | .error e => throwError "{e}"
     | .ok a => pure a
   let deps := p.assembly.dependencies
@@ -59,7 +60,11 @@ def Plan.check (p : Plan) (env : Proof.Environment) (answers : List Answer) (out
   let linked := {env with rules := rules ++ env.rules}
   let r ← install linked p.claim p.assembly p.claim.name out
   bundle env.baseName p.goals (out :: rules.reverse.map Rule.theoremName) (out ++ `complete)
-  return r
+  return (r,sorted)
+
+def Plan.check (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
+    MetaM Rule := do
+  return (← p.checkExpanded env answers out).1
 
 run_meta Svr.audit [``covered_iff]
 

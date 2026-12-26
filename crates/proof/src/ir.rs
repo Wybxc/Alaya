@@ -33,11 +33,15 @@ pub struct Constructor {
 pub type Site = (usize, usize);
 
 #[derive(Clone, Debug, Serialize)]
-pub struct Hint(pub String, pub Option<Vec<String>>);
+pub struct Hint(
+    pub String,
+    pub Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")] pub Vec<crate::ProofExpr>,
+);
 
 impl Default for Hint {
     fn default() -> Self {
-        Self("auto".into(), None)
+        Self("auto".into(), None, vec![])
     }
 }
 
@@ -76,7 +80,11 @@ pub struct Invocation(pub String, pub Vec<Ty>, pub Vec<Term>);
 #[serde(rename_all = "snake_case")]
 pub enum Split {
     Value(Term),
-    Cover(Invocation, usize),
+    Cover(
+        Invocation,
+        usize,
+        #[serde(skip_serializing_if = "Option::is_none")] Option<Hint>,
+    ),
 }
 
 #[derive(Clone, Debug, Serialize)]

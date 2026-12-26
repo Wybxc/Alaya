@@ -23,6 +23,17 @@ impl Context<'_> {
                 let name: syn::Ident = a.parse_args().map_err(message)?;
                 h.0 = name.to_string();
                 solver = true;
+            } else if a.path().is_ident("proof") && h.2.is_empty() {
+                let evidence = a
+                    .parse_args_with(Punctuated::<Expr, Token![,]>::parse_terminated)
+                    .map_err(message)?;
+                if evidence.is_empty() {
+                    return Err(error(a, "proof needs an expression"));
+                }
+                h.2 = evidence
+                    .iter()
+                    .map(|e| self.proof_expression(e, vec![]))
+                    .collect::<Result<_>>()?;
             } else if a.path().is_ident("using") && h.1.is_none() {
                 let names = a
                     .parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)

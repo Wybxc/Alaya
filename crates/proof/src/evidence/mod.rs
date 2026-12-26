@@ -217,6 +217,21 @@ pub fn parse_proofs(requests: &Requests, text: &str) -> Result<String> {
     serde_json::to_string(&bundle).map_err(|e| e.to_string())
 }
 
+impl ProofExpr {
+    pub(crate) fn local(name: String) -> Self {
+        Self {
+            binders: vec![],
+            lets: vec![Binding(
+                "result".into(),
+                None,
+                Head::LocalFact(name),
+                vec![],
+            )],
+            result: "result".into(),
+        }
+    }
+}
+
 impl Context<'_> {
     pub(crate) fn proof_expression(&self, e: &Expr, facts: Vec<String>) -> Result<ProofExpr> {
         let names = Names {

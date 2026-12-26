@@ -66,7 +66,7 @@ def planCode : Nat → Continue
       f.call site name inv hint (fun g => next g rest)
     | .eliminate site mode arms => match mode with
       | .value x => f.byValue x arms k
-      | .cover r m => f.byCover site r m arms k
+      | .cover r m h => f.byCover site r m h arms k
     | .localLaw _ d body rest =>
       if d.id == f.current || f.locals.any (·.law.id == d.id) ||
           f.input.basis.env.rules.any (·.id == d.id) then

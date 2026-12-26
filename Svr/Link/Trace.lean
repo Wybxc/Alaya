@@ -47,7 +47,7 @@ def generalize (h : Interface) (p : Program) (calls : List Invocation) (last : R
   return ⟨p.site, resultLaw, body⟩
 
 private def sameObligation (a b : Obligation) : Bool :=
-  a.site == b.site && a.solver == b.solver && a.facts == b.facts &&
+  a.site == b.site && a.solver == b.solver && a.facts == b.facts && a.authored == b.authored &&
     Protocol.encodeClaim {a.claim with name := ""} == Protocol.encodeClaim {b.claim with name := ""}
 
 /-- Reuse previously checked proof constants only when every judgment,

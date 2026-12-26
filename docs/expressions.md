@@ -35,10 +35,12 @@ demands the universally quantified implication at the outer scope.
 
 Fix the signature, interpretation, context Γ, proposition P, declarations
 and direct dependencies. Suppose an Alaya derivation d establishes Γ ⊢ P.
-Every scope, proof argument and conclusion in d must refer to an existing
-entry. This structural premise is explicit as `InBounds`. Acyclicity,
-scope discipline, typing and logical acceptance remain the responsibility
-of the original checker.
+An accepted derivation must pass `Alaya.Proof.compile` before the kernel
+sees it. [Bounds](../Svr/Proof/Bounds.lean) proves `compile_ordered`
+directly from that function, including the cases of `AtStep.infer` and
+both loops that build scopes and steps. Every argument and parent must
+precede its use. Every reference, including the designated conclusion,
+must be in bounds. These are consequences of successful compilation.
 
 [Expression](../Svr/Proof/Expression.lean) defines a let-normal form of
 evidence with distinct names for contexts and subproofs. Arguments refer
@@ -56,6 +58,11 @@ backend operations. It does not accept a solver argument.
 * `relative_complete` transports any fixed acceptance predicate along
   that equality. `same_validator` specializes to the actual Alaya
   validation action with identical environment, claim and output name.
+* `compiled_complete` combines the results. Its only premise is successful
+  compilation by the original Alaya compiler. It gives hole freedom, exact
+  re-elaboration and equality of validation actions. Compilation alone
+  grants no theorem. If validation accepts the original, the identical
+  action accepts the reconstruction.
 
 This is a theorem about the abstract syntax of evidence at a **single
 obligation**. It gives no decision procedure, no promise of terminating
@@ -64,10 +71,77 @@ prove that a Rust parser, pretty printer, file codec or toolchain implements
 the abstract syntax for all inputs. The source and machine limits remain
 separate from the mathematical result.
 
+## Refining a proof in place
+
+Start with the same assumptions and conclusion in each case.
+
+```rust
+#[theorem]
+#[requires(ab, a == b)]
+#[requires(bc, b == c)]
+#[using(ab, bc)]
+#[ensures(a == c)]
+pub fn chain(a: Nat, b: Nat, c: Nat) {
+    exact!(Eq::trans(ab, _));
+}
+```
+
+An empty body asks for the entire postcondition. The version above asks
+only for `b == c`. Writing `exact!(Eq::trans(ab, bc));` closes the last
+hole. The three versions have the same claim, assumptions, signature and
+permissions. The second has a smaller request for search. In the third,
+`svr-solve --no-search` merely returns the already determined steps. It
+fails on the first two versions with the path of an open obligation.
+
+The [authored examples](../crates/examples/src/evidence.rs) use the same
+expression language throughout.
+
+| Location | Supply evidence |
+| --- | --- |
+| Assertion or named local fact | `assert!(p, proof)`, `have!(h, p, proof)` |
+| Final Unit goal | `exact!(proof)` or `show!(p, proof)` |
+| Premises of a contract or case principle | `#[proof(p1, p2)]` in premise order |
+| Witness postcondition | `#[proof(proof)] return value;` |
+| Individual relation inside `calc!` | `#[proof(proof)] a == b;` |
+
+`forall(|x: Nat| ...)`, `imply(p, |h| ...)` and `funext(|x: A| ...)`
+open child contexts and discharge them. A proof block can bind a shared
+subproof with `let`. Use `weaken` for each edge crossed by an already
+constructed subproof. A local assumption is resolved where it occurs.
+`rule` and `instantiate` use the same direct permissions as the declarative
+version. `#[by(...)]` chooses a strategy only for unresolved holes.
+
+Lean [prepares](../Svr/Proof/Refine.lean) the expression using the lexical
+substitution and filtered assumptions of the original obligation. It
+[infers](../Svr/Proof/Holes.lean) expected propositions for common holes.
+If the middle of `Eq::trans(_, _)` is unknown, write `hole(a == b)` or
+a complete subproof. Failure to infer does not request a proof of the
+parent. A hole under a binder carries the extended context. Search cannot
+supply the context or grant itself a rule.
+
+During independent replay each answer to a hole is checked at that exact
+judgment. The checker renames and [inserts](../Svr/Proof/Splice.lean) its
+quotation, then checks the entire assembled derivation under the original
+claim. `Refine.retained` proves that the explicit bindings, including their
+arguments, persist in order, the original binders remain a prefix, and the
+result name stays fixed. A complete expression is elaborated again and a
+different submitted proof is rejected even if it proves the same thing.
+The kernel-checked schedule includes the authored expression and its
+lexical substitution. The schedule theorem establishes the propositions
+at those sites. Checking the identity of the submitted steps is a separate
+operation in the replay driver.
+
 ## Executable checks
 
-Run `lake build svr-proof`, `cargo build --locked -p svr-proof` and
-`lake env python3 scripts/expressions.py`.
+Run `bash scripts/proofs.sh`. The [roundtrip test](../scripts/expressions.py)
+reconstructs saved derivations, including the higher-order and STLC books.
+The [refinement test](../scripts/authored.py) checks the three versions of
+`chain`, explicit proofs at every kind of obligation, holes under binders,
+invalid supplied proofs, escaped assumptions and forbidden dependencies.
+The suite also replays the library with `svr-link exports`, including a
+use of a transparent definition. It computes the set of inferences and
+binder forms in all the reconstructed proofs and fails if coverage drops
+below the 21 inferences or the two forms of binding.
 The `quote` and `elaborate` commands expose the two deterministic passes.
 Between those passes `svr-quote print` emits ordinary Rust modules with
 named lets. `rustc` compiles them through the staging macro. Then

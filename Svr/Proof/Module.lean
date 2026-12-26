@@ -9,10 +9,16 @@ def Input.extend (i : Input) (law : Law) (rule : Rule) : Input :=
     imports := i.imports ++ [law]
     basis := {i.basis with env := {i.basis.env with rules := i.basis.env.rules ++ [rule]}}}
 
-def Plan.encode (p : Plan) : Json := Json.mkObj [
-  ("claim", Protocol.encodeClaim p.claim),
-  ("jobs", .arr (p.jobs.map Codec.job)),
-  ("assembly", Protocol.encodeCertificate p.assembly)]
+def Plan.encode (p : Plan) (env : Proof.Environment) : Except String Json := do
+  let tasks ← Refine.assignments env p
+  let jobs := (tasks.flatMap Refine.Work.requests).map fun (job, assigned) =>
+    match assigned with
+    | none => Codec.job job
+    | some d => (Codec.job job).setObjVal! "assigned" (Protocol.encodeCertificate d)
+  return Json.mkObj [
+    ("claim", Protocol.encodeClaim p.claim),
+    ("jobs", .arr jobs.toArray),
+    ("assembly", Protocol.encodeCertificate p.assembly)]
 
 /-- This path only produces requests for untrusted search. Forward references
 are excluded. Provisional rules have no executable native interpretation. -/
@@ -23,7 +29,7 @@ def requests (initial : Input) (book : Book) : Except String Json := do
     let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
     let tree ← plan i p
     let _ ← Intent.align (Intent.registry i p) p tree.jobs
-    plans := plans.push tree.encode
+    plans := plans.push (← tree.encode i.basis.env)
     added := added ++ [(p.law, ⟨p.law.id, p.law.params, p.law.statement, .anonymous⟩)]
   let i := added.foldl (fun curr l => curr.extend l.1 l.2) initial
   return Json.mkObj [("format", "svr/obligations/1"), ("catalog", Protocol.catalog i.basis.env),
@@ -55,9 +61,9 @@ def checkBook (initial : Input) (book : Book) (answers : List Answer) (out : Nam
     let id := p.law.id
     let name := out ++ Name.mkSimple ((id.splitOn "::").getLast?.getD id)
     let relevant := answers.filter fun a => a.path.startsWith (id ++ "/")
-    let r ← tree.check i.basis.env relevant name
+    let (r,complete) ← tree.checkExpanded i.basis.env relevant name
     checkSource i p tree name
-    let used := (relevant.flatMap (·.evidence.dependencies) ++ tree.assembly.dependencies).eraseDups
+    let used := (complete.flatMap (·.evidence.dependencies) ++ tree.assembly.dependencies).eraseDups
     let exported := book.exports.contains id
     reports := reports.push <| Json.mkObj [
       ("theorem", id), ("exported", exported), ("required", toJson tree.jobs.size),

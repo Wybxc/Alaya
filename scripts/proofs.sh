@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --locked -p svr-proof -p svr-examples
-lake build svr-proof
+lake build svr-proof svr-link
 dir=out/fundamentals
 mkdir -p "$dir"
 check=.lake/build/bin/svr-proof
@@ -51,4 +51,4 @@ target/debug/svr-solve "$dir/jobs.json" > "$dir/evidence.json"
 cmp "$dir/evidence.json" proofs/trees/evidence.json
 lake env "$check" --profile trees check "$dir/program.json" "$dir/evidence.json" > "$dir/report.json"
 
-lake env python3 scripts/expressions.py
+lake env python3 scripts/authored.py

@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out/expressions"
 CHECK = ROOT / ".lake/build/bin/svr-proof"
 QUOTE = ROOT / "target/debug/svr-quote"
+LINK = ROOT / ".lake/build/bin/svr-link"
 
 
 def write(name, data):
@@ -27,9 +28,15 @@ def run(*args, reject=None):
     print("rejected", args[0].name, reject)
 
 
-def check_roundtrip(folder, profile, program, evidence):
+def check_roundtrip(folder, profile, program, evidence, api=None):
     quoted = json.loads(run(CHECK, "quote", evidence))
-    jobs = write(folder + ".jobs.json", run(CHECK, *profile, "plan", program))
+    if api:
+        planner = [LINK, "library", api, program]
+        checker = [LINK, "exports", api, program]
+    else:
+        planner = [CHECK, *profile, "plan", program]
+        checker = [CHECK, *profile, "check", program]
+    jobs = write(folder + ".jobs.json", run(*planner))
     src = run(QUOTE, "print", jobs, write(folder + ".named.json", quoted))
     rust = write(folder + ".rs", src)
     # Cargo's staging macro retains this very file for the host driver.
@@ -43,7 +50,7 @@ def check_roundtrip(folder, profile, program, evidence):
     if closed != json.loads(evidence.read_text()):
         raise AssertionError(f"{folder}: quotation changed the derivation")
     path = write(folder + ".replayed.json", closed)
-    checked = json.loads(run(CHECK, *profile, "check", program, path))
+    checked = json.loads(run(*checker, path))
     if not checked["ok"]:
         raise AssertionError("missing replay result")
     print(folder, len(quoted["expressions"]), "quoted obligations replayed")
@@ -59,6 +66,9 @@ def main():
     root = ROOT / "fixtures/m2"
     check_roundtrip("simplification", [], root / "law.program.json", root / "law.evidence.json")
 
+    root = ROOT / "proofs/limits/public"
+    check_roundtrip("limits", [], root / "program.json", root / "evidence.json", root / "api.json")
+
     for kind, error in [("hole", "unfilled hole"), ("duplicate", "duplicate name"),
                         ("reference", "unknown name"), ("arity", "wrong number")]:
         mutated = deepcopy(q)
@@ -72,6 +82,23 @@ def main():
         else:
             e["lets"][0][2:] = ["trans", []]
         run(CHECK, "elaborate", write("invalid.json", mutated), reject=error)
+
+
+def coverage():
+    from collections import Counter
+    expected = set("hyp fact weaken intro specialize apply pair first second witness casesExists "
+                   "refl symm trans congr funext rewrite transport convert beta unfold".split())
+    steps, scopes = Counter(), Counter()
+    count = 0
+    for folder in ["lambda", "trees", "fundamentals", "simplification", "limits", "authored"]:
+        for _, proof in json.loads((OUT / f"{folder}.replayed.json").read_text())["answers"]:
+            steps.update(op[0] for _, op in proof["steps"])
+            scopes.update(kind for _, kind, _ in proof["scopes"])
+            count += 1
+    if steps.keys() != expected or scopes.keys() != {"assume", "var"}:
+        raise AssertionError((steps, scopes))
+    print(f"Roundtrips covered {count} proofs, {sum(steps.values())} steps, "
+          f"{len(steps)} inferences, {len(scopes)} binders")
 
 
 if __name__ == "__main__":

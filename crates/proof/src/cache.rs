@@ -56,6 +56,12 @@ impl Cache {
         let mut answers = Evidence::default();
         for job in requests.plans.iter().flat_map(|p| &p.jobs) {
             let id = &job.claim.name;
+            if let Some(fixed) = &job.assigned {
+                // A matching proposition can have multiple proofs. A cache
+                // must never choose among them on behalf of the author.
+                answers.answers.push((id.clone(), fixed.clone()));
+                continue;
+            }
             let key = Key::new(&requests.catalog, job)?;
             let suggestion = if let Some(r) = self.0.get(id).filter(|r| r.key == key) {
                 activity.reused.push(id.clone());

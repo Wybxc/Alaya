@@ -115,6 +115,10 @@ nested cases, higher-order expressions and local witness contracts.
 language on a new datatype and a registered reduction cover.
 [Proof programs](docs/proof-programs.md) describes the semantics, verifier
 inputs, negative tests and the trust boundary.
+[Evidence expressions](docs/expressions.md) explains how to refine a
+single obligation all the way to a proof with search disabled. See the
+[explicit examples](crates/examples/src/evidence.rs) and the Lean
+[relative completeness theorem](Svr/Proof/Bounds.lean).
 
 ## Check a cross-crate update
 

@@ -66,6 +66,11 @@ proofs, plus one explicit commutativity fact for the size result.
 validator, semantics and Rust elaborator require no additional cases for
 Tree. Use `--profile trees` with `svr-proof`.
 
+A proof program can leave the choice of evidence open, fix some of its
+steps or supply it completely. [Evidence expressions](expressions.md)
+describes these choices, how to disable search, and the exact statement of
+the quotation theorem. These choices preserve the contract and its WP.
+
 ## From contracts to proofs
 
 A law with parameters x, precondition P and result relation Q denotes

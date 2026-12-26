@@ -55,11 +55,13 @@ def resolve (f : Focus) (c : Invocation) : Build Called := do
 
 def discharge (f : Focus) (site : Site) (hint : Hint) (c : Called) :
     Build (Raw × StepId) := do
+  unless hint.proofs.isEmpty || hint.proofs.length == c.preconditions do
+    throw s!"evidence: {f.path} expects {c.preconditions} precondition proofs"
   let mut p := c.proposition
   let mut h := c.proof
   for i in [:c.preconditions] do
     let (required, remaining) ← liftResult (binaryArgs "Imp" p)
-    let proof ← f.need site s!"pre{i}" required hint
+    let proof ← f.need site s!"pre{i}" required (hint.forPremise i)
     h ← f.emit (.apply h proof)
     p := remaining
   return (p, h)

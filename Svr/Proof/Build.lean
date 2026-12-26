@@ -120,6 +120,7 @@ exactly its authorized open context. Hidden IHs are never solved against. -/
 def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {}) :
     Build StepId := do
   let id := f.path ++ "/" ++ role
+  if hint.proofs.length > 1 then throw s!"evidence: {id} expects one expression"
   if (← get).jobs.any (·.path == id) then throw s!"plan: duplicate obligation {id}"
   let mut allowed := []
   let mut names := []
@@ -157,7 +158,7 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
   let _ ← liftResult <| env.authorize claim.allowed
   let .ok r := env.registry claim | throw "profile: invalid declarations"
   let _ ← liftResult <| (ctx.check r.resolver f.params p).mapError Wire.diagnostic
-  let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim⟩
+  let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim, hint.author f.slots⟩
   modify fun s => {s with jobs := s.jobs.push job}
   let mut root ← f.reference ⟨internal id, (List.range f.params).map RawTy.param, arguments f.ctx.vars.length⟩
   for (projected, i) in slots do
