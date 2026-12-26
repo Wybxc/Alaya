@@ -35,6 +35,23 @@ def CheckedDefinition.instantiate (d : CheckedDefinition S) (r : ValidRegistry M
   let l ← r.link d.deps
   return d.checked.entry l.registry.interp
 
+/-- A cached body evaluated over its linked dependencies has exactly the
+meaning of the same typed body embedded in the entire current snapshot.
+This includes functions, pointwise in every type instantiation. -/
+theorem CheckedDefinition.linked_value (d : CheckedDefinition S) {r : ValidRegistry M}
+    (link : r.Link d.deps) (η : TyEnv d.source.typeParams) :
+    (d.checked.entry link.registry.interp).value η =
+      denote r.interp η Env.empty (d.checked.term.promote link.subset) := by
+  have h := denote_promote link.subset r.interp η d.checked.term
+    (Env.empty (I := r.interp) (η := η))
+    (Env.empty (I := restrict link.subset r.interp) (η := η)) (fun v => nomatch v)
+  refine Eq.trans ?_ h.symm
+  have agree (i j : Interpretation ⟨S, d.deps⟩) (same : i = j) :
+      HEq (denote i η Env.empty d.checked.term) (denote j η Env.empty d.checked.term) := by
+    cases same
+    rfl
+  exact eq_of_heq (agree _ _ link.agrees)
+
 /-- Publish the newly instantiated entry without traversing any earlier bodies. -/
 def ValidRegistry.install (r : ValidRegistry M) (d : CheckedDefinition S) :
     Result (ValidRegistry M) := do

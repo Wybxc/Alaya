@@ -66,6 +66,15 @@ def lookup (idx : IdIndex key xs) (id : Id) : Option {x // x ∈ xs} :=
   | some x => some ⟨x, ((idx.spec id x).mp h).1⟩
   | none => none
 
+theorem lookup_key (idx : IdIndex key xs) {id : Id} {x : {x // x ∈ xs}}
+    (hit : idx.lookup id = some x) : key x.val = id := by
+  unfold lookup at hit
+  split at hit
+  · rename_i e he
+    cases hit
+    exact ((idx.spec id e).mp he).2
+  · contradiction
+
 theorem lookup_self (idx : IdIndex key xs) (x : {x // x ∈ xs}) :
     idx.lookup (key x.val) = some x := by
   have h := (idx.spec _ _).mpr ⟨x.property, rfl⟩

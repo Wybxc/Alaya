@@ -46,6 +46,19 @@ changes implementation, run `saved.instantiate r` or `r.install saved` against
 the new registry. Each operation takes fresh implementations for the recorded
 imports. A missing declaration or a changed scheme fails linking.
 
+## Compare indexed and linear checking
+
+[`ValidRegistry.resolver_eq_linear`](../Alaya/Module/ValidRegistry.lean)
+proves equality of both lookup functions for every validated snapshot.
+`check_eq_linear` and `checkAs_eq_linear` apply it to arbitrary inputs,
+including malformed ones. They preserve the whole result, including any error.
+
+[`CheckedDefinition.linked_value`](../Alaya/Spec/Local.lean) compares
+evaluation over the selected dependencies with evaluation of the same typed
+body promoted into the full current registry. It holds for every type
+instantiation. A client that updates multiple files must still ensure that it
+chooses current definitions and links them in dependency order.
+
 ## Keep a proof across revisions
 
 `t.support` is the set of constant IDs occurring in a typed term. With a

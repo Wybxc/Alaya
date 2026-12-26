@@ -74,6 +74,50 @@ theorem lookup_self (r : ValidRegistry I) (c : ConstKey r.sig) :
 def resolver (r : ValidRegistry I) : Resolver r.sig :=
   ⟨r.types.lookup, r.lookup⟩
 
+/-- Membership with the right key and completeness determine the exact result
+of linear search, including the failure case. -/
+private theorem lookup_eq_resolve {α : Type} {xs : List α} (key : α → Id)
+    (f : Id → Option {x // x ∈ xs})
+    (sound : ∀ id x, f id = some x → key x.val = id)
+    (complete : ∀ x : {x // x ∈ xs}, f (key x.val) = some x)
+    (id : Id) : f id = resolve key id xs := by
+  unfold resolve
+  cases h : xs.attach.find? (fun x => key x.val == id) with
+  | some x =>
+    have test := List.find?_some h
+    have k : key x.val = id := beq_iff_eq.mp test
+    exact k ▸ complete x
+  | none =>
+    cases e : f id with
+    | none => rfl
+    | some x =>
+      exact False.elim (List.find?_eq_none.mp h x (List.mem_attach xs x)
+        (beq_iff_eq.mpr (sound id x e)))
+
+/-- Any validated snapshot, regardless of how it was constructed, presents
+exactly the same resolver as the original list-based implementation. -/
+theorem resolver_eq_linear (r : ValidRegistry I) : r.resolver = Resolver.linear r.sig := by
+  apply (Resolver.mk.injEq ..).mpr
+  constructor
+  · funext id
+    exact lookup_eq_resolve TypeDecl.id r.types.lookup
+      (fun _ _ h => r.types.lookup_key h) r.types.lookup_self id
+  · funext id
+    apply lookup_eq_resolve Decl.id r.lookup _ r.lookup_self id
+    intro name x h
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact r.index.lookup_key he
+
+theorem check_eq_linear (r : ValidRegistry I) (n : Nat) (Γ : Ctx r.sig n) (t : Raw) :
+    r.resolver.check n Γ t = check r.sig n Γ t := by
+  rw [r.resolver_eq_linear]
+  rfl
+
+theorem checkAs_eq_linear (r : ValidRegistry I) (n : Nat) (Γ : Ctx r.sig n) (t : Raw)
+    (a : Ty S n) : r.resolver.checkAs n Γ t a = checkAs r.sig n Γ t a := by
+  rw [r.resolver_eq_linear]
+  rfl
+
 private theorem present (r : ValidRegistry I) (c : ConstKey r.sig) :
     ∃ e, r.index.table[c.val.id]? = some e ∧ e.decl = c.val := by
   obtain ⟨e, he, hd⟩ := r.decl_mem.mp c.property
