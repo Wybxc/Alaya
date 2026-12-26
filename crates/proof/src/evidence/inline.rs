@@ -27,15 +27,9 @@ impl syn::parse::Parse for BlockProof {
     }
 }
 
-pub(super) fn lower<'a>(
-    ctx: &Context<'a>,
-    values: &Scope<'a>,
-    path: &[(String, Parameter)],
-    m: &Macro,
-) -> Result<Subproof> {
-    let BlockProof { goal, body } = m.parse_body().map_err(message)?;
+fn contract(values: &Scope<'_>, goal: Expr) -> Result<(Option<Ty>, Term)> {
     unannotated(&goal)?;
-    let (result, ensures) = if matches!(goal, Expr::Closure(_)) {
+    Ok(if matches!(goal, Expr::Closure(_)) {
         let (Ty::Arrow(a, b), Term::Lam(t, post)) = values.value(&goal, None)? else {
             return Err(error(&goal, "expected a typed logical return predicate"));
         };
@@ -45,7 +39,26 @@ pub(super) fn lower<'a>(
         (Some(t), *post)
     } else {
         (None, values.prop(&goal)?)
-    };
+    })
+}
+
+pub(super) fn proposition(values: &Scope<'_>, m: &Macro) -> Result<Term> {
+    let BlockProof { goal, .. } = m.parse_body().map_err(message)?;
+    let (result, post) = contract(values, goal)?;
+    Ok(match result {
+        Some(a) => Term::exists(a, post),
+        None => post,
+    })
+}
+
+pub(super) fn lower<'a>(
+    ctx: &Context<'a>,
+    values: &Scope<'a>,
+    path: &[(String, Parameter)],
+    m: &Macro,
+) -> Result<Subproof> {
+    let BlockProof { goal, body } = m.parse_body().map_err(message)?;
+    let (result, ensures) = contract(values, goal)?;
     abstracted(ctx, values, path, site(m), (result, ensures), |child| {
         child.block(&body, &Hint::default())
     })

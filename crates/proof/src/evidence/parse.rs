@@ -1,6 +1,7 @@
 mod application;
 mod binders;
 mod congruence;
+mod placement;
 mod targets;
 
 use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};

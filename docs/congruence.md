@@ -32,15 +32,63 @@ Only lexical abbreviations and the structural scrutinee definitions are
 transparent here. A branch equation, an abstract witness and an ordinary
 hypothesis have no definitional value. There is no implicit symmetry,
 transitivity, descent under a binder or search. Two changed occurrences
-require two reasons, even if they are identical. A proof with no inferred
-type needs a typed local binding or the existing explicit constructors.
-The fully explicit spelling remains the scope and evidence control.
+require two reasons, even if they are identical.
+
+## Giving a reason its expected equality
+
+Consider a quantified assumption `step: fn(i: A) -> proof!(g(i) == h(i))`.
+To prove `f(g(i)) == f(h(i))` the author can supply `Eq::lift(step(i))`
+or `Eq::lift(step())`. The outer functions are unchanged. The selected
+assumption fits at the single change from `g(i)` to `h(i)`. Its argument
+is determined by those terms. This still works when `i` is bound by a
+proof closure. See the [compiled examples](../crates/proof/tests/fixtures/placement.rs).
+
+For `ab: proof!(a == b)` and goal `f(a, a) == f(b, b)` the order matters.
+
+| Written expression | How positions are determined |
+| --- | --- |
+| `Eq::lift(ab, { ab })` | The first reason fixes the first argument. The block checks against the second equality. |
+| `Eq::lift(ab, auto())` | The same position is fixed. Its proof remains open. |
+| `Eq::lift(auto(), ab)` | Ambiguous. The first reason could cover `f(a) == f(b)` or `a == b`. |
+| `Eq::lift(hole(a == b), ab)` | The explicit type fixes the first argument and asks for that proof. |
+
+A reason with an independently inferred equality has priority at the
+first exact match. For the others, the [placement pass](../crates/proof/src/evidence/parse/placement.rs)
+aligns the ordered reasons with the given application tree. At a change,
+it may either assign the next reason to the whole change, or descend
+through function and argument. A candidate site needs a common type.
+An application lacking mathematical arguments must type-match there
+using the usual selected head. A block or hole without a known type
+imposes no further constraint. No proof is attempted to choose between
+positions, even if only one would be provable. Only one complete layout
+is accepted. Supply a typed binding, explicit mathematical arguments or
+a typed hole to disambiguate.
+
+The pass records zero, one or multiple paths per number of consumed
+operands. It retains the assigned types only on a unique path. After
+selection, the ordinary reader above sees fully typed reasons and still
+checks every source expression at its assigned position. The existing
+all-explicit path remains available.
+
+[Placement](../Svr/Proof/Placement.lean) describes this problem on
+expanded Alaya terms, parameterized by a fixed compatibility test and
+rigidity flag. `choices_iff` gives exact correspondence between the
+reference enumeration and legal complete placements. `ambiguous`
+rejects distinct valid trees. `Count.alternatives` and `Count.continueAt`
+prove the local compression identities for alternatives and for prefixes
+with a common set of continuations. `unique_recovery` proves that the
+unique answer retains the source operands and the original congruence
+reader reconstructs that tree. `Placement.denote` then requires the
+supplied equalities to hold. These are properties of the Lean reference
+and its interface to the earlier proof. Equivalence of Rust's table
+implementation and the reference, including type probes and abbreviation
+unfolding, is tested and remains a formalization boundary.
 
 ## Evidence and scope
 
 Each occurrence takes the next supplied expression with its orientation.
 The ordinary checker still verifies each of its premises. A type probe
-cannot create a theorem. An untyped hole has no location to match.
+cannot create a theorem. An untyped hole requires a unique location.
 A typed hole such as `hole(a == b)` opens exactly that equality and
 remains an error under `--no-search`. A name under an intervening binder
 uses the existing lexical weakening rules. No permission is added for

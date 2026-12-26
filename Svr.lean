@@ -16,7 +16,7 @@ import Svr.Borrow.Pointer
 import Svr.Borrow.Link
 import Svr.Proof.Replacing
 import Svr.Proof.Replacement
-import Svr.Proof.Congruence
+import Svr.Proof.Placement
 import Svr.Proof.Abbreviations
 import Svr.Proof.BetaHistory
 import Svr.Proof.Capture

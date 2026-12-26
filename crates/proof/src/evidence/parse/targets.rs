@@ -5,7 +5,7 @@ use super::{Edge, Expr, Frame, Head, Parser};
 use alaya::{Direction, Term, Ty};
 
 impl Frame<'_> {
-    fn ty(&self, e: &Term) -> Option<Ty> {
+    pub(super) fn ty(&self, e: &Term) -> Option<Ty> {
         let vars = self
             .values
             .vars

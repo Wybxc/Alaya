@@ -3,6 +3,8 @@ import json
 
 from expressions import CHECK, ROOT, run
 from witness import ELAB, HOST, direct, require
+from styles import rustc
+import placement
 
 OUT = ROOT / "out/calculations"
 PROFILE = OUT / "profile.json"
@@ -253,6 +255,7 @@ def main():
             and results[2]["dependencies"] == ["calculations::through", "proof.cut"],
             "unexpected direct references")
     recovery()
+    placement.check(OUT, PROFILE, rustc)
     calculations()
     mixed()
     endpoints()

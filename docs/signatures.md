@@ -293,6 +293,12 @@ properties for observed occurrences. This is a Lean model of binder
 handling. The Rust matcher itself is outside this theorem. Every emitted
 instantiation still goes through the ordinary Alaya verifier.
 
+Inside `Eq::lift`, [ordered placement](congruence.md#giving-a-reason-its-expected-equality)
+can also supply the expected type to a selected application, local proof
+block or explicit hole. With `step: fn(i: A) -> proof!(g(i) == h(i))`,
+`|i| Eq::lift(step())` proves the quantified equality between `f(g(i))`
+and `f(h(i))`. Ambiguity is diagnosed before any hole is offered to a solver.
+
 ### First-class calculations
 
 A calculation is a structured expression with an inferred relation,

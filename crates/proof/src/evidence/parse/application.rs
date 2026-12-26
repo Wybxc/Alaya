@@ -263,13 +263,27 @@ impl Context<'_> {
     /// No search. Unknown subexpressions can still be checked at a fixed
     /// expected type. A named mathematical value never supplies evidence.
     pub(super) fn synthesize(&self, f: &Frame<'_>, e: &Expr) -> Result<Option<Term>> {
+        self.proposition_at(f, e, None)
+    }
+
+    /// A type constraint for an already selected source expression. A
+    /// probe neither emits a step nor investigates proofs of the target.
+    pub(super) fn proposition_at(
+        &self,
+        f: &Frame<'_>,
+        e: &Expr,
+        expected: Option<&Term>,
+    ) -> Result<Option<Term>> {
         if self.explicit
             && let std::borrow::Cow::Owned(expanded) = self.forward(e)?
         {
-            return self.synthesize(f, &expanded);
+            return self.proposition_at(f, &expanded, expected);
         }
         let ty = match e {
-            Expr::Paren(p) => return self.synthesize(f, &p.expr),
+            Expr::Paren(p) => return self.proposition_at(f, &p.expr, expected),
+            Expr::Macro(m) if m.mac.path.is_ident("proof") => {
+                Some(super::super::inline::proposition(&f.values, &m.mac)?)
+            }
             Expr::Macro(m) if m.mac.path.is_ident("calc") => {
                 Some(super::super::calculation::Chain::read(&f.values, &m.mac)?.goal)
             }
@@ -291,12 +305,17 @@ impl Context<'_> {
                         let (a, x) = f.values.value(x, None)?;
                         Some(Term::eq(a, x.clone(), x))
                     }
-                    ("Eq.symm", [h]) => sub(h)?
-                        .map(|p| {
+                    ("Eq.symm", [h]) => {
+                        let reverse = |p: &Term| {
                             let (t, x, y) = p.equation()?;
                             Ok::<_, String>(Term::eq(t.clone(), y.clone(), x.clone()))
-                        })
-                        .transpose()?,
+                        };
+                        let target = expected.map(reverse).transpose()?;
+                        self.proposition_at(f, h, target.as_ref())?
+                            .as_ref()
+                            .map(reverse)
+                            .transpose()?
+                    }
                     ("Eq.trans", [a, b]) => {
                         if let (Some(x), Some(y)) = (sub(a)?, sub(b)?) {
                             let (t, x, _) = x.equation()?;
@@ -349,7 +368,7 @@ impl Context<'_> {
                             None
                         }
                     }
-                    _ => self.application(f, c, None)?.map(|a| a.result),
+                    _ => self.application(f, c, expected)?.map(|a| a.result),
                 }
             }
             _ => None,

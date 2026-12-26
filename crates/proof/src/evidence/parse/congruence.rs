@@ -24,30 +24,16 @@ impl<'a> Parser<'_, 'a> {
         if call.args.is_empty() {
             return Err(error(call, "Eq::lift needs at least one equality proof"));
         }
-        let mut reasons = vec![];
-        for source in &call.args {
-            let known = match source {
-                Expr::Path(p) if p.qself.is_none() => {
-                    self.ctx.reference(f, &p.path, None, true)?.map(|(_, q)| q)
-                }
-                _ => self.ctx.synthesize(f, source)?,
-            };
-            let Some(proposition) = known else {
-                if let Expr::Path(p) = source
-                    && let Some(n) = p.path.get_ident()
-                {
-                    return Err(error(p, format!("scope: unknown local evidence {n}")));
-                }
-                return Err(error(source, "give this equality a type before lifting it"));
-            };
-            if proposition.equation().is_err() {
-                return Err(error(source, "expected an equality proof"));
-            }
-            reasons.push(Reason {
+        let types = self.placements(f, call, left, right)?;
+        let reasons = call
+            .args
+            .iter()
+            .zip(types)
+            .map(|(source, proposition)| Reason {
                 source,
                 proposition,
-            });
-        }
+            })
+            .collect::<Vec<_>>();
         let mut rest = reasons.as_slice();
         let result = self.lift_changes(f, call, left, right, &mut rest, preferred)?;
         if let Some(extra) = rest.first() {
