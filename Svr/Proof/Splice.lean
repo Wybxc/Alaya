@@ -52,7 +52,7 @@ theorem retained (e : Expression) (answers : List (String × Expression)) :
 
 /-- The only backend input to a hole is an ordinary proof, never an
 alternative expression, claim or declaration. -/
-private def answerAt (answers : List Answer) (id : String) : Lean.MetaM Proof.Certificate := do
+def answerAt (answers : List Answer) (id : String) : Lean.MetaM Proof.Certificate := do
   let some a := answers.find? (·.path == id) | throwError "coverage: missing {id}"
   return a.evidence
 

@@ -281,6 +281,12 @@ after accounting for source locations and renaming generated names.
 `beta` adds a real eighteenth obligation. Its expression elaborates to
 reflexivity followed by conversion. `focus` has 13 obligations, including
 five holes. The versions use the same induction principle and equations.
+[FocusedBook](../../FocusedBook.lean) compares the two variable rows
+in Lean. The branch moves earlier because the calculation on constants
+is folded into one request. The variable equation, context, allowed
+rules and written justification stay the same. Even adding a redundant
+reflexivity to the fixed answer is rejected. Adding an unused rule
+outside the palette to the proof of the constant case also fails.
 The reading preferences above are design judgments.
 
 Run `lake env python3 scripts/styles.py environment` after the

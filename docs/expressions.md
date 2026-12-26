@@ -83,8 +83,38 @@ a repeated path. In the assembly loop the answer list and index range
 last through the final job. Only the assembly can see the leaf lemmas.
 The formal hypothesis uses the state transition of the Lean action.
 It does not assert that a particular executable ran or that the Rust
-front end submitted every expression written in a source file. The
-path that accepts external hole answers needs a separate argument.
+front end submitted every expression written in a source file.
+
+### When only some reasons are supplied by the author
+
+[Review.mixed_source](../Svr/Proof/Mixed.lean) starts from the same
+two success hypotheses with `some submitted`. It traces all source
+requirements through alignment, the actual materialization loop,
+matching by path and independent validation of the original claims.
+It uses the per-declaration slice computed in `review`. No property of
+the solver is assumed. There are three cases.
+
+* A fixed reason uses the author's derivation. `fixed_requirement`
+  works with either answer mode, including when other rows have holes.
+* For a whole search obligation the validated derivation came from
+  the submitted answer at its path.
+* For a partial expression, `MixedJob.refined` gives the exact
+  `elaborate (splice e parts)` result and a successful validation of
+  that result on the parent claim. The prepared explicit instructions
+  remain a sublist, the result name is unchanged and the original
+  binders form a prefix. Each fragment is the named insertion of
+  `quoteProof` of a separately validated answer.
+
+[Refine.planned](../Svr/Proof/Requests.lean) ties the ordered requests
+to the filtered hole bindings of the actual `prepare` result. It fixes
+the view, preserves a specified proposition and uses the intersection
+with the search palette. `MixedJob.gap_verified` recovers the validation
+of each proposal and authorization of all its direct facts in both the
+request and its enclosing job. This includes instructions after the
+selected conclusion. The result is conditional on the checker action,
+even when a concrete book is also installed by the build. The proof
+starts from the lowered program. It does not formalize Rust parsing,
+the host process or solver completeness.
 
 ## From a derivation to source text
 

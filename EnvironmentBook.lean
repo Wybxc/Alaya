@@ -41,24 +41,11 @@ theorem assigned :
       .ok (.fixed bridge (Beta.derivation (.con "Int") left right 4096)) := by
   with_unfolding_all exact ⟨rfl, rfl⟩
 
--- Reuse the installed schedule equation. Re-evaluating the entire
--- planner at this projection is unnecessary.
-private theorem position {s : TypeSig} {m : TypeInterp s} {lib : Library m}
-    {r : Intent.Registry} {p : Program} {root : Claim} {jobs : List Obligation}
-    (proof : Accounted lib r p root jobs)
-    (row : jobs[5]? = some bridge) :
-    ((Intent.schedule r p).toOption.bind fun items => items[5]?) =
-       some (Intent.Requirement.ofJob bridge) := by
-  rw [proof.2.1]
-  change (jobs.map Intent.Requirement.ofJob)[5]? = _
-  rw [List.getElem?_map, row]
-  rfl
-
 set_option maxHeartbeats 1300000 in
 theorem assigned_source :
     ((Intent.schedule (Intent.registry input program) program).toOption.bind
       fun items => items[5]?) = some (Intent.Requirement.ofJob bridge) := by
-  have atSource := position Checked.eval_subst.accounted rfl
+  have atSource := Accounted.position (k := 5) (job := bridge) Checked.eval_subst.accounted rfl
   exact atSource
 
 open Alaya.Proof.Acceptance in

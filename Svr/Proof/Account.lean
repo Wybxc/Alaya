@@ -27,6 +27,17 @@ variable {s : TypeSig} {m : TypeInterp s} {lib : Library m}
 theorem conclusion (h : Accounted lib r p root jobs) :
     root.target = p.law.statement ∧ Claim.holds lib root := ⟨congrArg Claim.target h.1, h.2.2.1⟩
 
+-- Project a source job from an installed schedule without re-running
+-- the planner or evaluating the whole program for each lookup.
+theorem position {k : Nat} {job : Obligation}
+    (proof : Accounted lib r p root jobs) (row : jobs[k]? = some job) :
+    ((Intent.schedule r p).toOption.bind fun items => items[k]?) =
+       some (Intent.Requirement.ofJob job) := by
+  rw [proof.2.1]
+  change (jobs.map Intent.Requirement.ofJob)[k]? = _
+  rw [List.getElem?_map, row]
+  rfl
+
 theorem all_required (h : Accounted lib r p root jobs) {required : List Intent.Requirement}
     (steps : Intent.schedule r p = .ok required) (e : Intent.Requirement) (here : e ∈ required) :
     ∃ job ∈ jobs, Intent.Requirement.ofJob job = e ∧ Claim.holds lib job.claim := by

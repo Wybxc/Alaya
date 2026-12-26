@@ -514,6 +514,14 @@ review of the fixed program and yields `Beta.Judgment` for that exact row,
 including its `Int` type. [The general review theorem](expressions.md#which-author-evidence-reached-validation)
 relates the source and planner orders. The executable run and axiom
 audits complement this conditional theorem about the Lean action.
+[FocusedBook](../FocusedBook.lean) installs the variant that asks for
+five proofs. Its `same_row` compares laws, variable claims up to path,
+authored expressions and the exact beta derivation. The row now has
+index 2. `reviewed` obtains the same semantic conclusion for every
+successful run with submitted answers. `checked_constant` recovers the
+separate validation and direct permissions of the constant case hole.
+See [mixed review](expressions.md#when-only-some-reasons-are-supplied-by-the-author).
+
 The [executable comparison](../scripts/environment.py)
 connects the staged Rust syntax to the installed input. Parsing Rust
 and elaborating local names into that program remain front-end checks.

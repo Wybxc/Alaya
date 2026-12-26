@@ -20,7 +20,7 @@ import Svr.Proof.Congruence
 import Svr.Proof.Abbreviations
 import Svr.Proof.BetaHistory
 import Svr.Proof.Capture
-import Svr.Proof.Review
+import Svr.Proof.Mixed
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
 import Svr.Migration

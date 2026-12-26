@@ -13,6 +13,42 @@ DEPS = {"Expr.induction", "Eq.trans", "proof.cut"} | {
 }
 
 
+def mixed(folder):
+    program, receipt = folder / "focus.json", folder / "focus.answers.json"
+    frozen = ROOT / "proofs/focus"
+    require(program.read_bytes() == (frozen / "program.json").read_bytes() and
+            receipt.read_bytes() == (frozen / "answers.json").read_bytes(),
+            "mixed proof differs from the independently installed book")
+    [plan] = json.loads((folder / "focus.jobs.json").read_text())["plans"]
+    jobs = plan["jobs"]
+    const, beta = jobs[0], jobs[2]
+    path = const["claim"]["name"]
+    require(path == "induction::eval_subst/Const/next/post/hole0" and
+            beta["claim"]["name"].endswith("/line1") and
+            "Int.next_le_of_lt" in beta["claim"]["allowed"] and
+            "Int.next_le_of_lt" not in const["claim"]["allowed"],
+            "expected a strict dependency restriction at the constant hole")
+
+    def reject(name, edit, reason):
+        data = json.loads(receipt.read_text())
+        answers = data["answers"]
+        require([a[0] for a in answers] == [j["claim"]["name"] for j in jobs],
+                "unexpected answer order in the emitted file")
+        edit(answers)
+        dest = folder / (name + ".answers.json")
+        dest.write_text(json.dumps(data))
+        run(CHECK, "check", program, dest, reject=reason)
+
+    reject("missing", lambda a: a.pop(0), "coverage: missing " + path)
+    reject("different", lambda a: a[0][1].update(conclusion=0), path + " / conclusion: target mismatch")
+    # The first added instruction is unused and cites a real rule from the
+    # catalog. The second merely repeats an already checked reflexivity.
+    reject("outside", lambda a: a[0][1]["steps"].append([0, ["fact", "Int.next_le_of_lt", []]]),
+           path + " / step: permission: rule Int.next_le_of_lt is not allowed")
+    reject("substitute", lambda a: a[2][1]["steps"].append(a[2][1]["steps"][0]),
+           "supplied proof differs from authored expression at " + beta["claim"]["name"])
+
+
 def check(folder, profile):
     text = SOURCE.read_text()
     require((folder / "beta.json").read_bytes() == INSTALLED.read_bytes(), "stale installed proof")
@@ -57,6 +93,8 @@ def check(folder, profile):
     bridge("repeat", 0, 17)
     require(bridge("beta", 0, 18) == bridge("focus", 5, 13),
             "automation elsewhere changed the variable argument")
+
+    mixed(folder)
 
     # A definition can mention both an earlier abbreviation and an argument.
     # A definition of the scrutinee sees its constructor in each arm.

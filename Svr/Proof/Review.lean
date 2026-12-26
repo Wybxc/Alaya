@@ -2,8 +2,8 @@ import Alaya.Proof.Acceptance
 import Svr.Proof.Module
 import Svr.Proof.Alignment
 
-/-! Follow the actual search-disabled review action down to validation of
-every fixed author certificate, including unused intermediate claims. -/
+/-! Relate each original obligation to the exact proof passed to Alaya.
+Specialize to the search-disabled path, including unused intermediate claims. -/
 
 namespace Svr.Proofs.Review
 open Alaya Alaya.Proof Alaya.Proof.Acceptance
@@ -12,7 +12,7 @@ open Lean (MetaM Name)
 variable {s : Session} {w w' : World} {env : Proof.Environment}
   {q : Claim} {d : Proof.Certificate} {id : String} {out : Name} {r : Rule}
 
-private theorem failed {α : Type} {msg : Lean.MessageData} {a : α}
+theorem failed {α : Type} {msg : Lean.MessageData} {a : α}
     (h : Runs s (Lean.throwError msg) w a w') : False := by
   unfold Lean.throwError at h
   obtain ⟨_, _, _, h⟩ := bind_ok h
@@ -28,7 +28,7 @@ theorem installed (ok : Runs s (install env q d id out) w r w') :
   | error e => exact (failed rest).elim
   | ok decl => exact ⟨decl, u, checked, rest⟩
 
-private theorem bindOk {α β ε} {x : Except ε α} {f : α → Except ε β} {y : β}
+theorem bindOk {α β ε} {x : Except ε α} {f : α → Except ε β} {y : β}
     (ok : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y := by
   cases x with
   | error => contradiction
@@ -60,22 +60,31 @@ private theorem fixed_origin {job other : Obligation}
         · cases rest
   · cases made
 
-/-- The complete answers keep the order, paths, goals and exact derivations
-produced by elaborating the author's syntax. -/
-inductive Fixed (env : Proof.Environment) : List Obligation → List Answer → Prop
-  | nil : Fixed env [] []
-  | cons {job : Obligation} {d : Proof.Certificate} {jobs answers}
-      (assigned : Refine.work env job = .ok (.fixed job d))
-      (more : Fixed env jobs answers) :
-      Fixed env (job :: jobs) (⟨job.path, d⟩ :: answers)
+/-- Pair original jobs with their completed proofs, before the installer
+indexes them by path. The relation can describe explicit or mixed inputs. -/
+abbrev Origin := Obligation → Proof.Certificate → Prop
 
-theorem Fixed.paths {jobs answers} (f : Fixed env jobs answers) :
+inductive Paired (via : Origin) : List Obligation → List Answer → Prop
+  | nil : Paired via [] []
+  | cons {job : Obligation} {d : Proof.Certificate} {jobs answers}
+      (assigned : via job d) (more : Paired via jobs answers) :
+      Paired via (job :: jobs) (⟨job.path, d⟩ :: answers)
+
+theorem Paired.paths {via : Origin} {jobs answers} (f : Paired via jobs answers) :
     answers.map Answer.path = jobs.map Obligation.path := by
   induction f with
   | nil => rfl
   | cons _ _ ih => exact congrArg (_ :: ·) ih
 
-private theorem mapCons {α β : Type} {f : α → Except String β}
+def FromAuthor (env : Proof.Environment) : Origin := fun job d =>
+  Refine.work env job = .ok (.fixed job d)
+
+abbrev Fixed (env : Proof.Environment) := Paired (FromAuthor env)
+
+theorem Fixed.paths {jobs answers} (f : Fixed env jobs answers) :
+    answers.map Answer.path = jobs.map Obligation.path := Paired.paths f
+
+theorem mapCons {α β : Type} {f : α → Except String β}
     {x : α} {xs : List α} {ys : List β}
     (ok : (x :: xs).mapM f = .ok ys) :
     ∃ y zs, f x = .ok y ∧ xs.mapM f = .ok zs ∧ ys = y :: zs := by
@@ -129,7 +138,7 @@ private theorem mapSelf {xs : List Answer} {f : Answer → Except String Answer}
     rw [List.mapM_cons, same x (by simp), ih (fun a h => same a (List.mem_cons_of_mem _ h))]
     rfl
 
-/-- The no-search path has no freedom to permute two fixed proofs
+/-- Installation has no freedom to permute two completed proofs
 even when two local propositions happen to be identical. -/
 theorem matching {p : Plan} {answers sorted}
     (paths : answers.map Answer.path = p.jobs.toList.map Obligation.path)
@@ -147,21 +156,25 @@ theorem matching {p : Plan} {answers sorted}
     rfl
   · contradiction
 
-def CheckedJob (s : Session) (env : Proof.Environment) (job : Obligation) : Prop :=
-  ∃ d name u v decl, Refine.work env job = .ok (.fixed job d) ∧
-    Runs s (validate env job.claim d name) u (.ok decl) v
+variable {via : Origin}
+
+def Validated (s : Session) (env : Proof.Environment) (via : Origin) (job : Obligation) : Prop :=
+  ∃ d name u v decl, via job d ∧ Runs s (validate env job.claim d name) u (.ok decl) v
+
+abbrev CheckedJob (s : Session) (env : Proof.Environment) := Validated s env (FromAuthor env)
 
 theorem CheckedJob.validate {job : Obligation} (checked : CheckedJob s env job)
     (assigned : Refine.work env job = .ok (.fixed job d)) :
     ∃ name u v decl, Runs s (Alaya.Proof.validate env job.claim d name) u (.ok decl) v := by
   obtain ⟨_, name, u, v, decl, eq, ok⟩ := checked
+  unfold FromAuthor at eq
   rw [eq] at assigned
   cases assigned
   exact ⟨name, u, v, decl, ok⟩
 
 private theorem checkJob {job : Obligation}
-    (assigned : Refine.work env job = .ok (.fixed job d))
-    (ok : Runs s (install env job.claim d id out) w r w') : CheckedJob s env job := by
+    (assigned : via job d)
+    (ok : Runs s (install env job.claim d id out) w r w') : Validated s env via job := by
   obtain ⟨decl, u, checked, _⟩ := installed ok
   exact ⟨d, _, w, u, decl, assigned, checked⟩
 
@@ -171,13 +184,13 @@ private abbrev Cursor := List Rule × List Answer × Std.Legacy.Range
 -- The length invariant rules out both early termination branches.
 private theorem eachLeaf {jobs answers} {rules : List Rule} {i stop : Nat}
     {f : Obligation → Cursor → MetaM (ForInStep Cursor)} {last : Cursor}
-    (assigned : Fixed env jobs answers) (length : i + jobs.length = stop)
+    (assigned : Paired via jobs answers) (length : i + jobs.length = stop)
     (run : Runs s (forIn jobs (rules, answers, [i:stop]) f) w last w')
     (step : ∀ (job : Obligation) (d : Proof.Certificate) rules answers i u v next,
-      i < stop → Refine.work env job = .ok (.fixed job d) →
+      i < stop → via job d →
       Runs s (f job (rules, ⟨job.path, d⟩ :: answers, [i:stop])) u next v →
-      CheckedJob s env job ∧ ∃ rs, next = .yield (rs, answers, [i+1:stop])) :
-    ∀ job ∈ jobs, CheckedJob s env job := by
+      Validated s env via job ∧ ∃ rs, next = .yield (rs, answers, [i+1:stop])) :
+    ∀ job ∈ jobs, Validated s env via job := by
   induction assigned generalizing rules i w with
   | nil => simp
   | @cons job d jobs answers fixed _ ih =>
@@ -189,9 +202,9 @@ private theorem eachLeaf {jobs answers} {rules : List Rule} {i stop : Nat}
 
 variable {p : Plan} {result : Rule × List Answer}
 
-theorem installed_all {answers} (assigned : Fixed env p.jobs.toList answers)
+theorem installed_via {answers} (assigned : Paired via p.jobs.toList answers)
     (run : Runs s (p.installAll env answers out) w result w') :
-    ∀ job ∈ p.jobs.toList, CheckedJob s env job := by
+    ∀ job ∈ p.jobs.toList, Validated s env via job := by
   unfold Plan.installAll at run
   dsimp only at run
   split at run
@@ -203,7 +216,7 @@ theorem installed_all {answers} (assigned : Fixed env p.jobs.toList answers)
     cases (matching assigned.paths matched).2
     cases p with
     | direct job alias =>
-      change Fixed env [job] _ at assigned
+      change Paired via [job] _ at assigned
       cases assigned with
       | cons fixed more =>
         cases more
@@ -225,6 +238,11 @@ theorem installed_all {answers} (assigned : Fixed env p.jobs.toList answers)
         exact ⟨checkJob fixed ok, _, (pure_ok finish).1.symm⟩
       · obtain ⟨_, _, err, _⟩ := bind_ok step
         exact (failed err).elim
+
+theorem installed_all {answers} (assigned : Fixed env p.jobs.toList answers)
+    (run : Runs s (p.installAll env answers out) w result w') :
+    ∀ job ∈ p.jobs.toList, CheckedJob s env job :=
+  installed_via assigned run
 
 theorem explicit (run : Runs s (p.checkExplicit env out) w result w') :
     ∀ job ∈ p.jobs.toList, CheckedJob s env job := by
@@ -253,20 +271,30 @@ theorem reviewed {i : Input} {program : Program} {action : MetaM (Rule × List A
   obtain ⟨_, _, checked, _⟩ := bind_ok run
   exact ⟨planned, ⟨jobs, aligned⟩, explicit checked⟩
 
-/-- Follow each source requirement to a checked fixed answer. Source order
-may differ from the planner order for a registered eliminator. -/
-theorem source {i : Input} {program : Program} {action : MetaM (Rule × List Answer)}
-    (ready : review i program none out = .ok (p, action))
-    (run : Runs s action w result w') :
-    ∃ jobs : List Obligation,
-      Intent.schedule (Intent.registry i program) program =
-        .ok (jobs.map Intent.Requirement.ofJob) ∧
-      jobs.Perm p.jobs.toList ∧ (jobs.map Obligation.path).Nodup ∧
-      ∀ job ∈ jobs, job.path = job.claim.name ∧ CheckedJob s i.basis.env job := by
-  obtain ⟨_, ⟨pairs, ok⟩, checked⟩ := reviewed ready run
+/-- Source order may differ from the planner order for a registered
+eliminator. Matching uses the full requirement including its author. -/
+def Covers (i : Input) (program : Program) (p : Plan) (check : Obligation → Prop) : Prop :=
+  ∃ jobs : List Obligation,
+    Intent.schedule (Intent.registry i program) program =
+      .ok (jobs.map Intent.Requirement.ofJob) ∧
+    jobs.Perm p.jobs.toList ∧ (jobs.map Obligation.path).Nodup ∧
+    ∀ job ∈ jobs, job.path = job.claim.name ∧ check job
+
+theorem source_via {i : Input} {program : Program} {check : Obligation → Prop}
+    (alignment : ∃ jobs, Intent.align (Intent.registry i program) program p.jobs = .ok jobs)
+    (checked : ∀ job ∈ p.jobs.toList, check job) :
+    Covers i program p check := by
+  obtain ⟨_, ok⟩ := alignment
   obtain ⟨read, named, unique, perm, _⟩ := Intent.aligned ok
   exact ⟨_, read, perm, unique,
     fun job mem => ⟨named job mem, checked job (perm.mem_iff.mp mem)⟩⟩
+
+theorem source {i : Input} {program : Program} {action : MetaM (Rule × List Answer)}
+    (ready : review i program none out = .ok (p, action))
+    (run : Runs s action w result w') :
+    Covers i program p (CheckedJob s i.basis.env) := by
+  obtain ⟨_, aligned, checked⟩ := reviewed ready run
+  exact source_via aligned checked
 
 private theorem same_job {x y : Obligation} (px : x.path = x.claim.name)
     (py : y.path = y.claim.name)
@@ -277,13 +305,12 @@ private theorem same_job {x y : Obligation} (px : x.path = x.claim.name)
   change {x with path := x.claim.name} = {y with path := y.claim.name} at eq
   rwa [← px, ← py] at eq
 
-theorem requirement {i : Input} {program : Program} {action : MetaM (Rule × List Answer)}
-    (ready : review i program none out = .ok (p, action))
-    (run : Runs s action w result w') {job : Obligation} (named : job.path = job.claim.name)
+theorem Covers.requirement {i : Input} {program : Program} {check : Obligation → Prop}
+    (all : Covers i program p check) {job : Obligation} (named : job.path = job.claim.name)
     {k : Nat} (position : ((Intent.schedule (Intent.registry i program) program).toOption.bind
         fun reqs => reqs[k]?) = some (Intent.Requirement.ofJob job)) :
-    CheckedJob s i.basis.env job := by
-  obtain ⟨jobs, read, _, _, covered⟩ := source ready run
+    check job := by
+  obtain ⟨jobs, read, _, _, covered⟩ := all
   rw [read] at position
   change (jobs.map Intent.Requirement.ofJob)[k]? = some _ at position
   have member := List.mem_of_getElem? position
@@ -291,8 +318,16 @@ theorem requirement {i : Input} {program : Program} {action : MetaM (Rule × Lis
   obtain ⟨path, checked⟩ := covered other mem
   rwa [← same_job path named same]
 
-run_meta Svr.audit [``source, ``requirement, ``installed, ``explicit_answers, ``matching, ``CheckedJob.validate,
-  ``installed_all, ``explicit, ``reviewed]
+theorem requirement {i : Input} {program : Program} {action : MetaM (Rule × List Answer)}
+    (ready : review i program none out = .ok (p, action))
+    (run : Runs s action w result w') {job : Obligation} (named : job.path = job.claim.name)
+    {k : Nat} (position : ((Intent.schedule (Intent.registry i program) program).toOption.bind
+        fun reqs => reqs[k]?) = some (Intent.Requirement.ofJob job)) :
+    CheckedJob s i.basis.env job := by
+  exact (source ready run).requirement named position
+
+run_meta Svr.audit [``source_via, ``Covers.requirement, ``source, ``requirement, ``installed, ``explicit_answers, ``matching, ``CheckedJob.validate,
+  ``installed_via, ``installed_all, ``explicit, ``reviewed]
 #print axioms reviewed
 
 end Svr.Proofs.Review

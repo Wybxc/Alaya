@@ -11,6 +11,7 @@ import StructuralBook
 import CaptureBook
 import InductionBook
 import EnvironmentBook
+import FocusedBook
 import NestingBook
 import ReplacementBook
 import BranchBook
@@ -78,7 +79,15 @@ run_meta do
     ``Svr.Proofs.Beta.compile, ``Svr.Proofs.Beta.checked, ``Svr.Proofs.Beta.Agree.holds,
     ``Svr.Proofs.Beta.checked_inputs, ``Svr.Proofs.Beta.validated, ``Svr.Proofs.Beta.AgreeAt.agree,
     ``EnvironmentBook.assigned, ``EnvironmentBook.assigned_source, ``EnvironmentBook.reviewed,
-    ``EnvironmentBook.eval_subst,
+    ``EnvironmentBook.eval_subst, ``Svr.Proofs.Accounted.position,
+    ``Svr.Proofs.Review.installed_via, ``Svr.Proofs.Review.source_via,
+    ``Svr.Proofs.Review.Covers.requirement, ``Svr.Proofs.Refine.planned, ``Svr.Proofs.Refine.envelope,
+    ``Svr.Proofs.Review.complete_gaps, ``Svr.Proofs.Review.MixedJob.refined,
+    ``Svr.Proofs.Review.materialized, ``Svr.Proofs.Review.expanded, ``Svr.Proofs.Review.mixed_source,
+    ``Svr.Proofs.Review.fixed_requirement, ``Svr.Proofs.Review.MixedJob.gap_verified,
+    ``FocusedBook.same_row, ``FocusedBook.requested, ``FocusedBook.positions,
+    ``FocusedBook.reviewed, ``FocusedBook.checked_constant, ``FocusedBook.eval_subst,
+    ``FocusedBook.Checked.eval_subst.accounted,
     ``Svr.Proofs.Congruence.same_type, ``Svr.Proofs.Congruence.exact_inputs, ``Svr.Proofs.Congruence.Tree.transfer,
     ``Svr.Proofs.Congruence.denote_eq, ``Svr.Proofs.Congruence.Tree.swap_spec,
     ``Svr.Proofs.Congruence.transport,
