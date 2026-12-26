@@ -10,7 +10,8 @@ def spec : Contract Expr Expr where
 
 /-- Both parts must hold for the same syntax tree. -/
 def Implements (file : String) (p : Program) (c : Contract Expr Expr) : Prop :=
-  render p = file ∧ c.Refines (Runs p)
+  (crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n" ∧ render p = file) ∧
+    c.Refines (Runs p)
 
 def fits : Expr → Bool
   | .const c => decide (-(2^63 : Int) ≤ c ∧ c < (2^63 : Int))

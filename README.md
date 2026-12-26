@@ -60,3 +60,8 @@ lake exe svr-check run crates/runtime/src/simplifier.rs fixtures/m2/single.claim
 
 Change `run` to `without-correct` to load an environment missing the
 implementation theorem. The same receipt then fails in the dependency phase.
+
+[Replay costs and failure tests](docs/replay.md) describe the two routes.
+Run `bash scripts/extract.sh` to re-extract the implementation. The driver
+saves the compiler's MIR in `out/driver/runtime.mir` and compares the lowered
+program to the one used by Lean.

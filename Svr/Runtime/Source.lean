@@ -48,6 +48,20 @@ def render (p : Program) : String :=
   p.atom.arm "Const(_) | Var(_)" ++ p.add.arm "Add(x, y)" ++ p.mul.arm "Mul(x, y)" ++
   "    }\n}\n"
 
+/-- Only typed syntax enters the interpreter. Even a malicious extraction
+result still has to print exactly the verifier-owned source. -/
+def simplify : Program := by_elab
+  let .ok json := Lean.Json.parse (include_str "../../fixtures/m2/owned.json")
+    | throwError "malformed program JSON"
+  let .ok p := Lean.fromJson? (α := Program) json
+    | throwError "invalid owned Rust program"
+  return Lean.toExpr p
+
+def crateRoot : String := include_str "../../crates/runtime/src/lib.rs"
+
+theorem root_linked : crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n" := by
+  decide +kernel
+
 def source : String := include_str "../../crates/runtime/src/simplifier.rs"
 
 theorem linked : render simplify = source := by decide +kernel
@@ -66,6 +80,6 @@ theorem counterexample :
     (Expr.add (.var 0) (.const 0)).eval (fun _ => 1) ≠ (Expr.const 0).eval (fun _ => 1) :=
   ⟨⟨2, rfl⟩, by decide⟩
 
-run_meta Svr.audit [``linked, ``bad_source, ``counterexample]
+run_meta Svr.audit [``root_linked, ``linked, ``bad_source, ``counterexample]
 
 end Svr.Owned

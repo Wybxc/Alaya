@@ -96,6 +96,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "svr-driver"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "serde_json",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "svr-runtime"
 version = "0.1.0"
 

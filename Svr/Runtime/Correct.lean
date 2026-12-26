@@ -31,7 +31,7 @@ theorem model_sound (e : Expr) (ρ : Nat → Int) : (e.simplify).eval ρ = e.eva
   modelChecked Fin.elim0 e ρ
 
 theorem correct : Implements source simplify spec := by
-  refine ⟨linked, ?_⟩
+  refine ⟨⟨root_linked, linked⟩, ?_⟩
   intro e out valid normal
   obtain rfl := (runs_iff e out).mp normal
   exact ⟨valid_result valid, fun ρ => (model_sound e ρ).symm⟩

@@ -40,3 +40,14 @@ The wrong arm in `dropLeft` is a program in the same syntax. Its rendering
 differs from the compiled source, and running it on variable zero plus zero
 returns zero at depth two. The environment constantly equal to one refutes
 semantic preservation.
+
+## Driver
+
+`svr-driver` checks the target width, invokes rustc on the runtime crate,
+retains the emitted MIR and checks the entry signature. It lowers the
+source AST with syn. Lean decodes the saved JSON as a typed `Program`,
+uses that value directly in `run` and checks the renderer and crate root.
+JSON decoding and source parsing are candidate generators. Fidelity is
+checked on the re-rendered module. This is a source semantics, without a
+formal simulation of rustc MIR, stack unwinding, drop glue or generated
+machine code.

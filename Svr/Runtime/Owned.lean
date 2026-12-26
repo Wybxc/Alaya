@@ -1,3 +1,4 @@
+import Lean
 import Alaya.Examples.ExpressionModel
 
 /-! By-value fragment. Each operand consumes a live local. Destructuring a
@@ -110,12 +111,12 @@ the host, the stack and the allocator is outside the normal-return claim. -/
 def Runs (p : Program) (input output : Expr) : Prop :=
   ∃ depth, run p depth input = .ok output
 
-def simplify : Program where
-  atom := .ret (.move (.local .arg))
-  add := .bind .lhs (.call (.unbox .lhs))
-    (.matchZero (.call (.unbox .rhs)) (.ret (.move (.local .lhs))) .rhs
-      (.node .add (.move (.local .lhs)) (.move (.local .rhs))))
-  mul := .node .mul (.call (.unbox .lhs)) (.call (.unbox .rhs))
+deriving instance Lean.FromJson, Lean.ToExpr for Local
+deriving instance Lean.FromJson, Lean.ToExpr for Bin
+deriving instance Lean.FromJson, Lean.ToExpr for Place
+deriving instance Lean.FromJson, Lean.ToExpr for Value
+deriving instance Lean.FromJson, Lean.ToExpr for Body
+deriving instance Lean.FromJson, Lean.ToExpr for Program
 
 example (a b : Expr) : exec (fun e => .ok e) (boxes a b)
     (.node .add (.move (.unbox .lhs)) (.move (.unbox .lhs))) = .error .invalidMove := rfl
