@@ -623,6 +623,16 @@ separate cut with a checked derivation from the parent alone. A later
 same proposition. This mechanism accepts only the logical `And` and
 does not project separating conjunction.
 
+In a nested conjunction pattern `_` leaves a component unnamed. It
+does not stand for a search request, an implicit mathematical input or
+an existential witness. There is no generated projection job for that
+component. The right-hand side still owes the entire conjunction.
+The enclosing pure context can retain the parent fact. Restrict a
+site's direct dependencies explicitly with `using` if that matters.
+The [cross-crate client](cross-crate.md#explicit-client-under-revision)
+also shows why the verifier requires the callee itself on the list at
+a restricted public call, even when that call creates no premise jobs.
+
 An application of a registered cover takes the premises as explicit
 evidence. Its final proposition parameter comes from the enclosing
 goal. Here the proposition proved by `reduces` determines the three

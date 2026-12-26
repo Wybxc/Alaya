@@ -22,6 +22,7 @@ We have no reader study.
 | [decision](decision/README.md) | Which step depends on the test? | Name that bound, then read the three surrounding steps as a single calculation. |
 | [zero](zero/README.md) | Which zero does the implementation test? | Separate the shape of the right child from the equation about its value. |
 | [simplifier](simplifier/README.md) | Where does deleting zero enter the induction? | State the effect of the smart constructor separately from the two recursive calls. |
+| [three](three/README.md) | Which public call justifies each bound? | Bind the value and its two inequalities together. Show the shared middle bound where it is used. |
 | [variables](variables/README.md) | What must agree before the induction can start? | State the variable equation and keep each smaller subtree visible at the recursive use. |
 | [environment](environment/README.md) | Why is this the right environment after substitution? | Name it once before induction and show the change of notation in the variable case. |
 | [eval_subst](eval_subst/README.md) | Which parameters stay fixed and why does the environment change? | Pass both functions explicitly. Expose the variable case. |
@@ -51,6 +52,10 @@ Each page has adjacent complete examples, with links to the standalone
 files. We keep an independently installed reference declaration for
 each exercise. The comparison includes the order and roles of arguments,
 propositions, result type, polymorphism, names and structural annotation.
+The explicit cross-crate versions use the same public API and
+both exact client signatures. The older `upper_pair` names no
+premise. Its replacement calls that premise `xy`. The comparison
+checks the same two quantified statements against the older client.
 The order exercise gives the reference chain a common local ID. Variants
 run in separate modules, so a sibling proof never becomes a lemma.
 The transitivity control removes a direct alias. The typing example
@@ -80,6 +85,9 @@ follows from the examples.
 * **Compiled and lowered, rejected by the planner** is a negative
   control. Both the planner and replay must reject the fixed program
   for the recorded reason.
+* **Replayed as a logical theorem, rejected as a runtime trace** checks
+  an existence proof from public contracts and tests that the same
+  program and evidence cannot certify the operand of a Rust return.
 * **Layout draft** means rustfmt can parse the file. Nothing about
   elaboration or validity follows. A procedural macro accepting a token
   stream would be particularly weak evidence here.

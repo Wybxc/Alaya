@@ -10,10 +10,11 @@ from witness import ELAB, direct, require
 CORPUS = ROOT / "corpus"
 OUT = ROOT / "out/styles"
 SOLVE = ROOT / "target/debug/svr-solve"
-SAMPLE = re.compile(r"<!-- sample (\w+) (closed|search|legacy|draft|rejected) -->.*?<!-- /sample -->", re.S)
+SAMPLE = re.compile(r"<!-- sample (\w+) (closed|search|legacy|draft|rejected|logical) -->.*?<!-- /sample -->", re.S)
 STATUS = {
     "closed": "Replayed without search",
     "search": "Replayed with explicit holes",
+    "logical": "Replayed as a logical theorem, rejected as a runtime trace",
     "legacy": "Legacy comparison, replayed with implicit search",
     "draft": "Layout draft, rustfmt only",
     "rejected": "Compiled and lowered, rejected by the planner",
@@ -70,6 +71,11 @@ def examples(topic, update):
     for name in workspace.get(topic, ()):
         require(name not in files, "shadowed a workspace example")
         files[name] = ROOT / "crates/examples/src" / (name + ".rs")
+
+    if topic == "three":
+        for name in ("direct", "proofs"):
+            require(name not in files, "shadowed a client example")
+            files[name] = ROOT / "crates/limit-client/src" / (name + ".rs")
 
     def display(match):
         name, mode = match.groups()
@@ -505,12 +511,15 @@ def main():
     parser.add_argument("--render", action="store_true", help="refresh code excerpts only")
     parser.add_argument("topics", nargs="*")
     args = parser.parse_args()
-    for topic in args.topics or [*REFERENCES, "congruence"]:
-        require(topic in REFERENCES or topic == "congruence", "unknown corpus problem")
+    for topic in args.topics or [*REFERENCES, "congruence", "three"]:
+        require(topic in REFERENCES or topic in ("congruence", "three"), "unknown corpus problem")
         entries = examples(topic, args.render)
         if args.render:
             continue
-        if topic == "congruence":
+        if topic == "three":
+            import client_styles
+            client_styles.check(entries, rustc)
+        elif topic == "congruence":
             import lifting
             lifting.check(entries, rustc)
         else:

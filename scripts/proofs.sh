@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --locked -p svr-proof -p svr-examples
-lake build svr-proof svr-link
+lake build svr-proof svr-link LimitExports
 dir=out/fundamentals
 mkdir -p "$dir"
 check=.lake/build/bin/svr-proof

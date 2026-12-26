@@ -176,3 +176,6 @@ lake env python3 scripts/m4.py
 [The library and client experiment](docs/cross-crate.md) exports a predicate,
 contract, theorem and Rust strategy. It independently checks three revisions,
 measures searches at obligation granularity and forces stale cache hits.
+[The explicit client](crates/limit-client/src/direct.rs) binds both
+inequalities at each call. [Compare the proofs](corpus/three/README.md)
+and follow the same calls through a separately checked universal continuation.
