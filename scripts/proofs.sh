@@ -62,4 +62,5 @@ lake env python3 scripts/calculations.py
 lake env python3 scripts/structural.py
 lake env python3 scripts/induction.py
 lake env python3 scripts/typing_proofs.py
+lake env python3 scripts/nesting.py
 lake env python3 scripts/styles.py

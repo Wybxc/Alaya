@@ -1,4 +1,6 @@
 mod application;
+mod binders;
+mod targets;
 
 use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};
 use crate::{
@@ -119,6 +121,7 @@ impl<'a> Parser<'_, 'a> {
             || self.frames.contains_key(&Some(name.clone()))
             || self.shared.contains_key(&name)
             || parent.names.facts.contains(&name)
+            || (self.ctx.explicit && parent.values.vars.iter().any(|(v, _)| *v == name))
             || self.ctx.facts.contains(&name)
         {
             return Err(format!("duplicate proof binder {name}"));
@@ -322,6 +325,31 @@ impl<'a> Parser<'_, 'a> {
         if self.ctx.explicit {
             match e {
                 Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
+                Expr::Closure(c) => return self.closure(f, c, preferred, expected),
+                Expr::Path(p) if p.qself.is_none() => {
+                    let name = path(&p.path)?;
+                    if !self.shared.contains_key(&name)
+                        && !f.names.facts.contains(&name)
+                        && let Some((head, _)) = self.ctx.reference(f, &p.path, expected, true)?
+                    {
+                        return Ok(self.emit(f, preferred, head, vec![]));
+                    }
+                }
+                Expr::Tuple(pair) if pair.elems.len() == 2 => {
+                    if let Some((_, p, q)) = expected.and_then(|t| t.binary_args("And").ok()) {
+                        let left = self.check(f, &pair.elems[0], None, Some(p))?;
+                        let right = self.check(f, &pair.elems[1], None, Some(q))?;
+                        return Ok(self.emit(f, preferred, Head::Both, vec![left, right]));
+                    }
+                    if expected.is_none_or(|t| t.bind("Exists").is_err()) {
+                        return Err(error(
+                            e,
+                            "a proof pair needs a conjunction or existential type",
+                        ));
+                    }
+                    let sub = super::inline::expression(self.ctx, &f.values, &f.path, e, expected)?;
+                    return Ok(self.use_block(f, sub, preferred));
+                }
                 Expr::Block(_) | Expr::Match(_) | Expr::If(_) => {
                     let sub = super::inline::expression(self.ctx, &f.values, &f.path, e, expected)?;
                     return Ok(self.use_block(f, sub, preferred));
@@ -365,18 +393,17 @@ impl<'a> Parser<'_, 'a> {
         Ok(self.emit(f, preferred, head, vec![]))
     }
 
-    fn abstraction(&mut self, f: &Frame<'a>, p: Option<&Expr>, e: &Expr) -> Result<String> {
+    fn abstraction(
+        &mut self,
+        f: &Frame<'a>,
+        p: Option<&Expr>,
+        e: &Expr,
+        body: Option<&Term>,
+    ) -> Result<String> {
         let Expr::Closure(c) = e else {
             return Err(error(e, "expected a proof closure"));
         };
-        if c.inputs.len() != 1
-            || c.constness.is_some()
-            || c.asyncness.is_some()
-            || c.capture.is_some()
-            || c.movability.is_some()
-            || c.lifetimes.is_some()
-            || !matches!(c.output, syn::ReturnType::Default)
-        {
+        if c.inputs.len() != 1 || !binders::ordinary(c) {
             return Err(error(c, "expected one proof binder"));
         }
         let (name, param) = if let Some(p) = p {
@@ -389,7 +416,7 @@ impl<'a> Parser<'_, 'a> {
         };
         let old = self.frames.clone();
         let sub = self.bind(f, name, param)?;
-        let id = self.check(&sub, &c.body, None, None)?;
+        let id = self.check(&sub, &c.body, None, body)?;
         self.frames = old;
         Ok(id)
     }
@@ -434,11 +461,25 @@ impl<'a> Parser<'_, 'a> {
                 return Ok(self.emit(f, preferred, Head::Specialize(terms(rest)?), vec![lemma]));
             }
             ("imply", [p, b]) => {
-                let arg = self.abstraction(f, Some(p), b)?;
+                let body = expected
+                    .and_then(|q| q.binary_args("Imp").ok())
+                    .map(|(_, _, q)| q);
+                let arg = self.abstraction(f, Some(p), b, body)?;
                 return Ok(self.emit(f, preferred, Head::Introduce, vec![arg]));
             }
             ("forall" | "funext", [b]) if matches!(b, Expr::Closure(_)) => {
-                let arg = self.abstraction(f, None, b)?;
+                let body = if id == "forall" {
+                    expected
+                        .and_then(|q| q.bind("Forall").ok())
+                        .map(|(_, p)| p.clone())
+                } else if let Some((alaya::Ty::Arrow(_, t), Term::Lam(_, x), Term::Lam(_, y))) =
+                    expected.and_then(|q| q.equation().ok())
+                {
+                    Some(Term::eq(*t.clone(), *x.clone(), *y.clone()))
+                } else {
+                    None
+                };
+                let arg = self.abstraction(f, None, b, body.as_ref())?;
                 return Ok(self.emit(
                     f,
                     preferred,
@@ -481,16 +522,18 @@ impl<'a> Parser<'_, 'a> {
         // An explicit scope edge in the complete evidence syntax
         // must keep its stated child, even for an invalid edge.
         let explicit = matches!(op, Head::Lift | Head::Introduce | Head::Funext);
+        let expected = self.targets(f, &op, &children, expected);
         let values = children
             .into_iter()
-            .map(|x| {
+            .enumerate()
+            .map(|(i, x)| {
                 if explicit
                     && let Ok(key) = ident(x)
                     && let Some(step) = self.shared.get(&key)
                 {
                     return Ok(step.clone());
                 }
-                self.check(f, x, None, None)
+                self.check(f, x, None, expected.get(i).and_then(Option::as_ref))
             })
             .collect::<Result<_>>()?;
         Ok(self.emit(f, preferred, op, values))

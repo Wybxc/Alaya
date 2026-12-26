@@ -9,6 +9,7 @@ import FunctionBook
 import CalculationBook
 import StructuralBook
 import InductionBook
+import NestingBook
 import LambdaBook
 import TypingBook
 
@@ -38,6 +39,7 @@ run_meta do
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
     ``Svr.Proofs.Calculation.check_iff, ``Svr.Proofs.Calculation.compose, ``Svr.Proofs.Calculation.replace,
     ``Svr.Proofs.Recovery.lower_iff, ``Svr.Proofs.Recovery.unique, ``Svr.Proofs.Recovery.no_escape,
+    ``NestingBook.map, ``NestingBook.compose, ``NestingBook.by_cases, ``NestingBook.strengthen,
     ``InductionBook.filter_length_le, ``InductionBook.eval_subst,
     ``StructuralBook.append_assoc, ``StructuralBook.reverse_append, ``StructuralBook.reverse_reverse,
     ``CalculationBook.chain, ``CalculationBook.twice,

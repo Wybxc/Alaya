@@ -118,6 +118,39 @@ impl Schema {
         }
     }
 
+    /// A bare proof function denotes its *whole* quantified proposition.
+    /// Only type parameters may be recovered here. No value slot, witness
+    /// or premise can be inserted while passing the function as evidence.
+    pub(crate) fn reference(
+        &self,
+        scope: &Scope<'_>,
+        locals: &Locals,
+        path: &Path,
+        goal: Option<&Term>,
+    ) -> Result<Option<Instantiated>> {
+        let mut slots = Slots {
+            scope,
+            locals,
+            types: self.types(scope, path)?,
+            domains: vec![],
+            values: vec![],
+        };
+        if slots.types.iter().any(Option::is_none)
+            && let Some(expected) = goal
+        {
+            slots
+                .constrain(&self.statement, expected, 0)
+                .map_err(|e| error(path, e))?;
+        }
+        let Some(types) = slots.types.into_iter().collect::<Option<Vec<_>>>() else {
+            return Ok(None);
+        };
+        Ok(Some(Instantiated {
+            formula: self.statement.instantiate(&types)?,
+            invocation: Invocation(self.id.clone(), types, vec![]),
+        }))
+    }
+
     /// Recover only a prefix of mathematical arguments. Proof positions
     /// are never inserted. An explicit value can be left open with infer().
     pub(crate) fn recover(

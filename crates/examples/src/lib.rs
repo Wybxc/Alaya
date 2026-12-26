@@ -11,6 +11,7 @@ include!("functions.rs");
 include!("calculations.rs");
 include!("structural.rs");
 include!("induction.rs");
+include!("nesting.rs");
 // Both STLC books publish the same logical identities in separate runs.
 mod explicit {
     include!("typing.rs");

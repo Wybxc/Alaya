@@ -132,7 +132,7 @@ impl Locals {
             .transpose()
     }
 
-    fn agrees(&self, depth: usize, binders: usize, a: &Term, b: &Term) -> Result<bool> {
+    pub(crate) fn agrees(&self, depth: usize, binders: usize, a: &Term, b: &Term) -> Result<bool> {
         if a == b {
             return Ok(true);
         }

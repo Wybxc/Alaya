@@ -179,6 +179,15 @@ name = "EvidenceBook"
 needs = ["authorProgram"]
 
 [[input_file]]
+name = "nestingProgram"
+path = "proofs/nesting/program.json"
+text = true
+
+[[lean_lib]]
+name = "NestingBook"
+needs = ["nestingProgram"]
+
+[[input_file]]
 name = "typingProgram"
 path = "proofs/typing/program.json"
 text = true

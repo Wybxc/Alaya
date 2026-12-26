@@ -22,6 +22,7 @@ REJECTIONS = {("trans", "rows"): "calc: missing composition rule for Eq"}
 # Pick an independently installed reference law before reading a candidate.
 REFERENCES = {
     "map": ("functions", [3]),
+    "compose": ("nesting", [0, 1]),
     "trans": ("functions", [0]),
     "unpack": ("functions", [1]),
     "two_steps": ("functions", [4]),
@@ -55,6 +56,7 @@ def examples(topic, update):
         entries.append((path, mode))
         text = path.read_text().rstrip()
         shared = {
+            "compose": ("inline", "    pub fn compose"),
             "reverse_reverse": ("calls", "    #[decreases(xs)]\n    pub fn reverse_reverse"),
             "preservation": ("claims", "    #[decreases(term)]\n    pub fn preservation"),
         }
@@ -84,7 +86,46 @@ def rustc(path, output):
         "-L", "dependency=target/debug/deps", path, "-o", output / (path.stem + ".rmeta"))
 
 
+def compare_compose(folder):
+    def client(name):
+        return json.loads((folder / (name + ".jobs.json")).read_text())["plans"][1]
+
+    # Assembling a cut changes internal rule IDs and required roots.
+    # Compare the outer judgment and the permissions of its actual call.
+    def judgment(plan):
+        return {k: v for k, v in plan["claim"].items() if k != "allowed"}
+
+    def body(job):
+        claim = dict(job["claim"])
+        del claim["name"]
+        return claim, job["facts"], job["assigned"]
+
+    base = client("block")
+    for name in ("inline", "named", "lemma", "hole"):
+        other = client(name)
+        require(judgment(base) == judgment(other), "different package contract")
+        left, right = base["jobs"][-1], other["jobs"][-1]
+        require(left["claim"]["allowed"] == right["claim"]["allowed"] and
+                left["assigned"]["steps"][:2] == right["assigned"]["steps"][:2],
+                "different public permissions or map specialization")
+
+    lemma = client("lemma")
+    require(len(lemma["jobs"]) == len(base["jobs"]) == 3, "missing inner proof")
+    for left, right in zip(base["jobs"][:2], lemma["jobs"][:2]):
+        require(body(left) == body(right), "extracting the lemma changed the two inner proofs")
+
+    opened = client("hole")
+    gap, *rest = opened["jobs"]
+    require(rest == base["jobs"][1:] and gap["role"] == "hole" and
+            gap["claim"]["target"] == gap["claim"]["hypotheses"][gap["facts"].index("hx")] and
+            set(gap["claim"]["allowed"]) <= set(base["jobs"][0]["claim"]["allowed"]),
+            "a single premise hole changed other steps, context or permissions")
+
+
 def same_spelling(topic, folder, profile):
+    if topic == "compose":
+        compare_compose(folder)
+        return
     pairs = {"map": ("named", "roles"), "le_chain": ("rows", "carry"),
              "reverse_reverse": ("rows", "carry"), "eval_subst": ("calls", "forward"),
              "two_steps": ("full", "named")}

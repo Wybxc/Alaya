@@ -3,7 +3,7 @@
 //! sequence. The checker independently validates all applications.
 use super::{Context, Frame, Head, Parameter, Parser, call_path, error, path};
 use crate::{Invocation, calls::Schema};
-use alaya::{Result, Term};
+use alaya::{Result, Term, Ty};
 use syn::{Expr, ExprCall};
 
 impl Frame<'_> {
@@ -34,6 +34,71 @@ struct Application<'a> {
 }
 
 impl Context<'_> {
+    fn assumption(
+        &self,
+        f: &Frame<'_>,
+        symbol: &syn::Path,
+        name: &str,
+    ) -> Result<Option<(Head, Term)>> {
+        let local = match f.premise(name)? {
+            Some(p) => Some(p),
+            None => self
+                .facts
+                .get(name, f.values.vars.len())?
+                .map(|p| (Head::LocalFact(name.to_owned()), p)),
+        };
+        if local.is_some() && !f.values.type_args(symbol)?.is_empty() {
+            return Err(error(symbol, "a hypothesis is monomorphic"));
+        }
+        Ok(local)
+    }
+
+    /// Lexical variables have priority over registered names. An abstract
+    /// value does not become a lemma merely because a rule shares its name.
+    pub(super) fn reference(
+        &self,
+        f: &Frame<'_>,
+        symbol: &syn::Path,
+        goal: Option<&Term>,
+        required: bool,
+    ) -> Result<Option<(Head, Term)>> {
+        let name = path(symbol)?;
+        let depth = f.values.vars.len();
+        let assumption = self.assumption(f, symbol, &name)?;
+        if assumption.is_some() {
+            return Ok(assumption);
+        }
+        if !self.explicit || f.values.vars.iter().any(|(v, _)| *v == name) {
+            return Ok(None);
+        }
+        let Some(schema) = self.schema(symbol, depth)? else {
+            return Ok(None);
+        };
+        if schema.id == self.current {
+            return Err(error(
+                symbol,
+                "cannot pass a recursive reference as evidence",
+            ));
+        }
+        let Some(app) = schema.reference(&f.values, &self.facts, symbol, goal)? else {
+            return if required {
+                Err(error(
+                    symbol,
+                    "supply type arguments for the proof function",
+                ))
+            } else {
+                Ok(None)
+            };
+        };
+        let Invocation(id, types, _) = app.invocation;
+        let head = if schema.local {
+            Head::LocalFact(id)
+        } else {
+            Head::Rule(id, types)
+        };
+        Ok(Some((head, app.formula)))
+    }
+
     fn application<'e>(
         &self,
         f: &Frame<'_>,
@@ -45,13 +110,7 @@ impl Context<'_> {
         let name = path(symbol)?;
         let depth = scope.vars.len();
         let args = c.args.iter().collect::<Vec<_>>();
-        let assumption = match f.premise(&name)? {
-            Some(p) => Some(p),
-            None => self
-                .facts
-                .get(&name, depth)?
-                .map(|p| (Head::LocalFact(name.clone()), p)),
-        };
+        let assumption = self.assumption(f, symbol, &name)?;
         let recover = |s: &Schema| {
             s.recover(
                 scope,
@@ -63,9 +122,6 @@ impl Context<'_> {
             )
         };
         let (head, values, mut p, consumed) = if let Some((op, p)) = assumption {
-            if !scope.type_args(symbol)?.is_empty() {
-                return Err(error(symbol, "a hypothesis is monomorphic"));
-            }
             if self.explicit {
                 let schema = Schema::hypothesis(name.clone(), scope.params.len(), p);
                 let (app, n) = recover(&schema)?;
@@ -74,6 +130,9 @@ impl Context<'_> {
                 (op, vec![], p, 0)
             }
         } else {
+            if self.explicit && scope.vars.iter().any(|(n, _)| *n == name) {
+                return Ok(None);
+            }
             let Some(schema) = self.schema(symbol, depth)? else {
                 return Ok(None);
             };
@@ -188,14 +247,13 @@ impl Context<'_> {
             Expr::Macro(m) if m.mac.path.is_ident("calc") => {
                 Some(super::super::calculation::Chain::read(&f.values, &m.mac)?.goal)
             }
-            Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => {
-                let n = path(&p.path)?;
-                if let Some((_, p)) = f.premise(&n)? {
-                    Some(p)
-                } else {
-                    self.facts.get(&n, f.values.vars.len())?
-                }
+            Expr::Path(p) if p.qself.is_none() => {
+                self.reference(f, &p.path, None, false)?.map(|(_, p)| p)
             }
+            Expr::Tuple(t) if t.elems.len() == 2 => self
+                .synthesize(f, &t.elems[0])?
+                .zip(self.synthesize(f, &t.elems[1])?)
+                .map(|(a, b)| Term::and(a, b)),
             Expr::Call(c) if matches!(&*c.func,Expr::Path(p) if p.qself.is_none()) => {
                 let id = path(call_path(c)?)?;
                 let args = c.args.iter().collect::<Vec<_>>();
@@ -220,6 +278,41 @@ impl Context<'_> {
                         } else {
                             None
                         }
+                    }
+                    ("Eq.congr", [a, b]) => {
+                        if let (Some(funcs), Some(args)) = (sub(a)?, sub(b)?) {
+                            let (Ty::Arrow(_, ty), g, h) = funcs.equation()? else {
+                                return Err(error(a, "expected equality of functions"));
+                            };
+                            let (_, x, y) = args.equation()?;
+                            Some(Term::eq(
+                                *ty.clone(),
+                                g.clone().app(x.clone()),
+                                h.clone().app(y.clone()),
+                            ))
+                        } else {
+                            None
+                        }
+                    }
+                    ("modus_ponens", [h, _]) => sub(h)?
+                        .map(|p| p.binary_args("Imp").map(|(_, _, q)| q.clone()))
+                        .transpose()?,
+                    ("transport", [h, _]) => sub(h)?
+                        .map(|p| p.equation().map(|(_, q, _)| q.clone()))
+                        .transpose()?,
+                    ("specialize", [h, xs @ ..]) => {
+                        if let Some(p) = sub(h)? {
+                            let values = xs
+                                .iter()
+                                .map(|x| f.values.value(x, None).map(|v| v.1))
+                                .collect::<Result<Vec<_>>>()?;
+                            Some(p.specialize(&values)?)
+                        } else {
+                            None
+                        }
+                    }
+                    ("Exists.intro" | "change", [p, _, _]) | ("Exists.elim", [_, _, p]) => {
+                        Some(f.values.prop(p)?)
                     }
                     ("And.intro", [a, b]) => sub(a)?.zip(sub(b)?).map(|(x, y)| Term::and(x, y)),
                     ("And.left" | "And.right", [h]) => {

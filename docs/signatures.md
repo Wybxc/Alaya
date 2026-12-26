@@ -102,6 +102,51 @@ Alaya replay. Substitution requires the same judgment, visibility and
 resource interface. A replacement must validate all of its own roots.
 The surrounding program may receive a different certificate.
 
+### A function as a reason
+
+[Five complete clients](../corpus/compose/README.md) all pass the same
+abstract package to the same `map`. In the local lemma form `carry`
+denotes its whole quantified statement. Writing `carry(hx)` instantiates
+it and consumes a premise. For a bare polymorphic function only type
+parameters may be recovered from its expected proposition. No mathematical
+argument or proof is supplied. A recursive name cannot be passed as a
+proof of the theorem being established.
+
+The expected type of a closure determines a sequence of Forall and Imp
+introductions. Explicit binder annotations must agree. A tuple in a
+conjunction position supplies both proofs. In a package position the
+first component supplies a mathematical witness. A bare closure needs
+an expected type. A bare pair of proofs can synthesize a conjunction.
+
+In [by_cases](../crates/examples/src/nesting.rs) the final equality and
+`next` fix the goal of the left operand, so we can put a case split
+directly in a transitivity inference.
+
+```rust
+Eq::trans(
+    match proof::or(split) {
+        Left(hp) => left(hp),
+        Right(hq) => right(hq),
+    },
+    next,
+)
+```
+
+When neither neighbour reveals a middle term, give an intermediate
+fact a type or use a calculation. Probing for a proposition can never
+discharge the corresponding premise. Every operand is elaborated again
+in position. See the [earlier explicit block](../crates/examples/src/composition.rs).
+
+[NestingBook](../NestingBook.lean) installs the four concrete statements
+and audits the generated accounting and completeness theorems. The
+[regression](../scripts/nesting.py) compares the two old and new
+declarations modulo their module prefix. The corpus compares the actual
+map specialization, available catalog, inner cases and the effect of
+opening one hole. These are executable checks of the Rust frontend.
+The source completeness theorem below covers the canonical spelling,
+and the replacement theorems concern checked judgments. They give no
+general correctness theorem for Rust closure inference or extraction.
+
 ## Compatibility and proof obligations
 
 The reference pair at the end of the first migration is

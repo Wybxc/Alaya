@@ -9,6 +9,7 @@ We have no reader study.
 | [trans](trans/README.md) | Do the premise names already tell the story? | Apply the equality inference directly. Check the dependency control. |
 | [unpack](unpack/README.md) | Is a witness actually needed? | Pass the whole package when the predicate stays the same. |
 | [two_steps](two_steps/README.md) | Where does discreteness enter? | Use a small block with a visible lower bound. |
+| [compose](compose/README.md) | What does the client need to prove for an arbitrary witness? | Pass a two-step closure in reading order. Extract a lemma when its statement is useful. |
 | [map](map/README.md) | Which witness survives the call? | Pair pattern, then a direct pair for a one-use proof. Keep the predicate visible in the type. |
 | [reverse_reverse](reverse_reverse/README.md) | Why does the head return to the front? | A calculation with a visible reversal of append. Carry the preceding endpoint. |
 | [le_chain](le_chain/README.md) | Where are the joins? | Complete short rows, or a named intermediate inequality if reused. |
@@ -17,7 +18,7 @@ We have no reader study.
 | [eval_subst](eval_subst/README.md) | Which parameters stay fixed and why does the environment change? | Pass both functions explicitly. Expose the variable case. |
 | [preservation](preservation/README.md) | What type is preserved at each smaller reduction? | State the changing judgments and keep the beta argument local. |
 
-## Reading across the ten comparisons
+## Reading across the comparisons
 
 * Give a name to a mathematical change the reader would otherwise have to
   reconstruct. The lower bound in two steps and the function type in
