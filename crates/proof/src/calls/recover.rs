@@ -171,6 +171,16 @@ impl Schema {
             return Err(error(arg, "infer() cannot supply evidence"));
         }
         let missing_values = n < m || values.iter().any(|x| marker(x, "infer"));
+        // Give an already complete specialization priority. The expected
+        // proposition can contain let abbreviations and branch variables
+        // that are substituted only by the independent planner.
+        if !missing_values {
+            match self.apply(scope, path, values) {
+                Ok(app) => return Ok((app, n)),
+                Err(e) if slots.types.iter().all(Option::is_some) => return Err(e),
+                Err(_) => {} // A type may be fixed by a premise or the result.
+            }
+        }
         if missing_values || slots.types.iter().any(Option::is_none) {
             for (p, arg) in premises.iter().zip(proofs) {
                 if let Some(known) = evidence(arg)? {

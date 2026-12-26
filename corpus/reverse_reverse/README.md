@@ -185,3 +185,14 @@ The carried term is a deterministic copy. The two calls to auto ask for
 proofs. An explicit left side should remain available when a reader needs
 a standalone assertion. Here the two calculation layouts lower to identical programs,
 including row sites. The shared helpers still contain four explicit holes.
+
+## How far can we refine the proof?
+
+[The fully explicit Rust version](../../crates/examples/src/structural.rs)
+closes all three functions with no holes, including the two helpers.
+Its [installed statements](../../StructuralBook.lean) use the same list
+operators. The Cons case gives a separate name to the singleton reversal.
+The main chain still has the same pivot, the step using reverse_append.
+The nested congruence terms explain exactly which occurrence is changed
+but obscure that pivot when read continuously. I would use the short
+chain above for review, and expand a row locally when debugging.

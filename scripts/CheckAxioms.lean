@@ -7,6 +7,7 @@ import CompositionBook
 import WitnessBook
 import FunctionBook
 import CalculationBook
+import StructuralBook
 import LambdaBook
 
 /-! Audit the installed statements across the public package boundary.
@@ -31,6 +32,7 @@ run_meta do
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
     ``Svr.Proofs.Calculation.check_iff, ``Svr.Proofs.Calculation.compose, ``Svr.Proofs.Calculation.replace,
     ``Svr.Proofs.Recovery.lower_iff, ``Svr.Proofs.Recovery.unique, ``Svr.Proofs.Recovery.no_escape,
+    ``StructuralBook.append_assoc, ``StructuralBook.reverse_append, ``StructuralBook.reverse_reverse,
     ``CalculationBook.chain, ``CalculationBook.twice,
     ``FunctionBook.trans, ``FunctionBook.unpack, ``FunctionBook.apply,
     ``FunctionBook.map, ``FunctionBook.two_steps,
