@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr"]
+defaultTargets = ["Svr", "svr-check"]
 
 [[require]]
 name = "alaya"
@@ -20,3 +20,7 @@ text = true
 name = "evidence"
 path = "fixtures"
 text = true
+
+[[lean_exe]]
+name = "svr-check"
+root = "Check"

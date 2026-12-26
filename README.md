@@ -35,3 +35,28 @@ axiom audit excluding that admission. See [acceptance requirements](docs/accepta
 module and proves the normal-return contract in
 [`Svr.Owned.correct`](Svr/Runtime/Correct.lean). The execution-to-model
 refinement, exact fuel bound and source linkage are new here.
+
+## Replay the simplifier
+
+```sh
+lake build
+lake env python3 scripts/m2.py --replay-only
+cargo build -p svr-search --locked
+lake env python3 scripts/m2.py
+```
+
+The first replay uses the saved evidence without Cargo. The second asks Lean
+for goals and regenerates both sets of evidence, compares them byte for byte,
+deletes the temporary producer and launches a fresh Lean checker for every
+request. [The installed polynomial theorem](Svr/Replay/Installed.lean) can
+also be used directly in Lean.
+
+For a single goal run either command from the root after building.
+
+```sh
+lake exe svr-check rewrite fixtures/m2/single.claim.json fixtures/m2/single.rewrite.json
+lake exe svr-check run crates/runtime/src/simplifier.rs fixtures/m2/single.claim.json fixtures/m2/single.run.json
+```
+
+Change `run` to `without-correct` to load an environment missing the
+implementation theorem. The same receipt then fails in the dependency phase.

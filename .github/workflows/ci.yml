@@ -18,3 +18,7 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
+      - name: Reproduce evidence and check it after the producer exits
+        run: |
+          cargo build -p svr-search --locked
+          lake env python3 scripts/m2.py

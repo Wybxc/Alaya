@@ -1,6 +1,6 @@
 import Alaya.Examples.Expressions
 import Alaya.Protocol.Proof
-import Svr.Contract
+import Svr.Runtime.Interface
 import Svr.Runtime.Refinement
 
 /-! The model certificate is the pinned upstream derivation, replayed under
@@ -29,14 +29,6 @@ run_meta do
 
 theorem model_sound (e : Expr) (ρ : Nat → Int) : (e.simplify).eval ρ = e.eval ρ :=
   modelChecked Fin.elim0 e ρ
-
-def spec : Contract Expr Expr where
-  pre := Valid
-  post e out := Valid out ∧ ∀ ρ, e.eval ρ = out.eval ρ
-
-/-- Both parts must hold for the same syntax tree. -/
-def Implements (file : String) (p : Program) (c : Contract Expr Expr) : Prop :=
-  render p = file ∧ c.Refines (Runs p)
 
 theorem correct : Implements source simplify spec := by
   refine ⟨linked, ?_⟩
