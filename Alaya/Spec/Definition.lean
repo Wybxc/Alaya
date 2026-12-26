@@ -1,0 +1,67 @@
+import Alaya.Module.Registry
+import Alaya.Typing.Checker
+import Alaya.Semantics.Denotation
+
+/-! A specification function defines a new symbol in terms of a prior signature.
+Its Lean implementation is obtained from the checked body. -/
+
+namespace Alaya
+
+/-- Control automatic expansion of calls. Explicit unfolding still requires the definition. -/
+inductive Transparency where
+  | transparent
+  | opaque
+  deriving Repr, BEq, DecidableEq
+
+/-- A pure function declaration. Arguments are listed left to right, so variable
+zero in the body denotes the last argument. Type parameters are numbered from zero. -/
+structure SpecFn where
+  id : Id
+  typeParams : Nat := 0
+  args : List RawTy := []
+  result : RawTy
+  body : Raw
+  transparency : Transparency := .transparent
+  deriving Repr
+
+def SpecFn.type (f : SpecFn) : RawTy := f.args.foldr RawTy.arr f.result
+
+def SpecFn.expression (f : SpecFn) : Raw := f.args.foldr Raw.lam f.body
+
+/-- A definition checked in its dependency signature, before adding its own ID. -/
+structure Definition (s : Signature) (f : SpecFn) where
+  ty : Ty s.types f.typeParams
+  declared : ty.erase = f.type
+  term : Term s f.typeParams [] ty
+  faithful : term.erase = f.expression
+  fresh : s.consts.any (fun d => d.id == f.id) = false
+
+/-- Reject duplicate identifiers, free variables, undeclared types and ill-typed bodies.
+Structural recursion can be expressed through an existing eliminator. -/
+def SpecFn.check (f : SpecFn) (s : Signature) : Result (Definition s f) := do
+  s.validateIds
+  if h : s.consts.any (fun d => d.id == f.id) = false then
+    let expected ← f.type.check s.types f.typeParams
+    let body ← checkAs s f.typeParams [] f.expression expected
+    if ht : expected.erase = f.type then return ⟨expected, ht, body.val, body.property, h⟩
+    else throw .roundTrip
+  else throw (.conflict f.id)
+
+/-- Extract a checked definition when the check is known to succeed. -/
+def SpecFn.read (f : SpecFn) (s : Signature)
+    (ok : (f.check s).toOption.isSome = true := by rfl) : Definition s f :=
+  (f.check s).toOption.get ok
+
+variable {s : Signature} {f : SpecFn}
+
+/-- Interpret the body with the original declarations. The new symbol needs no host binding. -/
+def Definition.entry (d : Definition s f) (I : Interpretation s) : Entry I.types where
+  decl := ⟨f.id, f.id, none, f.typeParams, d.ty⟩
+  value η := denote I η Env.empty d.term
+
+/-- Extend a library with a definition checked against that exact library signature. -/
+def Library.define {S : TypeSig} {I : TypeInterp S} (L : Library I)
+    (d : Definition L.sig f) : Library I :=
+  ⟨d.entry L.interp :: L.entries⟩
+
+end Alaya

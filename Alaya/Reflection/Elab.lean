@@ -2,8 +2,8 @@ import Lean.Elab.Deriving.ToExpr
 import Lean.Elab.Eval
 import Alaya.Module.Registry
 import Alaya.Typing.Checker
-import Alaya.Reflection.Emit
-import Alaya.Reflection.Reify
+import Alaya.Reflection.Unquote
+import Alaya.Reflection.Quote
 
 /-! Reflection notation parameterized by a closed library expression. -/
 
@@ -25,24 +25,24 @@ private def checkedType (s : Signature) (raw : Raw) : TermElabM RawTy := do
   | .error e => throwError "Alaya rejected the expression: {repr e}"
   | .ok ty => return ty
 
-/-- `native%[lib] input` emits a Lean expression after checking a closed raw term. -/
-elab "native%[" lib:term "] " source:term:arg : term => do
+/-- `unquote%[lib] input` emits a Lean expression after checking a closed raw term. -/
+elab "unquote%[" lib:term "] " source:term:arg : term => do
   let s ← signatureOf lib
   let raw ← unsafe evalTerm Raw (mkConst ``Raw) source
   let ty ← checkedType s raw
-  let candidate ← emit s.manifest raw
-  let expected ← emitType s.manifest ty
+  let candidate ← unquote s.manifest raw
+  let expected ← unquoteType s.manifest ty
   Meta.check candidate
   Meta.check expected
   unless ← isDefEq (← inferType candidate) expected do
     throwErrorAt source "native expression has the wrong type, expected {expected}"
   instantiateMVars candidate
 
-/-- `reify%[lib] expr` returns raw syntax checked against the selected signature. -/
-elab "reify%[" lib:term "] " source:term:arg : term => do
+/-- `quote%[lib] expr` returns raw syntax checked against the selected signature. -/
+elab "quote%[" lib:term "] " source:term:arg : term => do
   let s ← signatureOf lib
   let e ← instantiateMVars (← elabTermAndSynthesize source none)
-  let raw ← reify s.manifest e
+  let raw ← Reflection.quote s.manifest e
   let _ ← checkedType s raw
   return toExpr raw
 

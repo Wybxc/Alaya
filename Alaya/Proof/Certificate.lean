@@ -1,12 +1,10 @@
 import Alaya.Syntax.Raw
 
-/-! Proof steps that a search procedure can propose for replay. -/
-
 namespace Alaya
 
+/-- A proof proposal supplied by a client. The target is supplied independently. -/
 inductive Certificate where
   | useFact (id : Id)
-  | pair (left right : Certificate)
-  deriving Repr
+  deriving Repr, BEq
 
 end Alaya

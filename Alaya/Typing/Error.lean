@@ -9,11 +9,14 @@ inductive Error where
   | typeParam (index bound : Nat)
   | unknownType (id : Id)
   | unknownConst (id : Id)
+  | unknownFact (id : Id)
   | arity (id : Id) (expected actual : Nat)
   | notFunction (actual : RawTy)
   | mismatch (expected actual : RawTy)
   | conflict (id : Id)
   | badNative (id : Id)
+  | opaqueDefinition (id : Id)
+  | expectedCall (id : Id)
   | targetMismatch
   | roundTrip
   deriving Repr, DecidableEq, BEq

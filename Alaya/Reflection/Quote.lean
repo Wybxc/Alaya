@@ -7,9 +7,9 @@ import Alaya.Module.Manifest
 namespace Alaya.Reflection
 open Lean Meta
 
-private def lookupNative {α : Type} (entries : List α) (native : α → String)
+private def lookupNative {α : Type} (entries : List α) (native : α → Option String)
     (name : Name) : MetaM α := do
-  match entries.filter (fun d => (native d).toName == name) with
+  match entries.filter (fun d => (native d).map String.toName == some name) with
   | [d] => return d
   | [] => throwError "unregistered native symbol {name}"
   | _ => throwError "ambiguous native symbol {name}"
@@ -21,7 +21,7 @@ private partial def reflectTy (m : Manifest) (input : Expr) : MetaM RawTy := do
     if b.hasLooseBVars then throwError "dependent types cannot be reified"
     return .arr (← reflectTy m a) (← reflectTy m b)
   let some k := e.getAppFn.constName? | throwError "unsupported type {e}"
-  let d ← lookupNative m.types TypeDecl.native k
+  let d ← lookupNative m.types (some ∘ TypeDecl.native) k
   return .con d.id (← e.getAppArgs.toList.mapM (reflectTy m))
 
 private def symbol (m : Manifest) (name : Name) (args : List RawTy := []) : MetaM Raw := do
@@ -35,7 +35,7 @@ private def numeral (m : Manifest) (n : Nat) : MetaM Raw := do
   let succ ← symbol m ``Nat.succ
   return (List.range n).foldl (fun t _ => .app succ t) zero
 
-private partial def reifyAux (m : Manifest) (locals : List FVarId) (input : Expr) : MetaM Raw := do
+private partial def quoteAux (m : Manifest) (locals : List FVarId) (input : Expr) : MetaM Raw := do
   let e := input.consumeMData
   match e with
   | .fvar x =>
@@ -44,28 +44,28 @@ private partial def reifyAux (m : Manifest) (locals : List FVarId) (input : Expr
   | .lam name dom body _ =>
     let a ← reflectTy m dom
     withLocalDeclD name dom fun x => do
-      return .lam a (← reifyAux m (x.fvarId! :: locals) (body.instantiate1 x))
+      return .lam a (← quoteAux m (x.fvarId! :: locals) (body.instantiate1 x))
   | .letE name dom value body _ =>
     let a ← reflectTy m dom
-    let v ← reifyAux m locals value
+    let v ← quoteAux m locals value
     withLocalDeclD name dom fun x => do
-      return .letE a v (← reifyAux m (x.fvarId! :: locals) (body.instantiate1 x))
+      return .letE a v (← quoteAux m (x.fvarId! :: locals) (body.instantiate1 x))
   | .forallE name dom body _ =>
     if ← Meta.isProp dom then
       if body.hasLooseBVars then throwError "proof-dependent implications cannot be reified"
       let imp ← symbol m ``Logic.implies
-      return .app (.app imp (← reifyAux m locals dom)) (← reifyAux m locals body)
+      return .app (.app imp (← quoteAux m locals dom)) (← quoteAux m locals body)
     let a ← reflectTy m dom
     let all ← symbol m ``Logic.all [a]
     withLocalDeclD name dom fun x => do
-      let p ← reifyAux m (x.fvarId! :: locals) (body.instantiate1 x)
+      let p ← quoteAux m (x.fvarId! :: locals) (body.instantiate1 x)
       return .app all (.lam a p)
   | .lit (.natVal n) => numeral m n
   | _ =>
     let head := e.getAppFn.consumeMData
     let some k := head.constName? | do
       let .app f x := e | throwError "unsupported expression {e}"
-      return .app (← reifyAux m locals f) (← reifyAux m locals x)
+      return .app (← quoteAux m locals f) (← quoteAux m locals x)
     let args := e.getAppArgs
     if k == ``OfNat.ofNat && args.size == 3 && args[0]!.isConstOf ``Nat then
       let some n := args[1]!.rawNatLit? | throwError "nonliteral OfNat"
@@ -76,17 +76,17 @@ private partial def reifyAux (m : Manifest) (locals : List FVarId) (input : Expr
       unless ← isDefEq (mkAppN head (args.take 4)) (mkConst op) do
         throwError "unsupported arithmetic instance"
       let f ← symbol m op
-      return .app (.app f (← reifyAux m locals args[4]!)) (← reifyAux m locals args[5]!)
+      return .app (.app f (← quoteAux m locals args[4]!)) (← quoteAux m locals args[5]!)
     let d ← lookupNative m.consts Descriptor.native k
     if args.size < d.params then throwError "missing type arguments for {d.id}"
     let ts ← (args.take d.params).toList.mapM (reflectTy m)
     let mut t := Raw.const d.id ts
     for x in args.extract d.params args.size do
-      t := .app t (← reifyAux m locals x)
+      t := .app t (← quoteAux m locals x)
     return t
 
 /-- Recover candidate syntax for a closed expression. The caller supplies the native bindings. -/
-def reify (m : Manifest) (input : Expr) : MetaM Raw :=
-  reifyAux m [] input
+def quote (m : Manifest) (input : Expr) : MetaM Raw :=
+  quoteAux m [] input
 
 end Alaya.Reflection

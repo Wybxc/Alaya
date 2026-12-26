@@ -18,7 +18,7 @@ example : outer ≠ inner := reject_swap
 #guard (addZeroFact.matches Inputs.addZero)
 #guard (validTrue.matches (.const "True"))
 #guard !(validTrue.matches Inputs.addZero)
-#guard !(addZeroFact.matches (reify% (∀ x : Nat, x + 1 = x)))
-example : (reify% (∀ x : Nat, x + 0 = x)) = Inputs.addZero := rfl
+#guard !(addZeroFact.matches (quote% (∀ x : Nat, x + 1 = x)))
+example : (quote% (∀ x : Nat, x + 0 = x)) = Inputs.addZero := rfl
 
 end AlayaTest.Reflection

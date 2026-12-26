@@ -14,7 +14,7 @@ structure Fact {s : Signature} (J : Interpretation s) where
 
 variable {s t : Signature} {I : Interpretation s} {J : Interpretation t}
 
-/-- Compare the exact syntax of a statement. Use `replayFact` to obtain proof evidence. -/
+/-- Compare the exact syntax of a statement. Use `replay` to obtain proof evidence. -/
 def Fact.matches (f : Fact I) (goal : Raw) : Bool :=
   f.statement.erase == goal
 

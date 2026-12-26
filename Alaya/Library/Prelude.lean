@@ -31,7 +31,7 @@ def logic := HOL.entries model
 def arith := Arithmetic.entries.map (Entry.lift acceptsArithmetic)
 def lists := Lists.entries.map (Entry.lift acceptsLists)
 
-/-- The default library for unqualified `reify%` and `native%`. -/
+/-- The default library for unqualified `quote%` and `unquote%`. -/
 def lib : Library model := ⟨logic ++ arith ++ lists⟩
 abbrev sig := lib.sig
 abbrev I := lib.interp

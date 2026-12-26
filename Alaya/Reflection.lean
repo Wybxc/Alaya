@@ -4,5 +4,5 @@ import Alaya.Library.Prelude
 
 /-! Reflection with the default library. Use the bracketed forms to select another library. -/
 
-macro "native% " source:term:arg : term => `(native%[Alaya.Prelude.lib] $source)
-macro "reify% " source:term:arg : term => `(reify%[Alaya.Prelude.lib] $source)
+macro "unquote% " source:term:arg : term => `(unquote%[Alaya.Prelude.lib] $source)
+macro "quote% " source:term:arg : term => `(quote%[Alaya.Prelude.lib] $source)

@@ -13,26 +13,28 @@ private def objectConst (native : String) : MetaM Expr := do
   mkConstWithFreshMVarLevels name
 
 mutual
-def emitType (m : Manifest) : RawTy → MetaM Expr
+def unquoteType (m : Manifest) : RawTy → MetaM Expr
   | .param i => throwError "free type parameter {i} in closed translation"
   | .prop => pure (mkSort .zero)
-  | .arr a b => do return .forallE .anonymous (← emitType m a) (← emitType m b) .default
+  | .arr a b => do return .forallE .anonymous (← unquoteType m a) (← unquoteType m b) .default
   | .ctor id args => do
     let some d := m.types.find? (·.id == id) | throwError "unknown type {id}"
-    return mkAppN (← objectConst d.native) (← emitTypes m args)
+    return mkAppN (← objectConst d.native) (← unquoteTypes m args)
 
-def emitTypes (m : Manifest) : RawArgs → MetaM (Array Expr)
+def unquoteTypes (m : Manifest) : RawArgs → MetaM (Array Expr)
   | .nil => pure #[]
-  | .cons a as => do return #[← emitType m a] ++ (← emitTypes m as)
+  | .cons a as => do return #[← unquoteType m a] ++ (← unquoteTypes m as)
 end
 
 /-- Emit a candidate. Callers handling raw input should check it against the signature first. -/
-def emit (m : Manifest) : Raw → MetaM Expr
+def unquote (m : Manifest) : Raw → MetaM Expr
   | .var i => pure (.bvar i)
   | .const id args => do
     let some d := m.consts.find? (·.id == id) | throwError "unknown constant {id}"
-    return mkAppN (← objectConst d.native) (← args.toArray.mapM (emitType m))
-  | .app f x => do return mkApp (← emit m f) (← emit m x)
-  | .lam a body => do return .lam `x (← emitType m a) (← emit m body) .default
+    let some native := d.native |
+      throwError "constant {id} has no native binding. Unfold its definition first."
+    return mkAppN (← objectConst native) (← args.toArray.mapM (unquoteType m))
+  | .app f x => do return mkApp (← unquote m f) (← unquote m x)
+  | .lam a body => do return .lam `x (← unquoteType m a) (← unquote m body) .default
 
 end Alaya.Reflection

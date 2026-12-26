@@ -9,7 +9,7 @@ namespace Alaya
 structure Descriptor where
   id : Id
   name : String
-  native : String
+  native : Option String
   params : Nat
   body : RawTy
   deriving Repr, BEq, DecidableEq
@@ -42,9 +42,9 @@ def Manifest.merge (a b : Manifest) : Result Manifest := do
 may repeat an identical request, but a signature must have unambiguous keys. -/
 def Signature.validateIds (s : Signature) : Result Unit := do
   for ids in [s.types.map TypeDecl.id, s.consts.map Decl.id] do
-    let mut seen := Std.HashSet.emptyWithCapacity
+    let mut seen : List Id := []
     for id in ids do
       if seen.contains id then throw (.conflict id)
-      seen := seen.insert id
+      seen := id :: seen
 
 end Alaya

@@ -9,7 +9,7 @@ set_option maxHeartbeats 1000000
 set_option maxRecDepth 4096
 
 def evenTerm := readTerm sig 0 [] Inputs.even (nat ⇒ᵀ .prop)
-def even : Nat → Prop := native% Inputs.even
+def even : Nat → Prop := unquote% Inputs.even
 
 theorem even_correspondence : closed I evenTerm = even := rfl
 
@@ -21,10 +21,10 @@ theorem even_spec (n : Nat) : even n ↔ ∃ k : Nat, n = 2 * k := Iff.rfl
 
 theorem double_even (n : Nat) : even (2 * n) := ⟨n, rfl⟩
 
-def reified : Raw := reify% (fun n : Nat => ∃ k : Nat, n = 2 * k)
+def reified : Raw := quote% (fun n : Nat => ∃ k : Nat, n = 2 * k)
 theorem reified_exact : reified = Inputs.even := rfl
 
-def reflectedGoal : Raw := reify% (∀ n : Nat, ∃ k : Nat, 2 * n = 2 * k)
+def reflectedGoal : Raw := quote% (∀ n : Nat, ∃ k : Nat, 2 * n = 2 * k)
 theorem goal_exact : reflectedGoal = Inputs.evenGoal := rfl
 
 def checkedGoal := readTerm sig 0 [] reflectedGoal .prop
@@ -32,7 +32,7 @@ theorem goal_correspondence : closed I checkedGoal ↔ ∀ n : Nat, even (2 * n)
 theorem reflected_goal : closed I checkedGoal := goal_correspondence.mpr double_even
 
 def addZeroTerm := readTerm sig 0 [] Inputs.addZero .prop
-def addZeroNative : Prop := native% Inputs.addZero
+def addZeroNative : Prop := unquote% Inputs.addZero
 theorem addZero_correspondence : closed I addZeroTerm ↔ addZeroNative := Iff.rfl
 def addZeroFact : Fact I where
   id := "Nat.add_zero"
@@ -58,8 +58,8 @@ theorem reject_add_one : ¬ (closed I addZeroTerm ↔ ∀ n : Nat, n + 1 = n) :=
   have bad := h.mp (show closed I addZeroTerm from Nat.add_zero) 0
   contradiction
 
-def outer : Nat → Nat → Nat := native% Inputs.nested
-def inner : Nat → Nat → Nat := native% Inputs.swapped
+def outer : Nat → Nat → Nat := unquote% Inputs.nested
+def inner : Nat → Nat → Nat := unquote% Inputs.swapped
 theorem reject_swap : outer ≠ inner := by
   intro h
   have bad : (7 : Nat) = 9 := congrFun (congrFun h 7) 9

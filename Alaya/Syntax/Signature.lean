@@ -10,11 +10,11 @@ structure Scheme (S : TypeSig) where
   body : Ty S params
   deriving DecidableEq
 
-/-- A constant described by its ID, display name, Lean binding and type scheme. -/
+/-- A constant described by its ID, display name, optional Lean binding and type scheme. -/
 structure Decl (S : TypeSig) where
   id : Id
   name : String
-  native : String
+  native : Option String
   scheme : Scheme S
   deriving DecidableEq
 

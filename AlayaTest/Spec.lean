@@ -1,0 +1,73 @@
+import Alaya
+import Alaya.Examples.Definitions
+import AlayaTest.Support
+
+namespace AlayaTest.Spec
+open Alaya
+
+def identitySpec : SpecFn where
+  id := "id"
+  typeParams := 1
+  args := [.param 0]
+  result := .param 0
+  body := .var 0
+
+def idDef := identitySpec.read Arithmetic.lib.sig
+def library := Arithmetic.lib.define idDef
+def call : Raw := .app (.const "id" [.con "Nat"]) (.const "Nat.zero")
+def checked := readTerm library.sig 0 [] call Arithmetic.nat
+
+example : closed library.interp checked = (0 : Nat) := rfl
+#guard (Arithmetic.lib.unfoldCall idDef checked).toOption.map (fun t =>
+  (t.normalize 1).term.erase) == some (.const "Nat.zero")
+#guard matchesError (identitySpec.check library.sig) (.conflict "id")
+#guard matchesError (({ identitySpec with body := .var 1 }).check Arithmetic.lib.sig) (.unbound 1)
+#guard matchesError (({ identitySpec with body := .const "id" [.param 0] }).check Arithmetic.lib.sig)
+  (.unknownConst "id")
+#guard matchesError (({ identitySpec with result := .param 1 }).check Arithmetic.lib.sig)
+  (.typeParam 1 1)
+#guard matchesError (idDef.expand (.const "id")) (.arity "id" 1 0)
+#guard matchesError (idDef.expand (.const "Nat.zero")) (.expectedCall "id")
+
+def hidden := { identitySpec with transparency := .opaque }
+def hiddenDef := hidden.read HOL.lib.sig
+#guard matchesError (hiddenDef.expand call) (.opaqueDefinition "id")
+#guard (hiddenDef.expand call (explicit := true)).toOption ==
+  some (.app (.lam (.con "Nat") (.var 0)) (.const "Nat.zero"))
+
+def toggle : Equations where
+  id := "toggle"
+  result := .con "Bool"
+  branches := [⟨"Bool.false", .const "Bool.true"⟩, ⟨"Bool.true", .const "Bool.false"⟩]
+
+#guard (toggle.check Booleans.lib.sig Booleans.casesView).toOption.isSome
+#guard (toggle.lower Booleans.lib.sig Booleans.casesView).toOption.map SpecFn.body ==
+  some (.app (.app (.app (.const "Bool.cases" [.con "Bool"]) (.const "Bool.false"))
+    (.const "Bool.true")) (.var 0))
+
+open Alaya.Trees
+
+#guard (sizeEquations.lower sig foldView).toOption.map SpecFn.body ==
+  some (.app sizeIR (.var 0))
+#guard (sizeEquations.check sig foldView).toOption.isSome
+#guard ({ sizeEquations with branches := sizeEquations.branches.reverse }.check sig foldView).toOption.isSome
+
+private def rejects (branches : List Equation) (reason : EquationError) : Bool :=
+  match { sizeEquations with branches }.check sig foldView with
+  | .error actual => actual == reason
+  | .ok _ => false
+
+def leaf : Equation := ⟨"Tree.leaf", Inputs.num 1⟩
+def node (body : Raw) : Equation := ⟨"Tree.node", body⟩
+
+#guard rejects [leaf] (.missingBranch "Tree.node")
+#guard rejects [leaf, leaf] (.duplicateBranch "Tree.leaf")
+#guard rejects [⟨"Tree.other", .var 0⟩] (.unknownBranch "Tree.other")
+#guard rejects [leaf, node (.var 0)] (.needsOriginalField 0)
+#guard rejects [leaf, node (.app (.const "Tree.size" [.param 0]) (Inputs.num 1))]
+  (.invalidRecursion "Tree.size")
+#guard rejects [leaf, node (.lam Inputs.N (.app (.const "Tree.size" [.param 0]) (.var 0)))]
+  (.invalidRecursion "Tree.size")
+#guard rejects [leaf, node (.var 2)] (.typing (.unbound 2))
+
+end AlayaTest.Spec
