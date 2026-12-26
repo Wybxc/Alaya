@@ -424,6 +424,9 @@ impl Tactic {
     /// claim's allowlist and the facts visible in the present block.
     #[track_caller]
     pub fn auto(&mut self) -> ProofResult<()> {
+        if self.frame.goal.binary_args("And").is_ok() {
+            return self.both(|p| p.auto(), |p| p.auto());
+        }
         let ids = self.claim.allowed.clone();
         let mut rules: Vec<Rule<'_>> = self.frame.facts.iter().rev().map(|h| h.id.into()).collect();
         rules.extend(ids.iter().map(|id| Rule::named(id)));

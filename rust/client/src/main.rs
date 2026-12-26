@@ -1,5 +1,5 @@
 use alaya::{Catalog, Certificate, Claim, Result, Ty};
-use alaya_examples::{arithmetic, context, lists, simplifier, surface};
+use alaya_examples::{arithmetic, collections, context, lists, simplifier, surface};
 use std::{fs, path::Path};
 
 fn write(dir: &Path, key: &str, (claim, proof): (Claim, Certificate)) -> Result<()> {
@@ -22,6 +22,26 @@ fn main() -> Result<()> {
         let proof = arithmetic::prove_even(&claim)?;
         write(dir, key, (claim, proof))?;
     }
+    for (key, program, allowed) in [
+        ("le-chain", surface::le_chain()?, &["Int.le_trans"][..]),
+        (
+            "upper-bound",
+            surface::upper_bound()?,
+            &["Int.le_cases", "Int.le_refl", "Int.le_of_lt"],
+        ),
+        ("larger", surface::larger()?, &["Int.lt_add_one"]),
+        (
+            "map-comp",
+            surface::map_comp()?,
+            &["List.induction", "List.map_nil", "List.map_cons"],
+        ),
+    ] {
+        let goal = program.claim().using(allowed);
+        let proof = program.prove(&db, &goal)?;
+        write(dir, key, (goal, proof))?;
+    }
+    write(dir, "reverse", collections::involution(&db)?)?;
+    write(dir, "filter", collections::filter_bound(&db)?)?;
     let integer = arithmetic::double_even(Ty::int());
     let cert = surface::double_is_even()?.prove(&db, &integer)?;
     write(dir, "surface-even", (integer, cert))?;

@@ -15,13 +15,13 @@ impl Tactic {
         self.open()?;
         let (a, body) = self.check(self.frame.goal.bind("Forall"))?;
         let motive = Term::lam(a.clone(), body.clone());
-        self.attempt(|ctx| ctx.eliminate(theorem, motive, None, labels, |i, p| branch(i, p)))
+        self.attempt(|ctx| ctx.eliminate(theorem, vec![motive], None, labels, |i, p| branch(i, p)))
     }
 
     fn eliminate(
         &mut self,
         theorem: &str,
-        motive: Term,
+        args: Vec<Term>,
         subject: Option<Term>,
         labels: &[&str],
         mut branch: impl FnMut(usize, &mut Self) -> ProofResult<()>,
@@ -34,7 +34,7 @@ impl Tactic {
             vars: &vars,
             extra: 0,
         };
-        let instance = self.check(schema.specialize(&ctx, vec![motive]))?;
+        let instance = self.check(schema.specialize(&ctx, args))?;
         let mut p = self.check(instance.statement.normal())?;
         let scope = self.frame.scope();
         let schema = instance.emit(&mut self.b, scope, &[]);
@@ -62,6 +62,31 @@ impl Tactic {
         }
         self.close(proof);
         Ok(())
+    }
+
+    /// Prove a local lemma with the enclosing declaration's type parameters.
+    /// Its body is checked separately and the resulting node can be shared.
+    #[track_caller]
+    pub fn lemma(
+        &mut self,
+        statement: &crate::Theorem,
+        body: impl FnOnce(&mut Self) -> ProofResult<()>,
+    ) -> ProofResult<Fact> {
+        self.open()?;
+        if self.frame.params != statement.params {
+            return Err(self
+                .frame
+                .error("local lemma must use the enclosing type parameters"));
+        }
+        // Check that the lemma has no implicit term variables.
+        let ty = self.check(self.db.infer(statement.params, &[], &statement.statement))?;
+        if ty != Ty::Prop {
+            return Err(self.frame.error("a lemma must be a proposition"));
+        }
+        let h = self.block(&statement.id, statement.statement.clone(), body)?;
+        Ok(self
+            .frame
+            .remember(&statement.id, statement.statement.clone(), h))
     }
 
     /// List induction on the next universally quantified variable. Remaining
@@ -103,7 +128,7 @@ impl Tactic {
         self.attempt(|c| {
             c.eliminate(
                 "Bool.induction",
-                Term::lam(Ty::bool(), body),
+                vec![Term::lam(Ty::bool(), body)],
                 Some(x),
                 &["true", "false"],
                 |i, p| {
@@ -114,6 +139,35 @@ impl Tactic {
                     }
                 },
             )
+        })
+    }
+
+    /// Case analysis via a library covering theorem. The theorem must yield
+    /// (P → goal) → (Q → goal) → goal after specializing its arguments.
+    #[track_caller]
+    pub fn split_by(
+        &mut self,
+        theorem: &str,
+        args: impl IntoIterator<Item = impl Into<Expr>>,
+        yes: impl FnOnce(&mut Self, Fact) -> ProofResult<()>,
+        no: impl FnOnce(&mut Self, Fact) -> ProofResult<()>,
+    ) -> ProofResult<()> {
+        self.open()?;
+        let mut values = vec![];
+        for arg in args {
+            values.push(self.check(self.frame.lower(&self.db, arg.into(), None))?);
+        }
+        values.push(self.frame.goal.clone());
+        let (mut yes, mut no) = (Some(yes), Some(no));
+        self.attempt(|p| {
+            p.eliminate(theorem, values, None, &["then", "else"], |i, p| {
+                let h = p.assume_named("condition")?;
+                if i == 0 {
+                    yes.take().unwrap()(p, h)
+                } else {
+                    no.take().unwrap()(p, h)
+                }
+            })
         })
     }
 

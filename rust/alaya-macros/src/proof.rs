@@ -200,6 +200,35 @@ impl Author {
                     let t = self.env.expr(&c.args[0], self.result.unwrap_or_default())?;
                     quote_spanned!(span=>__alaya_ctx.witness(#t)?;)
                 }
+                Stmt::Expr(Expr::If(case), _) if i + 1 == ss.len() => {
+                    let Expr::Binary(test) = &*case.cond else {
+                        return Err(Error::new_spanned(
+                            &case.cond,
+                            "expected an integer comparison",
+                        ));
+                    };
+                    let (l, r) = match test.op {
+                        syn::BinOp::Le(_) => (&test.left, &test.right),
+                        syn::BinOp::Ge(_) => (&test.right, &test.left),
+                        _ => {
+                            return Err(Error::new_spanned(
+                                &case.cond,
+                                "this proof fragment supports <= and >= on Int",
+                            ));
+                        }
+                    };
+                    let Some((_, other)) = &case.else_branch else {
+                        return Err(Error::new_spanned(
+                            case,
+                            "both symbolic branches are required",
+                        ));
+                    };
+                    let a = self.env.expr(l, Hint::Int)?;
+                    let b = self.env.expr(r, Hint::Int)?;
+                    let yes = self.clone().steps(&case.then_branch.stmts)?;
+                    let no = self.clone().arm(other)?;
+                    quote_spanned! {span=> __alaya_ctx.split_by("Int.le_cases",[#a,#b],|__alaya_ctx,_|{#yes},|__alaya_ctx,_|{#no})?;}
+                }
                 Stmt::Expr(e, None) if self.result.is_some() && i + 1 == ss.len() => {
                     let t = self.env.expr(e, self.result.unwrap())?;
                     quote_spanned!(span=> __alaya_ctx.witness(#t)?;)

@@ -43,8 +43,11 @@ theorem intLeRefl (n : Int) : Int.le n n := Int.le_refl n
 theorem intLeTrans (a b c : Int) : Int.le a b → Int.le b c → Int.le a c :=
   fun h k => Int.le_trans h k
 theorem ltOne (n : Int) : Int.lt n (Int.add n (Int.ofNat 1)) := Int.lt_add_one_iff.mpr (Int.le_refl n)
-theorem leCases (a b : Int) (P : Prop) (left : Int.le a b → P) (right : Int.le b a → P) : P :=
-  (Int.le_total a b).elim left right
+theorem leOfLt (a b : Int) : Int.lt a b → Int.le a b := fun h => Int.le_of_lt h
+theorem leCases (a b : Int) (P : Prop) (left : Int.le a b → P) (right : Int.lt b a → P) : P := by
+  by_cases h : a ≤ b
+  · exact left h
+  · exact right (Int.lt_of_not_ge h)
 
 def rules : List Rule := [
   rule%[Collections.lib] "List.induction" listInduction,
@@ -74,6 +77,7 @@ def rules : List Rule := [
   rule%[Collections.lib] "Int.le_refl" intLeRefl,
   rule%[Collections.lib] "Int.le_trans" intLeTrans,
   rule%[Collections.lib] "Int.lt_add_one" ltOne,
+  rule%[Collections.lib] "Int.le_of_lt" leOfLt,
   rule%[Collections.lib] "Int.le_cases" leCases
 ]
 
