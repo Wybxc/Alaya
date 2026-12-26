@@ -15,6 +15,9 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
+On machines with limited memory, `bash scripts/build-lean.sh` sequences the
+large proof modules before checking the default target. CI uses this path.
+
 ## Baseline
 
 [Alaya at 6c468c6](https://github.com/Wybxc/Alaya/tree/6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3)

@@ -11,8 +11,10 @@ jobs:
           persist-credentials: false
       - uses: leanprover/lean-action@v1
         with:
-          build: "true"
+          build: "false"
           test: "false"
+      - name: Build and check Lean roots sequentially
+        run: bash scripts/build-lean.sh
       - name: Compile and test the Rust workspace
         run: |
           cargo fmt --all --check
