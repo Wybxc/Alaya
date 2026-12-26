@@ -1,0 +1,123 @@
+import Svr.Proof.Basis
+
+/-! First-order proof programs over the Alaya logic. Terms index lexical
+value bindings. Logical assumptions use a separate, verifier-owned stack.
+No statement in this file grants permission to add an unchecked fact. -/
+namespace Svr.Proofs
+open Alaya Alaya.Proof
+
+structure Site where
+  line : Nat
+  column : Nat
+  deriving Repr, Inhabited, BEq
+
+structure Hint where
+  solver : String := "auto"
+  usingOnly : Option (List String) := none
+  deriving Repr, Inhabited, BEq
+
+structure Law where
+  id : String
+  params : Nat := 0
+  args : List (String × RawTy)
+  requires : List (String × Raw) := []
+  result : Option RawTy := none
+  ensures : Raw
+  decreases : Option Nat := none
+  deriving Repr
+
+def Law.goal (d : Law) : Raw :=
+  match d.result with
+  | none => d.ensures
+  | some ty => .app (.const "Exists" [ty]) (.lam ty d.ensures)
+
+def Law.statement (d : Law) : Raw :=
+  d.args.foldr (fun a p => all a.2 p) (d.requires.foldr (fun h p => binary "Imp" h.2 p) d.goal)
+
+structure Invocation where
+  id : String
+  types : List RawTy := []
+  arguments : List Raw := []
+  deriving Repr
+
+inductive Split where
+  /-- Match an arbitrary value using the registered family. No IH is exposed. -/
+  | value (subject : Raw)
+  /-- Use a registered cover with argument G following the supplied arguments. -/
+  | cover (principle : Invocation) (premises : Nat)
+  deriving Repr
+
+/-- Each terminal branch supplies an explicit return, including the implicit
+Unit return elaborated at a closing brace. A calc line contains a proposition. -/
+inductive Code where
+  | ret (atSite : Site) (value : Option Raw) (hint : Hint)
+  | letE (atSite : Site) (value : Raw) (rest : Code)
+  | establish (atSite : Site) (name : String) (proposition : Raw) (hint : Hint) (rest : Code)
+  | invoke (atSite : Site) (name : String) (call : Invocation) (hint : Hint) (rest : Code)
+  | eliminate (atSite : Site) (mode : Split) (arms : List (String × Nat × Code))
+  | localLaw (atSite : Site) (law : Law) (body rest : Code)
+  | calc (atSite : Site) (lines : List (Site × Raw × Hint))
+  deriving Repr
+
+structure Program where
+  site : Site
+  law : Law
+  code : Code
+  deriving Repr
+
+/-- Each mandatory root has an independently determined context and permission
+set. Its stable path does not depend on the order in which solvers run. -/
+structure Obligation where
+  site : Site
+  path : String
+  role : String
+  solver : String
+  facts : List String
+  claim : Claim
+  deriving Repr
+
+def internal (path : String) := "§/" ++ path
+
+structure Plan where
+  claim : Claim
+  jobs : Array Obligation
+  assembly : Proof.Certificate
+  deriving Repr
+
+structure Answer where
+  path : String
+  evidence : Proof.Certificate
+  deriving Repr
+
+/-- Instantiate lexical slots. This also implements capture-free let
+substitution and the passage to the appropriate pattern context. -/
+def fill (values : List Raw) (depth : Nat := 0) : Raw → Except String Raw
+  | .var i => do
+    if i < depth then return .var i
+    let some x := values[i - depth]? | throw s!"scope: unbound lexical slot {i - depth}"
+    return shift depth 0 x
+  | .const id args => return .const id args
+  | .app f x => return .app (← fill values depth f) (← fill values depth x)
+  | .lam a b => return .lam a (← fill values (depth + 1) b)
+
+def arguments (count : Nat) := (List.range count).reverse.map Raw.var
+
+def specialize (statement : Raw) (values : List Raw) : Except String Raw := do
+  let mut t := statement
+  for x in values do
+    let (_, body) ← binder "Forall" t
+    t := openBinder x 0 0 body
+  return t
+
+/-- Only previously linked theorems in the given environment are visible. -/
+def lookupRule (env : Proof.Environment) (id : String) : Except String Rule := do
+  let [r] := env.rules.filter (·.id == id) | throw s!"rule: unknown or ambiguous {id}"
+  return r
+
+def schema (env : Proof.Environment) (c : Invocation) : Except String Raw := do
+  let r ← lookupRule env c.id
+  unless c.types.length == r.params do throw s!"rule: type arity of {c.id}"
+  let t ← (r.statement.instantiateTypes c.types).mapError Wire.diagnostic
+  specialize t c.arguments
+
+end Svr.Proofs

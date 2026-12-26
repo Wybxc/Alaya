@@ -1,0 +1,162 @@
+import Svr.Proof.IR
+
+namespace Svr.Proofs
+open Alaya Alaya.Proof
+
+structure Input where
+  basis : Basis
+  definitions : List SpecFn := []
+  /-- Contracts linked before this unit, in public signature order. -/
+  imports : List Law := []
+
+structure Draft where
+  scopes : Array Scope := #[]
+  steps : Array Step := #[]
+  jobs : Array Obligation := #[]
+  references : List String := []
+
+abbrev Build := StateT Draft (Except String)
+
+def liftResult {α : Type} (r : Except String α) : Build α :=
+  match r with
+  | .ok x => pure x
+  | .error e => throw e
+
+structure RecRef where
+  law : Law
+  subject : Raw
+  index : Nat
+
+structure LocalRef where
+  law : Law
+  index : Nat
+
+structure Focus where
+  input : Input
+  path : String
+  params : Nat
+  scope : ScopeId := 0
+  ctx : LocalContext := {}
+  names : List (Option String) := []
+  slots : List Raw := []
+  smaller : List RecRef := []
+  locals : List LocalRef := []
+  current : String
+  goal : Raw
+  witness : Bool := false
+
+namespace Focus
+
+def atPath (f : Focus) (tag : String) : Focus := {f with path := f.path ++ "/" ++ tag}
+
+def read (f : Focus) (term : Raw) : Build Raw := liftResult (fill f.slots 0 term)
+
+def mapTerm (f : Focus) (term : Raw) (normalize : Bool) : Build (RawTy × Raw) := do
+  let env := f.input.basis.env
+  let claim : Claim := { name := f.path, definitions := f.input.definitions, target := term }
+  let .ok r := env.registry claim | throw "profile: invalid declarations"
+  let ctx ← liftResult <| (f.ctx.vars.mapM (RawTy.checkUsing r.resolver.types f.params)).mapError Wire.diagnostic
+  let t ← liftResult <| (r.resolver.check _ ctx term).mapError Wire.diagnostic
+  if !normalize then return (t.ty.erase, term)
+  match t.term.normalize 4096 with
+  | .normal v => return (t.ty.erase, v.erase)
+  | .exhausted _ => throw s!"{f.path}: beta fuel exhausted"
+
+def normal (f : Focus) (term : Raw) : Build Raw := do return (← f.mapTerm term true).2
+def typeOf (f : Focus) (term : Raw) : Build RawTy := do return (← f.mapTerm term false).1
+
+def extend (f : Focus) (e : Extension) (name : Option String)
+    (k : Focus → Build StepId) : Build StepId := do
+  let scope := (← get).scopes.size + 1
+  modify fun s => {s with scopes := s.scopes.push ⟨f.scope, e⟩}
+  let g := {f with scope, ctx := f.ctx.extend e}
+  match e with
+  | .variableOf _ =>
+    k {g with
+      goal := shift 1 0 f.goal
+      slots := f.slots.map (shift 1 0)
+      smaller := f.smaller.map fun r => {r with subject := shift 1 0 r.subject}}
+  | .assumption _ =>
+    if let some n := name then
+      if n != "" && f.names.contains (some n) then throw s!"scope: duplicate fact {n}"
+    k {g with
+      names := name :: f.names
+      smaller := f.smaller.map fun r => {r with index := r.index + 1}
+      locals := f.locals.map fun r => {r with index := r.index + 1}}
+
+def emit (f : Focus) (rule : Inference) : Build StepId := do
+  let i := (← get).steps.size
+  modify fun s => {s with steps := s.steps.push ⟨f.scope, rule⟩}
+  if let .fact id _ := rule then
+    modify fun s => if s.references.contains id then s else {s with references := id :: s.references}
+  return i
+
+def applyProof (f : Focus) (proof : StepId) (args : List Raw) : Build StepId :=
+  if args.isEmpty then pure proof else f.emit (.specialize proof args)
+
+def reference (f : Focus) (c : Invocation) : Build StepId := do
+  let h ← f.emit (.fact c.id c.types)
+  f.applyProof h c.arguments
+
+def useRule (f : Focus) (c : Invocation) : Build (Raw × StepId) := do
+  let p ← liftResult <| schema f.input.basis.env c
+  return (p, ← f.reference c)
+
+/-- We store a separate closed proof for each request and apply it to
+exactly its authorized open context. Hidden IHs are never solved against. -/
+def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {}) :
+    Build StepId := do
+  let id := f.path ++ "/" ++ role
+  if (← get).jobs.any (·.path == id) then throw s!"plan: duplicate obligation {id}"
+  let mut allowed := []
+  let mut names := []
+  let mut hyps := []
+  let mut slots := []
+  let explicit := hint.usingOnly
+  if let some ids := explicit then
+    for name in ids do
+      if name == "" then throw "using: empty name"
+      if f.names.contains (some name) then continue
+      let _ ← liftResult (lookupRule f.input.basis.env name)
+      if allowed.contains name then throw s!"using: duplicate rule {name}"
+      allowed := name :: allowed
+    allowed := allowed.reverse
+  else
+    allowed := f.input.basis.defaults
+  for prop in f.ctx.hypotheses, name in f.names, i in [:f.names.length] do
+    if let some n := name then
+      if explicit.all (·.contains n) then
+        names := n :: names
+        hyps := prop :: hyps
+        slots := i :: slots
+  let ctx := {f.ctx with hypotheses := hyps.reverse}
+  let claim : Claim := {
+    name := id, definitions := f.input.definitions, allowed, params := f.params,
+    context := ctx, target := p }
+  let env := f.input.basis.env
+  let _ ← liftResult <| env.authorize claim.allowed
+  let .ok r := env.registry claim | throw "profile: invalid declarations"
+  let _ ← liftResult <| (ctx.check r.resolver f.params p).mapError Wire.diagnostic
+  let job : Obligation := ⟨site, id, role, hint.solver, names.reverse, claim⟩
+  modify fun s => {s with jobs := s.jobs.push job}
+  let mut root ← f.reference ⟨internal id, (List.range f.params).map RawTy.param, arguments f.ctx.vars.length⟩
+  for i in slots do
+    let premise ← f.emit (.hyp i)
+    root ← f.emit (.apply root premise)
+  return root
+
+/-- The cut theorem follows from the Alaya execution semantics of establish.
+Both child proofs are reachable from the parent, even for unused facts. -/
+def cut (f : Focus) (prop : Raw) (checked branch : StepId) : Build StepId := do
+  let cont ← f.emit (.intro branch)
+  let pair ← f.emit (.pair checked cont)
+  let theoremId ← f.reference ⟨"proof.cut", [], [prop, f.goal]⟩
+  f.emit (.apply theoremId pair)
+
+def introduce (f : Focus) (e : Extension) (name : Option String)
+    (k : Focus → Build StepId) : Build StepId := do
+  f.emit (.intro (← f.extend e name k))
+
+end Focus
+
+end Svr.Proofs

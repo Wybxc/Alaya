@@ -1,0 +1,66 @@
+import Svr.Proof.IR
+import Alaya.Examples.ProofLanguage
+
+namespace Svr.Proofs
+open Alaya Alaya.Proof Lean
+
+/-- The proof package itself has a kernel type. It includes the root and
+all obligations, including facts the final continuation never referenced. -/
+def Covered {s : TypeSig} {m : TypeInterp s} (lib : Library m) : List Claim → Prop
+  | [] => True
+  | q :: qs => Claim.holds lib q ∧ Covered lib qs
+
+theorem covered_iff {s : TypeSig} {m : TypeInterp s} (lib : Library m) (goals : List Claim) :
+    Covered lib goals ↔ ∀ q ∈ goals, Claim.holds lib q := by
+  induction goals with
+  | nil => simp [Covered]
+  | cons p ps ih => simp [Covered, ih]
+
+def Plan.goals (p : Plan) := p.claim :: p.jobs.toList.map Obligation.claim
+
+private def bundle (lib : Name) (goals : List Claim) (proofs : List Name) (out : Name) :
+    MetaM Unit := do
+  unless goals.length == proofs.length do throwError "coverage: length mismatch"
+  let mut value := mkConst ``True.intro
+  for n in proofs.reverse do
+    value ← Meta.mkAppM ``And.intro #[mkConst (n ++ `judgment), value]
+  let type ← Meta.mkAppM ``Covered #[mkConst lib, toExpr goals]
+  let package := Declaration.thmDecl {name := out, levelParams := [], type, value}
+  if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) package then
+    throwError "coverage: kernel rejected the package"
+  addDecl package
+  Svr.audit [out]
+
+def Plan.matchAnswers (p : Plan) (answers : List Answer) : Except String (List Answer) := do
+  let expected := p.jobs.toList.map Obligation.path
+  unless expected.Nodup do throw "plan: duplicate obligation"
+  unless (answers.map Answer.path).Nodup do throw "coverage: duplicate answer"
+  for a in answers do
+    unless expected.contains a.path do throw s!"coverage: unexpected {a.path}"
+  expected.mapM fun id => do
+    let some a := answers.find? (·.path == id) | throw s!"coverage: missing {id}"
+    return a
+
+/-- Revalidate leaves independently of each other. Only the generated
+assembly may refer to the resulting private lemmas. -/
+def Plan.check (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
+    MetaM Rule := do
+  let sorted ← match p.matchAnswers answers with
+    | .error e => throwError "{e}"
+    | .ok a => pure a
+  let deps := p.assembly.dependencies
+  let mut rules := []
+  for job in p.jobs, answer in sorted, i in [:p.jobs.size] do
+    let id := internal job.path
+    unless deps.contains id do throwError "coverage: disconnected leaf {job.path}"
+    let name := out ++ Name.mkSimple s!"requirement{i}"
+    let r ← install env job.claim answer.evidence id name
+    rules := r :: rules
+  let linked := {env with rules := rules ++ env.rules}
+  let r ← install linked p.claim p.assembly p.claim.name out
+  bundle env.baseName p.goals (out :: rules.reverse.map Rule.theoremName) (out ++ `complete)
+  return r
+
+run_meta Svr.audit [``covered_iff]
+
+end Svr.Proofs
