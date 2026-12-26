@@ -68,6 +68,26 @@ structure Certificate where
   conclusion : StepId
   deriving Repr
 
+def Inference.references : Inference → List StepId
+  | .fact .. | .hyp .. | .refl .. => []
+  | .weaken i | .intro i | .specialize i _ | .first i | .second i | .witness _ _ i
+  | .symm i | .funext i | .rewrite i .. | .convert _ i _ | .beta i _ | .unfold _ _ i => [i]
+  | .apply i j | .pair i j | .casesExists i j _ | .trans i j | .congr i j | .transport i j => [i, j]
+
+/-- Slice an already validated DAG at its conclusion. All submitted steps are
+subject to the allowlist. Only ancestors of the conclusion are reported here.
+These are direct library references, not an audit of theorems' axioms. -/
+def Certificate.dependencies (c : Certificate) : List Id := _root_.Id.run do
+  let mut live := (Array.replicate c.steps.size false).setIfInBounds c.conclusion true
+  let mut ids : Std.TreeSet Id := ∅
+  for k in [:c.steps.size] do
+    let i := c.steps.size - 1 - k
+    if live[i]?.getD false then
+      if let some step := c.steps[i]? then
+        for p in step.rule.references do live := live.setIfInBounds p true
+        if let .fact name _ := step.rule then ids := ids.insert name
+  return ids.toList
+
 /-- Raise free variables while respecting local binders. -/
 def shift (byN : Nat) (cutoff : Nat) : Raw → Raw
   | .var i => .var (if i < cutoff then i else i + byN)

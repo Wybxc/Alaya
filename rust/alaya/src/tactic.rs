@@ -3,7 +3,9 @@
 mod display;
 mod expr;
 mod search;
+mod structure;
 pub use search::*;
+pub use structure::Calc;
 pub(crate) const BETA_FUEL: usize = 4096;
 pub use display::*;
 pub use expr::*;

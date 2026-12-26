@@ -1,125 +1,98 @@
+//! Four proof programs, one statement, one restricted set of dependencies.
+pub use crate::handwritten::statement;
 use alaya::{
-    Builder, Catalog, Certificate, Claim, Direction, Edge, Inference as I, ROOT, Result, Term, Ty,
-    chain,
+    Catalog, Certificate, Claim, Local, ProofResult, Rule, Tactic, Ty, append, cons, eq, nil,
+    prove, rev,
 };
 
-pub fn assoc(a: &Ty, xs: Term) -> Term {
-    let list = Ty::list(a.clone());
-    let app = |x, y| Term::append(a.clone(), x, y);
-    let x = xs.shift(2).expect("the example uses small indices");
-    let y = Term::Var(1);
-    let z = Term::Var(0);
-    Term::all(
-        list.clone(),
-        Term::all(
-            list.clone(),
-            Term::eq(
-                list,
-                app(app(x.clone(), y.clone()), z.clone()),
-                app(x, app(y, z)),
-            ),
-        ),
-    )
-}
+const NIL: Rule = Rule::named("List.nil_append");
+const CONS: Rule = Rule::named("List.cons_append");
 
-pub fn statement(a: &Ty) -> Term {
-    Term::all(Ty::list(a.clone()), assoc(a, Term::Var(0)))
-}
-
-pub fn by_library(db: &Catalog, a: Ty) -> Result<(Claim, Certificate)> {
+pub fn by_library(db: &Catalog, a: Ty) -> ProofResult<(Claim, Certificate)> {
     let goal = Claim::new("append_assoc", statement(&a)).using(&["List.append_assoc"]);
-    let mut builder = Builder::default();
-    let proof = builder.instantiate(ROOT, db.theorem("List.append_assoc")?, vec![a], vec![])?;
-    Ok((goal, builder.finish(proof)))
+    let proof = prove(db, &goal, |p| p.exact("List.append_assoc"))?;
+    Ok((goal, proof))
 }
 
-/// Prove associativity for every element type from the two append equations
-/// and a general induction theorem. The association lemma is unavailable.
-pub fn by_induction(db: &Catalog) -> Result<(Claim, Certificate)> {
-    let a = Ty::Param(0);
-    let list = Ty::list(a.clone());
-    let append = |x, y| Term::append(a.clone(), x, y);
-    let cons = |x, xs| Term::cons(a.clone(), x, xs);
-    let mut goal = Claim::new("append_assoc_by_induction", statement(&a)).using(&[
+pub fn induction_claim() -> Claim {
+    let mut goal = Claim::new("append_assoc_by_induction", statement(&Ty::Param(0))).using(&[
         "List.induction",
         "List.nil_append",
         "List.cons_append",
     ]);
     goal.params = 1;
-    let mut b = Builder::default();
-    let motive = Term::lam(list.clone(), assoc(&a, Term::Var(0)));
-    let schema = b.instantiate(
-        ROOT,
-        db.theorem("List.induction")?,
-        vec![a.clone()],
-        vec![motive],
-    )?;
-    let induction = b.step(ROOT, I::Beta(schema, 32));
-    let (y, z) = (Term::Var(1), Term::Var(0));
-    let yz = append(y.clone(), z.clone());
-    let left_path = vec![Edge::Fn, Edge::Arg];
+    goal
+}
 
-    // Base case. Rewrite both occurrences of nil ++ _.
-    let sy = b.variable(ROOT, list.clone());
-    let base = b.variable(sy, list.clone());
-    let nil_eq = db.theorem("List.nil_append")?;
-    let nil_y = b.instantiate(base, nil_eq, vec![a.clone()], vec![y.clone()])?;
-    let left = append(append(Term::nil(a.clone()), y.clone()), z.clone());
-    let lhs = b.step(
-        base,
-        I::Rewrite(
-            nil_y,
-            Direction::Forward,
-            left_path.clone(),
-            left,
-            yz.clone(),
-        ),
-    );
-    let rhs = b.instantiate(base, nil_eq, vec![a.clone()], vec![yz.clone()])?;
-    let rev = b.step(base, I::Symm(rhs));
-    let base_eq = b.step(base, I::Trans(lhs, rev));
-    let for_z = b.step(sy, I::Intro(base_eq));
-    let base_proof = b.step(ROOT, I::Intro(for_z));
-    let needs_step = b.step(ROOT, I::Apply(induction, base_proof));
+fn lists(p: &mut Tactic) -> ProofResult<(Local, Local)> {
+    Ok((p.intro_named("ys")?, p.intro_named("zs")?))
+}
 
-    // Step case. The induction hypothesis is local to the third child scope.
-    let sx = b.variable(ROOT, a.clone());
-    let sxs = b.variable(sx, list.clone());
-    let sih = b.assume(sxs, assoc(&a, Term::Var(0)));
-    let sy = b.variable(sih, list.clone());
-    let step = b.variable(sy, list);
-    let (x, xs) = (Term::Var(3), Term::Var(2));
-    let cons_eq = db.theorem("List.cons_append")?;
-    let xy = append(xs.clone(), y.clone());
-    let lhs = append(append(cons(x.clone(), xs.clone()), y.clone()), z.clone());
-    let mid = append(cons(x.clone(), xy.clone()), z.clone());
-    let inner = b.instantiate(
-        step,
-        cons_eq,
-        vec![a.clone()],
-        vec![x.clone(), xs.clone(), y.clone()],
-    )?;
-    let first = b.step(
-        step,
-        I::Rewrite(inner, Direction::Forward, left_path, lhs, mid),
-    );
-    let second = b.instantiate(
-        step,
-        cons_eq,
-        vec![a.clone()],
-        vec![x.clone(), xy, z.clone()],
-    )?;
-    let ih = b.step(step, I::Hyp(0));
-    let instantiated = b.step(step, I::Specialize(ih, vec![y, z]));
-    let prepend = Term::poly("List.cons", [a.clone()]).app(x.clone());
-    let fixed = b.step(step, I::Refl(prepend));
-    let third = b.step(step, I::Congr(fixed, instantiated));
-    let rhs = b.instantiate(step, cons_eq, vec![a], vec![x, xs, yz])?;
-    let fourth = b.step(step, I::Symm(rhs));
-    let mut step_proof = chain(&mut b, step, first, [second, third, fourth]);
-    for parent in [sy, sih, sxs, sx, ROOT] {
-        step_proof = b.step(parent, I::Intro(step_proof));
-    }
-    let done = b.step(ROOT, I::Apply(needs_step, step_proof));
-    Ok((goal, b.finish(done)))
+pub fn tactic(p: &mut Tactic) -> ProofResult<()> {
+    p.induction(
+        |p| {
+            lists(p)?;
+            p.simp([NIL])
+        },
+        |p, _, _, ih| {
+            lists(p)?;
+            p.simp([CONS, ih.into()])
+        },
+    )
+}
+
+pub fn calculation(p: &mut Tactic) -> ProofResult<()> {
+    p.induction(
+        |p| {
+            let (ys, zs) = lists(p)?;
+            p.calc(append(append(nil(), ys), zs), |line| {
+                line.by(append(ys, zs), NIL)?;
+                line.by(append(nil(), append(ys, zs)), rev(NIL))
+            })
+        },
+        |p, x, tail, ih| {
+            let (ys, zs) = lists(p)?;
+            p.calc(append(append(cons(x, tail), ys), zs), |line| {
+                line.by(append(cons(x, append(tail, ys)), zs), CONS)?;
+                line.by(cons(x, append(append(tail, ys), zs)), CONS)?;
+                line.by(cons(x, append(tail, append(ys, zs))), ih)?;
+                line.by(append(cons(x, tail), append(ys, zs)), rev(CONS))
+            })
+        },
+    )
+}
+
+pub fn declarative(p: &mut Tactic) -> ProofResult<()> {
+    p.induction(
+        |p| {
+            lists(p)?;
+            p.using([NIL])
+        },
+        |p, x, tail, ih| {
+            let (ys, zs) = lists(p)?;
+            let assoc = |xs| eq(append(append(&xs, ys), zs), append(xs, append(ys, zs)));
+            let smaller = p.have("smaller", assoc(tail.into()), |p| p.exact(ih))?;
+            p.show(assoc(cons(x, tail)), |p| p.using([CONS, smaller.into()]))
+        },
+    )
+}
+
+pub fn program(p: &mut Tactic) -> ProofResult<()> {
+    p.induction(
+        |p| {
+            lists(p)?;
+            p.auto()
+        },
+        |p, _, _, recurse| {
+            let (ys, zs) = lists(p)?;
+            let smaller = p.invoke("smaller", recurse, [ys, zs])?;
+            p.using([CONS, smaller.into()])
+        },
+    )
+}
+
+pub fn by_induction(db: &Catalog) -> ProofResult<(Claim, Certificate)> {
+    let goal = induction_claim();
+    let proof = prove(db, &goal, calculation)?;
+    Ok((goal, proof))
 }

@@ -24,7 +24,7 @@ private def runCheck (claim : Claim) (cert : Certificate) : IO UInt32 := do
   | .error e => reject e
   | .ok _ =>
     IO.println (Json.mkObj [("ok", true), ("name", claim.name), ("steps", toJson cert.steps.size),
-      ("conclusion", toJson cert.conclusion)]).compress
+      ("conclusion", toJson cert.conclusion), ("dependencies", toJson cert.dependencies)]).compress
     return 0
 
 def main (args : List String) : IO UInt32 := do

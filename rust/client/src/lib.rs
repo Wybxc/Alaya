@@ -2,5 +2,6 @@
 #![forbid(unsafe_code)]
 pub mod arithmetic;
 pub mod context;
+mod handwritten;
 pub mod lists;
 pub mod simplifier;

@@ -108,12 +108,26 @@ fn replay_from_data_files() {
         "list-nat",
         "list-bool",
         "induction",
+        "declarative",
+        "tactic",
+        "program",
     ] {
         let data = proof(name);
         let decoded = Certificate::decode(&data.to_string()).unwrap();
         assert_eq!(serde_json::to_value(&decoded).unwrap(), data);
         let result = check(&claim(name), &data, &verifier);
         assert_eq!(result["ok"], true, "{name}: {result}");
+        assert_eq!(
+            result["dependencies"],
+            json!(decoded.dependencies().unwrap())
+        );
+        if matches!(name, "induction" | "declarative" | "tactic" | "program") {
+            assert_eq!(claim(name), claim("induction"));
+            assert_eq!(
+                result["dependencies"],
+                json!(["List.cons_append", "List.induction", "List.nil_append"])
+            );
+        }
     }
     // Freeze the client's intended problem before inspecting the proposal.
     for (name, input, expected) in alaya_examples::simplifier::examples() {

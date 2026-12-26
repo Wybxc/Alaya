@@ -36,5 +36,14 @@ fn main() -> Result<()> {
     write(dir, "under-lambda", simplifier::under_lambda(&db)?)?;
     write(dir, "list-nat", lists::by_library(&db, Ty::nat())?)?;
     write(dir, "list-bool", lists::by_library(&db, Ty::bool())?)?;
+    for (key, style) in [
+        ("tactic", lists::tactic as fn(&mut alaya::Tactic) -> _),
+        ("declarative", lists::declarative),
+        ("program", lists::program),
+    ] {
+        let goal = lists::induction_claim();
+        let certificate = alaya::prove(&db, &goal, style)?;
+        write(dir, key, (goal, certificate))?;
+    }
     write(dir, "induction", lists::by_induction(&db)?)
 }

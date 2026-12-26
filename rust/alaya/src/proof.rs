@@ -108,7 +108,8 @@ impl Certificate {
         }
         Ok(c)
     }
-    pub fn dependencies(&self) -> std::collections::BTreeSet<&str> {
+    /// All rule names in the file, including unused intermediate lemmas.
+    pub fn references(&self) -> std::collections::BTreeSet<&str> {
         self.steps
             .iter()
             .filter_map(|(_, r)| {
@@ -119,6 +120,57 @@ impl Certificate {
                 }
             })
             .collect()
+    }
+    /// Direct references reachable from the conclusion. This inspects the
+    /// graph only. Independent validation still checks every submitted step.
+    pub fn dependencies(&self) -> Result<std::collections::BTreeSet<&str>> {
+        use Inference::*;
+        if self.conclusion >= self.steps.len() {
+            return Err("unknown conclusion".into());
+        }
+        let mut used = std::collections::BTreeSet::new();
+        let mut live = vec![false; self.steps.len()];
+        live[self.conclusion] = true;
+        for (i, (_, rule)) in self.steps.iter().enumerate().rev() {
+            if !live[i] {
+                continue;
+            }
+            let mut need = |j: &usize| -> Result<()> {
+                if *j >= i {
+                    return Err(format!("step {i} references nonpreceding step {j}"));
+                }
+                live[*j] = true;
+                Ok(())
+            };
+            match rule {
+                Fact(name, _) => {
+                    used.insert(name.as_str());
+                }
+                Hyp(_) | Refl(_) => {}
+                Weaken(p)
+                | Intro(p)
+                | Specialize(p, _)
+                | First(p)
+                | Second(p)
+                | Witness(_, _, p)
+                | Symm(p)
+                | Funext(p)
+                | Rewrite(p, ..)
+                | Convert(_, p, _)
+                | Beta(p, _)
+                | Unfold(_, _, p) => need(p)?,
+                Apply(a, b)
+                | Pair(a, b)
+                | CasesExists(a, b, _)
+                | Trans(a, b)
+                | Congr(a, b)
+                | Transport(a, b) => {
+                    need(a)?;
+                    need(b)?;
+                }
+            }
+        }
+        Ok(used)
     }
 }
 

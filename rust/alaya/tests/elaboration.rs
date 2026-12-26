@@ -104,3 +104,62 @@ fn failed_blocks_restore_the_parent_and_erase_partial_steps() {
     assert_eq!(proof.scopes.len(), 2);
     assert_eq!(proof.steps.len(), 4);
 }
+
+#[test]
+fn using_does_not_silently_search_all_known_facts() {
+    let mut goal = Claim::new("chain", Term::eq(Ty::nat(), Term::Var(2), Term::Var(0)));
+    goal.vars = vec![Ty::nat(); 3];
+    goal.hypotheses = vec![
+        Term::eq(Ty::nat(), Term::Var(1), Term::Var(0)),
+        Term::eq(Ty::nat(), Term::Var(2), Term::Var(1)),
+    ];
+    let mut ctx = Tactic::new(&goal).unwrap();
+    let ids: Vec<_> = ctx.facts().map(|(h, _, _)| h).collect();
+    assert!(ctx.using([ids[0]]).is_err());
+    assert!(ctx.using([ids[1]]).is_err());
+    ctx.using(ids).unwrap();
+    ctx.finish().unwrap();
+}
+
+#[test]
+fn a_local_lemma_cannot_escape_into_a_sibling_block() {
+    let t = Term::symbol("True");
+    let claim = Claim::new("two", Term::and(t.clone(), t)).using(&["True.intro"]);
+    let mut ctx = Tactic::new(&claim).unwrap();
+    let slot = std::cell::Cell::new(None);
+    let err = ctx
+        .both(
+            |p| {
+                let h = p.have("only_here", constant("True"), |q| q.exact("True.intro"))?;
+                slot.set(Some(h));
+                p.exact(h)
+            },
+            |p| p.exact(slot.get().unwrap()),
+        )
+        .unwrap_err();
+    assert!(err.reason.contains("not in scope"));
+    assert_eq!(err.branches.last().unwrap(), "right");
+    assert!(ctx.finish().is_err());
+}
+
+#[test]
+fn a_true_conclusion_does_not_discharge_an_incorrect_assertion() {
+    let claim = Claim::new("demo", Term::symbol("True")).using(&["True.intro"]);
+    let err = prove(&Catalog::standard(), &claim, |ctx| {
+        ctx.have("incorrect", eq(nat(1), nat(0)), |p| p.auto())?;
+        ctx.auto()
+    })
+    .unwrap_err();
+    assert_eq!(err.goal, "1 = 0");
+    assert_eq!(err.branches.last().unwrap(), "incorrect");
+}
+
+#[test]
+fn unused_subproofs_are_distinct_from_reachable_dependencies() {
+    let mut b = Builder::default();
+    b.step(ROOT, Inference::Fact("Nat.add_zero".into(), vec![]));
+    let end = b.step(ROOT, Inference::Fact("True.intro".into(), vec![]));
+    let c = b.finish(end);
+    assert_eq!(c.references().len(), 2);
+    assert_eq!(c.dependencies().unwrap(), ["True.intro"].into());
+}

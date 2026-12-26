@@ -1,4 +1,5 @@
 use super::*;
+mod equality;
 use crate::{
     Direction, Simplifier,
     matching::{Instance, MatchContext, Matched, Schema},
@@ -51,7 +52,7 @@ pub fn rev<'a>(r: impl Into<Rule<'a>>) -> Rule<'a> {
 
 impl Tactic {
     #[track_caller]
-    fn schema(&mut self, r: Rule<'_>) -> ProofResult<Schema> {
+    pub(super) fn schema(&mut self, r: Rule<'_>) -> ProofResult<Schema> {
         match r.source {
             Source::Library(id) => {
                 if !self.claim.allowed.iter().any(|k| k == id) {
@@ -334,5 +335,106 @@ impl Tactic {
     ) -> ProofResult<()> {
         self.simplify(rules)?;
         self.refl()
+    }
+}
+
+impl Tactic {
+    /// Solve using only the selected direct dependencies. A user's current
+    /// assumptions are not implicitly added to an explicit selection.
+    #[track_caller]
+    pub fn using<'a>(
+        &mut self,
+        selected: impl IntoIterator<Item = impl Into<Rule<'a>>>,
+    ) -> ProofResult<()> {
+        self.open()?;
+        let rules: Vec<Rule<'a>> = selected.into_iter().map(Into::into).collect();
+        let site = std::panic::Location::caller();
+        self.attempt(|ctx| {
+            ctx.beta()?;
+            let mut available = vec![];
+            for r in &rules {
+                available.push((ctx.schema(*r)?, r.direction));
+            }
+            if ctx.try_close(&available, 8)? {
+                return Ok(());
+            }
+            let names = available
+                .iter()
+                .map(|(s, _)| s.theorem.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(ctx
+                .frame
+                .error(format!("could not fill this step using [{names}]")))
+        })
+        .map_err(|mut e| {
+            e.0.location = site;
+            e
+        })
+    }
+
+    fn try_close(&mut self, available: &[(Schema, Direction)], depth: usize) -> ProofResult<bool> {
+        if let Ok((_, l, r)) = self.frame.goal.equation()
+            && l == r
+        {
+            self.refl()?;
+            return Ok(true);
+        }
+        for (s, d) in available {
+            if *d == Direction::Forward
+                && let Ok((i, None)) = self.match_goal(s, false)
+            {
+                let h = i.emit(&mut self.b, self.frame.scope(), &[]);
+                self.close(h);
+                return Ok(true);
+            }
+        }
+        let equations: Vec<_> = available
+            .iter()
+            .filter(|(s, _)| s.binders().1.equation().is_ok())
+            .cloned()
+            .collect();
+        if !equations.is_empty() && self.equality_search(&equations)? {
+            return Ok(true);
+        }
+        if depth == 0 {
+            return Ok(false);
+        }
+        for (s, d) in available {
+            if *d == Direction::Forward
+                && let Ok((i, Some(p))) = self.match_goal(s, true)
+                && p != self.frame.goal
+            {
+                let saved = self.frame.clone();
+                let start = self.b.checkpoint();
+                let h = i.emit(&mut self.b, self.frame.scope(), &[]);
+                self.frame.pending.push(Pending::Apply(h));
+                self.frame.goal = p;
+                if self.try_close(available, depth - 1)? {
+                    return Ok(true);
+                }
+                self.frame = saved;
+                self.b.rollback(start);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Default automation is bounded. It has access only to the current
+    /// claim's allowlist and the facts visible in the present block.
+    #[track_caller]
+    pub fn auto(&mut self) -> ProofResult<()> {
+        let ids = self.claim.allowed.clone();
+        let mut rules: Vec<Rule<'_>> = self.frame.facts.iter().rev().map(|h| h.id.into()).collect();
+        rules.extend(ids.iter().map(|id| Rule::named(id)));
+        self.using(rules)
+    }
+
+    /// Equality closure using only local facts, including beneath applications.
+    #[track_caller]
+    pub fn congr(&mut self) -> ProofResult<()> {
+        self.check(self.frame.goal.equation())?;
+        let facts: Vec<_> = self.frame.facts.iter().map(|h| h.id).collect();
+        self.using(facts)
     }
 }
