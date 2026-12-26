@@ -1,4 +1,5 @@
 import Alaya.Check
+import Alaya.MetaTheory
 
 /-! Partial renaming is useful when escaping a binder. β reduction is typed
 throughout. Exhausting a budget returns a distinct, resumable result. -/
@@ -164,10 +165,53 @@ theorem strengthen_exact (x : Term s n (b :: Γ) a) (y : Term s n Γ a)
       rfl
   exact project_section_exact x Projection.drop Var.there hsec y h
 
-theorem step_sound (I : Interpretation s) (η : TyEnv n) (ρ : Env I η Γ)
+theorem step_sound {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.types n}
+    (I : Interpretation s) (η : TyEnv n) (ρ : Env I η Γ)
     (x y : Term s n Γ a) (step : x.step = some y) :
     denote I η ρ y = denote I η ρ x := by
-  sorry
+  induction x with
+  | var v => simp [Term.step] at step
+  | const c args => simp [Term.step] at step
+  | lam body ih =>
+    rw [Term.step.eq_3] at step
+    cases hb : body.step with
+    | none => rw [hb] at step; cases step
+    | some body' =>
+      rw [hb] at step
+      simp only [Option.map_some, Option.some.injEq] at step
+      subst y
+      funext v
+      simp only [denote]
+      exact ih (Env.cons ρ v) body' hb
+  | app f arg ihf iharg =>
+    rename_i dom cod
+    by_cases hlam : ∃ body, f = Term.lam body
+    · obtain ⟨body, rfl⟩ := hlam
+      rw [Term.step.eq_4] at step
+      simp only [Option.some.injEq] at step
+      subst y
+      exact denote_beta I η body arg ρ
+    · have hne : ∀ body, f ≠ Term.lam body := by
+        intro body h
+        exact hlam ⟨body, h⟩
+      rw [Term.step.eq_5 dom arg f hne] at step
+      cases hf : f.step with
+      | none =>
+        rw [hf] at step
+        cases ha : arg.step with
+        | none => rw [ha] at step; cases step
+        | some arg' =>
+          rw [ha] at step
+          simp only [Option.map_some, Option.some.injEq] at step
+          subst y
+          simp only [denote]
+          rw [iharg ρ arg' ha]
+      | some f' =>
+        rw [hf] at step
+        simp only [Option.some.injEq] at step
+        subst y
+        simp only [denote]
+        rw [ihf ρ f' hf]
 
 theorem normalize_sound (I : Interpretation s) (η : TyEnv n) (ρ : Env I η Γ)
     (x : Term s n Γ a) (fuel : Nat) :
