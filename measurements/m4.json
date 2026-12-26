@@ -113,6 +113,7 @@
     "model": "link: incompatible interpretation",
     "id": "link: duplicate public ID",
     "lesser": "contract: maximum violated on (1,2) or (2,1)",
-    "trace": "trace: arguments or callee differ from runtime"
+    "trace": "trace: arguments or callee differ from runtime",
+    "logical_only": "trace: a proof of existence has no runtime return operand"
   }
 }

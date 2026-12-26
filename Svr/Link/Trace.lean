@@ -11,6 +11,8 @@ open Svr.Proofs Alaya Alaya.Proof Lean
 by pure proof steps and a return of the actual result. Further value
 binders in the suffix must be handled by a richer trace format. -/
 def close (h : Interface) (last : Raw) : Code → Except String Code
+  | .conclude .. | .contract .. =>
+    throw "trace: a proof of existence has no runtime return operand"
   | .ret s (some value) hint => do
     unless value == last do throw "trace: proof returns a different value"
     return .ret s none hint
@@ -20,6 +22,15 @@ def close (h : Interface) (last : Raw) : Code → Except String Code
       throw "trace: unexpected runtime call or fresh witness"
     return .invoke s n c hint (← close h last rest)
   | _ => throw "trace: expected pure steps ending with the actual returned value"
+
+theorem logical_only (h : Interface) (last : Raw) (s : Site) (hint : Hint) :
+    close h last (.conclude s hint) =
+      .error "trace: a proof of existence has no runtime return operand" ∧
+    close h last (.contract s hint) =
+      .error "trace: a proof of existence has no runtime return operand" :=
+  ⟨rfl,rfl⟩
+
+run_meta Svr.audit [``logical_only]
 
 /-- Turn the trace into a second, stronger law on the same lexical values.
 The kernel checks the result against a separately fixed native WP. -/

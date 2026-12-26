@@ -212,6 +212,43 @@ def force_cache_hit(cache, out, old, role):
     return forged
 
 
+def logical_only(repo, public, proof):
+    """Prove exactly the original relation, then require a runtime operand."""
+    src = repo / "crates/limit-client/src/proofs.rs"
+    edit(src, "limits::through(a, b, mid, top);", "let first_pair = limits::through(a, b, mid, top);")
+    edit(src, "return top;", """return_proof!(Exists::intro(
+            Exists(|z: Int| cap(a, b, z) && cap(b, c, z)),
+            top,
+            And::intro(first_pair, last_pair)
+        ));""")
+    cargo = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "cargo"))
+    run("cargo", "build", "--offline", "--locked", "-p", "svr-limit-client",
+        "--features", "proofs", cwd=repo, env=cargo)
+    client = OUT / "cargo/debug/limits-client"
+    directory = OUT / "logical-only"
+    directory.mkdir(exist_ok=True)
+    (directory / "api.json").write_bytes(proof[1].read_bytes())
+    shutil.copyfile(src, directory / "proofs.rs")
+    program = directory / "program.json"
+    evidence = directory / "evidence.json"
+    run(client, "lower", OUT / "profile.json", "api.json", cwd=directory, save=program)
+    require(json_file(program)["programs"][0][1] == json_file(proof[2])["programs"][0][1],
+            "logical control changed the original contract")
+    jobs = directory / "jobs.json"
+    run(LINK, "client", proof[1], program, save=jobs)
+    run(client, "solve", jobs, save=evidence)
+    env = artifact_env(public)
+    src = directory / "LogicalClient.lean"
+    shutil.copyfile(ROOT / "scripts/LogicalClient.lean", src)
+    log = run("lean", "-R", directory, src, cwd=directory, env=env)
+    require("depends on axioms:" in log and "sorryAx" not in log, "pure control not verified")
+    put(directory / "logical.log", log)
+    print("proved the same logical postcondition by existence", flush=True)
+    runtime = proof.copy()
+    runtime[2:4] = [program, evidence]
+    return run(LINK, *runtime, env=env, reject="a proof of existence has no runtime return operand")
+
+
 def negatives(public, stale, proof, cache):
     cur = OUT / "contract"
     old = OUT / "private"
@@ -295,6 +332,7 @@ def main():
             print("linked", stage, flush=True)
         validate_history(history)
         failures = negatives(public, stale, proof, cache)
+        failures["logical_only"] = logical_only(repo, public, proof)
         report = {"search": history, "rejections": failures}
         put(OUT / "report.json", report)
         require(report == json_file(ROOT / "measurements/m4.json"), "unexpected search or rejection history")

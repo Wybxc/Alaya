@@ -94,3 +94,15 @@ stale bytes. Both replays must reject the wrong judgment. Other tests inject
 an obsolete public module, different transparency, predicate body, logical
 interpretation, a colliding ID, a lesser-value implementation and different
 call arguments. Crashes and unrelated errors fail the experiment.
+
+## Logical results and runtime operands
+
+After measuring the three revisions, the runner builds one more Rust
+client in the scratch checkout. It replaces `return top` with an explicit
+existence proof and keeps the public law byte-for-byte identical. Using
+only the public exports, [LogicalClient](../scripts/LogicalClient.lean)
+checks the new program and evidence and proves
+`∀ a b c, ∃ z, cap a b z ∧ cap b c z`. The runtime linker rejects those
+same files. Its trace requires the actual returned operand, even when a
+proof of existence happens to mention it. The generic rejection is also
+proved in [Trace.logical_only](../Svr/Link/Trace.lean).
