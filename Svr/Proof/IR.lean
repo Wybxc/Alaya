@@ -51,6 +51,13 @@ def Law.goal (d : Law) : Raw :=
 def Law.statement (d : Law) : Raw :=
   d.args.foldr (fun a p => all a.2 p) (d.requires.foldr (fun h p => binary "Imp" h.2 p) d.goal)
 
+/-- An inline block or a local lemma is a proof of its entire telescope.
+A reference is meaningful only at an authored evidence site. -/
+def Hint.mentions (h : Hint) (name : String) : Bool :=
+  h.proofs.any fun e => e.lets.any fun b => match b.head with
+    | .localFact id => id == name
+    | _ => false
+
 structure Invocation where
   id : String
   types : List RawTy := []
@@ -76,8 +83,27 @@ inductive Code where
   | invoke (atSite : Site) (name : String) (call : Invocation) (hint : Hint) (rest : Code)
   | eliminate (atSite : Site) (mode : Split) (arms : List (String × Nat × Code))
   | localLaw (atSite : Site) (law : Law) (body rest : Code)
+  | subproof (atSite : Site) (law : Law) (body rest : Code)
   | calc (atSite : Site) (lines : List (Site × Raw × Hint))
   deriving Repr
+
+/-- Determine the unique consuming proof position from the enclosing
+instruction. The subprogram cannot choose its own permission boundary. -/
+def Code.users (name : String) : Code → List Hint
+  | .subproof _ _ _ rest => rest.users name
+  | .contract _ h | .conclude _ h | .ret _ _ h | .establish _ _ _ h _ |
+      .invoke _ _ _ h _ | .eliminate _ (.cover _ _ h) _ =>
+    if h.mentions name then [h] else []
+  | .calc _ lines => (lines.map (·.2.2)).filter (·.mentions name)
+  | _ => []
+
+/-- A whole-contract expression with embedded blocks must still be
+checked before opening the telescope. Only administrative introductions
+may precede that expression. No instruction in the body can be skipped. -/
+def Code.unopened : Code → Option Code
+  | .subproof s d body rest => (.subproof s d body ·) <$> rest.unopened
+  | .contract s h => if h.proofs.length == 1 then some (.ret s none h) else none
+  | _ => none
 
 structure Program where
   site : Site

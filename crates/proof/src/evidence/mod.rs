@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use syn::{Expr, Item, LitStr, Token, parse::Parse};
 
+mod inline;
 mod parse;
 mod print;
 
@@ -238,7 +239,20 @@ impl Context<'_> {
             vars: self.scope.vars.iter().rev().map(|v| v.0.clone()).collect(),
             facts,
         };
-        parse::parse(self, names, e)
+        let (term, blocks) = parse::parse(self, names, e)?;
+        if !blocks.is_empty() {
+            return Err("a structured block needs an enclosing proof program".into());
+        }
+        Ok(term)
+    }
+}
+
+impl crate::Hint {
+    pub(crate) fn add(&mut self, ctx: &Context<'_>, e: &Expr) -> Result<()> {
+        let (term, blocks) = parse::parse(ctx, Names::default(), e)?;
+        self.2.push(term);
+        self.3.extend(blocks);
+        Ok(())
     }
 }
 

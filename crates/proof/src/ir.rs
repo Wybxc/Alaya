@@ -37,11 +37,12 @@ pub struct Hint(
     pub String,
     pub Option<Vec<String>>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub Vec<crate::ProofExpr>,
+    #[serde(skip_serializing_if = "Vec::is_empty")] pub(crate) Vec<Subproof>,
 );
 
 impl Default for Hint {
     fn default() -> Self {
-        Self("auto".into(), None, vec![])
+        Self("auto".into(), None, vec![], vec![])
     }
 }
 
@@ -97,8 +98,40 @@ pub enum Code {
     Establish(Site, String, Term, Hint, Box<Code>),
     Invoke(Site, String, Invocation, Hint, Box<Code>),
     Local(Site, Law, Box<Code>, Box<Code>),
+    Subproof(Site, Law, Box<Code>, Box<Code>),
     Eliminate(Site, Split, Vec<(String, usize, Code)>),
     Calc(Site, Vec<(Site, Term, Hint)>),
+}
+
+/// Pending local programs belong to the consuming instruction, never
+/// to a sibling or to the whole declaration.
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Subproof(pub Site, pub Law, pub Box<Code>);
+
+impl Code {
+    pub(crate) fn attach(mut self) -> Self {
+        let mut pending = vec![];
+        match &mut self {
+            Self::Contract(_, h)
+            | Self::Conclude(_, h)
+            | Self::Ret(_, _, h)
+            | Self::Establish(_, _, _, h, _)
+            | Self::Invoke(_, _, _, h, _)
+            | Self::Eliminate(_, Split::Cover(_, _, Some(h)), _) => pending.append(&mut h.3),
+            Self::Calc(_, lines) => {
+                for (_, _, h) in lines {
+                    pending.append(&mut h.3);
+                }
+            }
+            _ => {}
+        }
+        pending
+            .into_iter()
+            .rev()
+            .fold(self, |next, Subproof(site, law, body)| {
+                Self::Subproof(site, law, body, Box::new(next))
+            })
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

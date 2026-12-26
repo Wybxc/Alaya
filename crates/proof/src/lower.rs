@@ -47,10 +47,9 @@ impl Context<'_> {
                 if evidence.is_empty() {
                     return Err(error(a, "proof needs an expression"));
                 }
-                h.2 = evidence
-                    .iter()
-                    .map(|e| self.proof_expression(e, vec![]))
-                    .collect::<Result<_>>()?;
+                for e in &evidence {
+                    h.add(self, e)?;
+                }
             } else if a.path().is_ident("using") && h.1.is_none() {
                 let names = a
                     .parse_args_with(Punctuated::<Permission, Token![,]>::parse_terminated)

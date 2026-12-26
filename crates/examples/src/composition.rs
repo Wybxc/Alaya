@@ -1,0 +1,67 @@
+#[svr_proof::module]
+pub mod composition {
+    #[theorem]
+    #[requires(h, b == a)]
+    #[ensures(a == b)]
+    pub fn flip(a: Nat, b: Nat) {
+        exact!(Eq::symm(h));
+    }
+
+    #[theorem]
+    #[requires(h1, b == a)]
+    #[requires(h2, b == c)]
+    #[ensures(a == c)]
+    pub fn chain(a: Nat, b: Nat, c: Nat, p: Prop) {
+        #[using(h1, h2, flip)]
+        exact!(Eq::trans(proof!(a == b, {
+            if p {
+                #[proof(h1)]
+                let ab = flip(a, b);
+                exact!(ab);
+            } else {
+                have!(ba, b == a, h1);
+                exact!(Eq::symm(ba));
+            }
+        }), h2));
+    }
+
+    #[theorem]
+    #[requires(h, p)]
+    #[ensures(Forall(|x: Nat| Imp(x == x, p)))]
+    pub fn lift(p: Prop) {
+        exact!(forall(|x: Nat| imply(x == x, |eq| proof!(p, {
+            assert!(x == x, eq);
+            exact!(h);
+        }))));
+    }
+
+    #[theorem]
+    #[requires(found, Exists(|x: A| r(x)))]
+    #[requires(hq, q)]
+    #[ensures(And(Exists(|x: A| r(x)), q))]
+    pub fn keep<A>(r: fn(A) -> Prop, q: Prop) {
+        exact!(And::intro(proof!(|a: A| r(a), {
+            return_proof!(found);
+        }), hq));
+    }
+
+    #[theorem]
+    #[using()]
+    #[requires(h, p)]
+    #[ensures(Forall(|n: Nat| And(p, n == n)))]
+    pub fn under(p: Prop) {
+        by_contract!(forall(|p: Prop| imply(p, |hp| forall(|n: Nat| {
+            And::intro(proof!(p, {
+                assert!(p, proof!(p, { exact!(hp); }));
+                exact!(hp);
+            }), proof!(n == n, { exact!(Eq::refl(n)); }))
+        }))));
+    }
+
+    #[theorem]
+    #[requires(h, Exists(|x: A| r(x)))]
+    #[ensures(r(result))]
+    pub fn abstract_value<A>(r: fn(A) -> Prop) -> A {
+        return_proof!(proof!(|a: A| r(a), { return_proof!(h); }));
+    }
+}

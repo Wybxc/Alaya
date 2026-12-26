@@ -1,5 +1,8 @@
 use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};
-use crate::logic::{Scope, error, path, plain};
+use crate::{
+    Subproof,
+    logic::{Scope, error, path, plain},
+};
 use alaya::{Direction, Edge, Result, Term};
 use std::collections::BTreeMap;
 use syn::{Expr, ExprCall, Lit, Pat, Path, Stmt};
@@ -9,12 +12,14 @@ struct Frame<'a> {
     name: Option<String>,
     values: Scope<'a>,
     names: Names,
+    path: Vec<(String, Parameter)>,
 }
 
 struct Parser<'p, 'a> {
     ctx: &'p Context<'a>,
     frames: BTreeMap<Option<String>, Frame<'a>>,
     proof: ProofExpr,
+    blocks: Vec<Subproof>,
     shared: BTreeMap<String, String>,
 }
 
@@ -78,21 +83,27 @@ fn edges(x: &Expr) -> Result<Vec<Edge>> {
         .collect()
 }
 
-pub(super) fn parse(ctx: &Context<'_>, names: Names, e: &Expr) -> Result<ProofExpr> {
+pub(super) fn parse(
+    ctx: &Context<'_>,
+    names: Names,
+    e: &Expr,
+) -> Result<(ProofExpr, Vec<Subproof>)> {
     crate::logic::unannotated(e)?;
     let root = Frame {
         name: None,
         values: ctx.scope.clone(),
         names,
+        path: vec![],
     };
     let mut p = Parser {
         ctx,
         frames: BTreeMap::from([(None, root.clone())]),
         proof: ProofExpr::default(),
+        blocks: vec![],
         shared: BTreeMap::new(),
     };
     p.proof.result = p.expr(&root, e, None)?;
-    Ok(p.proof)
+    Ok((p.proof, p.blocks))
 }
 
 impl<'a> Parser<'_, 'a> {
@@ -113,6 +124,7 @@ impl<'a> Parser<'_, 'a> {
             name.clone()
         };
         let mut f = parent.clone();
+        f.path.push((name.clone(), param.clone()));
         f.name = Some(label.clone());
         f.names = parent.names.extend(name.clone(), &param);
         if let Parameter::Arbitrary(ty) = &param {
@@ -227,6 +239,42 @@ impl<'a> Parser<'_, 'a> {
                 } else {
                     return Err(error(e, format!("scope: unknown local evidence {name}")));
                 }
+            }
+            Expr::Macro(m) if m.mac.path.is_ident("proof") => {
+                let sub = super::inline::lower(self.ctx, &f.values, &f.path, &m.mac)?;
+                let id = sub.1.id.clone();
+                let n = sub.1.args.len();
+                let count = sub.1.requires.len();
+                self.blocks.push(sub);
+                let mut h = self.emit(
+                    f,
+                    if n + count == 0 {
+                        preferred.clone()
+                    } else {
+                        None
+                    },
+                    Head::LocalFact(id),
+                    vec![],
+                );
+                if n != 0 {
+                    let args = (0..n).rev().map(Term::Var).collect();
+                    h = self.emit(
+                        f,
+                        if count == 0 { preferred.clone() } else { None },
+                        Head::Specialize(args),
+                        vec![h],
+                    );
+                }
+                for i in (0..count).rev() {
+                    let arg = self.emit(f, None, Head::Premise(i), vec![]);
+                    h = self.emit(
+                        f,
+                        if i == 0 { preferred.clone() } else { None },
+                        Head::ModusPonens,
+                        vec![h, arg],
+                    );
+                }
+                return Ok(h);
             }
             Expr::Infer(_) => Head::Hole(None),
             Expr::Call(c) => return self.call(f, c, preferred),

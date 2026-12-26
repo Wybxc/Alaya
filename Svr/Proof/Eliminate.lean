@@ -137,6 +137,7 @@ def byCover (f : Focus) (site : Site) (inv : Invocation) (premises : Nat) (hint 
     | throw s!"coverage: unregistered principle {inv.id}"
   unless cover.premises == premises && cover.cases.length == arms.length do
     throw s!"coverage: wrong premise or arm count for {inv.id}"
+  if inv.id != "proof.if" then f.accessible inv.id
   let args ← inv.arguments.mapM f.read
   let (p, h) ← f.useRule {inv with arguments := args ++ [f.goal]}
   let (p, h) ← f.discharge site hint ⟨p, h, premises, false⟩

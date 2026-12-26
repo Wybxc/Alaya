@@ -47,11 +47,31 @@ def lawBody (f : Focus) (d : Law) (body : Code) (k : Continue) : Build StepId :=
       (t.slotsFor d.args.length).assumptions (fun u => k u body) (d.requires.map Prod.fst))
       d.args.length
 
+/-- Both forms of local abstraction use the same introduction and
+cut. An inline block inherits its consumer's direct permissions. -/
+def bindLocal (f : Focus) (d : Law) (body rest : Code) (k : Continue)
+    (embedded : Bool) : Build StepId := do
+  if d.id == f.current || f.locals.any (·.law.id == d.id) || f.names.contains (some d.id) ||
+      f.input.basis.env.rules.any (·.id == d.id) then
+    throw s!"scope: duplicate contract {d.id}"
+  let mask ← if embedded then do
+    let [h] := rest.users d.id | throw "scope: subproof needs one consuming expression"
+    pure (some h)
+  else pure none
+  let child := (mask.map f.afterEvidence.restrict).getD f.afterEvidence
+  let prop ← f.read d.statement
+  let checked ← (child.atPath d.id).lawBody d body k
+  let branch ← f.extend (.assumption prop) none fun g =>
+    let blocks := if embedded then d.id :: g.boundary.blocks else g.boundary.blocks
+    let g := {g with locals := ⟨d, 0⟩ :: g.locals, boundary.blocks := blocks}
+    k (g.atPath "next") rest
+  f.cut prop checked branch
+
 def planCode : Nat → Continue
   | 0 => fun _ _ => throw "plan: nesting limit exceeded"
   | n+1 => fun f code => do
     let k := planCode n
-    let next := fun (g : Focus) (rest : Code) => k (g.atPath "next") rest
+    let next := fun (g : Focus) (rest : Code) => k (g.afterEvidence.atPath "next") rest
     match code with
     | .contract .. => throw "contract: the complete judgment must be the entire body"
     | .conclude site hint =>
@@ -71,16 +91,9 @@ def planCode : Nat → Continue
       f.call site name inv hint (fun g => next g rest)
     | .eliminate site mode arms => match mode with
       | .value x => f.byValue x arms k
-      | .cover r m h => f.byCover site r m h arms k
-    | .localLaw _ d body rest =>
-      if d.id == f.current || f.locals.any (·.law.id == d.id) ||
-          f.input.basis.env.rules.any (·.id == d.id) then
-        throw s!"scope: duplicate contract {d.id}"
-      let prop ← f.read d.statement
-      let checked ← (f.atPath d.id).lawBody d body k
-      let branch ← f.extend (.assumption prop) none fun g =>
-        next {g with locals := ⟨d, 0⟩ :: g.locals} rest
-      f.cut prop checked branch
+      | .cover r m h => f.byCover site r m h arms (fun g => k g.afterEvidence)
+    | .localLaw _ d body rest => f.bindLocal d body rest k false
+    | .subproof _ d body rest => f.bindLocal d body rest k true
     | .calc _ lines => f.calculate lines
 end Focus
 
@@ -144,7 +157,12 @@ private def compose (input : Input) (p : Program) : Except String Plan := do
   let f : Focus := {
     input, path := d.id, params := d.params, current := d.id,
     goal := d.statement }
-  let (conclusion, draft) ← (f.lawBody d p.code (Focus.planCode 2048)).run {}
+  let action ← match p.code.unopened with
+    | some body => do
+      if d.decreases.isSome then throw "contract: unexpected structural annotation"
+      pure (Focus.planCode 2048 f body)
+    | none => pure (f.lawBody d p.code (Focus.planCode 2048))
+  let (conclusion, draft) ← action.run {}
   -- When a lone open judgment closes to this very telescope, Alaya's
   -- Frame.root already abstracts the variables and hypotheses. Reuse
   -- its proof directly and never register the statement as its own rule.

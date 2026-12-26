@@ -111,13 +111,13 @@ impl Context<'_> {
                 let mut root = self.clone();
                 root.scope.vars.clear();
                 root.facts.clear();
-                hint.2.push(root.proof_expression(e, vec![])?);
+                hint.add(&root, e)?;
                 return Ok(Code::Contract(s, hint));
             }
             if self.result.is_none() {
                 return Err(error(m, "return_proof requires a logical return type"));
             }
-            hint.2.push(self.proof_expression(e, vec![])?);
+            hint.add(self, e)?;
             return Ok(Code::Conclude(s, hint));
         }
         let mut xs = xs.as_slice();
@@ -129,7 +129,7 @@ impl Context<'_> {
                 return Err(error(m, "duplicate evidence"));
             }
             let (expression, rest) = xs.split_last().ok_or("missing evidence")?;
-            hint.2.push(self.proof_expression(expression, vec![])?);
+            hint.add(self, expression)?;
             xs = rest;
         }
         if m.path.is_ident("exact") {
@@ -154,7 +154,7 @@ impl Context<'_> {
             let ret = Code::Ret(
                 s,
                 None,
-                Hint("auto".into(), Some(vec![name.clone()]), final_step),
+                Hint("auto".into(), Some(vec![name.clone()]), final_step, vec![]),
             );
             return Ok(Code::Establish(
                 s,
@@ -195,6 +195,10 @@ impl Context<'_> {
     }
 
     pub fn stmts(&self, ss: &[Stmt], end: Site, default: &Hint) -> Result<Code> {
+        self.instruction(ss, end, default).map(Code::attach)
+    }
+
+    fn instruction(&self, ss: &[Stmt], end: Site, default: &Hint) -> Result<Code> {
         let Some((s, tail)) = ss.split_first() else {
             return Ok(Code::Ret(end, None, default.clone()));
         };

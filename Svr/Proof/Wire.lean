@@ -82,6 +82,8 @@ def code : Nat → Json → Except String Code
       return .establish (← site s) (← name.getStr?) (← decodeTerm p) (← hint h) (← code n k)
     | "invoke", [s, name, call, h, k] =>
       return .invoke (← site s) (← name.getStr?) (← invocation call) (← hint h) (← code n k)
+    | "subproof", [s, d, proof, k] =>
+      return .subproof (← site s) (← law d) (← code n proof) (← code n k)
     | "local", [s, d, proof, k] =>
       return .localLaw (← site s) (← law d) (← code n proof) (← code n k)
     | "eliminate", [s, mode, arms] =>

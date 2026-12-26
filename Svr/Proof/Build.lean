@@ -34,6 +34,18 @@ structure LocalRef where
   law : Law
   index : Nat
 
+/-- Enter a proof position with no greater visibility than the
+enclosing evidence. Binders introduced inside are fresh local facts. -/
+structure Boundary where
+  rules : Option (List String) := none
+  blocks : List String := []
+
+def Boundary.permits (b : Boundary) (name : String) : Bool :=
+  b.rules.all (·.contains name)
+
+def Boundary.capture (b : Boundary) (hint : Hint) (name : String) : Bool :=
+  hint.mentions name && (b.blocks.contains name || hint.usingOnly.all (·.contains name))
+
 structure Focus where
   input : Input
   path : String
@@ -47,6 +59,7 @@ structure Focus where
   current : String
   goal : Raw
   witness : Bool := false
+  boundary : Boundary := {}
 
 namespace Focus
 
@@ -94,6 +107,25 @@ def emit (f : Focus) (rule : Inference) : Build StepId := do
     modify fun s => if s.references.contains id then s else {s with references := id :: s.references}
   return i
 
+def accessible (f : Focus) (id : String) : Build Unit := do
+  unless f.boundary.permits id do throw s!"permission: {id} outside enclosing proof"
+
+/-- Generated block proofs are inputs to one instruction. Never let
+them become callable lemmas or facts of a sibling subprogram. -/
+def afterEvidence (f : Focus) : Focus :=
+  {f with
+    locals := f.locals.filter (!f.boundary.blocks.contains ·.law.id)
+    boundary.blocks := []}
+
+def restrict (f : Focus) (hint : Hint) : Focus :=
+  match hint.usingOnly with
+  | none => f
+  | some ids => {f with
+    names := f.names.map fun n => n.filter (ids.contains ·)
+    locals := f.locals.filter (ids.contains ·.law.id)
+    boundary.rules := ids.filter fun n =>
+      f.boundary.permits n && !f.names.contains (some n) && !f.locals.any (·.law.id == n)}
+
 def applyProof (f : Focus) (proof : StepId) (args : List Raw) : Build StepId :=
   if args.isEmpty then pure proof else f.emit (.specialize proof args)
 
@@ -133,13 +165,14 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
   if let some ids := explicit then
     for name in ids do
       if name == "" then throw "using: empty name"
-      if f.names.contains (some name) then continue
+      if f.names.contains (some name) || f.locals.any (·.law.id == name) then continue
+      f.accessible name
       let _ ← liftResult (lookupRule f.input.basis.env name)
       if allowed.contains name then throw s!"using: duplicate rule {name}"
       allowed := name :: allowed
     allowed := allowed.reverse
   else
-    allowed := f.input.basis.defaults
+    allowed := f.input.basis.defaults.filter f.boundary.permits
   for prop in f.ctx.hypotheses, name in f.names, i in [:f.names.length] do
     if let some n := name then
       if explicit.all (·.contains n) then
@@ -153,6 +186,14 @@ def need (f : Focus) (site : Site) (role : String) (p : Raw) (hint : Hint := {})
           names := n :: names
           hyps := prop :: hyps
           slots := (none, i) :: slots
+  -- Append explicit local contract references after ordinary premises.
+  -- Existing de Bruijn assumption positions must stay invariant.
+  for r in f.locals do
+    if f.boundary.capture hint r.law.id then
+      let some prop := f.ctx.hypotheses[r.index]? | throw "scope: stale local contract"
+      names := r.law.id :: names
+      hyps := prop :: hyps
+      slots := (none,r.index) :: slots
   let ctx := {f.ctx with hypotheses := hyps.reverse}
   let claim : Claim := {
     name := id, definitions := f.input.definitions, allowed, params := f.params,

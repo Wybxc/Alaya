@@ -87,7 +87,30 @@ continuation works for this particular implementation too.
 `no_choice_leak` refutes the converse. None of these semantic results
 assumes that a compiler found a valid certificate.
 
-## Implementation plan
+## Checked examples
+
+In [composition.rs](../crates/examples/src/composition.rs), a block in
+an expression becomes a local contract. The planner uses cut, abstracts
+the enclosing proof binders, and checks the body under the consuming
+position's direct permissions. The scope ends immediately after that
+instruction. A sibling cannot use the generated proof. The fixed
+structural rules for cut, result binding, conditionals, registered
+datatype elimination and relation composition are checked as assembly
+dependencies. Explicit cover and theorem calls in a block also have to
+respect the inherited permission list.
+
+A whole-contract proof containing blocks still starts at the unopened
+telescope. Only the administrative block introductions can precede it.
+The standalone canonical certificate reader has no program environment.
+Use the program reader for blocks.
+
+`lake build CompositionBook` checks native exports and their axiom
+footprints. `lake env python3 scripts/composition.py` compares the Rust
+host to the source reader, invokes a fresh checker with an empty search
+path and exercises malformed programs. The Rust parser and its binding
+translation remain a frontend trust boundary.
+
+## Replacement experiment
 
 The first target is the same transitivity step with a hole, an explicit
 term, a structured proof and an extracted local lemma. Keep the outer

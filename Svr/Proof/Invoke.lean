@@ -46,6 +46,7 @@ def resolve (f : Focus) (c : Invocation) : Build Called := do
     throw s!"decreases: {c.id} requires a recursive field of this branch"
   if let some l := f.locals.find? (·.law.id == c.id) then
     return ← f.viaHyp c l.law l.index
+  f.accessible c.id
   let (p, h) ← f.useRule c
   if let some law := f.input.imports.find? (·.id == c.id) then
     unless args.length == law.args.length do throw s!"arity: {c.id}"

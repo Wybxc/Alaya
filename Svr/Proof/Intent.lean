@@ -81,6 +81,22 @@ structure Context where
   witness : Bool := false
   facts : List (String × Raw) := []
   goal : Raw := .const "True"
+  boundary : Boundary := {}
+
+private def Context.afterEvidence (g : Context) : Context :=
+  {g with
+    locals := g.locals.filter (!g.boundary.blocks.contains ·.name)
+    boundary.blocks := []}
+
+private def Context.restrict (g : Context) (h : Hint) : Context :=
+  match h.usingOnly with
+  | none => g
+  | some ids =>
+    let known := g.facts.map Prod.fst ++ g.locals.map Header.name
+    {g with
+      facts := g.facts.filter (ids.contains ·.1)
+      locals := g.locals.filter (ids.contains ·.name)
+      boundary.rules := ids.filter fun id => !known.contains id && g.boundary.permits id}
 
 private def Context.down (g : Context) (tag : String) :=
   {g with path := g.path ++ "/" ++ tag}
@@ -118,11 +134,14 @@ private def expose (name : String) : Raw → List (String × Raw)
 
 private def Context.require (g : Context) (r : Registry) (site : Site) (role : String)
     (hint : Hint) (target : Raw) : Requirement :=
+  let localNames := g.facts.map Prod.fst ++ g.locals.map Header.name
   let policy := match hint.usingOnly with
-    | none => r.defaults
-    | some ids => ids.filter fun i => !(g.facts.map Prod.fst).contains i
-  let locals := g.facts.flatMap fun (name, p) =>
+    | none => r.defaults.filter g.boundary.permits
+    | some ids => ids.filter fun i => !localNames.contains i && g.boundary.permits i
+  let hypotheses := g.facts.flatMap fun (name, p) =>
     if hint.usingOnly.all (·.contains name) then expose name p else []
+  let locals := hypotheses ++ g.locals.filterMap fun d =>
+    if g.boundary.capture hint d.name then some (d.name, d.statement) else none
   ⟨g.path ++ "/" ++ role, site, role, hint.solver, policy, g.params, r.definitions,
     g.vars, locals.map Prod.fst, locals.map Prod.snd, target, hint.author g.terms⟩
 
@@ -183,6 +202,9 @@ private def Context.application (g : Context) (r : Registry) (call : Invocation)
   let lookup : Except String Header := do
     let some d := (g.locals ++ r.rules).find? (·.name == call.id)
       | throw s!"intent: unknown signature {call.id}"
+    unless g.locals.any (·.name == call.id) || g.boundary.permits call.id ||
+        (!extra.isEmpty && call.id == "proof.if") do
+      throw s!"intent: unavailable rule {call.id}"
     return d
   let args ← call.arguments.mapM (fill g.terms 0)
   let d ← match g.recursive with
@@ -289,7 +311,7 @@ private def walk (r : Registry) : Nat → Walk
   | 0 => fun _ _ _ => .error "intent: nesting limit"
   | n+1 => fun g inductiveLaw code => do
     let visit := walk r n
-    let next := fun (s : Context) => visit (s.down "next") none
+    let next := fun (s : Context) => visit (s.afterEvidence.down "next") none
     match code with
     | .contract .. => throw "intent: a contract proof cannot replace a continuation"
     | .conclude site hint =>
@@ -324,6 +346,14 @@ private def walk (r : Registry) : Nat → Walk
       else pure (g, post)
       let tail ← next {scope with facts := (name, fact) :: scope.facts} rest
       return premises g r site hint pre ++ tail
+    | .subproof _ law body rest =>
+      let [hint] := rest.users law.id | throw "intent: unconnected subproof"
+      let child := (g.afterEvidence.restrict hint).down law.id
+      let sub ← enter visit child law body
+      let scope ← g.grant law
+      let continuation ← visit {scope.down "next" with
+        boundary.blocks := law.id :: scope.boundary.blocks} none rest
+      return sub ++ continuation
     | .localLaw _ law body rest =>
       let localProof ← enter visit (g.down law.id) law body
       let continuation ← next (← g.grant law) rest
@@ -365,7 +395,7 @@ private def walk (r : Registry) : Nat → Walk
             let some (_, _, selected) := cases.find? (fun (l, k, _) => l == label && k == arity)
               | throw s!"intent: unknown case {label}"
             pure selected
-        visit scope none body
+        visit scope.afterEvidence none body
       return premises g r site hint pre ++ branches.flatten
 
 def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
@@ -379,7 +409,12 @@ def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
       some ⟨e, args, true⟩⟩]
   | _ =>
     if r.ambient.vars.isEmpty && r.ambient.hypotheses.isEmpty then
-      enter (walk r 2048) {path := p.law.id, params := p.law.params} p.law p.code
+      let g : Context := {path := p.law.id, params := p.law.params}
+      match p.code.unopened with
+      | some body =>
+        if p.law.decreases.isSome then .error "intent: unexpected structural annotation"
+        else walk r 2048 {g with goal := p.law.statement} none body
+      | none => enter (walk r 2048) g p.law p.code
     else .error "intent: unbound section"
 
 private def called : Nat → Code → List String
@@ -387,7 +422,7 @@ private def called : Nat → Code → List String
   | _+1, .ret .. | _+1, .calc .. | _+1, .contract .. | _+1, .conclude .. => []
   | n+1, .letE _ _ s | n+1, .establish _ _ _ _ s => called n s
   | n+1, .invoke _ _ c _ s => c.id :: called n s
-  | n+1, .localLaw _ _ body s => called n body ++ called n s
+  | n+1, .localLaw _ _ body s | n+1, .subproof _ _ body s => called n body ++ called n s
   | n+1, .eliminate _ mode arms =>
     let data := arms.flatMap fun a => called n a.2.2
     match mode with
