@@ -175,6 +175,37 @@ printer, file codecs and the compiler remains an interoperability test.
 The theorem uses mathematical naturals and strings. Real frontends also
 have limits on memory, stack, identifiers, indices and fuel.
 
+### Reading a file in order
+
+In the [reversal proof](../corpus/recursion/at_use.rs),
+`append_assoc` is public. The next function `reverse_append` is private
+and uses associativity. The public `reverse_reverse` uses that private
+function. Splitting the proof into lemmas changes both what the author
+can call and what an importing client can see.
+
+* [Review.sequence](../Svr/Proof/SequenceReview.lean) follows the actual
+  successful `verifyBook` loop with or without supplied answers.
+  `Sequence.focus` isolates any declaration between its prefix and suffix.
+  The input at that point extends the original specification and rule
+  tables by exactly the preceding checked declarations, in order.
+  `export_laws` identifies the exported specifications in program order.
+* `all_source` derives planning and coverage at any such declaration.
+  `fixed_in_book` locates a requirement by its program and source index.
+  A fixed certificate at that position underwent actual Alaya validation
+  for that claim, including when the enclosing file contains holes.
+* [Review.review_rule](../Svr/Proof/Publication.lean) identifies the
+  actual rule returned to the next declaration with the closed root
+  claim, parameter count, ID and selected native name. Leaf rules of a
+  generated assembly stay out of this extension. The separate
+  `Accounted` theorem installed by the kernel connects the root claim
+  to the authored statement.
+
+As with `Review.reviewed`, the premise is success of a specific
+`MetaM` action. It includes the initial verifier environment. These
+proofs neither provide ambient imports nor postulate successful
+publication. The prefix relation records the individual successful
+actions. It makes no claim about rolling back changes to external files.
+
 ### One explicit program
 
 For a single fully explicit declaration we can remove the premise about

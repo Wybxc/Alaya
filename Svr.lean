@@ -23,7 +23,7 @@ import Svr.Proof.Agreement
 import Svr.Proof.Abbreviations
 import Svr.Proof.BetaHistory
 import Svr.Proof.Capture
-import Svr.Proof.Mixed
+import Svr.Proof.Publication
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
 import Svr.Proof.Surface.ClosedReview
