@@ -24,6 +24,7 @@ jobs:
           bash scripts/extract.sh
           cargo build -p svr-search --locked
           lake env python3 scripts/m2.py
+          lake env python3 scripts/compose.py
       - name: Check provider replacement against a fixed client
         run: |
           python3 scripts/m3.py

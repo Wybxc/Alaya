@@ -47,3 +47,39 @@ with the value of the replacement in **the old ρ** equals evaluating
 the returned tree in ρ. The output satisfies the machine bounds.
 The build checks actual references to the Rust theorem, source link and
 execution refinement, and audits the resulting transitive axioms.
+
+## Combining calls
+
+The checker writes three ordinary arithmetic [goals](../Svr/Transform/Goals.lean)
+under universally quantified environments. Each left side uses a local
+integer, encoded as an application of a lambda. The search tool chooses
+a fresh slot for this binder, reifies the free indices separately, runs
+`substitute`, then runs `simplify` on the actual intermediate tree.
+The initializer may mention the chosen slot in its original environment.
+
+```sh
+lake build
+cargo build --locked -p svr-search
+lake env python3 scripts/compose.py
+lake env python3 scripts/compose.py --replay-only
+lake exe svr-check compose . proofs/composition/copy.claim.json proofs/composition/copy.compose.json
+```
+
+[The continuation](../Svr/Transform/Interface.lean) is valid for every
+intermediate and output satisfying the two contracts. `use_both` specializes
+it to the two computations. [The checker](../Svr/Transform/Replay.lean)
+uses explicit references to both implementation theorems. The result
+`Verified claim receipt` contains the permissions, **syntactic** equality to
+the original claim target, input bounds, both execution equations and the
+original `Claim.holds` proposition. [The installed proof](../ComposeBook.lean)
+also proves a bidirectional correspondence with the original quantified
+integer statement. No execution record is an assumption of that theorem.
+
+The fresh-process suite checks the 339, 227 and 172 byte receipts for repeated
+use, capture avoidance and a dead binding respectively. It tests eighteen
+rejections, including omissions of either theorem in the import environment.
+An intermediate padded with zero reaches the correct final result but fails
+the first equation. An extra identity application around the original
+proposition preserves its truth but fails the syntax link. The Lean module
+checks these last two facts and repeats the rejection tests directly at
+the kernel boundary, bypassing all executable diagnostics.

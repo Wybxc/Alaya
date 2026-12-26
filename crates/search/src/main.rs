@@ -1,4 +1,6 @@
 //! Receives goals from the verifier and writes only evidence.
+mod compose;
+
 use alaya::{Catalog, Claim, Term, Ty};
 use serde_json::{Value, json};
 use std::{env, error::Error, fs, path::Path};
@@ -21,9 +23,19 @@ fn natural(term: &Term) -> Option<u64> {
 }
 
 fn reify(term: &Term) -> Option<Expr> {
+    arithmetic(term, None)
+}
+
+fn arithmetic(term: &Term, binder: Option<usize>) -> Option<Expr> {
+    if let Some(slot) = binder
+        && *term == Term::Var(0)
+    {
+        return Some(Expr::Var(slot));
+    }
     if let Term::App(f, n) = term {
-        if **f == Term::Var(0) {
-            return Some(Expr::Var(natural(n)?.try_into().ok()?));
+        if **f == Term::Var(usize::from(binder.is_some())) {
+            let i = usize::try_from(natural(n)?).ok()?;
+            return (Some(i) != binder).then_some(Expr::Var(i));
         }
         if **f == Term::symbol("Int.ofNat") {
             return Some(Expr::Const(natural(n)?.try_into().ok()?));
@@ -33,12 +45,18 @@ fn reify(term: &Term) -> Option<Expr> {
         }
     }
     if let Ok(([], a, b)) = term.binary_args("Int.add") {
-        return Some(Expr::Add(reify(a)?.into(), reify(b)?.into()));
+        return Some(Expr::Add(
+            arithmetic(a, binder)?.into(),
+            arithmetic(b, binder)?.into(),
+        ));
     }
     let ([], a, b) = term.binary_args("Int.mul").ok()? else {
         return None;
     };
-    Some(Expr::Mul(reify(a)?.into(), reify(b)?.into()))
+    Some(Expr::Mul(
+        arithmetic(a, binder)?.into(),
+        arithmetic(b, binder)?.into(),
+    ))
 }
 
 fn tree(e: &Expr) -> Value {
@@ -64,16 +82,29 @@ fn produce(db: &Catalog, file: &Path, dir: &Path) -> Result<(), Box<dyn Error>> 
     if *domain != Ty::nat().arrow(Ty::int()) || *ty != Ty::int() {
         return Err("expected an integer equality under Nat → Int".into());
     }
-    let input = reify(lhs).ok_or("unsupported arithmetic")?;
-    let output = simplify(input.clone());
-    if *lhs != eval(&input, &Term::Var(0)) || *rhs != eval(&output, &Term::Var(0)) {
-        return Err("the implementation did not close this goal".into());
-    }
     let name = file
         .file_name()
         .and_then(|s| s.to_str())
         .and_then(|s| s.strip_suffix(".claim.json"))
         .ok_or("expected NAME.claim.json")?;
+    if let Term::App(f, value) = lhs
+        && let Term::Lam(ty, inner) = f.as_ref()
+    {
+        if *ty != Ty::int() {
+            return Err("only a local integer may be inlined".into());
+        }
+        let receipt = compose::produce(inner, value, rhs)?;
+        fs::write(
+            dir.join(format!("{name}.compose.json")),
+            serde_json::to_vec(&receipt)?,
+        )?;
+        return Ok(());
+    }
+    let input = reify(lhs).ok_or("unsupported arithmetic")?;
+    let output = simplify(input.clone());
+    if *lhs != eval(&input, &Term::Var(0)) || *rhs != eval(&output, &Term::Var(0)) {
+        return Err("the implementation did not close this goal".into());
+    }
     let receipt = json!([
         "svr/run/1",
         "svr.runtime.simplify.correct/v1",

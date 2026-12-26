@@ -74,6 +74,20 @@ Run `bash scripts/extract.sh` to re-extract the implementation. The driver
 saves the compiler's MIR in `out/driver/runtime.mir` and compares the lowered
 program to the one used by Lean.
 
+## Compose two verified tools
+
+```sh
+lake build
+lake env python3 scripts/compose.py --replay-only
+cargo build --locked -p svr-search
+lake env python3 scripts/compose.py
+```
+
+[Substitution](docs/substitution.md) turns the book's higher-order Rust theorem
+into a contract for a second visitor. A let-bound goal is solved by running
+the two Rust functions and checking both results. [ComposeBook](ComposeBook.lean)
+contains the native quantified conclusion and kernel rejection tests.
+
 ## Replace an implementation with raw pointers
 
 ```sh

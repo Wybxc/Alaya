@@ -1,4 +1,5 @@
-import Svr.Replay.Checker
+import Svr.Transform.Replay
+import Svr.Runner
 open Lean Alaya.Proof Svr.Replay
 
 private def failCheck (d : Diagnostic) : IO UInt32 := do
@@ -44,23 +45,42 @@ private def check (route : Route) (withCorrect : Bool) (request proof : String) 
     IO.println (report.setObjVal! "check_ns" (toJson elapsed)).compress
     return 0
 
+private def compose (mode : String) (base : System.FilePath) (request proof : String) : IO UInt32 := do
+  let files := [("runtime/src/lib.rs", Svr.Owned.crateRoot),
+    ("runtime/src/simplifier.rs", Svr.Owned.source), ("transform/src/lib.rs", Svr.Substitution.source)]
+  for (path, expected) in files do
+    unless (← IO.FS.readFile (base / "crates" / path)) == expected do
+      return ← Svr.report (.error s!"source: mismatch in {path}")
+  let .ok c := (← readJSON request).bind Protocol.decodeClaim
+    | return ← Svr.report (.error "protocol: invalid Alaya claim")
+  let .ok r := (← readJSON proof).bind Svr.Compose.decode
+    | return ← Svr.report (.error "protocol: invalid composite receipt")
+  let mut mods : Array Import := #[{module := `Svr.Transform.Replay}]
+  if mode != "without-subst" then mods := mods.push {module := `TransformProof}
+  if mode != "without-simplify" then mods := mods.push {module := `Svr.Runtime.Correct}
+  Svr.report (← Svr.inKernel mods request (Svr.Compose.install c r `Svr.ReplayedBoth))
+
 def main (args : List String) : IO UInt32 := do
   try
     match args with
-    | ["goals", dir] =>
+    | [action, dir] =>
+      unless action == "goals" || action == "compose-goals" do return 2
       IO.FS.createDirAll dir
-      for claim in suite do
+      for claim in (if action == "goals" then suite else Svr.Compose.suite) do
         IO.FS.writeFile (System.FilePath.mk dir / (claim.name ++ ".claim.json"))
           ((Protocol.encodeClaim claim).compress ++ "\n")
       return 0
     | ["rewrite", request, proof] => check .rewrite false request proof
     | [mode, file, request, proof] =>
+      if ["compose", "without-subst", "without-simplify"].contains mode then
+        return ← compose mode file request proof
       unless mode == "run" || mode == "without-correct" do return 2
       unless (← IO.FS.readFile file) == Svr.Owned.source do
         return ← failCheck (reject "source" "source differs from the checked program")
       check .run (mode == "run") request proof
     | _ =>
       IO.eprintln "svr-check goals DIR | rewrite CLAIM CERT | (run | without-correct) SOURCE CLAIM RECEIPT"
+      IO.eprintln "svr-check compose-goals DIR | (compose | without-subst | without-simplify) ROOT CLAIM RECEIPT"
       return 2
   catch e =>
     IO.eprintln s!"checker error: {e}"

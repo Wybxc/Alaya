@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "TreeBook"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook"]
 
 [[require]]
 name = "alaya"
@@ -145,6 +145,15 @@ name = "LimitLink"
 
 [[lean_lib]]
 name = "TransformProof"
+
+[[input_dir]]
+name = "compositionReceipts"
+path = "proofs/composition"
+text = true
+
+[[lean_lib]]
+name = "ComposeBook"
+needs = ["compositionReceipts"]
 
 [[input_dir]]
 name = "treeEvidence"

@@ -7,4 +7,5 @@ publish.workspace = true
 [dependencies]
 alaya.workspace = true
 svr-runtime.workspace = true
+svr-transform = { path = "../transform" }
 serde_json.workspace = true

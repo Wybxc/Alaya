@@ -15,18 +15,18 @@ structure Receipt where
   output : Tree
   depth : Nat
 
-private partial def tree (j : Json) : Except String Tree := do
+partial def decodeTree (j : Json) : Except String Tree := do
   match (← j.getArr?).toList with
   | [.str "c", n] => return .const (← n.getInt?)
   | [.str "v", n] => return .var (← n.getNat?)
-  | [.str "+", l, r] => return .add (← tree l) (← tree r)
-  | [.str "*", l, r] => return .mul (← tree l) (← tree r)
+  | [.str "+", l, r] => return .add (← decodeTree l) (← decodeTree r)
+  | [.str "*", l, r] => return .mul (← decodeTree l) (← decodeTree r)
   | _ => throw "invalid expression"
 
 def decode (j : Json) : Except String Receipt := do
   let [.str "svr/run/1", .str id, a, b, depth] := (← j.getArr?).toList
     | throw "expected [svr/run/1, rule, input, output, depth]"
-  return ⟨id, ← tree a, ← tree b, ← depth.getNat?⟩
+  return ⟨id, ← decodeTree a, ← decodeTree b, ← depth.getNat?⟩
 
 def reject (phase msg : String) : Diagnostic := ⟨phase, msg, none, none⟩
 
