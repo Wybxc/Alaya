@@ -9,6 +9,7 @@ import FunctionBook
 import CalculationBook
 import StructuralBook
 import CaptureBook
+import DecisionBook
 import InductionBook
 import EnvironmentBook
 import FocusedBook
@@ -88,6 +89,9 @@ run_meta do
     ``FocusedBook.same_row, ``FocusedBook.requested, ``FocusedBook.positions,
     ``FocusedBook.reviewed, ``FocusedBook.checked_constant, ``FocusedBook.eval_subst,
     ``FocusedBook.Checked.eval_subst.accounted,
+    ``Svr.Proofs.Review.Agreement.same_checker, ``DecisionBook.agreement, ``DecisionBook.accounts,
+    ``DecisionBook.different, ``DecisionBook.filter_length_le, ``DecisionBook.Written.filter_length_le,
+    ``DecisionBook.Written.filter_length_le.accounted, ``DecisionBook.Inferred.filter_length_le.accounted,
     ``Svr.Proofs.Congruence.Placement.choices_iff, ``Svr.Proofs.Congruence.Placement.selected,
     ``Svr.Proofs.Congruence.Placement.ambiguous, ``Svr.Proofs.Congruence.Placement.unique_recovery,
     ``Svr.Proofs.Congruence.Placement.Count.continueAt, ``Svr.Proofs.Congruence.Placement.denote,

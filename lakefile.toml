@@ -1,6 +1,6 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook", "BranchBook", "EnvironmentBook", "TransportBook", "CaptureBook", "FocusedBook"]
+defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook", "BranchBook", "EnvironmentBook", "TransportBook", "CaptureBook", "FocusedBook", "DecisionBook"]
 
 [[require]]
 name = "alaya"
@@ -254,6 +254,15 @@ text = true
 [[lean_lib]]
 name = "CaptureBook"
 needs = ["capturedPrograms"]
+
+[[input_dir]]
+name = "decisions"
+path = "proofs/decision"
+text = true
+
+[[lean_lib]]
+name = "DecisionBook"
+needs = ["decisions"]
 
 [[input_file]]
 name = "structuralProgram"

@@ -19,6 +19,7 @@ We have no reader study.
 | [append_assoc](append_assoc/README.md) | Where does congruence apply? | Keep the single change under the head between two computations. |
 | [filter_length_le](filter_length_le/README.md) | Which length grows in each case? | Name the two lengths and write each inequality beside its reason. |
 | [transport](transport/README.md) | Can one see the induction step inside the computation? | Keep the one comparison in each branch between the endpoint equalities. |
+| [decision](decision/README.md) | Which step depends on the test? | Name that bound, then read the three surrounding steps as a single calculation. |
 | [environment](environment/README.md) | Why is this the right environment after substitution? | Name it once before induction and show the change of notation in the variable case. |
 | [eval_subst](eval_subst/README.md) | Which parameters stay fixed and why does the environment change? | Pass both functions explicitly. Expose the variable case. |
 | [substitution](substitution/README.md) | Which judgment survives a binder? | Show the lifted context and the rebuilt typing judgment before transporting it. |

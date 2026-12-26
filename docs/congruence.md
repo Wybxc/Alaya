@@ -84,6 +84,25 @@ and its interface to the earlier proof. Equivalence of Rust's table
 implementation and the reference, including type probes and abbreviation
 unfolding, is tested and remains a formalization boundary.
 
+## When two formulations really give the same checks
+
+The [filter comparison](../corpus/decision/README.md) removes seven
+argument lists while keeping the decisions, equations and reasons in
+place. The source programs differ at index 4, the fifth obligation. The long version names the two local lists in
+`Bool::cases_true(with_x, rest)`. The shorter version expands their
+definitions during matching.
+
+[DecisionBook](../DecisionBook.lean) installs both programs. Its
+`accounts` theorem relates both to the same declaration, registry and
+root claim. `different` proves that a written expression really changed.
+`agreement` proves that all 17 source jobs share the same interface and
+the same list of fixed derivations. [Agreement.same_checker](../Svr/Proof/Agreement.lean)
+gives equality of the corresponding Alaya validation actions for any
+output name and any such pair of jobs. This compares leaf validations.
+Each program still needs its own correspondence proof. The [integration
+test](../scripts/decision.py) additionally checks byte equality of the
+emitted job files, including assembly.
+
 ## Evidence and scope
 
 Each occurrence takes the next supplied expression with its orientation.

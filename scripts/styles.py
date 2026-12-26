@@ -33,6 +33,7 @@ REFERENCES = {
     "append_assoc": ("structural", [0]),
     "filter_length_le": ("induction", [0]),
     "transport": ("induction", [0]),
+    "decision": ("induction", [0]),
     "eval_subst": ("induction", [1]),
     "environment": ("induction", [1]),
     "substitution": ("typing", [0]),
@@ -267,6 +268,10 @@ def same_spelling(topic, folder, profile):
         import environment
         environment.check(folder, profile)
         return
+    if topic == "decision":
+        import decision
+        decision.check(folder, profile)
+        return
     if topic == "transport":
         compare_transport(folder)
         return
@@ -432,7 +437,7 @@ def check(topic, entries):
         if topic == "preservation":
             require({"lambda::substitution", "Step.application", "Tm.induction"} <=
                     set(proofs[-1]["dependencies"]), "lost the typing argument")
-        if topic == "transport":
+        if topic in ("transport", "decision"):
             require(set(proofs[-1]["dependencies"]) == {
                 "List.filter_nil", "Nat.le_refl", "List.filter_cons", "List.length_cons",
                 "Bool.cases_true", "Nat.succ_le_succ", "Bool.cases_false", "Nat.le_step",
