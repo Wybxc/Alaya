@@ -155,6 +155,16 @@ private theorem infer_erase {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.t
     simp only [bind, Except.bind, pure, Except.pure]
     rw [ih]
 
+/-- Under unambiguous IDs the erased syntax determines the typed term. -/
+theorem Term.erase_injective {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.types n}
+    (types : (s.types.map TypeDecl.id).Nodup)
+    (consts : (s.consts.map Decl.id).Nodup)
+    {x y : Term s n Γ a} (h : x.erase = y.erase) : x = y := by
+  have hx := infer_erase types consts x
+  rw [h, infer_erase types consts y] at hx
+  cases Except.ok.inj hx
+  rfl
+
 /-- Every typed term checks at its original type after erasure when both ID tables are unique. -/
 theorem checker_complete {s : Signature} {n : Nat} {Γ : Ctx s n} {a : Ty s.types n}
     (types : (s.types.map TypeDecl.id).Nodup)

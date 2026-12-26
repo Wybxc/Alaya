@@ -38,13 +38,41 @@ def Manifest.merge (a b : Manifest) : Result Manifest := do
   let cs ← (a.consts ++ b.consts).foldlM (insertUnique Descriptor.id) []
   return ⟨ts, cs⟩
 
+private def validateIdList (ids seen : List Id) : Result Unit := do
+  let mut seen := seen
+  for id in ids do
+    if seen.contains id then throw (.conflict id)
+    seen := id :: seen
+
 /-- Each ID must select a unique declaration in a concrete signature. A manifest
 may repeat an identical request, but a signature must have unambiguous keys. -/
 def Signature.validateIds (s : Signature) : Result Unit := do
-  for ids in [s.types.map TypeDecl.id, s.consts.map Decl.id] do
-    let mut seen : List Id := []
-    for id in ids do
-      if seen.contains id then throw (.conflict id)
-      seen := id :: seen
+  validateIdList (s.types.map TypeDecl.id) []
+  validateIdList (s.consts.map Decl.id) []
+
+private theorem validateIdList_nodup {ids seen : List Id} (h : validateIdList ids seen = .ok ()) :
+    ids.Nodup ∧ ∀ x ∈ ids, x ∉ seen := by
+  induction ids generalizing seen with
+  | nil => simp
+  | cons a ids ih =>
+    simp only [validateIdList, List.forIn_cons] at h
+    split at h
+    · contradiction
+    · rename_i ha
+      have ⟨nd, fresh⟩ := ih (seen := a :: seen) h
+      refine ⟨List.nodup_cons.mpr ⟨fun mem => fresh a mem (by simp), nd⟩, ?_⟩
+      intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact fun mem => ha (List.contains_iff_mem.mpr mem)
+      · exact fun mem => fresh x hx (List.mem_cons_of_mem a mem)
+
+/-- Successful validation gives unique type and constant IDs in their respective tables. -/
+theorem Signature.nodup_of_validateIds {s : Signature}
+    (ok : s.validateIds = .ok ()) :
+    (s.types.map TypeDecl.id).Nodup ∧ (s.consts.map Decl.id).Nodup := by
+  unfold validateIds at ok
+  cases h : validateIdList (s.types.map TypeDecl.id) [] <;> rw [h] at ok
+  · contradiction
+  · exact ⟨(validateIdList_nodup h).1, (validateIdList_nodup (seen := []) ok).1⟩
 
 end Alaya

@@ -28,7 +28,7 @@ produced the intended input.
 | Match a pattern | The solutions reconstruct the input and have their declared types. | [Matching](../Alaya/Transform/Pattern.lean) |
 | Reduce a term | Each β-step and every budgeted result preserve denotation. Some finite budget reaches normal form. | [Reduction proofs](../Alaya/Transform/Soundness.lean) |
 | Extend a signature | An embedding preserves erasure. Compatible interpretations preserve denotation. | [Embedding](../Alaya/Module/Embedding.lean) and [linking](../Alaya/Module/Linking.lean) |
-| Expand a named function | The implementation checks the expanded term at the original type. The general semantic preservation theorem uses `sorry`. | [Unfolding](../Alaya/Spec/Unfold.lean) |
+| Expand a named function | If the original signature passes `validateIds`, each successful expansion preserves the call's type and denotation in every caller environment. | [Unfolding](../Alaya/Spec/Unfold.lean) |
 
 The normalization result concerns β-reduction. A registered function is
 a constant to that reducer. A [definition by equations](functions.md)
@@ -103,7 +103,9 @@ import Alaya
 #print axioms Alaya.Library.unfoldCall_sound
 ```
 
-The last command reports `sorryAx`. It marks an outstanding proof obligation.
-A successful `lake test` is a build and behavior check. It does not exclude
-admitted proofs. Likewise, a successful runtime check observed by another
-program does not establish a theorem about that program's execution.
+Each theorem above uses only Lean's standard axioms of propositional
+extensionality (`propext`), choice (`Classical.choice`) and quotient
+soundness (`Quot.sound`). To check a result that uses your own library,
+run `#print axioms` on that result as well. A successful runtime check
+observed by another program does not establish a theorem about that
+program's execution.

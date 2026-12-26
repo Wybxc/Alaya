@@ -129,11 +129,10 @@ lists. The checker also includes integers. The [tree example](Alaya/Examples/Tre
 shows how to add another datatype. Alaya does not verify Rust programs
 or accept arbitrary recursive definitions.
 
-See [what a successful check guarantees](docs/guarantees.md) for the trust boundary.
-The [unfolding theorem](Alaya/Spec/Unfold.lean) currently contains `sorry`.
-Lean reports that assumption during the build. The executable checks and tests
-can be used independently of the theorem. A passing test suite does not imply
-that every theorem is proved.
+Lean proofs cover type checking, β-reduction and [unfolding a named
+function](Alaya/Spec/Unfold.lean). See [what a successful check
+guarantees](docs/guarantees.md) for the precise statements, their assumptions
+and how to inspect them in Lean.
 
 ## Contributing
 

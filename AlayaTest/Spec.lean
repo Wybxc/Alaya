@@ -1,6 +1,7 @@
 import Alaya
 import Alaya.Examples.Definitions
 import AlayaTest.Support
+import Lean.Util.CollectAxioms
 
 namespace AlayaTest.Spec
 open Alaya
@@ -34,6 +35,36 @@ def hiddenDef := hidden.read HOL.lib.sig
 #guard matchesError (hiddenDef.expand call) (.opaqueDefinition "id")
 #guard (hiddenDef.expand call (explicit := true)).toOption ==
   some (.app (.lam (.con "Nat") (.var 0)) (.const "Nat.zero"))
+
+-- An opaque, partially applied function references an earlier polymorphic
+-- definition. Its first argument is a variable in the caller's context.
+def withId := HOL.lib.define hiddenDef
+def first : SpecFn where
+  id := "first"
+  typeParams := 2
+  args := [.param 0, .param 1]
+  result := .param 0
+  body := .app (.const "id" [.param 0]) (.var 1)
+  transparency := .opaque
+
+def firstDef := first.read withId.sig
+def withFirst := withId.define firstDef
+def partialCall := readTerm withFirst.sig 1 [.param 0]
+  (.app (.const "first" [.param 0, .prop]) (.var 0)) (.prop ⇒ᵀ .param 0)
+def expanded := readTerm withFirst.sig 1 [.param 0]
+  (.app (.lam (.param 0) (.lam .prop (.app (.const "id" [.param 0]) (.var 1)))) (.var 0))
+  (.prop ⇒ᵀ .param 0)
+
+#guard matchesError (withId.unfoldCall firstDef partialCall) (.opaqueDefinition "first")
+
+example (η : TyEnv 1) (ρ : Env withFirst.interp η [.param 0]) :
+    denote withFirst.interp η ρ expanded = denote withFirst.interp η ρ partialCall :=
+  withId.unfoldCall_sound firstDef rfl partialCall expanded true rfl η ρ
+
+run_meta do
+  for ax in ← Lean.collectAxioms ``Alaya.Library.unfoldCall_sound do
+    unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
+      throwError "unexpected axiom in unfoldCall_sound: {ax}"
 
 def toggle : Equations where
   id := "toggle"

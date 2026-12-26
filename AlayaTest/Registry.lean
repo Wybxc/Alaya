@@ -15,6 +15,10 @@ namespace AlayaTest.Registry
 #guard matchesError (typeOf Arithmetic.lib.sig sample) (.unknownConst "List.map")
 #guard matchesError (typeOf Lists.lib.sig addZero) (.unknownType "Nat")
 
+#guard matchesError (Signature.mk [Arithmetic.natD, Arithmetic.natD] []).validateIds (.conflict "Nat")
+#guard matchesError (Signature.mk []
+  [⟨"p", "p", none, 0, .prop⟩, ⟨"p", "q", none, 0, .prop⟩]).validateIds (.conflict "p")
+
 #guard HOL.lib.sig.types.isEmpty
 #guard (Booleans.lib.sig.types.map TypeDecl.id) == ["Bool"]
 #guard (Arithmetic.lib.sig.types.map TypeDecl.id) == ["Nat", "Bool"]

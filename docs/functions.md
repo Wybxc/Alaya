@@ -100,10 +100,12 @@ Set `transparency := .opaque` to disable automatic expansion. A caller with
 the definition can still request `unfoldCall` with `(explicit := true)`.
 This is a reduction policy. It does not enforce access control.
 
-The general theorem [`unfoldCall_sound`](../Alaya/Spec/Unfold.lean) is
-admitted with `sorry`. The implementation checks the type of the expansion.
-If your proof requires the semantic equality, prove it for your input or
-account for the admitted theorem in your assumptions.
+Use [`Library.unfoldCall_sound`](../Alaya/Spec/Unfold.lean) to replace a
+call by its expansion in a proof. Supply proofs that the original signature
+passes `validateIds` and that `unfoldCall` returned the expanded term.
+The two terms have the same denotation for every assignment of type
+parameters and local variables. This also covers partial applications.
+See the [example with a local variable](../AlayaTest/Spec.lean).
 
 ## Define a function by cases
 
