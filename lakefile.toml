@@ -9,7 +9,7 @@ rev = "6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3"
 
 [[lean_lib]]
 name = "Svr"
-needs = ["runtimeSources", "evidence"]
+needs = ["runtimeSources", "evidence", "borrowClient"]
 
 [[input_dir]]
 name = "runtimeSources"
@@ -24,3 +24,13 @@ text = true
 [[lean_exe]]
 name = "svr-check"
 root = "Check"
+
+[[require]]
+name = "noel"
+git = "https://github.com/Wybxc/Noel.git"
+rev = "a428b5eda14a506cb78e5a7831d5d46c6a8f973b"
+
+[[input_file]]
+name = "borrowClient"
+path = "crates/borrow/src/client.rs"
+text = true

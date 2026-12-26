@@ -96,6 +96,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "svr-borrow"
+version = "0.1.0"
+
+[[package]]
 name = "svr-driver"
 version = "0.1.0"
 dependencies = [

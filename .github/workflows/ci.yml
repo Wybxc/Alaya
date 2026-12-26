@@ -23,3 +23,7 @@ jobs:
           bash scripts/extract.sh
           cargo build -p svr-search --locked
           lake env python3 scripts/m2.py
+      - name: Compile the same client with raw field projections
+        run: |
+          cargo test --locked -p svr-borrow --features raw
+          cargo clippy --locked -p svr-borrow --all-targets --features raw -- -D warnings
