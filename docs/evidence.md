@@ -50,6 +50,43 @@ Compilation alone does not imply kernel acceptance. This result concerns
 one obligation. It asserts no completeness of a search strategy or
 of a concrete source parser.
 
+## Successful validation
+
+[Alaya.Proof.Acceptance](../Alaya/Proof/Acceptance.lean) is an optional
+postcondition library for the existing `validate` action. Use
+`validated_checked` for its pure projections. Given an actual successful
+transition in a fixed MetaM session, the theorem provides
+
+* the registry and compilation result for that claim and certificate,
+* a successful `Environment.authorize` call on its exact allowed list,
+* a checked local judgment for that claim's context, parameters and target.
+
+For clients that need the provenance of the compiler arguments,
+`validated_iff` characterizes the same transition as construction
+followed by kernel acceptance of the same declaration. `Built` ties
+the authorized table to the native rule loader, the translation to the
+original claim and the compiler result to the declaration's value.
+`KernelChecked` records the actual environment and options used for
+`addDecl`. A candidate alone is insufficient. The validator checks a
+fresh kernel environment without installing the declaration in its caller.
+`Runs` describes the Lean definition of the transition on the same
+input state. IO primitives, environment access, expression construction
+and the kernel remain opaque here.
+
+[Authorization](../Alaya/Proof/Authorization.lean) proves lookup
+preservation through the two map-building passes. Combined with the
+compiler traversal, [validated_facts](../Alaya/Evidence/Acceptance.lean)
+shows that every direct fact in every step is allowed and comes from
+the given catalog, even if unused by the final step. This constrains
+direct references. It imposes no additional restriction on what a
+registered theorem itself may use.
+
+The same module proves `validated_complete` and `validated_replay`.
+The quotation is hole-free and elaborates to the original certificate.
+The resulting action has the same successful transition, at the same
+initial state. Installation, source parsing and publication in a client
+remain separate obligations.
+
 ## Checks
 
 `lake test` runs [the named evidence tests](../AlayaTest/Evidence.lean)
@@ -57,3 +94,7 @@ including the axiom audit, malformed names, an unfilled hole, an
 undischarged assumption, a cycle and an unauthorized rule.
 [The certificate suite](../AlayaTest/Certificates.lean) compares the
 serialized scopes and steps after re-elaboration before validation.
+[Acceptance tests](../AlayaTest/Acceptance.lean) exercise a second
+validation before installation, an occupied name after installation,
+duplicate and unknown permissions, a free variable and an unused
+unauthorized step. They audit the trace, lookup and quotation theorems.

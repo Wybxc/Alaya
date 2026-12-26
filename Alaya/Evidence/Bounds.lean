@@ -22,6 +22,11 @@ private theorem mapOk {α ε δ} {x : Except ε α} {f : ε → δ} {y : α}
   | error => contradiction
   | ok a => simpa [Except.mapError] using ok
 
+/-- Every explicit fact, including one not needed to prove the final
+step, must be present in the compiler's permitted map. -/
+def Resolved (rules : Std.TreeMap Alaya.Id (Rule × Lean.Expr)) (op : Inference) : Prop :=
+  ∀ id args, op = .fact id args → ∃ r proof, rules[id]? = some (r,proof)
+
 section
 variable {s : Signature} {c : AtStep s} {i : Nat}
 
@@ -41,6 +46,14 @@ private theorem dischargeBound {p : Extension × Raw × Lean.Expr} (h : c.discha
   unfold AtStep.discharge at h
   obtain ⟨_,ok,_⟩ := bindOk h
   exact nodeBound ok
+
+private theorem inferResolved {r : Inference} {v} (h : c.infer r = .ok v) :
+    Resolved c.allowed r := by
+  rintro id args rfl
+  simp only [AtStep.infer] at h
+  split at h
+  · exact ⟨_, _, by assumption⟩
+  · contradiction
 
 private theorem inferBounds {r : Inference} {v} (h : c.infer r = .ok v) :
     ∀ j ∈ r.references, j < c.nodes.size := by
@@ -123,9 +136,10 @@ local elab "unfoldChecks " id:ident : tactic => withMainContext do
   let m ← getMainGoal
   replaceMainGoal [← m.replaceLocalDeclDefEq var expanded]
 
-theorem compile_ordered {s : Signature} {r : Resolver s} {tr : Translation} {claim : Claim}
+theorem compile_checks {s : Signature} {r : Resolver s} {tr : Translation} {claim : Claim}
     {rules : Std.TreeMap Alaya.Id (Rule × Lean.Expr)} {d : Proof.Certificate} {value}
-    (ok : Alaya.Proof.compile r tr claim rules d = .ok value) : Ordered d := by
+    (ok : Alaya.Proof.compile r tr claim rules d = .ok value) :
+    Ordered d ∧ ∀ x ∈ d.steps.toList, Resolved rules x.rule := by
   unfold Alaya.Proof.compile at ok
   obtain ⟨root,_,start⟩ := bindOk ok
   obtain ⟨frames,hf,next⟩ := bindOk start
@@ -141,7 +155,7 @@ theorem compile_ordered {s : Signature} {r : Resolver s} {tr : Translation} {cla
     · contradiction)
   have size : frames.size = 1 + d.scopes.size := frameSize
   obtain ⟨nodeSize,uses⟩ := foldChecked hn (fun x n => x.scope ≤ d.scopes.size ∧
-      ∀ j ∈ x.rule.references, j < n) (by
+      (∀ j ∈ x.rule.references, j < n) ∧ Resolved rules x.rule) (by
     intro step ns next success
     obtain ⟨entry,checked,eq⟩ := bindOk success
     have good := mapOk checked
@@ -153,15 +167,23 @@ theorem compile_ordered {s : Signature} {r : Resolver s} {tr : Translation} {cla
       obtain ⟨_,_,mid⟩ := bindOk good
       obtain ⟨_,inferred,_⟩ := bindOk mid
       cases eq
-      exact ⟨entry, rfl, Nat.le_of_lt_succ bound, inferBounds inferred⟩
+      exact ⟨entry, rfl, Nat.le_of_lt_succ bound, inferBounds inferred, inferResolved inferred⟩
     · contradiction)
-  refine ⟨?_, parents, uses⟩
-  dsimp only at last
-  split at last
-  · rename_i final lookup
-    have bound := boundGet lookup
-    simpa [nodeSize] using bound
-  · contradiction
+  refine ⟨⟨?_, parents, fun p hp => ⟨(uses p hp).1, (uses p hp).2.1⟩⟩, ?_⟩
+  · dsimp only at last
+    split at last
+    · rename_i final lookup
+      have bound := boundGet lookup
+      simpa [nodeSize] using bound
+    · contradiction
+  · intro x mem
+    obtain ⟨_, atIndex, _⟩ := indexOfMem 0 mem
+    exact (uses _ atIndex).2.2
+
+theorem compile_ordered {s : Signature} {r : Resolver s} {tr : Translation} {claim : Claim}
+    {rules : Std.TreeMap Alaya.Id (Rule × Lean.Expr)} {d : Proof.Certificate} {value}
+    (ok : Alaya.Proof.compile r tr claim rules d = .ok value) : Ordered d :=
+  (compile_checks ok).1
 
 /-- The original compiler supplies strict precedence and therefore all
 bounds required by quotation. Re-elaboration needs no heuristics. On an
