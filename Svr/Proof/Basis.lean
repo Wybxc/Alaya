@@ -1,0 +1,78 @@
+import Svr.Proof.Program
+import Svr.Proof.Export
+import Alaya.Examples.Expressions
+
+namespace Svr.Proofs
+open Alaya Alaya.Proof
+
+/-- Constructor fields occur in source order. Each recursive position
+must be justified by a premise of the registered eliminator. -/
+structure Constructor where
+  label : String
+  id : String
+  fields : Nat
+  recursive : List Nat := []
+  deriving Repr
+
+structure Family where
+  id : String
+  principle : String
+  cases : List Constructor
+  deriving Repr
+
+structure Basis where
+  env : Proof.Environment
+  families : List Family
+  defaults : List String
+  /-- Relations can share the same reasoning syntax. -/
+  composition : List (String × String) := []
+
+namespace Standard
+open Alaya.Examples.Expressions
+
+def extra : List (Entry model) := [
+  ⟨⟨"False", "False", "False", 0, .prop⟩, fun _ => False⟩,
+  ⟨⟨"Or", "Or", "Or", 0, .prop ⇒ᵀ .prop ⇒ᵀ .prop⟩, fun _ => Or⟩
+]
+
+def library : Library model := ⟨extra ++ lib.entries⟩
+
+theorem conditional (P G : Prop) (yes : P → G) (no : (P → False) → G) : G :=
+  Alaya.Examples.Block.establishes
+    (Script.branch P (Classical.em P) (.ret ()) (.ret ())) ⟨yes, no⟩
+
+theorem disjunction (P Q G : Prop) (h : Or P Q) (left : P → G) (right : Q → G) : G :=
+  h.elim left right
+
+theorem leTrans (a b c : Nat) : Nat.le a b → Nat.le b c → Nat.le a c := Nat.le_trans
+theorem eqTrans (A : Type) (a b c : A) : a = b → b = c → a = c := Eq.trans
+
+def coreRules : List Rule := [
+  rule%[library] "proof.cut" Script.cut,
+  rule%[library] "proof.obtain" Script.any_witness,
+  rule%[library] "proof.if" conditional,
+  rule%[library] "proof.or" disjunction,
+  rule%[library] "Eq.trans" eqTrans,
+  rule%[library] "Nat.le_trans" leTrans
+]
+
+def profile : Basis where
+  env := ⟨types, model, library, ``library, coreRules ++ environment.rules⟩
+  families := [
+    ⟨"List", "List.induction", [⟨"Nil", "List.nil", 0, []⟩, ⟨"Cons", "List.cons", 2, [1]⟩]⟩,
+    ⟨"Bool", "Bool.induction", [⟨"true", "Bool.true", 0, []⟩, ⟨"false", "Bool.false", 0, []⟩]⟩,
+    ⟨"Expr", "Expr.induction", [
+      ⟨"Const", "Expr.const", 1, []⟩, ⟨"Var", "Expr.var", 1, []⟩,
+      ⟨"Add", "Expr.add", 2, [0,1]⟩, ⟨"Mul", "Expr.mul", 2, [0,1]⟩]⟩]
+  defaults := ["True.intro", "List.nil_append", "List.cons_append", "List.append_nil",
+    "List.reverse_nil", "List.reverse_cons", "List.length_nil", "List.length_cons",
+    "List.filter_nil", "List.filter_cons", "Bool.cases_true", "Bool.cases_false",
+    "Nat.le_refl", "Nat.succ_le_succ", "Nat.le_step", "Int.le_refl",
+    "Expr.subst_const", "Expr.subst_var", "Expr.subst_add", "Expr.subst_mul",
+    "Expr.eval_const", "Expr.eval_var", "Expr.eval_add", "Expr.eval_mul"]
+  composition := [("Eq", "Eq.trans"), ("Nat.le", "Nat.le_trans"), ("Int.le", "Int.le_trans")]
+
+run_meta Svr.audit [``conditional, ``disjunction, ``leTrans, ``eqTrans]
+
+end Standard
+end Svr.Proofs

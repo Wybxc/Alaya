@@ -11,3 +11,5 @@ import Svr.Borrow.Pointer
 import Svr.Borrow.Link
 import Svr.Proof.Recursion
 import Svr.Proof.Boundary
+import Svr.Proof.Basis
+import Svr.Proof.ExportTest
