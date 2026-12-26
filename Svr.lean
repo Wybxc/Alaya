@@ -9,3 +9,5 @@ import Svr.Borrow.Client
 import Svr.Borrow.Traces
 import Svr.Borrow.Pointer
 import Svr.Borrow.Link
+import Svr.Proof.Recursion
+import Svr.Proof.Boundary
