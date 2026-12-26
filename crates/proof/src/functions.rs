@@ -29,6 +29,15 @@ impl Context<'_> {
                 Ok(Code::Local(loc, p.1, Box::new(p.2), Box::new(rest)))
             }
             Stmt::Macro(m)
+                if m.mac.path.is_ident("calc") && m.semi_token.is_none() && tail.is_empty() =>
+            {
+                let expr = Expr::Macro(syn::ExprMacro {
+                    attrs: vec![],
+                    mac: m.mac.clone(),
+                });
+                self.result_expr(&expr, &selected(self, &m.attrs, default)?)
+            }
+            Stmt::Macro(m)
                 if m.mac.path.is_ident("by_contract") || m.mac.path.is_ident("assert") =>
             {
                 self.step(&m.mac, &m.attrs, tail, end, default)
@@ -45,7 +54,7 @@ impl Context<'_> {
         }
     }
 
-    fn result_expr(&self, e: &Expr, default: &Hint) -> Result<Code> {
+    pub(crate) fn result_expr(&self, e: &Expr, default: &Hint) -> Result<Code> {
         let mut hint = default.clone();
         if !hint.2.is_empty() {
             return Err(error(e, "the result expression supplies its own evidence"));
@@ -54,6 +63,7 @@ impl Context<'_> {
             Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() => {
                 self.block(&b.block, default)
             }
+            Expr::Block(_) => Err(error(e, "unexpected block modifiers")),
             Expr::Match(m) => self.by_value(m, default),
             Expr::If(i) => self.conditional(i, default),
             Expr::Tuple(pair)

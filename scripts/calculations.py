@@ -10,7 +10,8 @@ SOURCE = ROOT / "crates/examples/src/calculations.rs"
 TEXT = SOURCE.read_text()
 FROZEN = ROOT / "proofs/calculations/program.json"
 CHAIN = "Int::le_trans(Int::le_trans(ab, bc), cd)"
-SINGLE = TEXT[:TEXT.index("    pub fn through")].rstrip() + "\n}\n"
+WRITTEN = TEXT[TEXT.index("calc!"):TEXT.index("\n    }\n\n    pub fn through")]
+SINGLE = TEXT[:TEXT.index("    pub fn through")].rstrip().replace(WRITTEN, CHAIN) + "\n}\n"
 SOLVE = ROOT / "target/debug/svr-solve"
 
 
@@ -74,6 +75,72 @@ def recovery():
     print("full, recovered and annotated mathematical slots agree")
 
 
+def calculations():
+    two = "calc! { a <= b => ab; b <= c => bc; }"
+    ref = variant("inline", WRITTEN)
+    jobs = plan(ref)[0]["jobs"]
+    require([j["role"] for j in jobs] == ["line0", "line1", "line2", "post"]
+            and [j["claim"]["target"] for j in jobs[:3]] ==
+            list(reversed(jobs[0]["claim"]["hypotheses"])), "discarded a calculation row")
+    raw = json.loads(ref.read_text())
+    for name, proof in [
+        ("argument", "Int::le_trans(" + two + ", cd)"),
+        ("let_calc", "let ac = " + two + "; Int::le_trans(ac, cd)"),
+        ("row_block", WRITTEN.replace("=> bc", "=> { let local = bc; local }")),
+        ("nested", "Int::le_trans({ if a <= b { " + two +
+         " } else { Int::le_trans(ab, bc) } }, cd)"),
+        ("lemma", "fn bridge() -> Proof<{ a <= c }> { " + two +
+         " } Int::le_trans(bridge(), cd)"),
+    ]:
+        p = variant(name, proof)
+        require(json.loads(p.read_text())["programs"][0][1] == raw["programs"][0][1],
+                "changed the signature during local replacement")
+        outer = plan(p)[0]["jobs"][-1]
+        require(outer["claim"]["allowed"] == jobs[-1]["claim"]["allowed"]
+                and outer["claim"]["target"] == jobs[-1]["claim"]["target"],
+                "changed target or authority")
+        direct(p)
+    # The author names a hole. The solver receives only that row.
+    open_row = variant("row_hole", WRITTEN.replace("=> bc", "=> auto()"))
+    direct(open_row, "unfilled hole")
+    todo = save("edge-jobs.json", run(CHECK, "plan", open_row))
+    roots = json.loads(todo.read_text())["plans"][0]["jobs"]
+    require([j["role"] for j in roots] == ["line0", "hole", "line2", "post"]
+            and roots[1]["claim"]["target"] == jobs[1]["claim"]["target"],
+            "a solver was asked to replace the chain")
+    reply = save("responses.json", run(SOLVE, todo))
+    require(json.loads(run(CHECK, "check", open_row, reply))["ok"], "edge proof rejected")
+    bad = json.loads(reply.read_text())
+    del bad["answers"][1]
+    run(CHECK, "check", open_row, save("removed.json", json.dumps(bad)), reject="coverage: missing")
+    for name, expr, reason in [
+        ("skip", WRITTEN.replace("b <= c => bc;", ""), "gap at line 1"),
+        ("end", WRITTEN.replace("c <= d => cd;", ""), "wrong final endpoint"),
+        ("swap", WRITTEN.replace("=> bc", "=> cd"), "target mismatch"),
+        ("unused", WRITTEN.replace("=> bc", "=> { assert!(a <= b, cd); bc }"), "target mismatch"),
+        ("hidden_row", WRITTEN.replace("b <= c", "#[using(cd)] b <= c"), "unavailable or ambiguous"),
+    ]:
+        direct(variant(name, expr), reason)
+    direct(lower("no_join", SINGLE.replace("pub fn chain", "#[using(ab, bc, cd)] pub fn chain")
+                 .replace(CHAIN, WRITTEN)), "permission: Int.le_trans outside enclosing proof")
+    variant("implicit", WRITTEN.replace(" => ab", ""), "each calculation edge needs")
+    variant("empty", "calc! {}", "empty calculation")
+    variant("leaked", WRITTEN.replace("=> ab", "=> { let x = ab; x }").replace("=> bc", "=> x"),
+            "unknown local evidence x")
+    variant("assertion", WRITTEN.replace("=> ab", "=> { assert!(a <= b); ab }"),
+            "assertion requires evidence")
+    under = """#[svr_proof::module] pub mod under {
+        pub fn binder(p: Prop) -> Proof<{ Forall(|x: Int| x <= x) }> {
+            forall(|x: Int| calc! { x <= x => Int::le_refl(x); x <= x => Int::le_refl(x); })
+        }
+    }"""
+    direct(lower("under", under))
+    for kind, substitute, rule in [("equality", "==", "Eq.trans"), ("nat", "<=", "Nat.le_trans")]:
+        text = SINGLE.replace(CHAIN, WRITTEN).replace("<=", substitute).replace("Int", "Nat")
+        require(rule in direct(lower(kind, text))[0]["dependencies"], "hard-coded relation")
+    print("ordered calculations replayed in arguments, lets, blocks, branches, lemmas and binders")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save("profile.json", run(CHECK, "catalog"))
@@ -81,10 +148,11 @@ def main():
     require(run(HOST, PROFILE, "calculations") == FROZEN.read_text() == program.read_text(),
             "the two Rust staging paths disagree with the installed program")
     results = direct(program)
-    require(results[0]["dependencies"] == ["Int.le_trans"] and not results[1]["dependencies"]
+    require(results[0]["dependencies"] == ["Int.le_trans", "proof.cut"] and not results[1]["dependencies"]
             and results[2]["dependencies"] == ["calculations::through", "proof.cut"],
             "unexpected direct references")
     recovery()
+    calculations()
 
 
 if __name__ == "__main__":

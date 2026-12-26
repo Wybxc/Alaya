@@ -121,6 +121,9 @@ impl Context<'_> {
     pub(super) fn synthesize(&self, f: &Frame<'_>, e: &Expr) -> Result<Option<Term>> {
         let ty = match e {
             Expr::Paren(p) => return self.synthesize(f, &p.expr),
+            Expr::Macro(m) if m.mac.path.is_ident("calc") => {
+                Some(super::super::calculation::Chain::read(&f.values, &m.mac)?.goal)
+            }
             Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => {
                 let n = path(&p.path)?;
                 if let Some((_, p)) = f.premise(&n)? {

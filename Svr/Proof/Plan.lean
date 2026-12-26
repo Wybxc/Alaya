@@ -17,6 +17,7 @@ def calculate (f : Focus) (lines : List (Site × Raw × Hint)) : Build StepId :=
   let (relationId, types, start, finish) ← relation f.goal
   let some (_, trans) := f.input.basis.composition.find? (·.1 == relationId)
     | throw s!"calc: missing composition rule for {relationId}"
+  if lines.length > 1 then f.accessible trans
   let mut previous := start
   let mut proof := none
   for (site, p, hint) in lines, i in [:lines.length] do

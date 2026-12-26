@@ -29,6 +29,7 @@ run_meta do
     ``BorrowExperiment.first, ``BorrowExperiment.replace_in_block, ``BorrowExperiment.nested_frame,
     ``LimitLink.actual, ``LimitLink.three, ``ProofBook.reverse_reverse, ``ProofBook.filter_length_le,
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
+    ``Svr.Proofs.Calculation.check_iff, ``Svr.Proofs.Calculation.compose, ``Svr.Proofs.Calculation.replace,
     ``Svr.Proofs.Recovery.lower_iff, ``Svr.Proofs.Recovery.unique, ``Svr.Proofs.Recovery.no_escape,
     ``CalculationBook.chain, ``CalculationBook.twice,
     ``FunctionBook.trans, ``FunctionBook.unpack, ``FunctionBook.apply,

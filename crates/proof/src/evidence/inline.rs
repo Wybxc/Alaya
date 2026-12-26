@@ -3,7 +3,7 @@
 //! across later values. The parent specializes and applies that proof.
 use super::Parameter;
 use crate::{
-    Hint, Law, Subproof,
+    Code, Hint, Law, Site, Subproof,
     calls::Context,
     logic::{Scope, error, site, unannotated},
     lower::message,
@@ -35,8 +35,6 @@ pub(super) fn lower<'a>(
 ) -> Result<Subproof> {
     let BlockProof { goal, body } = m.parse_body().map_err(message)?;
     unannotated(&goal)?;
-    let mut child = ctx.clone();
-    child.scope = values.clone();
     let (result, ensures) = if matches!(goal, Expr::Closure(_)) {
         let (Ty::Arrow(a, b), Term::Lam(t, post)) = values.value(&goal, None)? else {
             return Err(error(&goal, "expected a typed logical return predicate"));
@@ -48,6 +46,55 @@ pub(super) fn lower<'a>(
     } else {
         (None, values.prop(&goal)?)
     };
+    abstracted(ctx, values, path, site(m), (result, ensures), |child| {
+        child.block(&body, &Hint::default())
+    })
+}
+
+/// A targeted block returns its local theorem. A calculation can
+/// additionally synthesize its interface from the annotated rows.
+pub(super) fn expression<'a>(
+    ctx: &Context<'a>,
+    values: &Scope<'a>,
+    path: &[(String, Parameter)],
+    expr: &Expr,
+    expected: Option<&Term>,
+) -> Result<Subproof> {
+    let at = site(expr);
+    if let Expr::Macro(m) = expr
+        && m.mac.path.is_ident("calc")
+    {
+        let chain = super::calculation::Chain::read(values, &m.mac)?;
+        let goal = expected.unwrap_or(&chain.goal).clone();
+        return abstracted(ctx, values, path, at, (None, goal), |child| {
+            chain.lower(child)
+        });
+    }
+    let p = expected.ok_or_else(|| {
+        error(
+            expr,
+            "a structured block needs a result type, annotate its binding",
+        )
+    })?;
+    let output = match p.bind("Exists") {
+        Ok((t, b)) => (Some(t.clone()), b.clone()),
+        Err(_) => (None, p.clone()),
+    };
+    abstracted(ctx, values, path, at, output, |child| {
+        child.result_expr(expr, &Hint::default()).map(Code::attach)
+    })
+}
+
+fn abstracted<'a>(
+    ctx: &Context<'a>,
+    values: &Scope<'a>,
+    path: &[(String, Parameter)],
+    at: Site,
+    (result, ensures): (Option<Ty>, Term),
+    lower: impl FnOnce(&Context<'a>) -> Result<Code>,
+) -> Result<Subproof> {
+    let mut child = ctx.clone();
+    child.scope = values.clone();
     let mut args = vec![];
     let mut requires: Vec<(String, Term)> = vec![];
     for (name, param) in path {
@@ -66,7 +113,6 @@ pub(super) fn lower<'a>(
     for (name, p) in &requires {
         child.note(name, p.clone())?;
     }
-    let at = site(m);
     let id = format!("§block_{}_{}", at.0, at.1);
     let law = Law {
         id,
@@ -78,6 +124,6 @@ pub(super) fn lower<'a>(
         decreases: None,
     };
     child.begin(&law);
-    let code = child.block(&body, &Hint::default())?;
+    let code = lower(&child)?;
     Ok(Subproof(at, law, Box::new(code)))
 }

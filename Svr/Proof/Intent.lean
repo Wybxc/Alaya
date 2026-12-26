@@ -1,4 +1,5 @@
 import Svr.Proof.Plan
+import Svr.Proof.Calculation
 
 /-! An independent interpretation of author requirements. This pass
 interprets lexical binders and contract applications. It has no proof
@@ -368,9 +369,12 @@ private def walk (r : Registry) : Nat → Walk
       return localProof ++ continuation
     | .calc _ lines =>
       if g.witness || lines.isEmpty then throw "intent: missing conclusion"
-      lines.zipIdx.mapM fun ((site, p, hint), i) => do
+      let edges ← lines.zipIdx.mapM fun ((site, p, hint), i) => do
         single hint
         return g.require r site s!"line{i}" hint (← fill g.terms 0 p)
+      unless Calculation.check g.goal (edges.map Requirement.target) do
+        throw "intent: disconnected calculation"
+      return edges
     | .eliminate site mode arms =>
       let (pre, cases, hint) ← match mode with
         | .value _ => pure ([], [], ({} : Hint))

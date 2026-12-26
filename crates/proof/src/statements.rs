@@ -128,6 +128,9 @@ impl Context<'_> {
             return Ok(Code::Conclude(s, hint));
         }
         let mut xs = xs.as_slice();
+        if self.explicit && m.path.is_ident("assert") && (xs.len() != 2 || !hint.2.is_empty()) {
+            return Err(error(m, "an assertion requires evidence or auto()"));
+        }
         let has_evidence = (m.path.is_ident("assert") || m.path.is_ident("show")) && xs.len() == 2
             || m.path.is_ident("have") && xs.len() == 3
             || m.path.is_ident("exact") && xs.len() == 1;

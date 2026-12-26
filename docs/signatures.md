@@ -214,3 +214,18 @@ contract and cut as a block. Checking its last endpoint alone would lose
 the author's intermediate obligations. Legacy terminal calculations use
 their older syntax with implicit requests and remain available in legacy
 declarations.
+
+The first implementation is in [calculations.rs](../crates/examples/src/calculations.rs).
+Every expression calculation becomes a scoped local proof consumed by its
+parent, with a distinct requirement for each row. The independent schedule
+also checks the sequence of targets. `Calculation.check_iff` equates that
+test with a nonempty path at the fixed relation instance.
+`Calculation.compose` is conditional on transitivity and evidence for all
+edges. `Calculation.replace` preserves connectedness when replacing an
+interior path with the same endpoints. It cannot grant proof permissions.
+The executable planner uses the registered composition rule and the checker
+validates its applications. The current implementation uses a single
+relation instance throughout. There is no mixed-relation coercion.
+`scripts/calculations.py` tests first-class uses, a captured binder,
+policy narrowing, a missing answer, wrong and disconnected edges and
+independent reconstruction for equality, Nat order and Int order.

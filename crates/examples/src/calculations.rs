@@ -9,7 +9,11 @@ pub mod calculations {
         bc: Proof<{ b <= c }>,
         cd: Proof<{ c <= d }>,
     ) -> Proof<{ a <= d }> {
-        Int::le_trans(Int::le_trans(ab, bc), cd)
+        calc! {
+            a <= b => ab;
+            b <= c => bc;
+            c <= d => cd;
+        }
     }
 
     pub fn through<A>(

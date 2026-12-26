@@ -22,9 +22,16 @@ pub fn error(x: &impl Spanned, msg: impl std::fmt::Display) -> String {
 // tail expression to its left operand. Reject it rather than silently
 // elaborating a request for the solver.
 #[derive(Default)]
-struct Attributes(Option<String>);
+struct Attributes(Option<String>, bool);
 
 impl<'ast> Visit<'ast> for Attributes {
+    fn visit_expr(&mut self, e: &'ast E) {
+        // Structured expressions validate their own statements and
+        // arm attributes when they enter a fresh program scope.
+        if !(self.1 && matches!(e, E::Block(_) | E::Match(_) | E::If(_))) {
+            syn::visit::visit_expr(self, e);
+        }
+    }
     fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
         self.0.get_or_insert_with(|| {
             error(
@@ -39,6 +46,12 @@ impl Attributes {
     fn finish(self) -> Result<()> {
         self.0.map_or(Ok(()), Err)
     }
+}
+
+pub fn evidence_attributes(expr: &E) -> Result<()> {
+    let mut check = Attributes(None, true);
+    check.visit_expr(expr);
+    check.finish()
 }
 
 pub fn unannotated(expr: &E) -> Result<()> {

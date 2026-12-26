@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use syn::{Expr, Item, LitStr, Token, parse::Parse};
 
+mod calculation;
 mod inline;
 mod parse;
 mod print;

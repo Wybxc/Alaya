@@ -91,7 +91,11 @@ pub(super) fn parse(
     e: &Expr,
     expected: Option<&Term>,
 ) -> Result<(ProofExpr, Vec<Subproof>)> {
-    crate::logic::unannotated(e)?;
+    if ctx.explicit {
+        crate::logic::evidence_attributes(e)?;
+    } else {
+        crate::logic::unannotated(e)?;
+    }
     let root = Frame {
         name: None,
         values: ctx.scope.clone(),
@@ -264,6 +268,42 @@ impl<'a> Parser<'_, 'a> {
             .fold(step, |h, g| self.emit(&g, None, Head::Lift, vec![h])))
     }
 
+    fn use_block(&mut self, f: &Frame<'a>, sub: Subproof, preferred: Option<String>) -> String {
+        let id = sub.1.id.clone();
+        let n = sub.1.args.len();
+        let count = sub.1.requires.len();
+        self.blocks.push(sub);
+        let mut h = self.emit(
+            f,
+            if n + count == 0 {
+                preferred.clone()
+            } else {
+                None
+            },
+            Head::LocalFact(id),
+            vec![],
+        );
+        if n != 0 {
+            let args = (0..n).rev().map(Term::Var).collect();
+            h = self.emit(
+                f,
+                if count == 0 { preferred.clone() } else { None },
+                Head::Specialize(args),
+                vec![h],
+            );
+        }
+        for i in (0..count).rev() {
+            let arg = self.emit(f, None, Head::Premise(i), vec![]);
+            h = self.emit(
+                f,
+                if i == 0 { preferred.clone() } else { None },
+                Head::ModusPonens,
+                vec![h, arg],
+            );
+        }
+        h
+    }
+
     fn check(
         &mut self,
         f: &Frame<'a>,
@@ -282,6 +322,14 @@ impl<'a> Parser<'_, 'a> {
         if self.ctx.explicit {
             match e {
                 Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
+                Expr::Block(_) | Expr::Match(_) | Expr::If(_) => {
+                    let sub = super::inline::expression(self.ctx, &f.values, &f.path, e, expected)?;
+                    return Ok(self.use_block(f, sub, preferred));
+                }
+                Expr::Macro(m) if m.mac.path.is_ident("calc") => {
+                    let sub = super::inline::expression(self.ctx, &f.values, &f.path, e, expected)?;
+                    return Ok(self.use_block(f, sub, preferred));
+                }
                 Expr::Call(c) => return self.call(f, c, preferred, expected),
                 _ => {}
             }
@@ -308,39 +356,7 @@ impl<'a> Parser<'_, 'a> {
             }
             Expr::Macro(m) if m.mac.path.is_ident("proof") => {
                 let sub = super::inline::lower(self.ctx, &f.values, &f.path, &m.mac)?;
-                let id = sub.1.id.clone();
-                let n = sub.1.args.len();
-                let count = sub.1.requires.len();
-                self.blocks.push(sub);
-                let mut h = self.emit(
-                    f,
-                    if n + count == 0 {
-                        preferred.clone()
-                    } else {
-                        None
-                    },
-                    Head::LocalFact(id),
-                    vec![],
-                );
-                if n != 0 {
-                    let args = (0..n).rev().map(Term::Var).collect();
-                    h = self.emit(
-                        f,
-                        if count == 0 { preferred.clone() } else { None },
-                        Head::Specialize(args),
-                        vec![h],
-                    );
-                }
-                for i in (0..count).rev() {
-                    let arg = self.emit(f, None, Head::Premise(i), vec![]);
-                    h = self.emit(
-                        f,
-                        if i == 0 { preferred.clone() } else { None },
-                        Head::ModusPonens,
-                        vec![h, arg],
-                    );
-                }
-                return Ok(h);
+                return Ok(self.use_block(f, sub, preferred));
             }
             Expr::Infer(_) => Head::Hole(None),
             Expr::Call(c) => return self.call(f, c, preferred, None),
@@ -373,7 +389,7 @@ impl<'a> Parser<'_, 'a> {
         };
         let old = self.frames.clone();
         let sub = self.bind(f, name, param)?;
-        let id = self.expr(&sub, &c.body, None)?;
+        let id = self.check(&sub, &c.body, None, None)?;
         self.frames = old;
         Ok(id)
     }
@@ -474,7 +490,7 @@ impl<'a> Parser<'_, 'a> {
                 {
                     return Ok(step.clone());
                 }
-                self.expr(f, x, None)
+                self.check(f, x, None, None)
             })
             .collect::<Result<_>>()?;
         Ok(self.emit(f, preferred, op, values))
