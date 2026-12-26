@@ -1,0 +1,16 @@
+{"version": "1.2.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/Wybxc/Alaya.git",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3",
+   "name": "alaya",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
+ "name": "svr",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

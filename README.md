@@ -1,0 +1,30 @@
+# Self-verified Rust
+
+This workspace studies how a Rust library can use theorems about its own proof tools.
+The runtime is ordinary Rust. Host code searches for evidence. Lean checks the evidence
+against the verifier's program, contract, target and library.
+
+## Build
+
+Use Elan and rustup. Lean 4.34.1 and Rust 1.92.0 are pinned alongside both lockfiles.
+
+```sh
+lake build
+cargo test --workspace --locked
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+## Baseline
+
+[Alaya at 6c468c6](https://github.com/Wybxc/Alaya/tree/6c468c61cc2d0c6c1a52ce9357e0786f6155eeb3)
+supplies the calculus, denotation, open registry, derivation checker, symbolic
+execution model and Rust search API. Both package managers select that revision.
+The [runtime](crates/runtime/src/simplifier.rs) and the [per-run proof producer](crates/search/src/lib.rs)
+are separated adaptations of its simplifier example, covered by [Apache-2.0](LICENSE-Alaya).
+The Rust smoke test runs the implementation and produces candidate derivations.
+Its success alone says nothing about universal correctness.
+
+Upstream `Alaya.Library.unfoldCall_sound` has an admitted proof in
+`Alaya/Spec/Unfold.lean`. New acceptance theorems must pass a transitive
+axiom audit excluding that admission. See [acceptance requirements](docs/acceptance.md).
