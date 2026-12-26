@@ -1,4 +1,4 @@
-import Svr.Proof.Frames
+import Svr.Proof.Location
 import Svr.Proof.Alignment
 import Svr.Proof.Module
 import Alaya.Evidence.Acceptance
@@ -62,6 +62,50 @@ theorem Accounted.replace {read : Intent.Reader Code} {plug : Code → Code}
     intro q mem
     obtain ⟨o, found, rfl⟩ := List.mem_map.mp mem
     exact (all o found).1
+
+/-- Knowing one nonempty old span locates the actual split of the frame.
+The stable name of the first job identifies the offset uniquely. No such
+claim is made for an empty span. -/
+private theorem firstAt {α β : Type} (key : α → β)
+    {jobs left middle right : List α} (parts : jobs = left ++ middle ++ right)
+    {name : β} (first : (middle.map key).head? = some name) :
+    (jobs.map key)[left.length]? = some name := by
+  rw [parts, List.append_assoc, List.map_append, List.getElem?_append_right (by simp)]
+  cases middle with
+  | nil => contradiction
+  | cons o os => simpa using first
+
+theorem Accounted.replace_segment {read : Intent.Reader Code} {plug : Code → Code}
+    {site : Site} {d : Law} {old new : Code}
+    {before previous after fresh : List Obligation}
+    (h : Accounted lib r ⟨site, d, plug old⟩ root jobs)
+    (checked : ∀ o ∈ jobs, evidence o)
+    (frame : Intent.Frame (Intent.schedule r) (fun c => ⟨site, d, plug c⟩) read)
+    (ordered : jobs = before ++ previous ++ after)
+    (distinct : (jobs.map fun o => o.claim.name).Nodup) (nonempty : previous ≠ [])
+    (was : read old = .ok (previous.map Intent.Requirement.ofJob))
+    (now : read new = .ok (fresh.map Intent.Requirement.ofJob))
+    (good : CheckedJobs lib evidence fresh) :
+    Accounted lib r ⟨site, d, plug new⟩ root (before ++ fresh ++ after) ∧
+      CheckedJobs lib evidence (before ++ fresh ++ after) := by
+  obtain ⟨left, prior, right, parts, sub, edit⟩ := h.replace checked frame
+  have same := Except.ok.inj (sub.symm.trans was)
+  have keys : prior.map (fun o => o.claim.name) = previous.map (fun o => o.claim.name) := by
+    simpa only [List.map_map, Function.comp_def, Intent.Requirement.ofJob] using
+      congrArg (List.map Intent.Requirement.name) same
+  obtain ⟨o, rest, rfl⟩ := List.exists_cons_of_ne_nil nonempty
+  obtain ⟨_, x⟩ := List.getElem?_eq_some_iff.mp
+    (firstAt (fun o : Obligation => o.claim.name) parts (by rw [keys]; rfl))
+  obtain ⟨_, y⟩ := List.getElem?_eq_some_iff.mp
+    (firstAt (fun o : Obligation => o.claim.name) ordered (name := o.claim.name) rfl)
+  have offset := distinct.getElem_inj.mp (x.trans y.symm)
+  have size := congrArg List.length keys
+  simp only [List.length_map] at size
+  have split := parts.symm.trans ordered
+  rw [List.append_assoc, List.append_assoc] at split
+  obtain ⟨rfl, tail⟩ := List.append_inj split offset
+  obtain ⟨_, rfl⟩ := List.append_inj tail size
+  exact edit new fresh now good
 
 /-- No output from an external solver. The authentic, scoped expression
 in this precise obligation elaborates to a fixed certificate. -/

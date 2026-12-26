@@ -1,6 +1,6 @@
 # Putting the reason next to the comparison
 
-The [four proofs of the filter bound](../corpus/transport/README.md)
+The [five proofs of the filter bound](../corpus/transport/README.md)
 all use induction on the list and cases on the predicate at the head.
 Compare just the end of the inclusion case, once `size` and `total`
 have identified the two lengths.
@@ -71,11 +71,14 @@ an order relation.
   [negative controls](../Svr/Proof/AccountTest.lean) reuse a true
   theorem with the original answers under conflicting registrations
   or malformed equality arity. All must fail.
-* `lake env python3 scripts/styles.py transport` compares the four
+* `lake env python3 scripts/styles.py transport` compares the five
   programs against the same public law, checks the exact frozen input,
   checks public dependencies and counts the private jobs. Replacing
   one supplied premise of symmetry with `auto()` narrows that job to
   `total`. The other 17 stay identical. The assembly is rebuilt.
+  [One edit](../BranchBook.lean) changes the final six obligations into
+  eight. [Local replacement](composition.md#replacing-a-branch) describes
+  the exact interval proved in Lean.
   `lake env python3 scripts/calculations.py` tests both directions,
   a shortcut proving the whole goal alongside bad rows, permissions
   and the independent rejection of missing or ambiguous joins.

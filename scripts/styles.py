@@ -194,8 +194,15 @@ def compare_transport(folder):
         [p] = json.loads((folder / (name + ".jobs.json")).read_text())["plans"]
         return p
 
-    term, split, chain, hole = map(plan, ("term", "split", "chain", "hole"))
-    for p in (term, split, chain, hole):
+    term, split, chain, local, hole = map(plan, ("term", "split", "chain", "local", "hole"))
+    require((folder / "local.json").read_bytes() == frozen.with_name("branch.json").read_bytes(),
+            "edited branch is different from the installed program")
+    require(local["jobs"][:12] == chain["jobs"][:12] and len(local["jobs"]) == 20
+            and all("/false/" in j["claim"]["name"] for j in local["jobs"][12:])
+            and all("excluded" in j["facts"] and "ih" in j["facts"]
+                    and "included" not in j["facts"] for j in local["jobs"][12:]),
+            "a change to the exclusion proof altered its siblings or binders")
+    for p in (term, split, chain, local, hole):
         # The outer assembly cites each line once. An inner hole still
         # has to reconstruct that line, including the author's symm.
         allowed = p["claim"]["allowed"]
@@ -208,7 +215,7 @@ def compare_transport(folder):
                 "different theorem or assembly dependencies")
     require([len(p["jobs"]) for p in (term, split, chain, hole)] == [14, 22, 18, 18],
             "missing branch or comparison")
-    for p in (chain, hole):
+    for p in (chain, local, hole):
         steps = [s[1][0] for s in p["assembly"]["steps"]]
         require(steps.count("transport") == 5, "lost an endpoint equality")
     [i] = [i for i, (a, b) in enumerate(zip(chain["jobs"], hole["jobs"])) if a != b]
@@ -219,6 +226,29 @@ def compare_transport(folder):
             and b["claim"]["hypotheses"] == [b["claim"]["target"]]
             and b["claim"]["target"] == a["claim"]["hypotheses"][a["facts"].index("total")],
             "the focused hole changed its scope or requested another equality")
+    profile = folder / "profile.json"
+    mutation("transport", "local", folder, profile, [
+        ("Eq::lift(excluded)", "Eq::lift(included)", "unknown local evidence included"),
+        ("filter_length_le(keep, tail)", "filter_length_le(keep, xs)",
+         "conflicting mathematical parameter"),
+    ])
+    text = (CORPUS / "transport/local.rs").read_text()
+    for name, old, new, why in [
+        ("reversed", "=> dropped;", "=> Eq::symm(dropped);", "target mismatch"),
+        ("hidden", "_ <= succ(length(tail)) => Nat::le_step(ih);",
+         "#[using(Nat::le_step)] _ <= succ(length(tail)) => Nat::le_step(ih);",
+         "unavailable or ambiguous evidence ih"),
+        ("unused", "let dropped =",
+         "assert!(length(rest) == length(rest), Eq::refl(length(xs))); let dropped =",
+         "target mismatch"),
+    ]:
+        require(old in text, "stale branch edit")
+        src = folder / (name + ".rs")
+        src.write_text(text.replace(old, new))
+        changed = folder / (name + ".json")
+        changed.write_text(run(ELAB, profile, src))
+        direct(changed, why)
+    print("changed only Cons / false, reusing 12 goals and checking 8 new ones")
 
 
 def same_spelling(topic, folder, profile):

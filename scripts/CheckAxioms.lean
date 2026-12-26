@@ -11,6 +11,7 @@ import StructuralBook
 import InductionBook
 import NestingBook
 import ReplacementBook
+import BranchBook
 import LambdaBook
 import TypingBook
 
@@ -29,6 +30,12 @@ run_meta do
     ``Svr.Proofs.Focus.restrict_names, ``Svr.Proofs.Focus.restrict_locals,
     ``Svr.Proofs.Focus.restrict_rules,
     ``Svr.Proofs.Intent.aligned, ``Svr.Proofs.Intent.matches_source, ``Svr.Proofs.Intent.align_iff,
+    ``Svr.Proofs.Intent.CaseScope.read_split, ``Svr.Proofs.Intent.Frame.siblings,
+    ``Svr.Proofs.Intent.Frame.branch, ``Svr.Proofs.Intent.Frame.structural,
+    ``Svr.Proofs.Intent.Frame.afterCall, ``Svr.Proofs.Intent.Frame.opened,
+    ``Svr.Proofs.Intent.Location.recover, ``Svr.Proofs.Intent.Location.program,
+    ``Svr.Proofs.Accounted.replace_segment, ``BranchBook.same_interface, ``BranchBook.focused,
+    ``BranchBook.visible_and_hidden, ``BranchBook.old_closed, ``BranchBook.added_closed, ``BranchBook.recombine, ``BranchBook.filter_length_le,
     ``Svr.Proofs.Intent.Frame.trans, ``Svr.Proofs.Intent.Frame.program,
     ``Svr.Proofs.Intent.Frame.localBody, ``Svr.Proofs.Intent.Frame.argument,
     ``Svr.Proofs.Intent.Frame.afterLet, ``Svr.Proofs.Intent.Frame.afterFact,

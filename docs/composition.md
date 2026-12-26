@@ -254,3 +254,54 @@ The experiment keeps site positions fixed. Adding a line can change
 those positions and generated names. A different layout still has to
 be checked against its own source. Resource substitution uses the
 separate framed rule above.
+
+## Replacing a branch
+
+In the [filter comparison](../corpus/transport/README.md) the two
+relevant functions are [chain.rs](../corpus/transport/chain.rs) and
+[local.rs](../corpus/transport/local.rs). Both use list induction and
+a test of the head. Only the `false` branch changes. In the second
+file the author names the equation `dropped` and uses it in a second
+calculation. In that scope the visible facts are exactly `excluded`,
+`total`, `split`, and `ih`. A proof of `included` is available only
+on the other side of the match.
+
+[Branches](../Svr/Proof/Branches.lean) factors the actual reading of an
+eliminator. Its fixed input includes the label, number of fields, name
+of the branch fact and both lists of neighboring arms. `caseScope`
+checks coverage and determines the context without access to the
+selected body. For a cover it reads the registered premises. Structural
+induction uses the original scrutinee, generalized telescope and smaller
+fields. Calls check their arguments before exposing a fresh fact or
+package. `Frame.siblings`, `branch`, `structural` and `afterCall` keep
+the surrounding obligations in order, including any premises of the
+chosen cover or call.
+
+[Location.find](../Svr/Proof/Location.lean) accepts a proposed path into
+an opened proof function. The supported moves are a case label and
+the continuation of a restriction, call, mathematical let, establishment
+or package elimination. It returns a term carrying two proofs. Plugging
+the old body back gives the original code. The location also carries
+a frame at the derived reader. The frame is conditional on a successful
+old reading, so finding a location alone says nothing about acceptance.
+For a closed program, `Location.program` lifts the frame to `schedule`
+when the outer form still opens the public telescope.
+
+[BranchBook.recombine](../BranchBook.lean) uses the original account and
+the eight new leaf judgments. The six old tasks are a nonempty interval
+in an account with distinct requirement names. `Accounted.replace_segment`
+uses the name of the first task to prove a unique position. Here it
+gives exactly the original first twelve tasks followed by the eight new
+ones, equal to the new planner's full list. The general `replace` result
+still covers empty positions without identifying a unique offset.
+The names, closed elaborations, context, surrounding program and common
+registry are checked in Lean. The assembly's private references change.
+The semantic root used for recombination grants no permissions to this
+assembly. Both actual programs undergo independent validation.
+
+The negative control first checks the old account under fresh temporary
+names for its actual kernel judgments. The same judgments paired with
+the edited source must then fail for mismatched obligations. Fresh Rust
+lowering must match both frozen inputs. Tests include an out-of-scope
+branch premise, an incorrect but unused assertion, reversal of the
+named equation and an attempt to use an excluded induction fact.

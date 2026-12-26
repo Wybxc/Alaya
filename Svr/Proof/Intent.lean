@@ -297,6 +297,63 @@ private def alternatives (g : Context) (r : Registry) (inv : Invocation) (n : Na
 
 abbrev Walk := Context → Option Law → Code → Except String (List Requirement)
 
+/-- Compute coverage and the input to each branch from the eliminator,
+outer context and labels. No branch body participates in this operation. -/
+structure CaseScope where
+  required : List Requirement
+  child : String → Nat → String → Except String Context
+
+def caseScope (r : Registry) (g : Context) (inductiveLaw : Option Law) (site : Site)
+    (mode : Split) (labels : List String) : Except String CaseScope := do
+  let (pre, cases, hint) ← match mode with
+    | .value _ => pure ([], [], ({} : Hint))
+    | .cover inv k h => do
+      unless h.proofs.isEmpty || h.proofs.length == k do
+        throw "intent: wrong number of cover proofs"
+      let (pre, cases) ← alternatives g r inv k
+      pure (pre, cases, h)
+  let expected ← match mode with
+    | .cover .. => pure (cases.map Prod.fst)
+    | .value x => do
+      let ty ← match inductiveLaw with
+        | none => do infer r g.vars (← fill g.terms 0 x)
+        | some d => do
+          let some k := d.decreases | throw "intent: missing key"
+          let some (_, ty) := d.args[k]? | throw "intent: missing subject"
+          pure ty
+      let .ctor id _ := ty | throw "intent: invalid subject"
+      let some family := r.families.find? (·.id == id) | throw "intent: unknown family"
+      pure (family.cases.map Constructor.label)
+  unless expected.length == labels.length &&
+      expected.all (fun id => (labels.filter (· == id)).length == 1) do
+    throw "intent: missing or repeated branch"
+  let openCase (label : String) (arity : Nat) (name : String) : Except String Context := do
+    let branch := g.down label
+    let scope ← match mode, inductiveLaw with
+      | .value _, some d => pattern r branch d label arity
+      | .value x, none => plain branch r x label arity
+      | .cover .., _ => do
+        let some (_, _, selected) := cases.find? (fun (l, k, _) => l == label && k == arity)
+          | throw s!"intent: unknown case {label}"
+        pure selected
+    let child ← if name.isEmpty then pure scope else do
+      if inductiveLaw.isSome then throw "intent: no equation in induction"
+      let ("", premise) :: tail := scope.facts | throw "intent: no branch premise"
+      if tail.any (·.1 == name) then throw "intent: duplicate branch binder"
+      pure {scope with facts := (name, premise) :: tail}
+    return child.afterEvidence
+  return ⟨premises g r site hint pre, openCase⟩
+
+def CaseScope.arm (s : CaseScope) (visit : Walk) :
+    String × Nat × String × Code → Except String (List Requirement)
+  | (label, arity, name, body) => do
+    visit (← s.child label arity name) none body
+
+def CaseScope.read (s : CaseScope) (visit : Walk) (arms : Arms) :
+    Except String (List Requirement) := do
+  let branches ← arms.mapM (s.arm visit)
+  return s.required ++ branches.flatten
+
 def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
     Except String (List Requirement) := do
   let g := {g with recursive := none}
@@ -308,6 +365,25 @@ def enter (visit : Walk) (g : Context) (d : Law) (body : Code) :
 
 def single (hint : Hint) : Except String Unit := do
   if hint.proofs.length > 1 then throw "intent: a single obligation takes one proof"
+
+/-- A call, including a structural invocation, exposes the new
+context only after computing its preconditions and result binder. -/
+structure CallScope where
+  required : List Requirement
+  child : Context
+
+def callScope (r : Registry) (g : Context) (site : Site) (name : String)
+    (call : Invocation) (hint : Hint) : Except String CallScope := do
+  let (s, k, returns) ← g.application r call
+  unless hint.proofs.isEmpty || hint.proofs.length == k do
+    throw "intent: wrong number of precondition proofs"
+  let (pre, post) ← implications s k
+  let (scope, fact) ← if returns then do
+    let (ty, prop) ← quantified "Exists" post
+    pure (g.bind [ty], prop)
+  else pure (g, post)
+  let child := {scope with facts := (name, fact) :: scope.facts}
+  return ⟨premises g r site hint pre, child.afterEvidence.down "next"⟩
 
 def walk (r : Registry) : Nat → Walk
   | 0 => fun _ _ _ => .error "intent: nesting limit"
@@ -351,16 +427,9 @@ def walk (r : Registry) : Nat → Walk
       let tail ← next {scope with facts := (name, post) :: scope.facts} rest
       return g.require r site "package" hint package :: tail
     | .invoke site name call hint rest =>
-      let (s, k, returns) ← g.application r call
-      unless hint.proofs.isEmpty || hint.proofs.length == k do
-        throw "intent: wrong number of precondition proofs"
-      let (pre, post) ← implications s k
-      let (scope, fact) ← if returns then do
-        let (ty, prop) ← quantified "Exists" post
-        pure (g.bind [ty], prop)
-      else pure (g, post)
-      let tail ← next {scope with facts := (name, fact) :: scope.facts} rest
-      return premises g r site hint pre ++ tail
+      let scope ← callScope r g site name call hint
+      let tail ← visit scope.child none rest
+      return scope.required ++ tail
     | .subproof _ law body rest =>
       let [hint] := rest.users law.id | throw "intent: unconnected subproof"
       let child := (g.afterEvidence.restrict hint).down law.id
@@ -383,45 +452,9 @@ def walk (r : Registry) : Nat → Walk
       unless Calculation.Typed.checkRows joins g.goal (edges.map Requirement.target) do
         throw "intent: disconnected calculation"
       return edges
-    | .eliminate site mode arms =>
-      let (pre, cases, hint) ← match mode with
-        | .value _ => pure ([], [], ({} : Hint))
-        | .cover inv k h => do
-          unless h.proofs.isEmpty || h.proofs.length == k do
-            throw "intent: wrong number of cover proofs"
-          let (pre, cases) ← alternatives g r inv k
-          pure (pre, cases, h)
-      let expected ← match mode with
-        | .cover .. => pure (cases.map Prod.fst)
-        | .value x => do
-          let ty ← match inductiveLaw with
-            | none => do infer r g.vars (← fill g.terms 0 x)
-            | some d => do
-              let some k := d.decreases | throw "intent: missing key"
-              let some (_, ty) := d.args[k]? | throw "intent: missing subject"
-              pure ty
-          let .ctor id _ := ty | throw "intent: invalid subject"
-          let some family := r.families.find? (·.id == id) | throw "intent: unknown family"
-          pure (family.cases.map Constructor.label)
-      unless expected.length == arms.length &&
-          expected.all (fun id => (arms.filter (·.1 == id)).length == 1) do
-        throw "intent: missing or repeated branch"
-      let branches ← arms.mapM fun (label, arity, name, body) => do
-        let branch := g.down label
-        let scope ← match mode, inductiveLaw with
-          | .value _, some d => pattern r branch d label arity
-          | .value x, none => plain branch r x label arity
-          | .cover .., _ => do
-            let some (_, _, selected) := cases.find? (fun (l, k, _) => l == label && k == arity)
-              | throw s!"intent: unknown case {label}"
-            pure selected
-        let child ← if name.isEmpty then pure scope else do
-          if inductiveLaw.isSome then throw "intent: no equation in induction"
-          let ("", premise) :: tail := scope.facts | throw "intent: no branch premise"
-          if tail.any (·.1 == name) then throw "intent: duplicate branch binder"
-          pure {scope with facts := (name, premise) :: tail}
-        visit child.afterEvidence none body
-      return premises g r site hint pre ++ branches.flatten
+    | .eliminate site mode arms => do
+      let cases ← caseScope r g inductiveLaw site mode (arms.map Prod.fst)
+      cases.read visit arms
 
 def schedule (r : Registry) (p : Program) : Except String (List Requirement) :=
   match p.code with

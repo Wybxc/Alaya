@@ -1,6 +1,6 @@
 # Where does the inequality enter?
 
-The predicate, list, goal and induction stay the same in all four
+The predicate, list, goal and induction stay the same in all five
 programs. Each keeps the proof that the test is true or false at the
 branch where it is used. Read across the two cases before looking at the
 proof of the individual computations.
@@ -196,6 +196,78 @@ individual checks. The complete chain still shows which application
 of the induction hypothesis matters. Longer chains with several distinct
 intermediate results could merit a named break.
 
+## Expand just the exclusion case
+
+<!-- sample local closed -->
+[local.rs](local.rs) · **Replayed without search**
+
+```rust
+#[svr_proof::module]
+pub mod induction {
+    #[decreases(xs)]
+    pub fn filter_length_le<A>(
+        keep: fn(A) -> Bool,
+        xs: List<A>,
+    ) -> proof!(length(filter(keep, xs)) <= length(xs)) {
+        match xs {
+            Nil => calc! {
+                length(filter(keep, xs)) == length(xs) => Eq::lift(List::filter_nil(keep));
+                _ <= length(xs) => Nat::le_refl(length(xs));
+            },
+            Cons(x, tail) => {
+                let ih = filter_length_le(keep, tail);
+                let rest = filter(keep, tail);
+                let yes = cons(x, rest);
+                let split = List::filter_cons(keep, x, tail);
+                let total = List::length_cons(x, tail);
+
+                match keep(x) {
+                    #[given(included)]
+                    true => {
+                        calc! {
+                            length(filter(keep, xs)) == length(Bool::cases(yes, rest, keep(x)))
+                                => Eq::lift(split);
+                            _ == length(Bool::cases(yes, rest, true)) => Eq::lift(included);
+                            _ == length(yes) => Eq::lift(Bool::cases_true(yes, rest));
+                            _ == succ(length(rest)) => List::length_cons(x, rest);
+                            _ <= succ(length(tail)) => Nat::succ_le_succ(ih);
+                            _ == length(xs) => Eq::symm(total);
+                        }
+                    }
+                    #[given(excluded)]
+                    false => {
+                        let dropped = calc! {
+                            length(filter(keep, xs)) == length(Bool::cases(yes, rest, keep(x)))
+                                => Eq::lift(split);
+                            _ == length(Bool::cases(yes, rest, false)) => Eq::lift(excluded);
+                            _ == length(rest) => Eq::lift(Bool::cases_false(yes, rest));
+                        };
+                        calc! {
+                            length(filter(keep, xs)) == length(rest) => dropped;
+                            _ <= succ(length(tail)) => Nat::le_step(ih);
+                            _ == length(xs) => Eq::symm(total);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+```
+<!-- /sample -->
+
+Compare this with the continuous chain above. Only the body under
+`false` changed. The name `dropped` marks the equation one might want
+to explain separately. It says exactly what the failed predicate did
+to the length. I would keep this split if the computation needed a
+longer argument. For these three rows I prefer the continuous chain
+and the parallel layout of the two cases.
+
+The first 12 obligations, including the complete inclusion case, are
+identical. The six remaining ones become eight. The new calculation
+can refer to `excluded` and `ih` but cannot see `included`. See
+[the kernel experiment](../../BranchBook.lean) for what is reused.
+
 ## Change one reason, keep the same steps
 
 <!-- sample hole search -->
@@ -260,8 +332,8 @@ The hole is a control for the automation boundary.
 
 ## Checks
 
-All four files go through rustfmt, rustc staging and an independent
-comparison with the same reference declaration. The first three replay
+All five files go through rustfmt, rustc staging and an independent
+comparison with the same reference declaration. The first four replay
 with search disabled. The last must fail without a receipt, then replay
 with the single requested premise. The direct term, split chains and
 continuous chain have 14, 22 and 18 mandatory roots respectively.
