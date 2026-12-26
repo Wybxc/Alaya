@@ -28,3 +28,11 @@ root = "Bench.Registration"
 [[lean_exe]]
 name = "alaya-check"
 root = "Checker.Main"
+
+[[lean_lib]]
+name = "Bench"
+globs = ["Bench.Reflection", "Bench.Workloads"]
+
+[[lean_exe]]
+name = "proofBench"
+root = "Bench.Proofs"

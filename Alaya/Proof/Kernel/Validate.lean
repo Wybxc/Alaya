@@ -68,9 +68,9 @@ def compile {s : Signature} (r : Resolver s) (tr : Translation) (claim : Claim)
     throw ⟨"conclusion", "target mismatch", some cert.conclusion, some 0⟩
   return root.close claim.params final.proof
 
-/-- A theorem can also be added to a caller's environment under a fresh name.
-The independent CLI uses a disposable environment for each request. -/
-def validate (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate)
+/-- Build a candidate declaration for performance measurements and inspection.
+This is untrusted input to the kernel. Use `validate` to check it. -/
+def candidate (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate)
     (name : Name := `Alaya.checked) : MetaM (CheckedResult Declaration) := do
   match env.registry claim with
   | .error e => return .error (failure "declarations" (Wire.diagnostic e))
@@ -90,10 +90,18 @@ def validate (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate
       | .error e => return .error e
       | .ok proof =>
         let type ← Meta.mkAppM ``Claim.holds #[mkConst env.baseName, toExpr claim]
-        let decl := Declaration.thmDecl {name, levelParams := [], type, value := proof}
-        match (← getEnv).toKernelEnv.addDecl (← getOptions) decl with
-        | .ok _ => return .ok decl
-        | .error _ => return .error ⟨"kernel", "proof does not establish the original claim",
-            some cert.conclusion, some 0⟩
+        return .ok (.thmDecl {name, levelParams := [], type, value := proof})
+
+/-- A theorem can also be added to a caller's environment under a fresh name.
+The independent CLI uses a disposable environment for each request. -/
+def validate (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate)
+    (name : Name := `Alaya.checked) : MetaM (CheckedResult Declaration) := do
+  match ← candidate env claim cert name with
+  | .error e => return .error e
+  | .ok decl =>
+    match (← getEnv).toKernelEnv.addDecl (← getOptions) decl with
+    | .ok _ => return .ok decl
+    | .error _ => return .error ⟨"kernel", "proof does not establish the original claim",
+        some cert.conclusion, some 0⟩
 
 end Alaya.Proof

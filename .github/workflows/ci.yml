@@ -1,4 +1,4 @@
-name: Lean
+name: Lean and Rust
 
 on:
   push:
@@ -18,6 +18,8 @@ jobs:
         with:
           build: "true"
           test: "true"
+      - name: Check benchmark paths on small inputs
+        run: lake exe proofBench 0 100
       - name: Check the Rust library and replay generated proofs
         run: |
           cargo fmt --all --check
