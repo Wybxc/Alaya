@@ -14,6 +14,12 @@ example (b : Block A) (q : Alaya.Examples.Block.Outcome A) :
 example (b : Block A) (K : A → Prop) (ok : wp b K) :
     Alaya.Examples.Block.Safe b False K := Alaya.Examples.Block.safe_of_obligations ok
 
+-- Re-exporting a type does not automatically re-export its eliminators.
+example : @Alaya.Examples.Plan.casesOn = @Plan.casesOn := rfl
+example : @Alaya.Examples.Block.rec = @Block.rec := rfl
+example : @Alaya.Examples.Block.Outcome.rec = @Block.Outcome.rec := rfl
+example : @Alaya.Examples.Block.Run.rec = @Block.Run.rec := rfl
+
 -- One mandatory sibling may itself be unprovable. Changing the
 -- selected subtree can never erase the sibling from the package.
 private def SideGoal (ok : Bool) := ok = true
