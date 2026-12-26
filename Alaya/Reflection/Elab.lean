@@ -1,4 +1,4 @@
-import Lean.Elab.Deriving.ToExpr
+import Alaya.Reflection.ToExpr
 import Lean.Elab.Eval
 import Alaya.Module.Registry
 import Alaya.Typing.Checker
@@ -9,9 +9,6 @@ import Alaya.Reflection.Quote
 
 namespace Alaya.Reflection
 open Lean Elab Term Meta
-
-deriving instance Lean.ToExpr for RawTy, RawArgs
-deriving instance Lean.ToExpr for Raw
 
 private def signatureOf (lib : TSyntax `term) : TermElabM Signature := do
   let stx ← `(Library.sig $lib)

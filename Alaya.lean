@@ -5,3 +5,4 @@ import Alaya.Spec.Unfold
 import Alaya.Proof.Replay
 import Alaya.Reflection
 import Alaya.Protocol.Wire
+import Alaya.Protocol.Proof

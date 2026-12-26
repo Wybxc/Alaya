@@ -50,6 +50,9 @@ private def readRaw : Nat → Json → Except String Raw
     | [.str "lam", dom, body] => return .lam (← readTy 256 dom) (← readRaw k body)
     | _ => throw "invalid term tag or field count"
 
+def decodeTy (input : Json) : Except String RawTy := readTy 256 input
+def decodeTerm (input : Json) : Except String Raw := readRaw 512 input
+
 def decode (input : String) : Except String (Nat × Raw) := do
   let doc ← Json.parse input
   let [.str v, params, body] := (← doc.getArr?).toList | throw "expected [version, params, term]"

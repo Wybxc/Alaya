@@ -24,3 +24,7 @@ text = true
 [[lean_exe]]
 name = "registrationBench"
 root = "Bench.Registration"
+
+[[lean_exe]]
+name = "alaya-check"
+root = "Checker.Main"
