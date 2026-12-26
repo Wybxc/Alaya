@@ -189,3 +189,28 @@ experiment covers flat named modules, closed ambient sections, supported
 identifiers, indices that fit on the host, and the tested logical
 signatures. Open Γ is a parameter of the Lean results. It is supplied by
 the verification context rather than exported by the Rust module.
+
+## Starting from a successful validator execution
+
+[Acceptance.lean](../Svr/Proof/Acceptance.lean) removes the separate
+`Compiled` premise. `Runs` is an equation on the actual Lean `MetaM`
+action at given meta and core contexts, state references and input and
+output world tokens. `candidate_checked` unfolds the pinned Alaya
+candidate builder. `validated_checked` projects a successful return of
+`Alaya.Proof.validate` to compilation, authorization and typing in the
+given registry. These steps use the definitions of the reader and state
+monads. They need no law about what an opaque primitive returns.
+
+`Acceptance.complete` assumes a fresh, compatible, alias-free input
+declaration, absence of an implementation-specific decreases annotation,
+and a successful validator action on that claim and derivation. It derives
+the program, all the fields of `Realizes` and the actual replay action.
+`text_complete` additionally requires representable Rust header names.
+The declaration name passed to validation is the same in both runs.
+Starting with the original input world, executing the replay action has
+exactly the effect of publishing the validated declaration in the returned
+world. The remaining work includes kernel and axiom checks for the
+exported theorem, coverage and source accounting. Those operations do
+not run any solver. A name collision or exhausted process budget can
+still prevent publication. This theorem does not establish the correctness
+of the Lean kernel or model its compiled runtime.

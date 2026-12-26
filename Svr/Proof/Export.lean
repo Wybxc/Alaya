@@ -28,19 +28,25 @@ private def native (env : Proof.Environment) (c : Claim) (proof out : Name) :
     name := out, levelParams := [], type := bind mkForall type,
     value := bind mkLambda value}
 
-/-- Only the checker chooses the claim, import table and destination names.
-Installations run in a disposable environment. -/
-def install (env : Proof.Environment) (claim : Claim) (evidence : Proof.Certificate)
-    (id : String) (name : Name) : MetaM Rule := do
+/-- Publication is a separate operation after the original validation.
+The environment checks the declaration and the native export again. -/
+def publishJudgment (env : Proof.Environment) (claim : Claim) (id : String)
+    (name : Name) (decl : Declaration) : MetaM Rule := do
   let raw := name ++ `judgment
-  match ← validate env claim evidence raw with
-  | .error d => throwError "{claim.name} / {d.phase}: {d.message} (step {repr d.step})"
-  | .ok decl => addDecl decl
+  addDecl decl
   let wrapper ← native env claim raw name
   if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) wrapper then
     throwError "export: native theorem does not match the checked claim {claim.name}"
   addDecl wrapper
   Svr.audit [name]
   return ⟨id, claim.params, claim.context.close claim.target, name⟩
+
+/-- Only the checker chooses the claim, import table and destination names.
+Installations run in a disposable environment. -/
+def install (env : Proof.Environment) (claim : Claim) (evidence : Proof.Certificate)
+    (id : String) (name : Name) : MetaM Rule := do
+  match ← validate env claim evidence (name ++ `judgment) with
+  | .error d => throwError "{claim.name} / {d.phase}: {d.message} (step {repr d.step})"
+  | .ok decl => publishJudgment env claim id name decl
 
 end Svr.Proofs

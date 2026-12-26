@@ -14,7 +14,7 @@ def execute (defaultInput : Input) : List String → IO (Except String Json)
     let declaration ← IO.FS.readFile spec
     let data ← IO.FS.readFile certificate
     Svr.inKernel importsForReplay certificate do
-      Rust.original defaultInput declaration data `Svr.Original
+      Rust.original defaultInput declaration data `Svr.Fixed.judgment
   | ["write-theorem", spec, certificate] => do
     return Rust.writeTheorem (← IO.FS.readFile spec) (← IO.FS.readFile certificate)
   | "check-theorem" :: spec :: file :: tail => do

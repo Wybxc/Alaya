@@ -18,7 +18,7 @@ theorem covered_iff {s : TypeSig} {m : TypeInterp s} (lib : Library m) (goals : 
 
 def Plan.goals (p : Plan) := p.claim :: p.jobs.toList.map Obligation.claim
 
-private def bundle (lib : Name) (goals : List Claim) (proofs : List Name) (out : Name) :
+def certifyCoverage (lib : Name) (goals : List Claim) (proofs : List Name) (out : Name) :
     MetaM Unit := do
   unless goals.length == proofs.length do throwError "coverage: length mismatch"
   let mut value := mkConst ``True.intro
@@ -47,7 +47,7 @@ def installRoot (env : Proof.Environment) (o : Obligation) (closeAs : Option Str
     (d : Proof.Certificate) (out : Name) : MetaM (Rule × List Answer) := do
   let tree := Plan.direct o closeAs
   let rule ← install env o.claim d tree.claim.name out
-  bundle env.baseName tree.goals [out, out] (out ++ `complete)
+  certifyCoverage env.baseName tree.goals [out, out] (out ++ `complete)
   return (rule, [⟨o.path, d⟩])
 
 /-- Revalidate leaves independently of each other. Only the generated
@@ -71,7 +71,7 @@ def Plan.installAll (p : Plan) (env : Proof.Environment) (completed : List Answe
     rules := r :: rules
   let linked := {env with rules := rules ++ env.rules}
   let r ← install linked root assembly root.name out
-  bundle env.baseName p.goals (out :: rules.reverse.map Rule.theoremName) (out ++ `complete)
+  certifyCoverage env.baseName p.goals (out :: rules.reverse.map Rule.theoremName) (out ++ `complete)
   return (r,sorted)
 
 def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answer) (out : Name) :
