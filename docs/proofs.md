@@ -4,6 +4,26 @@ You need a Lean checkout of Alaya, a **claim you have chosen**, and a
 **certificate** from a proof producer. Choose the library you intend to use
 before accepting any files. The producer can be offline during checking.
 
+## Ask a Rust solver to fill a Lean goal
+
+The [request](../Checker/Request.lean) quotes the Lean proposition
+`∀ x y : Nat, (x + 0) * ((y + 0) + 0) = x * y`. It permits only
+`Nat.add_zero`. A [Rust solver](../rust/client/examples/solve.rs) reads
+a copy from standard input, introduces variables, rewrites and emits a
+certificate on standard output. The verifier keeps the original request.
+
+```sh
+lake build alaya-check
+lake env lean --run Checker/Request.lean > /tmp/alaya-claim.json
+cargo run --locked -p alaya-examples --example solve < /tmp/alaya-claim.json > /tmp/alaya-proof.json
+lake exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
+```
+
+The solver can be removed after the third command. Run the last command
+again with the same two files to check the theorem. If you delegate the
+search to another machine, send a copy of the claim and accept only the
+proof file in return.
+
 ## Try a proof by induction
 
 This example uses the [Rust client](rust.md) to produce test files. Run

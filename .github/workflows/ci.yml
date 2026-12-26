@@ -25,3 +25,8 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
+      - name: Give a Lean request to a Rust solver and check its reply
+        run: |
+          lake env lean --run Checker/Request.lean > "$RUNNER_TEMP/claim.json"
+          cargo run --locked -p alaya-examples --example solve < "$RUNNER_TEMP/claim.json" > "$RUNNER_TEMP/proof.json"
+          lake exe alaya-check "$RUNNER_TEMP/claim.json" "$RUNNER_TEMP/proof.json"

@@ -27,6 +27,16 @@ impl Claim {
             hypotheses: vec![],
         }
     }
+    /// Decode the verifier's request. The selected catalog is supplied
+    /// separately when starting a proof and replaying its evidence.
+    pub fn decode(input: &str) -> Result<Self> {
+        let c: Self = serde_json::from_str(input).map_err(|e| e.to_string())?;
+        if c.format != "alaya/claim/1" {
+            return Err(format!("unknown claim format {}", c.format));
+        }
+        Ok(c)
+    }
+
     pub fn using(mut self, ids: &[&str]) -> Self {
         self.allowed = ids.iter().map(|s| s.to_string()).collect();
         self

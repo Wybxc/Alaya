@@ -1,6 +1,6 @@
 //! Run the proof producer to completion, then launch a new Lean process for
 //! every check. Only the two data files cross the process boundary.
-use alaya::{Catalog, Certificate, Term, Ty};
+use alaya::{Catalog, Certificate, Claim, Term, Ty};
 use alaya_examples::lists;
 use serde_json::{Value, json};
 use std::{
@@ -137,6 +137,9 @@ fn replay_from_data_files() {
         "tactic",
         "program",
     ] {
+        let request = claim(name);
+        let parsed = Claim::decode(&request.to_string()).unwrap();
+        assert_eq!(json!(parsed), request);
         let data = proof(name);
         let decoded = Certificate::decode(&data.to_string()).unwrap();
         assert_eq!(serde_json::to_value(&decoded).unwrap(), data);
@@ -228,6 +231,25 @@ fn replay_from_data_files() {
         assert_eq!(err["step"], 2, "{err}");
         assert!(err["message"].as_str().unwrap().contains("reference"));
     }
+
+    // A correct proof of x + 0 = x cannot be reused for x + 0 = 0.
+    // The latter already fails at the constant environment 1.
+    use alaya_examples::simplifier::{Expr, certify, equivalent};
+    let x = Expr::Var(0);
+    let input = Expr::Add(Box::new(x.clone()), Box::new(Expr::Const(0)));
+    let right = equivalent(&input, &x);
+    let cert = certify(&Catalog::standard(), &right).unwrap();
+    let wrong = equivalent(&input, &Expr::Const(0));
+    assert_eq!(check(&json!(right), &json!(cert), &verifier)["ok"], true);
+    assert_eq!(
+        check(&json!(wrong), &json!(cert), &verifier)["phase"],
+        "conclusion"
+    );
+
+    let mut future = claim("even");
+    future["format"] = json!("alaya/claim/42");
+    assert!(Claim::decode(&future.to_string()).is_err());
+    assert_eq!(check(&future, &proof("even"), &verifier)["phase"], "claim");
 
     let mut target = claim("even");
     target["target"] = json!(Term::symbol("True"));

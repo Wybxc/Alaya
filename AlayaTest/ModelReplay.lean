@@ -58,6 +58,11 @@ run_meta do
   unless err.phase == "catalog" do throwError "{repr err}"
   let .ok _ ← validate extended twice cert | throwError "failed to reuse checked theorem"
 
+-- A claimed replacement of x + 0 by zero fails for a concrete environment.
+example : ¬ ∀ ρ : Nat → Int, (Expr.add (.var 0) (.const 0)).eval ρ = (Expr.const 0).eval ρ := by
+  intro h
+  exact (by decide : (1 : Int) ≠ 0) (h fun _ => 1)
+
 -- Equivalence alone cannot certify that the claimed output was produced.
 example (x : Nat) :
     let e := Expr.add (.var x) (.const 0)
