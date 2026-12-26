@@ -87,9 +87,82 @@ theorem strengthen_weaken (x : Term s n Γ a) :
     (x.weaken (b := b)).strengthen = some x := by
   exact project_rename_cancel x Var.there Projection.drop (fun _ => rfl)
 
+private theorem project_section_exact {s : Signature} {n : Nat} {Γ Δ : Ctx s n}
+    {a : Ty s.types n} (x : Term s n Γ a) (p : Projection Γ Δ) (r : Ren Δ Γ)
+    (h : ∀ {u} (v : Var Γ u) (w : Var Δ u), p v = some w → r w = v) :
+    ∀ y, x.project p = some y → y.rename r = x := by
+  induction x generalizing Δ with
+  | var v =>
+    intro y hy
+    simp only [Term.project] at hy
+    cases hv : p v with
+    | none => rw [hv] at hy; simp at hy
+    | some w =>
+      rw [hv] at hy
+      simp only [Option.map_some, Option.some.injEq] at hy
+      subst y
+      change Term.var (r w) = Term.var v
+      exact congrArg Term.var (h v w hv)
+  | const c args =>
+    intro y hy
+    simp only [Term.project, Option.some.injEq] at hy
+    subst y
+    rfl
+  | app f y ihf ihy =>
+    intro z hz
+    simp only [Term.project] at hz
+    cases hf : f.project p with
+    | none => rw [hf] at hz; simp at hz
+    | some f' =>
+      cases hy : y.project p with
+      | none => rw [hf, hy] at hz; simp at hz
+      | some y' =>
+        rw [hf, hy] at hz
+        simp only [bind, Option.bind, pure, Option.some.injEq] at hz
+        subst z
+        change Term.app (f'.rename r) (y'.rename r) = Term.app f y
+        rw [ihf p r h f' hf, ihy p r h y' hy]
+  | lam body ih =>
+    rename_i dom ctx cod
+    intro z hz
+    simp only [Term.project] at hz
+    cases hb : body.project (Projection.up (b := dom) p) with
+    | none => rw [hb] at hz; simp at hz
+    | some boy =>
+      rw [hb] at hz
+      simp only [bind, Option.bind, pure, Option.some.injEq] at hz
+      subst z
+      change Term.lam (boy.rename (Ren.up r)) = Term.lam body
+      apply congrArg Term.lam
+      apply ih (Projection.up (b := dom) p) (Ren.up r)
+      · intro u v w hw
+        cases v with
+        | here =>
+          simp only [Projection.up, Option.some.injEq] at hw
+          subst w
+          rfl
+        | there v =>
+          cases hv : p v with
+          | none => simp [Projection.up, hv] at hw
+          | some wv =>
+            simp only [Projection.up, hv, Option.map_some, Option.some.injEq] at hw
+            subst w
+            change Var.there (r wv) = Var.there v
+            exact congrArg Var.there (h v wv hv)
+      · exact hb
+
 theorem strengthen_exact (x : Term s n (b :: Γ) a) (y : Term s n Γ a)
     (h : x.strengthen = some y) : y.weaken = x := by
-  sorry
+  have hsec : ∀ {u} (v : Var (b :: Γ) u) (w : Var Γ u),
+      Projection.drop v = some w → Var.there w = v := by
+    intro u v w hv
+    cases v with
+    | here => simp [Projection.drop] at hv
+    | there v =>
+      simp only [Projection.drop, Option.some.injEq] at hv
+      subst w
+      rfl
+  exact project_section_exact x Projection.drop Var.there hsec y h
 
 theorem step_sound (I : Interpretation s) (η : TyEnv n) (ρ : Env I η Γ)
     (x y : Term s n Γ a) (step : x.step = some y) :
