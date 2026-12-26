@@ -421,6 +421,60 @@ proof. Its meaning differs from both `infer()` (solve a mathematical
 constraint) and `auto()` (request evidence). This is an experiment in
 the staged language. It has no effect on runtime Rust.
 
+### A shared definition before induction
+
+In [the environment comparison](../corpus/environment/README.md), the
+substitution proof defines `let mapped = |i: Nat| eval(s(i), env);`
+once before `match e`. Each constructor branch uses that same definition.
+The variable case displays the reason for introducing it.
+
+```rust
+Var(i) => {
+    calc! {
+        eval(subst(s, e), env) == eval(s(i), env) => Eq::lift(Expr::subst_var(s, i));
+        _ == mapped(i) => Eq::beta();
+        _ == eval(e, mapped) => Eq::symm(Expr::eval_var(i, mapped));
+    }
+}
+```
+
+Only pure mathematical abbreviations are accepted in this prefix. Each
+right hand side is resolved before field names exist, with earlier
+abbreviations in scope. The structural match still scrutinizes the
+declared decreasing argument directly. The elaborator inserts the field
+slots between prior abbreviations and parameters, leaving nearer lambda
+binders unchanged. This produces ordinary branch-local lets. They do not
+create assumptions. A proof-producing call, assertion or witness pattern
+cannot be copied by this transformation.
+
+[Abbreviations](../Svr/Proof/Abbreviations.lean) proves that the actual
+`fill` succeeds with the same term after insertion, or fails in both
+layouts. Its list theorem accounts for dependent abbreviations. Given a
+successful expansion in the specialized parameter environment, `frame`
+connects the shifted prefix to the actual `Intent.walk` of the continuation
+by the local [replacement rule](composition.md). The ordinary planner
+still checks types and the structural induction principle.
+
+`Eq::beta()` needs an expected equality. It requests reflexivity of the
+left endpoint followed by Alaya's conversion to the displayed target, with
+a default budget of 4096 steps per proposition. Supply a literal as in
+`Eq::beta(32)` to change it. Both normalizations must finish and return
+identical syntax. Registered functions remain constants. In particular
+the last row above still needs the evaluation law. A binding outside a
+calculation needs an equality annotation when no type can be synthesized.
+
+[Beta.checked](../Svr/Proof/Beta.lean) takes successful reflexivity and
+conversion instructions where the latter cites the former. Under unique
+type and constant identifiers it recovers typed representatives of the
+displayed operands at a common type, with equal values in every
+interpretation and environment. It also provides the premise required for
+[application congruence](congruence.md). [EnvironmentBook](../EnvironmentBook.lean)
+installs the entire proof and checks the variable row's exact target and
+two-step derivation via `Refine.work`. The [executable comparison](../scripts/environment.py)
+connects the staged Rust syntax to the installed input. The spelling,
+capture-avoiding Rust traversal and compilation of this input into the
+individual checking steps are separate from the two-instruction lemma.
+
 ## Binding the parts of a typing derivation
 
 In the [explicit STLC book](../crates/examples/src/typing.rs) the

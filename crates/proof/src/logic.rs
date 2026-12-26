@@ -7,6 +7,21 @@ use syn::{
     spanned::Spanned, visit::Visit,
 };
 
+/// Change only slots outside the fixed prefix. A term binder always
+/// extends that prefix. Used in both directions across a lexical scope.
+pub(crate) fn reindex(
+    t: &Term,
+    keep: usize,
+    change: &impl Fn(usize, usize) -> Result<usize>,
+) -> Result<Term> {
+    Ok(match t {
+        Term::Var(i) if *i >= keep => Term::Var(change(*i, keep)?),
+        Term::App(f, x) => reindex(f, keep, change)?.app(reindex(x, keep, change)?),
+        Term::Lam(a, b) => Term::lam(a.clone(), reindex(b, keep + 1, change)?),
+        _ => t.clone(),
+    })
+}
+
 pub fn site(x: &impl Spanned) -> Site {
     let loc = x.span().start();
     (loc.line, loc.column + 1)

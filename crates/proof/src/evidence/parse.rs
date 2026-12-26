@@ -505,6 +505,18 @@ impl<'a> Parser<'_, 'a> {
             ("Exists.intro", [p, x, h]) => (Head::Witness(prop(p)?, val(x)?), vec![*h]),
             ("Exists.elim", [a, b, p]) => (Head::Eliminate(prop(p)?), vec![*a, *b]),
             ("Eq.refl", [x]) => (Head::Refl(val(x)?), vec![]),
+            ("Eq.beta", [] | [_]) if self.ctx.explicit => {
+                // Pure definitional equality. Alaya must normalize both
+                // propositions to the same term within the given budget.
+                let goal =
+                    expected.ok_or_else(|| error(c, "Eq::beta needs an expected equality"))?;
+                let (_, left, _) = goal
+                    .equation()
+                    .map_err(|_| error(c, "Eq::beta needs an expected equality"))?;
+                let fuel = args.first().map(|n| number(n)).transpose()?.unwrap_or(4096);
+                let refl = self.emit(f, None, Head::Refl(left.clone()), vec![]);
+                return Ok(self.emit(f, preferred, Head::Change(goal.clone(), fuel), vec![refl]));
+            }
             ("Eq.symm", [h]) => (Head::Symm, vec![*h]),
             ("Eq.trans", [a, b]) => (Head::Trans, vec![*a, *b]),
             ("Eq.congr", [a, b]) => (Head::Congr, vec![*a, *b]),

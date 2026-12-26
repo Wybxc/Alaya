@@ -153,6 +153,18 @@ workspace exactly. Both M2 paths and the composition checks agreed
 apart from timing. The main workspace also passed the full proof,
 provider replacement and public interface regressions at this pin.
 
+## Conversion at the instruction boundary
+
+After the first migration, [Alaya 13a6d09](https://github.com/Wybxc/Alaya/commit/13a6d096b114a46cffe5e29121b60380f19d7d0e)
+added the optional `Alaya.Proof.Conversion` interface. Its
+`AtStep.normal_faithful`, `beta_sound`, `convert_iff` and `convert_sound`
+refer to actual successful instructions. The type comparison now uses
+the existing structural equality decision procedure so that Lean can
+inspect comparison under nested binders. The certificate operations and
+protocol are unchanged. Both SVR package managers select this revision.
+[The variable case of substitution](signatures.md#a-shared-definition-before-induction)
+uses this boundary for a visible change of notation.
+
 ## Reproduction
 
 Upstream runs `lake build`, `lake test`, `lake exe proofBench 0 100`,

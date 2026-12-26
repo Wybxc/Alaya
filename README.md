@@ -20,7 +20,7 @@ large proof modules before checking the default target. CI uses this path.
 
 ## Baseline
 
-[Alaya at 1eb9ce9](https://github.com/Wybxc/Alaya/tree/1eb9ce9211f9bad6df6eda297993ae0f94ab4801)
+[Alaya at 13a6d09](https://github.com/Wybxc/Alaya/tree/13a6d096b114a46cffe5e29121b60380f19d7d0e)
 supplies the calculus, denotation, open registry, derivation checker, symbolic
 execution model, relational WP laws, named evidence, validation theorems
 and Rust search API. Both package managers select that revision.
@@ -109,6 +109,8 @@ operations and an explicit overflow boundary.
 Start with the [Proof Style Corpus](corpus/README.md) to compare complete
 Rust sources at fixed mathematical statements. The [signature guide](docs/signatures.md)
 explains explicit proof parameters, packages, local reasoning and calculations.
+[Substitution](corpus/environment/README.md) shows how to share a mathematical
+definition across induction cases and when to give computation its own row.
 
 ```sh
 lake build

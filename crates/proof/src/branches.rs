@@ -185,6 +185,15 @@ impl Context<'_> {
     }
 
     pub fn by_value(&self, e: &ExprMatch, hint: &Hint) -> Result<Code> {
+        self.by_value_with(e, hint, &[])
+    }
+
+    pub(crate) fn by_value_with(
+        &self,
+        e: &ExprMatch,
+        hint: &Hint,
+        definitions: &[crate::functions::Abbreviation],
+    ) -> Result<Code> {
         if self.explicit {
             crate::logic::evidence_attributes(&e.expr)?;
         } else {
@@ -269,6 +278,11 @@ impl Context<'_> {
                 if self.explicit && matches!(cases.split, Split::Value(_)) {
                     child.facts.enter_arm(child.scope.vars.len(), premise)?;
                 }
+                let prefix = definitions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, def)| def.enter(&mut child, types.len(), i))
+                    .collect::<Result<Vec<_>>>()?;
                 let body = if let Some(pat) = fact_pattern {
                     let parts = crate::functions::Pattern::bind(&mut child, pat, premise)?;
                     let (source, code) = parts.wrap(child.arm(&arm.body, hint)?);
@@ -280,6 +294,9 @@ impl Context<'_> {
                     }
                     child.arm(&arm.body, hint)?
                 };
+                let body = prefix.into_iter().rev().fold(body, |rest, (at, value)| {
+                    Code::Let(at, value, Box::new(rest))
+                });
                 arms.push(Arm(label, types.len(), body, name));
             }
         }

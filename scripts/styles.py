@@ -33,6 +33,7 @@ REFERENCES = {
     "filter_length_le": ("induction", [0]),
     "transport": ("induction", [0]),
     "eval_subst": ("induction", [1]),
+    "environment": ("induction", [1]),
     "preservation": ("typing", [0, 1]),
 }
 
@@ -252,6 +253,10 @@ def compare_transport(folder):
 
 
 def same_spelling(topic, folder, profile):
+    if topic == "environment":
+        import environment
+        environment.check(folder, profile)
+        return
     if topic == "transport":
         compare_transport(folder)
         return
@@ -425,6 +430,10 @@ def check(topic, entries):
                 "Bool.cases_true", "Nat.succ_le_succ", "Bool.cases_false", "Nat.le_step",
                 "Bool.induction", "Eq.trans", "List.induction", "proof.cut"},
                 "the filter proofs no longer use the same mathematical dependencies")
+        if topic == "environment":
+            import environment
+            require(set(proofs[-1]["dependencies"]) == environment.DEPS,
+                    "the substitution proofs no longer use the same mathematical dependencies")
         if topic == "trans":
             require(not proofs[-1]["dependencies"], "unexpected equality dependency")
         if topic == "reverse_reverse":

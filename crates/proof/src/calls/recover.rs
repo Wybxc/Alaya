@@ -12,16 +12,12 @@ fn marker(arg: &Expr, name: &str) -> bool {
 /// Undo a shift by `count` below the term's own `nested` binders.
 /// An index in the removed interval would escape its binder.
 fn lower(t: &Term, count: usize, nested: usize) -> Result<Term> {
-    Ok(match t {
-        Term::Var(i) if *i >= nested => {
-            if *i - nested < count {
-                return Err("inference: parameter would capture a local binder".into());
-            }
-            Term::Var(*i - count)
+    crate::logic::reindex(t, nested, &|i, depth| {
+        if i - depth < count {
+            Err("inference: parameter would capture a local binder".into())
+        } else {
+            Ok(i - count)
         }
-        Term::App(f, x) => lower(f, count, nested)?.app(lower(x, count, nested)?),
-        Term::Lam(a, b) => Term::lam(a.clone(), lower(b, count, nested + 1)?),
-        _ => t.clone(),
     })
 }
 

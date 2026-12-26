@@ -106,7 +106,8 @@ variable (types : (s.types.map TypeDecl.id).Nodup)
 
 include types consts
 
-private theorem same_type {a b : Ty s.types n} (x : Term s n Γ a) (y : Term s n Γ b)
+/-- A common erasure fixes the type under the signature's uniqueness checks. -/
+theorem same_type {a b : Ty s.types n} (x : Term s n Γ a) (y : Term s n Γ b)
     (h : x.erase = y.erase) : a = b := by
   have hx := checker_complete types consts x
   have hy := checker_complete types consts y
@@ -161,7 +162,7 @@ theorem denote_eq {a : Ty s.types n} (x y : Term s n Γ a)
 
 end Semantics
 
-run_meta Svr.audit [``exact_inputs, ``Tree.transfer, ``denote_eq]
+run_meta Svr.audit [``exact_inputs, ``same_type, ``Tree.transfer, ``denote_eq]
 #print axioms exact_inputs
 #print axioms denote_eq
 

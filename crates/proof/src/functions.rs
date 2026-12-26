@@ -9,6 +9,7 @@ use crate::{
     statements::selected,
 };
 use alaya::Result;
+pub(crate) use binding::Abbreviation;
 pub(crate) use pattern::Pattern;
 use syn::{Expr, Item, Stmt};
 
@@ -22,6 +23,9 @@ impl Context<'_> {
         };
         let loc = site(s);
         match s {
+            Stmt::Local(_) if self.facts.starting_induction() => {
+                self.before_induction(statements, default)
+            }
             Stmt::Local(l) => self.binding(l, tail, end, default),
             Stmt::Item(Item::Fn(f)) => {
                 let p = self.declaration(f, format!("{}::{}", self.current, f.sig.ident), true)?;

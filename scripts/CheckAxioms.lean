@@ -9,6 +9,7 @@ import FunctionBook
 import CalculationBook
 import StructuralBook
 import InductionBook
+import EnvironmentBook
 import NestingBook
 import ReplacementBook
 import BranchBook
@@ -58,7 +59,13 @@ run_meta do
     ``LimitLink.actual, ``LimitLink.three, ``ProofBook.reverse_reverse, ``ProofBook.filter_length_le,
     ``ProofBook.eval_subst, ``ProofBook.two_steps, ``WitnessBook.unpack, ``WitnessBook.map,
     ``Svr.Proofs.Calculation.check_iff, ``Svr.Proofs.Calculation.compose, ``Svr.Proofs.Calculation.replace,
-    ``Svr.Proofs.Congruence.exact_inputs, ``Svr.Proofs.Congruence.Tree.transfer,
+    ``Alaya.Proof.AtStep.normal_faithful, ``Alaya.Proof.AtStep.beta_sound,
+    ``Alaya.Proof.AtStep.convert_iff, ``Alaya.Proof.AtStep.convert_sound,
+    ``Svr.Proofs.Abbreviations.fill_insert, ``Svr.Proofs.Abbreviations.expand_insert,
+    ``Svr.Proofs.Abbreviations.enter_terms, ``Svr.Proofs.Abbreviations.frame,
+    ``Svr.Proofs.Beta.compile, ``Svr.Proofs.Beta.checked, ``Svr.Proofs.Beta.Agree.holds,
+    ``EnvironmentBook.assigned, ``EnvironmentBook.eval_subst,
+    ``Svr.Proofs.Congruence.same_type, ``Svr.Proofs.Congruence.exact_inputs, ``Svr.Proofs.Congruence.Tree.transfer,
     ``Svr.Proofs.Congruence.denote_eq,
     ``Svr.Proofs.CompositionRule.select_iff, ``Svr.Proofs.Calculation.authorized_iff,
     ``Svr.Proofs.Calculation.checkRows_iff, ``Svr.Proofs.Calculation.Continue.replace,

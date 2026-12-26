@@ -6,9 +6,46 @@ use crate::{
     logic::{error, plain, site, unannotated_pat},
     statements::selected,
 };
-use alaya::Result;
+use alaya::{Result, Term, Ty};
 use std::borrow::Cow;
 use syn::{Expr, Local, Pat, Stmt};
+
+/// An already resolved abbreviation contains no unresolved source
+/// names, proof hints or call premises. Its expression can mention
+/// earlier abbreviations and any term in its original lexical scope.
+pub(crate) struct Abbreviation {
+    site: Site,
+    name: String,
+    ty: Ty,
+    value: Term,
+}
+
+impl Abbreviation {
+    pub(crate) fn enter(
+        &self,
+        ctx: &mut Context<'_>,
+        fields: usize,
+        earlier: usize,
+    ) -> Result<(Site, Term)> {
+        let value = if fields == 0 {
+            self.value.clone()
+        } else {
+            crate::logic::reindex(&self.value, earlier, &|i, _| {
+                i.checked_add(fields)
+                    .ok_or_else(|| "field index overflow".into())
+            })?
+        };
+        let depth = ctx.scope.vars.len();
+        ctx.push_value(self.name.clone(), self.ty.clone())?;
+        ctx.facts.abbreviate(depth, value.clone());
+        Ok((self.site, value))
+    }
+}
+
+enum Binding<'a> {
+    Value(Abbreviation),
+    Evidence(&'a Pat, Term, Cow<'a, Expr>),
+}
 
 impl Context<'_> {
     /// A single range in a recursive let stands for the unchanged
@@ -76,13 +113,7 @@ impl Context<'_> {
         Ok(Cow::Owned(Expr::Call(call)))
     }
 
-    pub(super) fn binding(
-        &self,
-        l: &Local,
-        tail: &[Stmt],
-        end: Site,
-        default: &Hint,
-    ) -> Result<Code> {
+    fn read_binding<'e>(&self, l: &'e Local) -> Result<Binding<'e>> {
         unannotated_pat(&l.pat)?;
         let init = l
             .init
@@ -94,7 +125,6 @@ impl Context<'_> {
         let forwarded = self.forward(&init.expr)?;
         let rhs = forwarded.as_ref();
         let loc = site(l);
-        let mut child = self.clone();
         let (pattern, evidence, value) = match &l.pat {
             Pat::Type(t) => match self.scope.evidence_type(&t.ty)? {
                 Some(p) => (t.pat.as_ref(), Some(p.proposition()), None),
@@ -103,44 +133,18 @@ impl Context<'_> {
             pat => (pat, self.proof_type(rhs)?, None),
         };
         if let Some(p) = evidence {
-            let mut hint = selected(self, &l.attrs, default)?;
-            if !hint.2.is_empty() {
-                return Err(error(l, "a binding supplies its own evidence"));
-            }
-            let recursive = self.induction_step(rhs, &p, &mut hint)?;
-            if recursive.is_none() {
-                hint.add_at(self, rhs, Some(&p))?;
-            }
-            if let Pat::Tuple(t) = pattern
-                && let Ok((ty, post)) = p.bind("Exists")
-            {
-                if t.elems.len() != 2 {
-                    return Err(error(t, "expected a witness and its evidence"));
-                }
-                let name = plain(&t.elems[0])?;
-                child.push_value(name, ty.clone())?;
-                let parts = super::Pattern::bind(&mut child, &t.elems[1], post)?;
-                let (fact, next) = parts.wrap(child.stmts(tail, end, default)?);
-                return Ok(match recursive {
-                    Some((inv, true)) => Code::Invoke(loc, fact, inv, hint, Box::new(next)),
-                    Some((_, false)) => {
-                        return Err(error(t, "bind a recursive proof before unpacking it"));
-                    }
-                    None => Code::Unpack(loc, fact, p, hint, Box::new(next)),
-                });
-            }
-            let parts = super::Pattern::bind(&mut child, pattern, &p)?;
-            let (name, next) = parts.wrap(child.stmts(tail, end, default)?);
-            return Ok(match recursive {
-                Some((inv, false)) => Code::Invoke(loc, name, inv, hint, Box::new(next)),
-                Some((_, true)) => {
-                    return Err(error(
-                        l,
-                        "a recursive package currently needs a pair pattern",
-                    ));
-                }
-                None => Code::Establish(loc, name, p, hint, Box::new(next)),
-            });
+            return Ok(Binding::Evidence(pattern, p, forwarded));
+        }
+        if value.is_none()
+            && let Expr::Call(call) = rhs
+            && let Expr::Path(p) = call.func.as_ref()
+            && p.qself.is_none()
+            && matches!(crate::logic::path(&p.path)?.as_str(), "Eq.beta" | "Eq.lift")
+        {
+            return Err(error(
+                rhs,
+                "give this binding an expected equality with proof!(...)",
+            ));
         }
         if !l.attrs.is_empty() {
             return Err(error(l, "solver annotations require an evidence binding"));
@@ -149,9 +153,110 @@ impl Context<'_> {
             return Err(error(pattern, "expected an existential package"));
         }
         let (ty, term) = self.scope.value(rhs, value.as_ref())?;
-        child.push_value(plain(pattern)?, ty)?;
-        child.facts.abbreviate(self.scope.vars.len(), term.clone());
-        let next = child.stmts(tail, end, default)?;
-        Ok(Code::Let(loc, term, Box::new(next)))
+        Ok(Binding::Value(Abbreviation {
+            site: loc,
+            name: plain(pattern)?,
+            ty,
+            value: term,
+        }))
+    }
+
+    /// Resolve each definition once, before constructor fields exist.
+    /// A structural proof still matches its declared parameter. Only
+    /// pure abbreviations may be placed inside the arms by lowering.
+    pub(super) fn before_induction(&self, ss: &[Stmt], default: &Hint) -> Result<Code> {
+        let Some((Stmt::Expr(Expr::Match(m), None), prefix)) = ss.split_last() else {
+            return Err(error(
+                ss.first().ok_or("missing structural match")?,
+                "expected mathematical lets followed by the structural match",
+            ));
+        };
+        let mut scope = self.clone();
+        let mut defs = vec![];
+        for s in prefix {
+            let Stmt::Local(l) = s else {
+                return Err(error(
+                    s,
+                    "only mathematical lets can precede structural induction",
+                ));
+            };
+            let Binding::Value(value) = scope.read_binding(l)? else {
+                return Err(error(l, "bind proof results inside the structural match"));
+            };
+            value.enter(&mut scope, 0, 0)?;
+            defs.push(value);
+        }
+        let expected = self
+            .laws
+            .iter()
+            .find(|l| l.id == self.current)
+            .and_then(|l| l.args.get(l.decreases?))
+            .ok_or("missing decreasing parameter")?;
+        if !matches!(m.expr.as_ref(), Expr::Path(p) if p.qself.is_none() && p.path.is_ident(expected.0.as_str()))
+        {
+            return Err(error(
+                &m.expr,
+                "match the declared decreasing parameter directly",
+            ));
+        }
+        self.by_value_with(m, default, &defs)
+    }
+
+    pub(super) fn binding(
+        &self,
+        l: &Local,
+        tail: &[Stmt],
+        end: Site,
+        default: &Hint,
+    ) -> Result<Code> {
+        let mut child = self.clone();
+        let loc = site(l);
+        let (pattern, p, forwarded) = match self.read_binding(l)? {
+            Binding::Value(def) => {
+                let (_, term) = def.enter(&mut child, 0, 0)?;
+                let next = child.stmts(tail, end, default)?;
+                return Ok(Code::Let(loc, term, Box::new(next)));
+            }
+            Binding::Evidence(pattern, p, rhs) => (pattern, p, rhs),
+        };
+        let rhs = forwarded.as_ref();
+        let mut hint = selected(self, &l.attrs, default)?;
+        if !hint.2.is_empty() {
+            return Err(error(l, "a binding supplies its own evidence"));
+        }
+        let recursive = self.induction_step(rhs, &p, &mut hint)?;
+        if recursive.is_none() {
+            hint.add_at(self, rhs, Some(&p))?;
+        }
+        if let Pat::Tuple(t) = pattern
+            && let Ok((ty, post)) = p.bind("Exists")
+        {
+            if t.elems.len() != 2 {
+                return Err(error(t, "expected a witness and its evidence"));
+            }
+            let name = plain(&t.elems[0])?;
+            child.push_value(name, ty.clone())?;
+            let parts = super::Pattern::bind(&mut child, &t.elems[1], post)?;
+            let (fact, next) = parts.wrap(child.stmts(tail, end, default)?);
+            return Ok(match recursive {
+                Some((inv, true)) => Code::Invoke(loc, fact, inv, hint, Box::new(next)),
+                Some((_, false)) => {
+                    return Err(error(t, "bind a recursive proof before unpacking it"));
+                }
+                None => Code::Unpack(loc, fact, p, hint, Box::new(next)),
+            });
+        }
+        let parts = super::Pattern::bind(&mut child, pattern, &p)?;
+        let (name, next) = parts.wrap(child.stmts(tail, end, default)?);
+        Ok(match recursive {
+            Some((inv, false)) => Code::Invoke(loc, name, inv, hint, Box::new(next)),
+            Some((_, true)) => {
+                return Err(error(
+                    l,
+                    "a recursive package currently needs a pair pattern",
+                ));
+            }
+            None => Code::Establish(loc, name, p, hint, Box::new(next)),
+        })
     }
 }
