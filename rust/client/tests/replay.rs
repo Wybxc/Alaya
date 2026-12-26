@@ -1,0 +1,154 @@
+//! Run the proof producer to completion, then launch a new Lean process for
+//! every check. Only the two data files cross the process boundary.
+use alaya::{Catalog, Certificate, Term, Ty};
+use alaya_examples::lists;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+fn read(path: impl AsRef<Path>) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn check(claim: &Value, proof: &Value, dir: &Path) -> Value {
+    fs::write(dir.join("claim.json"), serde_json::to_vec(claim).unwrap()).unwrap();
+    fs::write(dir.join("proof.json"), serde_json::to_vec(proof).unwrap()).unwrap();
+    let out = Command::new(root().join(".lake/build/bin/alaya-check"))
+        .env("LEAN_PATH", root().join(".lake/build/lib/lean"))
+        .current_dir(dir)
+        .args(["claim.json", "proof.json"])
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|_| {
+        panic!(
+            "no structured result: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    assert_eq!(
+        out.status.success(),
+        reply["ok"].as_bool().unwrap(),
+        "{reply}"
+    );
+    reply
+}
+
+#[test]
+fn replay_from_data_files() {
+    assert!(
+        Command::new("lake")
+            .current_dir(root())
+            .args(["build", "alaya-check"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let catalog = Command::new(root().join(".lake/build/bin/alaya-check"))
+        .arg("catalog")
+        .output()
+        .unwrap();
+    assert!(catalog.status.success());
+    let db = Catalog::decode(std::str::from_utf8(&catalog.stdout).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(db).unwrap(),
+        serde_json::to_value(Catalog::standard()).unwrap()
+    );
+
+    let base = std::env::temp_dir().join(format!("alaya-replay-{}", std::process::id()));
+    let producer = base.join("proposals");
+    let verifier = base.join("isolated");
+    fs::create_dir_all(&verifier).unwrap();
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_alaya-examples"))
+            .arg(&producer)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let claim = |s: &str| read(producer.join(format!("{s}.claim.json")));
+    let proof = |s: &str| read(producer.join(format!("{s}.proof.json")));
+    for name in ["even", "integer", "list-nat", "list-bool", "induction"] {
+        let data = proof(name);
+        let decoded = Certificate::decode(&data.to_string()).unwrap();
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), data);
+        let result = check(&claim(name), &data, &verifier);
+        assert_eq!(result["ok"], true, "{name}: {result}");
+    }
+    let mut target = claim("even");
+    target["target"] = json!(Term::symbol("True"));
+    let bad = check(&target, &proof("even"), &verifier);
+    assert_eq!(bad["phase"], "conclusion", "{bad}");
+
+    // Changing the definition while keeping its ID and type invalidates this proof.
+    let mut revised = claim("even");
+    revised["definitions"][0]["body"] = json!(Term::symbol("True"));
+    let result = check(&revised, &proof("even"), &verifier);
+    assert_eq!(result["step"], 2, "{result}");
+
+    // The proof goal is true, but direct reuse is outside the permitted dependencies.
+    let inductive = claim("induction");
+    assert_eq!(inductive["target"], json!(lists::statement(&Ty::Param(0))));
+    let mut forbidden = proof("list-nat");
+    forbidden["steps"][0][1][2] = json!([Ty::Param(0)]);
+    let denied = check(&inductive, &forbidden, &verifier);
+    assert_eq!(denied["step"], 0, "{denied}");
+    assert!(denied["message"].as_str().unwrap().contains("not allowed"));
+    let mut missing = inductive.clone();
+    missing["allowed"] = json!(["List.nil_append", "List.cons_append"]);
+    let denied = check(&missing, &proof("induction"), &verifier);
+    assert_eq!(denied["step"], 0, "{denied}");
+
+    let mut incomplete = proof("even");
+    incomplete["steps"][1] = json!([1, ["witness", ["const", "True", []], ["var", 0]]]);
+    let denied = check(&claim("even"), &incomplete, &verifier);
+    assert_eq!(denied["phase"], "protocol");
+    assert_eq!(denied["step"], 1);
+    let mut cycle = proof("even");
+    cycle["steps"][0] = json!([1, ["symm", 0]]);
+    let denied = check(&claim("even"), &cycle, &verifier);
+    assert_eq!(denied["phase"], "step");
+    assert_eq!(denied["step"], 0);
+    let mut changed = proof("list-nat");
+    changed["allowed"] = json!(["List.append_assoc"]);
+    assert_eq!(
+        check(&claim("list-nat"), &changed, &verifier)["phase"],
+        "protocol"
+    );
+    changed["format"] = json!("alaya/certificate/42");
+    assert_eq!(
+        check(&claim("list-nat"), &changed, &verifier)["phase"],
+        "protocol"
+    );
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn rust_and_lean_share_inputs() {
+    let fixtures = root().join("AlayaTest/fixtures");
+    let db = Catalog::standard();
+    for p in fs::read_dir(&fixtures).unwrap() {
+        let input = fs::read_to_string(p.unwrap().path()).unwrap();
+        let (n, t) = Term::decode(&input).unwrap();
+        assert_eq!(t.encode(n).unwrap(), input.trim());
+    }
+    let raw = |name: &str| {
+        Term::decode(&fs::read_to_string(fixtures.join(name)).unwrap())
+            .unwrap()
+            .1
+    };
+    assert_eq!(lists::statement(&Ty::Param(0)), raw("assoc.json"));
+    let sample = raw("map.json");
+    assert_eq!(db.infer(0, &[], &sample).unwrap(), Ty::list(Ty::bool()));
+    assert!(db.infer(0, &[], &raw("bad-map.json")).is_err());
+    let f = alaya_examples::arithmetic::even(Ty::nat());
+    assert_eq!(Term::lam(Ty::nat(), f.body), raw("even.json"));
+}

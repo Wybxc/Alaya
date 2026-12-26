@@ -72,9 +72,8 @@ def build (env : Alaya.Proof.Environment) (claim : Claim) : MetaM Translation :=
   let mut params := #[]
   for i in [:claim.params] do
     let size := mkNatLit claim.params
-    let h ← Meta.mkDecideProof (mkApp2 (mkConst ``Nat.lt) (mkNatLit i) size)
-    let ix := mkApp3 (mkConst ``Fin.mk) size (mkNatLit i) h
-    params := params.push (mkApp (mkBVar 0) ix)
+    let h := mkApp2 (mkConst ``Eq.refl [.one]) (mkConst ``Bool) (mkConst ``Bool.true)
+    params := params.push (mkApp4 (mkConst ``typeAt) size (mkNatLit i) h (mkBVar 0))
   return {tr with params}
 
 end Translation

@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["rust/alaya", "rust/client"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0"
+repository = "https://github.com/Wybxc/Alaya"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+alaya = { path = "rust/alaya", version = "0.1.0" }

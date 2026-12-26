@@ -6,6 +6,11 @@ import Lean.Expr
 
 namespace Alaya.Proof
 
+/-- The index bound is checked by conversion in the kernel, even when replay
+runs without an elaborator's type class search tables. -/
+def typeAt (n i : Nat) (ok : decide (i < n) = true) (η : TyEnv n) : Type :=
+  η ⟨i, of_decide_eq_true ok⟩
+
 structure Claim where
   name : Id
   definitions : List SpecFn := []
