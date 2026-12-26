@@ -25,6 +25,13 @@ are separated adaptations of its simplifier example, covered by [Apache-2.0](LIC
 The Rust smoke test runs the implementation and produces candidate derivations.
 Its success alone says nothing about universal correctness.
 
+[The compatibility checks](Svr/Baseline.lean) cover the even predicate, a
+changed multiplier with a counterexample at two, both directions of reflection,
+a polymorphic map error and the upstream Tree extension. The Rust book
+[reproves append associativity](ProofBook.lean) with the registered theorem
+excluded. The simplifier tests include replacement of an independent goal
+by True.
+
 Upstream `Alaya.Library.unfoldCall_sound` has an admitted proof in
 `Alaya/Spec/Unfold.lean`. New acceptance theorems must pass a transitive
 axiom audit excluding that admission. See [acceptance requirements](docs/acceptance.md).

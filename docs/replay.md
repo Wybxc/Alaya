@@ -30,7 +30,7 @@ reported, while the rewrite route works in that environment.
 ## Measurement
 
 The recorded [samples](../measurements/m2.json) were taken on Apple Silicon
-with the checker from `cc467bc`. Each check used an isolated process with an
+with the checker and Rust proof program from `b9a3c64`. Each check used an isolated process with an
 empty executable search directory and the same independently supplied claim.
 The order alternated across five trials. Times below are medians in ms.
 Check time covers validation, kernel submission, installation and dependency
@@ -38,14 +38,17 @@ audit. Process time additionally covers startup, file decoding and imports.
 
 | Goal | Input → output nodes | Claim bytes | Rewrite bytes | Run bytes | Rewrite check / process | Run check / process |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| single | 3 → 1 | 484 | 714 | 79 | 284.50 / 631.30 | 288.79 / 639.13 |
-| addition | 9 → 3 | 904 | 3985 | 135 | 323.28 / 668.18 | 331.79 / 683.25 |
-| product | 9 → 3 | 1129 | 5464 | 137 | 352.89 / 695.00 | 354.95 / 699.89 |
-| polynomial | 23 → 7 | 2000 | 24712 | 263 | 378.10 / 727.32 | 388.63 / 737.92 |
+| single | 3 → 1 | 484 | 714 | 79 | 297.49 / 680.55 | 306.08 / 689.25 |
+| addition | 9 → 3 | 904 | 3985 | 135 | 331.09 / 715.62 | 342.88 / 727.34 |
+| product | 9 → 3 | 1129 | 5464 | 137 | 356.74 / 740.61 | 363.92 / 751.42 |
+| polynomial | 23 → 7 | 2000 | 24712 | 263 | 386.76 / 780.25 | 401.43 / 792.81 |
 
 The run path saves per-goal bytes. It was slightly slower here. Shared costs
-include the 13,168-byte Alaya model derivation and compiling the implementation
-proofs once. Neither compilation nor producer time is charged to a replay.
+include 1,300 bytes of fixed model Proof IR, 12,367 bytes of model
+evidence, and compiling the implementation proofs once. The [older
+samples](../measurements/m2-upstream.json) from `cc467bc` used a separate
+13,168-byte upstream derivation. Neither compilation nor producer time is
+charged to a replay.
 Both routes use the standard Lean logical foundations in the audit. The extra
 interpretation assumptions of the execution claim are listed in
 [runtime semantics](runtime.md). A successful rewrite alone carries no such
