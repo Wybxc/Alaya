@@ -1,6 +1,5 @@
-import Alaya.Library.Integer
-import Alaya.Proof.Kernel.Problem
-import Lean.Expr
+import Alaya.Library.Collections
+import Alaya.Proof.Quote
 
 /-! An explicit rule catalog for the standalone verifier. The client sees the
 object-language schemas, and can only reference the subset the caller allows. -/
@@ -13,47 +12,73 @@ theorem listInduction (A : Type) (P : List A → Prop) (nil : P [])
     (step : ∀ x xs, P xs → P (x :: xs)) : ∀ xs, P xs :=
   List.rec (motive := P) nil step
 
-private def imp (p q : Raw) := binary "Imp" p q
+-- State overloaded operations with the exact native binding used in the IR.
+theorem nilAppend (A : Type) (xs : List A) : List.append [] xs = xs := rfl
+theorem consAppend (A : Type) (x : A) (xs ys : List A) :
+    List.append (x :: xs) ys = x :: List.append xs ys := rfl
+theorem appendAssoc (A : Type) (xs ys zs : List A) :
+    List.append (List.append xs ys) zs = List.append xs (List.append ys zs) :=
+  List.append_assoc _ _ _
+theorem appendNil (A : Type) (xs : List A) : List.append xs [] = xs :=
+  List.append_nil _
+theorem reverseCons (A : Type) (x : A) (xs : List A) :
+    List.reverse (x :: xs) = List.append (List.reverse xs) [x] := List.reverse_cons
+theorem lengthCons (A : Type) (x : A) (xs : List A) :
+    List.length (x :: xs) = Nat.succ (List.length xs) := rfl
+theorem filterCons (A : Type) (p : A → Bool) (x : A) (xs : List A) :
+    List.filter p (x :: xs) =
+      Booleans.choose _ (x :: List.filter p xs) (List.filter p xs) (p x) := List.filter_cons
 
-private def N := RawTy.con "Nat"
-private def Z := RawTy.con "Int"
-private def A := RawTy.param 0
-private def L := RawTy.con "List" [A]
+theorem boolInduction (P : Bool → Prop) (t : P true) (f : P false) : ∀ b, P b
+  | true => t
+  | false => f
+theorem yes (A : Type) (a b : A) : Booleans.choose A a b true = a := rfl
+theorem no (A : Type) (a b : A) : Booleans.choose A a b false = b := rfl
 
-private def bin (name : Id) (x y : Raw) (ts : List RawTy := []) : Raw :=
-  .app (.app (.const name ts) x) y
-private def append (l r : Raw) := bin "List.append" l r [A]
-private def cons (x xs : Raw) := bin "List.cons" x xs [A]
-private def nil := Raw.const "List.nil" [A]
-private def v := Raw.var
-private def zero := Raw.const "Nat.zero"
-
-private def inductionSchema : Raw :=
-  let base := Raw.app (v 0) nil
-  let step := all A (all L (imp (.app (v 2) (v 0)) (.app (v 2) (cons (v 1) (v 0)))))
-  let result := all L (.app (v 1) (v 0))
-  all (.arr L .prop) (imp base (imp step result))
+theorem leRefl (n : Nat) : Nat.le n n := Nat.le_refl n
+theorem leStep (n m : Nat) : Nat.le n m → Nat.le n (Nat.succ m) := Nat.le_succ_of_le
+theorem succLe (n m : Nat) : Nat.le n m → Nat.le (Nat.succ n) (Nat.succ m) := Nat.succ_le_succ
+theorem intAddZero (n : Int) : Int.add n (Int.ofNat 0) = n := Int.add_zero n
+theorem intLeRefl (n : Int) : Int.le n n := Int.le_refl n
+theorem intLeTrans (a b c : Int) : Int.le a b → Int.le b c → Int.le a c :=
+  fun h k => Int.le_trans h k
+theorem ltOne (n : Int) : Int.lt n (Int.add n (Int.ofNat 1)) := Int.lt_add_one_iff.mpr (Int.le_refl n)
+theorem leCases (a b : Int) (P : Prop) (left : Int.le a b → P) (right : Int.le b a → P) : P :=
+  (Int.le_total a b).elim left right
 
 def rules : List Rule := [
-  ⟨"List.induction", 1, inductionSchema, ``listInduction⟩,
-  ⟨"True.intro", 0, .const "True", ``True.intro⟩,
-  ⟨"Nat.add_zero", 0, all N (equality N (bin "Nat.add" (v 0) zero) (v 0)), ``Nat.add_zero⟩,
-  ⟨"Nat.zero_add", 0, all N (equality N (bin "Nat.add" zero (v 0)) (v 0)), ``Nat.zero_add⟩,
-  ⟨"Nat.add_comm", 0, all N (all N (equality N
-    (bin "Nat.add" (v 1) (v 0)) (bin "Nat.add" (v 0) (v 1)))), ``Nat.add_comm⟩,
-  ⟨"Int.add_zero", 0, all Z (equality Z
-    (bin "Int.add" (v 0) (.app (.const "Int.ofNat") zero)) (v 0)), ``Int.add_zero⟩,
-  ⟨"List.nil_append", 1, all L (equality L (append nil (v 0)) (v 0)), ``List.nil_append⟩,
-  ⟨"List.cons_append", 1, all A (all L (all L (equality L
-    (append (cons (v 2) (v 1)) (v 0)) (cons (v 2) (append (v 1) (v 0)))))),
-    ``List.cons_append⟩,
-  ⟨"List.append_assoc", 1, all L (all L (all L (equality L
-    (append (append (v 2) (v 1)) (v 0)) (append (v 2) (append (v 1) (v 0)))))),
-    ``List.append_assoc⟩
+  rule%[Collections.lib] "List.induction" listInduction,
+  rule%[Collections.lib] "True.intro" True.intro,
+  rule%[Collections.lib] "Nat.add_zero" Nat.add_zero,
+  rule%[Collections.lib] "Nat.zero_add" Nat.zero_add,
+  rule%[Collections.lib] "Nat.add_comm" Nat.add_comm,
+  rule%[Collections.lib] "Int.add_zero" intAddZero,
+  rule%[Collections.lib] "List.nil_append" nilAppend,
+  rule%[Collections.lib] "List.cons_append" consAppend,
+  rule%[Collections.lib] "List.append_assoc" appendAssoc,
+  rule%[Collections.lib] "List.append_nil" appendNil,
+  rule%[Collections.lib] "List.map_nil" List.map_nil,
+  rule%[Collections.lib] "List.map_cons" List.map_cons,
+  rule%[Collections.lib] "List.reverse_nil" List.reverse_nil,
+  rule%[Collections.lib] "List.reverse_cons" reverseCons,
+  rule%[Collections.lib] "List.length_nil" List.length_nil,
+  rule%[Collections.lib] "List.length_cons" lengthCons,
+  rule%[Collections.lib] "List.filter_nil" List.filter_nil,
+  rule%[Collections.lib] "List.filter_cons" filterCons,
+  rule%[Collections.lib] "Bool.induction" boolInduction,
+  rule%[Collections.lib] "Bool.cases_true" yes,
+  rule%[Collections.lib] "Bool.cases_false" no,
+  rule%[Collections.lib] "Nat.le_refl" leRefl,
+  rule%[Collections.lib] "Nat.le_step" leStep,
+  rule%[Collections.lib] "Nat.succ_le_succ" succLe,
+  rule%[Collections.lib] "Int.le_refl" intLeRefl,
+  rule%[Collections.lib] "Int.le_trans" intLeTrans,
+  rule%[Collections.lib] "Int.lt_add_one" ltOne,
+  rule%[Collections.lib] "Int.le_cases" leCases
 ]
 
 def standard : Environment :=
-  ⟨Integers.types, Integers.model, Integers.lib, ``Integers.lib, rules⟩
+  ⟨Integers.types, Integers.model, Collections.lib, ``Collections.lib, rules⟩
 
 end Catalog
 end Alaya.Proof

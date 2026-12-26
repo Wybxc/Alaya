@@ -10,7 +10,7 @@ import Alaya.Reflection.Quote
 namespace Alaya.Reflection
 open Lean Elab Term Meta
 
-private def signatureOf (lib : TSyntax `term) : TermElabM Signature := do
+def signatureOf (lib : TSyntax `term) : TermElabM Signature := do
   let stx ← `(Library.sig $lib)
   let s ← unsafe evalTerm Signature (mkConst ``Signature) stx
   if let .error e := s.validateIds then

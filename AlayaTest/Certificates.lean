@@ -59,6 +59,12 @@ private def reject (claim : Claim) (cert : Certificate) (phase : String) (idx : 
       throwError "rejected {claim.name} at the wrong step: {repr e}"
 
 run_meta do
+  -- Every exported schema must actually bind the specified Lean theorem.
+  for rule in Catalog.standard.rules do
+    let goal : Claim := {
+      name := rule.id, allowed := [rule.id], params := rule.params, target := rule.statement }
+    let args := (List.range rule.params).map RawTy.param
+    check goal ⟨#[], #[⟨0, .fact rule.id args⟩], 0⟩
   check identityClaim identityProof
   let applied := Raw.app (.lam .prop (.var 0)) top
   let logic : Claim := {name := "transport", target := top, allowed := ["True.intro"]}
