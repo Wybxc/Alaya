@@ -73,16 +73,37 @@ all-explicit path remains available.
 [Placement](../Svr/Proof/Placement.lean) describes this problem on
 expanded Alaya terms, parameterized by a fixed compatibility test and
 rigidity flag. `choices_iff` gives exact correspondence between the
-reference enumeration and legal complete placements. `ambiguous`
-rejects distinct valid trees. `Count.alternatives` and `Count.continueAt`
-prove the local compression identities for alternatives and for prefixes
-with a common set of continuations. `unique_recovery` proves that the
-unique answer retains the source operands and the original congruence
-reader reconstructs that tree. `Placement.denote` then requires the
-supplied equalities to hold. These are properties of the Lean reference
-and its interface to the earlier proof. Equivalence of Rust's table
-implementation and the reference, including type probes and abbreviation
-unfolding, is tested and remains a formalization boundary.
+reference enumeration and legal complete placements.
+[PlacementComplete](../Svr/Proof/PlacementComplete.lean) proves that no
+tree occurs twice, even for identical payloads. The three classifications
+are exact. Empty input is rejected, as is any list with no valid layout.
+
+[Frontier](../Svr/Proof/Frontier.lean) models the compressed loop. For
+any fixed prefix, `align_single` relates every intermediate entry to the
+enumeration. Matching rigid reasons stop descent at their positions.
+An exhausted slot can still propagate through unchanged terms, but
+cannot explain a change. `result_eq` identifies the last slot with the
+classification of **complete** layouts. Hence `unique_iff` holds both
+ways, and `ambiguous_iff` requires distinct legal placements.
+`recovered` preserves all payloads in order and reconstructs the
+congruence tree. `Frontier.denote` needs a proof of every assigned
+equality, including any holes.
+
+These are kernel theorems about expanded terms, a fixed test and an
+extensional table indexed by natural numbers. Rust uses a sparse map,
+looks up types, expands abbreviations and short-circuits the
+independently typed case. Correspondence of these operations with the
+Lean inputs and implementation remains an experimental boundary.
+
+[PlacementOracle](../scripts/PlacementOracle.lean) produces 250 small
+probes from the uncompressed enumeration. Every list includes a request
+for an expected type. [The test](../scripts/placement.py) compares
+Rust rejection reasons for 216 impossible and 20 ambiguous placements.
+For each of the other 14 cases it checks the actual assigned pairs
+and operand order, plans the proof separately and compares all open
+goals. Each of those programs still fails without evidence. These
+probes use a curried binary function over a single abstract type.
+The separate closed examples exercise actual replay.
 
 ## When two formulations really give the same checks
 

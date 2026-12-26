@@ -18,7 +18,7 @@ import Svr.Borrow.Pointer
 import Svr.Borrow.Link
 import Svr.Proof.Replacing
 import Svr.Proof.Replacement
-import Svr.Proof.Placement
+import Svr.Proof.Frontier
 import Svr.Proof.Agreement
 import Svr.Proof.Abbreviations
 import Svr.Proof.BetaHistory
