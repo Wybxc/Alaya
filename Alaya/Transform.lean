@@ -54,9 +54,38 @@ termination_by fuel
 def Reduction.term : Reduction s n Γ a → Term s n Γ a
   | .normal t | .exhausted t => t
 
+private theorem project_rename_cancel {s : Signature} {n : Nat} {Γ Δ : Ctx s n}
+    {a : Ty s.types n} (x : Term s n Γ a) (r : Ren Γ Δ) (p : Projection Δ Γ)
+    (h : ∀ {u} (v : Var Γ u), p (r v) = some v) :
+    (x.rename r).project p = some x := by
+  induction x generalizing Δ with
+  | var v =>
+    change Option.map Term.var (p (r v)) = some (Term.var v)
+    rw [h v]
+    rfl
+  | const => rfl
+  | app f y ihf ihy =>
+    simp only [Term.rename, Term.project]
+    rw [ihf r p h, ihy r p h]
+    rfl
+  | lam body ih =>
+    rename_i dom ctx result
+    simp only [Term.rename, Term.project]
+    have h' : ∀ {u} (v : Var (dom :: ctx) u),
+        Projection.up (b := dom) p (Ren.up r v) = some v := by
+      intro u v
+      cases v with
+      | here => rfl
+      | there v =>
+        change Option.map Var.there (p (r v)) = some (Var.there v)
+        rw [h v]
+        rfl
+    rw [ih (Ren.up r) (Projection.up p) h']
+    rfl
+
 theorem strengthen_weaken (x : Term s n Γ a) :
     (x.weaken (b := b)).strengthen = some x := by
-  sorry
+  exact project_rename_cancel x Var.there Projection.drop (fun _ => rfl)
 
 theorem strengthen_exact (x : Term s n (b :: Γ) a) (y : Term s n Γ a)
     (h : x.strengthen = some y) : y.weaken = x := by
