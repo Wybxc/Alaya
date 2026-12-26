@@ -1,4 +1,4 @@
-import Alaya.Library.Proof
+import Alaya.Examples.Expressions
 import Alaya.Protocol.Proof
 
 /-! Standalone replay. Files are data. The imported modules, base library and
@@ -15,11 +15,11 @@ private def reject (d : Diagnostic) : IO UInt32 := do
   IO.println (Protocol.report d).compress
   return 1
 
-private def runCheck (claim : Claim) (cert : Certificate) : IO UInt32 := do
+private def runCheck (profile : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  let env ← importModules #[{module := `Alaya.Library.Proof}] {}
+  let env ← importModules #[{module := `Alaya.Examples.Expressions}] {}
   let core : Core.Context := {fileName := "<claim>", fileMap := default, maxRecDepth := 16384}
-  let (result, _, _) ← (validate Catalog.standard claim cert).toIO core {env}
+  let (result, _, _) ← (validate profile claim cert).toIO core {env}
   match result with
   | .error e => reject e
   | .ok _ =>
@@ -28,9 +28,12 @@ private def runCheck (claim : Claim) (cert : Certificate) : IO UInt32 := do
     return 0
 
 def main (args : List String) : IO UInt32 := do
+  let (profile, args) := match args with
+    | "--expressions" :: rest => (Alaya.Examples.Expressions.environment, rest)
+    | _ => (Catalog.standard, args)
   match args with
   | ["catalog"] =>
-    IO.println (Protocol.catalog Catalog.standard).compress
+    IO.println (Protocol.catalog profile).compress
     return 0
   | [request, proposal] =>
     try
@@ -42,8 +45,8 @@ def main (args : List String) : IO UInt32 := do
         | .ok j =>
           match Protocol.decodeCertificate j with
           | .error e => reject e
-          | .ok cert => runCheck claim cert
+          | .ok cert => runCheck profile claim cert
     catch e => reject ⟨"checker", toString e, none, none⟩
   | _ =>
-    IO.eprintln "usage: alaya-check catalog | alaya-check CLAIM.json CERTIFICATE.json"
+    IO.eprintln "usage: alaya-check [--expressions] (catalog | CLAIM.json CERTIFICATE.json)"
     return 2

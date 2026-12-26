@@ -36,6 +36,10 @@ fn sysroot() -> &'static str {
 }
 
 fn check(claim: &Value, proof: &Value, dir: &Path) -> Value {
+    check_with(&[], claim, proof, dir)
+}
+
+fn check_with(profile: &[&str], claim: &Value, proof: &Value, dir: &Path) -> Value {
     fs::write(dir.join("claim.json"), serde_json::to_vec(claim).unwrap()).unwrap();
     fs::write(dir.join("proof.json"), serde_json::to_vec(proof).unwrap()).unwrap();
     let out = Command::new(root().join(".lake/build/bin/alaya-check"))
@@ -43,6 +47,7 @@ fn check(claim: &Value, proof: &Value, dir: &Path) -> Value {
         .env("PATH", dir) // No Rust program or build tool on the checker's search path.
         .env("LEAN_PATH", root().join(".lake/build/lib/lean"))
         .current_dir(dir)
+        .args(profile)
         .args(["claim.json", "proof.json"])
         .output()
         .unwrap();
@@ -80,6 +85,14 @@ fn replay_from_data_files() {
         serde_json::to_value(db).unwrap(),
         serde_json::to_value(Catalog::standard()).unwrap()
     );
+
+    let custom = Command::new(root().join(".lake/build/bin/alaya-check"))
+        .args(["--expressions", "catalog"])
+        .output()
+        .unwrap();
+    assert!(custom.status.success());
+    let catalog: Value = serde_json::from_slice(&custom.stdout).unwrap();
+    assert_eq!(catalog, json!(alaya_examples::expressions::catalog()));
 
     let base = std::env::temp_dir().join(format!("alaya-replay-{}", std::process::id()));
     let producer = base.join("proposals");
@@ -148,6 +161,24 @@ fn replay_from_data_files() {
             );
         }
     }
+    for name in ["simplify-sound", "eval-subst"] {
+        let c = claim(name);
+        let p = proof(name);
+        let ok = check_with(&["--expressions"], &c, &p, &verifier);
+        assert_eq!(ok["ok"], true, "{ok}");
+        assert_eq!(
+            ok["dependencies"],
+            json!(
+                Certificate::decode(&p.to_string())
+                    .unwrap()
+                    .dependencies()
+                    .unwrap()
+            )
+        );
+        // The certificate cannot select or install an alternative library.
+        assert_eq!(check(&c, &p, &verifier)["phase"], "claim");
+    }
+
     // Freeze the client's intended problem before inspecting the proposal.
     for (name, input, expected) in alaya_examples::simplifier::examples() {
         let expected = alaya_examples::simplifier::equivalent(&input, &expected);

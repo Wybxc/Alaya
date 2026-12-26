@@ -63,20 +63,33 @@ fn declaration(attr: Tokens, f: ItemFn, theorem: bool) -> Result<Tokens> {
             "expected a pure mathematical signature with unconstrained type parameters",
         ));
     }
-    let id = if attr.is_empty() {
-        name.to_string()
-    } else {
-        let meta = syn::parse2::<syn::MetaNameValue>(attr)?;
+    let mut id = name.to_string();
+    let mut catalog = quote!(::alaya::Catalog::standard);
+    use syn::parse::Parser;
+    let options =
+        syn::punctuated::Punctuated::<syn::MetaNameValue, syn::Token![,]>::parse_terminated
+            .parse2(attr)?;
+    let mut custom = false;
+    for meta in options {
         if meta.path.is_ident("id")
             && let syn::Expr::Lit(x) = &meta.value
             && let syn::Lit::Str(s) = &x.lit
         {
-            s.value()
+            id = s.value();
+        } else if meta.path.is_ident("catalog")
+            && let syn::Expr::Path(path) = &meta.value
+        {
+            catalog = quote!(#path);
+            custom = true;
         } else {
-            return Err(Error::new_spanned(meta, "expected id = \"stable.name\""));
+            return Err(Error::new_spanned(
+                meta,
+                "expected id = \"stable.name\" or catalog = my_catalog",
+            ));
         }
-    };
+    }
     let mut env = Context::new(name.clone());
+    env.custom = custom;
     for param in &sig.generics.params {
         let GenericParam::Type(p) = param else {
             return Err(Error::new_spanned(
@@ -187,7 +200,7 @@ fn declaration(attr: Tokens, f: ItemFn, theorem: bool) -> Result<Tokens> {
         #(#attrs)*
         #[allow(unused_variables)]
         #vis fn #name()->::alaya::Result<#ty> {
-            let __alaya_db=::alaya::Catalog::standard();
+            let __alaya_db=#catalog();
             let mut __alaya_decl=::alaya::Declaration::new(#id,#n);
             #(#bindings)*
             #body

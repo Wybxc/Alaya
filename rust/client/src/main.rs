@@ -1,5 +1,5 @@
 use alaya::{Catalog, Certificate, Claim, Result, Ty};
-use alaya_examples::{arithmetic, collections, context, lists, simplifier, surface};
+use alaya_examples::{arithmetic, collections, context, expressions, lists, simplifier, surface};
 use std::{fs, path::Path};
 
 fn write(dir: &Path, key: &str, (claim, proof): (Claim, Certificate)) -> Result<()> {
@@ -17,6 +17,8 @@ fn main() -> Result<()> {
     let dir = Path::new(&dir);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let db = Catalog::standard();
+    write(dir, "simplify-sound", expressions::simplification()?)?;
+    write(dir, "eval-subst", expressions::substitution()?)?;
     for (key, ty) in [("even", Ty::nat()), ("integer", Ty::int())] {
         let claim = arithmetic::double_even(ty);
         let proof = arithmetic::prove_even(&claim)?;

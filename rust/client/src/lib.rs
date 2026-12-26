@@ -3,6 +3,7 @@
 pub mod arithmetic;
 pub mod collections;
 pub mod context;
+pub mod expressions;
 mod handwritten;
 pub mod lists;
 pub mod simplifier;

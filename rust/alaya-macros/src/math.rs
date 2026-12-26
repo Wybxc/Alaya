@@ -32,6 +32,7 @@ pub fn hint_ty(a: &Type) -> Hint {
 pub struct Context {
     pub name: Ident,
     pub types: Vec<Ident>,
+    pub custom: bool,
     pub vars: BTreeMap<String, Hint>,
 }
 
@@ -41,6 +42,7 @@ impl Context {
             name,
             types: vec![],
             vars: BTreeMap::new(),
+            custom: false,
         }
     }
     pub fn insert(&mut self, x: &Ident, a: Hint) {
@@ -75,6 +77,11 @@ impl Context {
                     let t = &args[0];
                     return Ok(quote_spanned!(span=>::alaya::Ty::list(#t)));
                 }
+                if self.custom && name != "Prop" && !self.types.contains(name) {
+                    return Ok(
+                        quote_spanned!(span=>::alaya::Ty::Con(stringify!(#name).into(),vec![#(#args),*])),
+                    );
+                }
                 if !args.is_empty() {
                     return Err(Error::new_spanned(
                         &seg.arguments,
@@ -86,7 +93,7 @@ impl Context {
                 }
                 match name.to_string().as_str() {
                     "Prop" => Ok(quote_spanned!(span=>::alaya::Ty::Prop)),
-                    "Nat" | "Int" | "Bool" | "Expr" => {
+                    "Nat" | "Int" | "Bool" => {
                         Ok(quote_spanned!(span=>::alaya::Ty::named(stringify!(#name))))
                     }
                     _ => Err(Error::new_spanned(
@@ -198,7 +205,8 @@ impl Context {
         }
         let first = path.segments.first().unwrap().ident.to_string();
         let name = if path.segments.len() == 2
-            && matches!(first.as_str(), "List" | "Nat" | "Bool" | "Int" | "Expr")
+            && (matches!(first.as_str(), "List" | "Nat" | "Bool" | "Int")
+                || self.custom && first.starts_with(char::is_uppercase))
         {
             Some(format!("{first}.{id}"))
         } else if path.segments.len() == 1 {
