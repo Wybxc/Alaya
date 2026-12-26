@@ -161,9 +161,18 @@ added the optional `Alaya.Proof.Conversion` interface. Its
 refer to actual successful instructions. The type comparison now uses
 the existing structural equality decision procedure so that Lean can
 inspect comparison under nested binders. The certificate operations and
-protocol are unchanged. Both SVR package managers select this revision.
+protocol are unchanged. SVR first selected this revision in `14cd30f`.
 [The variable case of substitution](signatures.md#a-shared-definition-before-induction)
 uses this boundary for a visible change of notation.
+
+[Alaya 4c7a698](https://github.com/Wybxc/Alaya/commit/4c7a698ca50be34022b8f1fc9caa821450517aad)
+now supplies [instruction histories](https://github.com/Wybxc/Alaya/blob/4c7a698ca50be34022b8f1fc9caa821450517aad/Alaya/Proof/History.lean)
+to both SVR package pins. The postcondition of a successful validation
+includes every checked instruction, the prefix it saw and its original
+scope. The proof of `compile_ordered` reuses that history. The protocol,
+compiler and proof search code are unchanged. SVR owns the connection
+from a review action to individual jobs and the interpretation of an
+explicit beta row. The earlier milestones above record their own pins.
 
 ## Reproduction
 

@@ -18,7 +18,8 @@ import Svr.Proof.Replacing
 import Svr.Proof.Replacement
 import Svr.Proof.Congruence
 import Svr.Proof.Abbreviations
-import Svr.Proof.Beta
+import Svr.Proof.BetaHistory
+import Svr.Proof.Review
 import Svr.Proof.Recursion
 import Svr.Proof.Surface.Driver
 import Svr.Migration

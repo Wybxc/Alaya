@@ -186,8 +186,8 @@ private def destruct (r : Registry) (type : RawTy) (label : String) (arity : Nat
   unless out = type do throw "intent: wrong constructor result"
   return (args, (arguments arity).foldl Raw.app (.const c.id ts.list), c.recursive)
 
-/-- The derived BEq on the mutual RawTy/RawArgs syntax is opaque to
-kernel reduction. Use the structural decision procedure here. -/
+/-- Check binder types by structural equality. This also reduces in
+kernels using an older Alaya with opaque boolean type comparison. -/
 def quantified (op : String) : Raw → Except String (RawTy × Raw)
   | .app (.const id [a]) (.lam b t) =>
     if id = op ∧ a = b then .ok (a, t) else .error "intent: wrong binder type"

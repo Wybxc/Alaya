@@ -463,17 +463,34 @@ identical syntax. Registered functions remain constants. In particular
 the last row above still needs the evaluation law. A binding outside a
 calculation needs an equality annotation when no type can be synthesized.
 
-[Beta.checked](../Svr/Proof/Beta.lean) takes successful reflexivity and
-conversion instructions where the latter cites the former. Under unique
-type and constant identifiers it recovers typed representatives of the
-displayed operands at a common type, with equal values in every
-interpretation and environment. It also provides the premise required for
-[application congruence](congruence.md). [EnvironmentBook](../EnvironmentBook.lean)
-installs the entire proof and checks the variable row's exact target and
-two-step derivation via `Refine.work`. The [executable comparison](../scripts/environment.py)
-connects the staged Rust syntax to the installed input. The spelling,
-capture-avoiding Rust traversal and compilation of this input into the
-individual checking steps are separate from the two-instruction lemma.
+[Beta.checked_inputs](../Svr/Proof/Beta.lean) starts at the individual
+instructions. The conversion must cite the successful reflexivity step.
+The type on the target equality must match the type inferred for the
+left operand. Under unique type and constant identifiers this recovers
+typed representatives of the operands with equal values in every
+interpretation and environment. In particular this supplies the premise
+for [application congruence](congruence.md).
+
+[Beta.validated](../Svr/Proof/BetaHistory.lean) starts at a successful
+Alaya validation of the two-instruction certificate. It recovers both
+instruction checks from the actual history, including the same-scope
+reference. The resulting judgment fixes the original target, registry
+and context. The shared type erases to the displayed type and the two
+operands erase to the displayed terms. Their denotations agree even if
+the interpretation assigns an arbitrary meaning to the symbol `Eq`. The
+proof follows normalization of the operands under a constant head.
+
+[EnvironmentBook](../EnvironmentBook.lean) installs the entire proof
+and checks the variable row's exact target and two-step derivation via
+`Refine.work`. `assigned_source` projects that row from the installed
+source account at index 5. `reviewed` starts from a successful search-free
+review of the fixed program and yields `Beta.Judgment` for that exact row,
+including its `Int` type. [The general review theorem](expressions.md#which-author-evidence-reached-validation)
+relates the source and planner orders. The executable run and axiom
+audits complement this conditional theorem about the Lean action.
+The [executable comparison](../scripts/environment.py)
+connects the staged Rust syntax to the installed input. Parsing Rust
+and elaborating local names into that program remain front-end checks.
 
 ## Binding the parts of a typing derivation
 

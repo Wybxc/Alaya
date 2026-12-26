@@ -116,7 +116,7 @@ private theorem endpoints {k : RawTy} {x y nf : Raw} {fuel : Nat}
 
 private theorem refl_statement (d : AtStep s) {x statement : Raw} {proof : Lean.Expr}
     (ok : d.infer (.refl x) = .ok (statement, proof)) :
-    ∃ t, statement = equality t x x := by
+    ∃ t, d.typeOf x = .ok t ∧ statement = equality t x x := by
   rw [AtStep.infer] at ok
   cases ty : d.typeOf x with
   | error e => rw [ty] at ok; contradiction
@@ -131,11 +131,34 @@ private theorem refl_statement (d : AtStep s) {x statement : Raw} {proof : Lean.
       | ok v =>
         rw [val] at ok
         cases ok
-        exact ⟨t, rfl⟩
+        exact ⟨t, rfl, rfl⟩
 
 /-- If the cited step is the successful reflexivity instruction and
 the following conversion succeeds, the original operands agree. The
 checker does not need a rule for the function being applied. -/
+theorem checked_inputs (types : (s.types.map TypeDecl.id).Nodup)
+    (consts : (s.consts.map Decl.id).Nodup)
+    (d : AtStep s) {i : StepId} {h : Node} {x y out : Raw} {k : RawTy}
+    {fuel : Nat} {proof : Lean.Expr}
+    (first : d.infer (.refl x) = .ok (h.statement, h.proof))
+    (cited : c.same i = .ok h)
+    (last : c.infer (.convert (equality k x y) i fuel) = .ok (out, proof)) :
+    d.typeOf x = .ok k ∧ out = equality k x y ∧ proof = h.proof ∧ Agree c.vars x y := by
+  obtain ⟨node, nf, ref, rfl, rfl, target, source⟩ := c.convert_iff.mp last
+  rw [ref] at cited
+  cases cited
+  obtain ⟨t, ty, e⟩ := refl_statement d first
+  rw [e] at source
+  obtain ⟨l, r, eq, _, yr⟩ := endpoints c target
+  obtain ⟨l', r', eq', _, xr⟩ := endpoints c source
+  have labels : k = t := by
+    have e := eq.symm.trans eq'
+    simp only [equality, Raw.app.injEq, Raw.const.injEq, List.cons.injEq] at e
+    exact e.1.1.2.1
+  have same := (Raw.app.inj (eq.symm.trans eq')).2
+  rw [same] at yr
+  exact ⟨labels.symm ▸ ty, rfl, rfl, Agree.trans types consts xr yr.symm⟩
+
 theorem checked (types : (s.types.map TypeDecl.id).Nodup)
     (consts : (s.consts.map Decl.id).Nodup)
     (d : AtStep s) {i : StepId} {h : Node} {x y out : Raw} {k : RawTy}
@@ -144,18 +167,9 @@ theorem checked (types : (s.types.map TypeDecl.id).Nodup)
     (cited : c.same i = .ok h)
     (last : c.infer (.convert (equality k x y) i fuel) = .ok (out, proof)) :
     out = equality k x y ∧ proof = h.proof ∧ Agree c.vars x y := by
-  obtain ⟨node, nf, ref, rfl, rfl, target, source⟩ := c.convert_iff.mp last
-  rw [ref] at cited
-  cases cited
-  obtain ⟨t, e⟩ := refl_statement d first
-  rw [e] at source
-  obtain ⟨l, r, eq, _, yr⟩ := endpoints c target
-  obtain ⟨l', r', eq', _, xr⟩ := endpoints c source
-  have same := (Raw.app.inj (eq.symm.trans eq')).2
-  rw [same] at yr
-  exact ⟨rfl, rfl, Agree.trans types consts xr yr.symm⟩
+  exact (checked_inputs c types consts d first cited last).2
 
-run_meta Svr.audit [``compile, ``checked, ``Agree.holds, ``AtStep.beta_sound, ``AtStep.convert_sound]
+run_meta Svr.audit [``compile, ``checked_inputs, ``checked, ``Agree.holds, ``AtStep.beta_sound, ``AtStep.convert_sound]
 #print axioms checked
 
 end Svr.Proofs.Beta

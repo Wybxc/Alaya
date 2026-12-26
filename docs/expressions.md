@@ -8,8 +8,8 @@ A finished derivation is consumed by Alaya in a separate process.
 
 ## Audit of the pinned backend
 
-[Derivation](https://github.com/Wybxc/Alaya/blob/13a6d096b114a46cffe5e29121b60380f19d7d0e/Alaya/Proof/Derivation.lean)
-has 21 inferences. [Rules](https://github.com/Wybxc/Alaya/blob/13a6d096b114a46cffe5e29121b60380f19d7d0e/Alaya/Proof/Kernel/Rules.lean)
+[Derivation](https://github.com/Wybxc/Alaya/blob/4c7a698ca50be34022b8f1fc9caa821450517aad/Alaya/Proof/Derivation.lean)
+has 21 inferences. [Rules](https://github.com/Wybxc/Alaya/blob/4c7a698ca50be34022b8f1fc9caa821450517aad/Alaya/Proof/Kernel/Rules.lean)
 enforces the scope edge of each use. The older surface let an author name
 a local fact, restrict permissions or choose a strategy. None of those
 choices could specify an arbitrary intermediate inference. In particular
@@ -36,20 +36,20 @@ demands the universally quantified implication at the outer scope.
 Fix the signature, interpretation, context Γ, proposition P, declarations
 and direct dependencies. Suppose an Alaya derivation d establishes Γ ⊢ P.
 An accepted derivation must pass `Alaya.Proof.compile` before the kernel
-sees it. [Bounds](https://github.com/Wybxc/Alaya/blob/13a6d096b114a46cffe5e29121b60380f19d7d0e/Alaya/Evidence/Bounds.lean) proves `compile_ordered`
+sees it. [Bounds](https://github.com/Wybxc/Alaya/blob/4c7a698ca50be34022b8f1fc9caa821450517aad/Alaya/Evidence/Bounds.lean) proves `compile_ordered`
 directly from that function, including the cases of `AtStep.infer` and
 both loops that build scopes and steps. Every argument and parent must
 precede its use. Every reference, including the designated conclusion,
 must be in bounds. These are consequences of successful compilation.
 
-[Expression](https://github.com/Wybxc/Alaya/blob/13a6d096b114a46cffe5e29121b60380f19d7d0e/Alaya/Evidence/Expression.lean) defines a let-normal form of
+[Expression](https://github.com/Wybxc/Alaya/blob/4c7a698ca50be34022b8f1fc9caa821450517aad/Alaya/Evidence/Expression.lean) defines a let-normal form of
 evidence with distinct names for contexts and subproofs. Arguments refer
 to names. A shared subproof is bound once. Types and terms use the same
 Alaya syntax as the contracts. There is no constructor for inserting a
 certificate. The elaborator resolves names, checks arities and selects
 backend operations. It does not accept a solver argument.
 
-[Quotation](https://github.com/Wybxc/Alaya/blob/13a6d096b114a46cffe5e29121b60380f19d7d0e/Alaya/Evidence/Quotation.lean) proves the following statements.
+[Quotation](https://github.com/Wybxc/Alaya/blob/4c7a698ca50be34022b8f1fc9caa821450517aad/Alaya/Evidence/Quotation.lean) proves the following statements.
 
 * `holeFree` excludes any hole from `quoteProof d`.
 * `quote_exact` proves `elaborate (quoteProof d) = .ok d` under the
@@ -63,6 +63,28 @@ backend operations. It does not accept a solver argument.
   re-elaboration and equality of validation actions. Compilation alone
   grants no theorem. If validation accepts the original, the identical
   action accepts the reconstruction.
+
+## Which author evidence reached validation?
+
+[Review.reviewed](../Svr/Proof/Review.lean) starts with the public
+`review i program none out` returning a plan and an action, and a successful
+run of that action. It recovers the plan and the successful alignment
+against the author's program. For **every** original job, including
+unreferenced assertions, it recovers a fixed derivation from `Refine.work`
+and a successful `Alaya.Proof.validate` on that very derivation and
+job claim in `i.basis.env`. No external answer list is assumed.
+`CheckedJob.validate` specializes the result to an independently
+identified derivation.
+
+The proof follows both the single-root case and the assembly loop.
+`explicit_answers` relates two traversals to the original list of jobs.
+`matching` proves the path check preserves that exact order and rejects
+a repeated path. In the assembly loop the answer list and index range
+last through the final job. Only the assembly can see the leaf lemmas.
+The formal hypothesis uses the state transition of the Lean action.
+It does not assert that a particular executable ran or that the Rust
+front end submitted every expression written in a source file. The
+path that accepts external hole answers needs a separate argument.
 
 ## From a derivation to source text
 

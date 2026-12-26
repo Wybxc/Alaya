@@ -8,7 +8,7 @@ version = "0.1.0"
 publish = false
 
 [workspace.dependencies]
-alaya = { git = "https://github.com/Wybxc/Alaya.git", rev = "13a6d096b114a46cffe5e29121b60380f19d7d0e" }
+alaya = { git = "https://github.com/Wybxc/Alaya.git", rev = "4c7a698ca50be34022b8f1fc9caa821450517aad" }
 svr-runtime = { path = "crates/runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
