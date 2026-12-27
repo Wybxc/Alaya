@@ -32,6 +32,7 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 | Goal | Command |
 | --- | --- |
 | Check the current pure examples without a solver | `cargo alaya -p proofs --no-search` |
+| Check Rust functions with `#[spec]` | `cargo alaya -p pure --deny-unverified` |
 | Publish proof interfaces | `cargo alaya build -p proofs --lib` |
 | Check the five default SVR modules, or add the cast-based typing proof | `cargo alaya -p laws` or `cargo alaya -p laws -F comparison` |
 | Replay just the [addition proof](../examples/laws/src/smart_add.rs) | `cargo alaya -p laws --module addition --no-search` |
@@ -57,7 +58,8 @@ when a particular module must be present.
 
 Both `check` and `build` replay the edited modules selected by rustc.
 `build` also publishes [replayable interfaces](modules.md) for dependents
-and rejects unverified model or trait declarations. Use `--deny-unverified`
+and [checked programs](programs/pure.md) for replay in Lean. It rejects
+unverified model or trait declarations. Use `--deny-unverified`
 on `check` to apply the same strictness. It also rejects an empty selection.
 `--module` explicitly limits verification to one proof module.
 
@@ -83,7 +85,9 @@ For example, `ab.trans(bc)` can be replayed directly. An `auto()` that
 requests evidence fails at the unresolved step, even if a cached
 answer exists. [The tree example](../examples/laws/src/trees.rs) contains
 such a step. With search enabled, Lean plans the obligations and checks
-the solver's answers. See [the proof guide](language.md).
+the solver's answers. See [the proof guide](language.md). The flag controls
+proof-language search. Verification of pure MIR always checks its arithmetic
+conditions, including bounds on intermediate results.
 
 ## Read a compiler report
 
@@ -149,10 +153,11 @@ reads the source descriptor embedded in the compiled module. Ordinary
 targets use the standard Alaya profile. See the [module guide](modules.md)
 to select a project-owned interpretation or import an interface.
 Use `inspect` with the same target to see its resolved model types,
-ownership implementations and trait members. Checking a proof module in
-a downstream crate does not certify adjacent Rust functions. A program
-needs its own interpretation and execution proof. The [program adapters](programs/compiler.md)
-are specific to the supported examples.
+ownership implementations and trait members. Add `#[spec]` and at least
+one `#[ensures(...)]` to [verify a pure function](programs/pure.md) in
+any Cargo package. Adjacent unannotated functions receive no guarantee.
+Programs with resources need their own interpretation and execution proof.
+The [program adapters](programs/compiler.md) cover the SVR experiments.
 
 ## Compiler boundary
 
@@ -171,8 +176,9 @@ edition, features, module graph and external crates. It collects expanded
 descriptors in
 [`after_analysis`](https://doc.rust-lang.org/nightly/nightly-rustc/rustc_driver_impl/trait.Callbacks.html).
 The report separates proof modules (`books`), mathematical definitions
-and goal descriptors (`math`), and model or trait implementations
-(`declarations`). A proof descriptor captures the module body. It preserves the
+and goal descriptors (`math`), model or trait implementations
+(`declarations`) and pure functions (`functions`). `function_sites` maps
+those functions to their source spans for diagnostics. A proof descriptor captures the module body. It preserves the
 source text when it matches rustc's tokens, including line positions
 used by the checker. Macro-generated bodies can use the expanded tokens
 instead. Surrounding Rust items stay out of the proof parser. Only modules present in

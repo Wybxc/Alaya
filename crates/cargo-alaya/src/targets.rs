@@ -248,10 +248,9 @@ impl Callbacks for Collect {
         {
             self.report = Some(self.dir.join(&key));
             self.adapter = request.adapter;
-            // Retain pre-optimization structure for the reviewed MIR adapters.
-            if matches!(self.adapter.as_deref(), Some("contracts" | "borrowing")) {
-                config.opts.unstable_opts.mir_opt_level = Some(0);
-            }
+            // Inspect MIR before optimizations can inline an annotated call,
+            // fold its assert edge, or hide the discriminant of an enum.
+            config.opts.unstable_opts.mir_opt_level = Some(0);
         }
         // The new directory makes a selected target dirty even on a warm
         // Cargo cache. Record absence too, so a dependency can become a
@@ -275,6 +274,7 @@ impl Callbacks for Collect {
                 report["adapter"] = json!(adapter);
             }
             report["declarations"] = Value::Array(crate::declarations::collect(tcx));
+            crate::pure::collect(tcx, &mut report)?;
             if self.adapter.is_some() {
                 review::collect(tcx, self.adapter.as_deref(), &mut report)?;
             }

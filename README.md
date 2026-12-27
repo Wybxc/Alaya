@@ -13,6 +13,7 @@ and checks a proof of the original claim.
 | --- | --- |
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
+| Verify a Rust function | [A maximum with three postconditions](examples/pure/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
 | Give a type a model | [An expression datatype](examples/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
 | Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |
 | Verify a program | [Borrowing](docs/programs/borrowing.md) and [cross-crate contracts](docs/programs/cross-crate.md) |
@@ -27,11 +28,12 @@ Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
 Run these commands from the checkout. The [Cargo command](docs/compiler.md)
 uses the [same pinned nightly](rust-toolchain.toml) for the driver, libraries,
 programs and proof modules. The first command checks the active proof
-modules in the [worked examples](examples).
+modules and pure function contracts in the [worked examples](examples).
 
 ```sh
 cargo alaya
 cargo alaya -p proofs -p laws --lib
+cargo alaya -p pure --deny-unverified
 cargo alaya -p laws --module addition --no-search
 cargo alaya inspect -p contracts --lib
 ```
@@ -47,6 +49,26 @@ proof steps and still runs the independent checker.
 interpretation, and selections with no active verification work.
 For the full acceptance suite use `cargo alaya verify`. The
 [test guide](docs/testing.md) lists smaller groups.
+
+## Verify a Rust function
+
+```rust
+use alaya::spec;
+
+#[spec]
+#[ensures(result >= a)]
+#[ensures(result >= b)]
+#[ensures(result == a || result == b)]
+pub fn maximum(a: i32, b: i32) -> i32 {
+    if a >= b { a } else { b }
+}
+```
+
+Run `cargo alaya` in the [package](docs/compiler.md#a-separate-cargo-target).
+Change the `else` branch to `{ a }` to see a failure when `a < b`.
+The [pure function checker](docs/programs/pure.md) uses typed MIR,
+machine ranges and a common Lean semantics. A caller can use precisely
+the guarantees of a checked contract.
 
 ## Try a proof
 

@@ -262,7 +262,7 @@ fn check(
         let result = if mode == Mode::Extract {
             review::check_target(session, report)
         } else {
-            check_target(session, report, deny || libraries.build, &mut proofs)
+            check_target(session, report, deny, libraries, &mut proofs)
         };
         match result {
             Ok(active) => checked += usize::from(active),
@@ -298,6 +298,7 @@ fn check_target<'a>(
     session: &Session,
     report: &'a Value,
     deny: bool,
+    libraries: &mut Libraries,
     proofs: &mut Vec<(&'a Value, verify::Source)>,
 ) -> Check<bool> {
     if report["declarations"]
@@ -308,7 +309,7 @@ fn check_target<'a>(
             "Found model or trait declarations in {}. They require a separate Lean interpretation.",
             report["crate"].as_str().unwrap_or_default()
         );
-        if deny {
+        if deny || libraries.build {
             return Err(message);
         }
         session.status(message);
@@ -319,5 +320,10 @@ fn check_target<'a>(
             proofs.push((report, src));
         }
     }
-    Ok(active)
+    let programs = crate::pure::check(
+        session,
+        report,
+        libraries.build.then_some(&mut libraries.outputs),
+    )?;
+    Ok(active || programs)
 }

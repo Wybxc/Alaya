@@ -193,7 +193,9 @@ pub fn predicate(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::predicate(args, item)
 }
 
-/// Check a trait's ghost members, method clauses or implementation.
+/// Declare a free function contract or a trait-based specification.
+/// For free functions, give one or more `#[ensures(...)]` clauses and
+/// optional `#[requires(...)]` clauses. Use `result` for the return value.
 #[cfg(feature = "spec")]
 #[proc_macro_attribute]
 pub fn spec(args: TokenStream, item: TokenStream) -> TokenStream {

@@ -6,6 +6,14 @@ pub use alaya_macros::{model, predicate, spec};
 use serde::Serialize;
 use std::marker::PhantomData;
 
+/// Compiler-only result of the nested predicate function emitted by `#[spec]`.
+/// The driver follows its enclosing function and the typed HIR operands.
+#[doc(hidden)]
+pub struct Clauses<const PRE: usize, const POST: usize> {
+    pub requires: [bool; PRE],
+    pub ensures: [bool; POST],
+}
+
 /// The mathematical values visible in contracts, selected by Rust.
 pub trait Model {
     type Value: math::Sort;

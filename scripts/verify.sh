@@ -11,6 +11,7 @@ proofs() (
     cargo check --locked -p alaya --no-default-features --features syntax
     lake build alaya-proof
     cargo build --locked -p alaya -p cargo-alaya
+    python3 scripts/programs.py
     python3 scripts/books.py
     cargo alaya -p proofs --example definitions --module bounds --no-search
     for suite in controls derivations placement; do

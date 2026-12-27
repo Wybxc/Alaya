@@ -5,7 +5,7 @@ Use [`cargo alaya`](compiler.md) for an ordinary verification run. The
 
 | Command | Checks |
 | --- | --- |
-| `cargo alaya verify proofs` | Alaya kernel, proof language, exact source recovery and solver boundary |
+| `cargo alaya verify proofs` | Alaya kernel, pure MIR contracts, proof language, exact source recovery and solver boundary |
 | `cargo alaya verify core` | SVR extraction, Rust and Lean integration, executable proofs, borrowing and replay |
 | `cargo alaya verify links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
 | `cargo alaya verify compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
@@ -23,6 +23,9 @@ checks also protect `--lib` from a broken sibling binary and check that
 JSON reports a failed build for rejected contracts.
 The proofs group also checks that an error in a downstream crate
 highlights the exact `auto` token, even after multibyte source text.
+The [pure function checks](../scripts/programs.py) run the installed-style
+subcommand in a new package, mutate implementations and preconditions,
+then replay and corrupt an exported program independently.
 
 For individual language experiments, build the two independent executables once. The Python drivers use only the
 standard library. Run from the checkout with the default Cargo target directory.

@@ -16,6 +16,7 @@ mod declarations;
 mod definitions;
 mod diagnostics;
 mod library;
+mod pure;
 mod review;
 mod session;
 mod targets;

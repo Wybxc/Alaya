@@ -5,7 +5,7 @@ exclude = ["examples/search-tree"]
 default-members = [
     "crates/alaya", "crates/alaya-core", "crates/alaya-macros",
     "examples/strategies", "examples/proofs", "examples/laws",
-    "examples/contracts", "examples/borrowing",
+    "examples/contracts", "examples/borrowing", "examples/pure",
     "examples/expressions", "examples/substitution",
 ]
 

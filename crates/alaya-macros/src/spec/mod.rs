@@ -1,5 +1,6 @@
 //! Verification-only projections, ownership, and trait specifications.
 
+mod function;
 mod specification;
 
 pub(super) fn spec(args: TokenStream, input: TokenStream) -> TokenStream {

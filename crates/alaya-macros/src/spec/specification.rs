@@ -355,11 +355,12 @@ fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
 
 pub(crate) fn expand(item: Item) -> Result<Tokens> {
     match item {
+        Item::Fn(f) => super::function::expand(f),
         Item::Trait(t) => interface(t),
         Item::Impl(i) => implementation(i),
         _ => Err(Error::new_spanned(
             item,
-            "expected a trait or trait implementation",
+            "expected a free function, trait or trait implementation",
         )),
     }
 }

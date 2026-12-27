@@ -11,6 +11,7 @@ its execution and resources.
 | Goal | Write | Example |
 | --- | --- | --- |
 | State and prove a fact | A function in `#[alaya::module]` that takes and returns proof values | [Forward an existential without choosing a witness](../examples/proofs/src/values.rs) |
+| Verify a pure function | A `#[spec]` free function with `#[ensures(...)]` and optional `#[requires(...)]` | [Maximum and its caller](../examples/pure/src/lib.rs) |
 | Give a predicate a reusable name | `#[alaya::logic]` and an explicit `definitions(...)` list | [Two bounds and their conjunction](../examples/proofs/examples/definitions.rs) |
 | Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../examples/expressions/src/model.rs) |
 | Describe an extra resource | `impl Ownable` with a `#[predicate]` | [Boxes and exclusive loans](../crates/alaya/src/spec/instances.rs) |
@@ -43,14 +44,17 @@ lets a client use a law without reading a provider's private code.
   a proof term use the same mathematical resolver. This crate does not
   import the compiler, example programs or resource semantics.
 - [`alaya-macros`](../crates/alaya-macros) captures the selected module
-  and declaration tokens. The specification attributes reuse the core
-  resolver to check logical bodies and clauses.
+  and declaration tokens. Trait specifications reuse the core resolver.
+  Free function clauses use a separate, never called Rust function so
+  rustc can resolve constants and check operand types.
 - [`cargo-alaya`](../crates/cargo-alaya) is the only Rust crate linked
   to rustc internals. The driver sees the target selected by Cargo,
   including its feature flags, expanded modules and resolved types.
   [Proof archives](modules.md) separate public signatures from the evidence
   a client must replay. Cargo package metadata selects the Lean interpretation.
-  [Program adapters](../crates/cargo-alaya/src/review) connect the
+  [Pure MIR](../crates/cargo-alaya/src/pure) lowers typed clauses and
+  finite control flow for any selected package. Reviewed SVR
+  [program adapters](../crates/cargo-alaya/src/review) connect the
   supported examples to typed operations and concrete callees.
 
 ## What has been proved?
@@ -59,6 +63,11 @@ lets a client use a law without reading a provider's private code.
 basis and permissions. Each step creates an obligation. An authored step
 must stand on its own even if a solver could prove the final conclusion.
 See [source recovery and its scope](programs/completeness.md).
+
+[Pure functions](programs/pure.md) share a fixed semantics in the Alaya
+package. Every contract is checked against a weakest precondition.
+[An execution theorem](../Alaya/Program/Run.lean) connects this modular
+proof to a deterministic interpreter that calls the verified bodies.
 
 [Self-verified Rust](../svr) adds the interpretation of specific Rust types,
 runtime fragments, borrows and links. This is a separate Lean package

@@ -1,0 +1,249 @@
+//! Resolve ghost clauses using the typed expressions from the nested
+//! function. All bindings use HIR identities, including renamed variants.
+use super::layout::{Shape, bin, number, scalar, slot};
+use crate::{Check, path};
+use rustc_ast::LitKind;
+use rustc_hir::{
+    BinOpKind as B, Expr, ExprKind as E, HirId, PatKind, UnOp,
+    def::{CtorOf, DefKind, Res},
+    def_id::{DefId, LocalDefId},
+};
+use rustc_middle::ty::{self, TyCtxt, TypeckResults};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+pub(super) fn functions(tcx: TyCtxt<'_>) -> Check<Vec<(DefId, LocalDefId)>> {
+    let mut items = Vec::new();
+    for id in tcx.iter_local_def_id() {
+        if tcx.def_kind(id) != DefKind::Fn
+            || tcx.item_name(id.to_def_id()).as_str() != "__alaya_contract"
+        {
+            continue;
+        }
+        let owner = tcx.parent(id.to_def_id());
+        let helper = tcx.hir_body_owned_by(id);
+        let result = tcx.typeck(id).expr_ty(helper.value);
+        let ty::Adt(def, _) = result.kind() else {
+            continue;
+        };
+        if path(tcx, def.did()) != "alaya::spec::Clauses" {
+            continue;
+        }
+        if tcx.def_kind(owner) != DefKind::Fn || tcx.generics_of(owner).count() != 0 {
+            return Err("expected a monomorphic free function for #[spec]".into());
+        }
+        if items.iter().any(|(f, _)| *f == owner) {
+            return Err(format!("duplicate contract for {}", path(tcx, owner)));
+        }
+        items.push((owner, id));
+    }
+    Ok(items)
+}
+
+fn structural<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> bool {
+    if let ty::Tuple(fields) = ty.kind() {
+        return fields.iter().all(|t| structural(tcx, t));
+    }
+    ty.is_structural_eq_shallow(tcx)
+}
+
+struct Clauses<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    types: &'tcx TypeckResults<'tcx>,
+    bindings: HashMap<HirId, (usize, Shape)>,
+}
+
+impl<'tcx> Clauses<'tcx> {
+    fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Value>> {
+        let ty = self.types.expr_ty(e);
+        let shape = Shape::of(self.tcx, ty)?;
+        let one = |x| scalar(self.expr(x)?);
+        let value = match e.kind {
+            E::Lit(lit) => match lit.node {
+                LitKind::Int(n, _) => number(n.get()),
+                LitKind::Bool(b) => number(u8::from(b)),
+                _ => return Err("unsupported contract literal".into()),
+            },
+            E::Path(ref q) => match self.types.qpath_res(q, e.hir_id) {
+                Res::Local(id) => {
+                    let (base, binding) = self
+                        .bindings
+                        .get(&id)
+                        .ok_or("result is not available in a precondition")?;
+                    return Ok(slot(*base, binding));
+                }
+                Res::Def(DefKind::Ctor(CtorOf::Variant, _), ctor) => {
+                    let Shape::Enum(id, _) = shape else {
+                        return Err("expected fieldless enum".into());
+                    };
+                    let variant = self.tcx.parent(ctor);
+                    let tag = self
+                        .tcx
+                        .adt_def(id)
+                        .variants()
+                        .iter()
+                        .position(|v| v.def_id == variant)
+                        .ok_or("unknown enum variant")?;
+                    number(tag)
+                }
+                Res::Def(DefKind::Const | DefKind::AssocConst, id)
+                    if self.tcx.generics_of(id).count() == 0 =>
+                {
+                    let scalar = self
+                        .tcx
+                        .const_eval_poly(id)
+                        .map_err(|_| "invalid integer constant")?
+                        .try_to_scalar_int()
+                        .ok_or("expected scalar constant")?;
+                    shape.literal(scalar.to_bits(scalar.size()))?
+                }
+                _ => return Err("expected a parameter, enum variant or scalar constant".into()),
+            },
+            E::Tup(fields) => {
+                let mut items = Vec::new();
+                for field in fields {
+                    items.extend(self.expr(field)?);
+                }
+                return Ok(items);
+            }
+            E::Field(base, name) => {
+                let index = name
+                    .name
+                    .as_str()
+                    .parse()
+                    .map_err(|_| "expected tuple index")?;
+                let base_shape = Shape::of(self.tcx, self.types.expr_ty(base))?;
+                let (start, field) = base_shape.field(index)?;
+                let items = self.expr(base)?;
+                return items
+                    .get(start..start + field.width())
+                    .map(<[_]>::to_vec)
+                    .ok_or_else(|| "invalid projection".into());
+            }
+            E::Unary(UnOp::Neg, x) if self.types.expr_ty(x).is_integral() => {
+                bin("sub", number(0), one(x)?)
+            }
+            E::Unary(UnOp::Not, x) if shape == Shape::Bool && self.types.expr_ty(x).is_bool() => {
+                bin("eq", one(x)?, number(0))
+            }
+            E::Binary(op, a, b) => {
+                use B::*;
+                let kind = op.node;
+                let lhs = self.types.expr_ty(a);
+                if lhs != self.types.expr_ty(b) || !structural(self.tcx, lhs) {
+                    return Err("contracts require matching types and structural operators".into());
+                }
+                if matches!(kind, Eq | Ne) {
+                    let l = self.expr(a)?;
+                    let r = self.expr(b)?;
+                    if l.len() != r.len() {
+                        return Err("incompatible equality operands".into());
+                    }
+                    let eq = l
+                        .into_iter()
+                        .zip(r)
+                        .map(|(x, y)| bin("eq", x, y))
+                        .reduce(|x, y| bin("and", x, y))
+                        .unwrap_or_else(|| number(1));
+                    if kind == Eq {
+                        eq
+                    } else {
+                        bin("eq", eq, number(0))
+                    }
+                } else {
+                    let code = match kind {
+                        And => "and",
+                        Or => "or",
+                        Add => "add",
+                        Sub => "sub",
+                        Mul => "mul",
+                        Lt | Gt => "lt",
+                        Le | Ge => "le",
+                        _ => return Err("unsupported contract operator".into()),
+                    };
+                    if !matches!(kind, And | Or) && !self.types.expr_ty(a).is_integral() {
+                        return Err("contract arithmetic and ordering require integers".into());
+                    }
+                    if matches!(kind, Gt | Ge) {
+                        bin(code, one(b)?, one(a)?)
+                    } else {
+                        bin(code, one(a)?, one(b)?)
+                    }
+                }
+            }
+            _ => return Err("unsupported contract expression".into()),
+        };
+        Ok(vec![value])
+    }
+}
+
+pub(super) fn read<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    id: LocalDefId,
+    args: &[Shape],
+    result: &Shape,
+) -> Check<(Value, Value, Vec<String>)> {
+    let body = tcx.hir_body_owned_by(id);
+    let E::Block(block, _) = body.value.kind else {
+        return Err("malformed predicate".into());
+    };
+    let Some(Expr {
+        kind: E::Struct(_, fields, _),
+        ..
+    }) = block.expr
+    else {
+        return Err("expected contract clauses".into());
+    };
+    if body.params.len() != args.len() + 1 {
+        return Err("wrong contract arity".into());
+    }
+    let mut ctx = Clauses {
+        tcx,
+        types: tcx.typeck(id),
+        bindings: HashMap::new(),
+    };
+    let mut base = 0;
+    let mut out = None;
+    let mut names = Vec::new();
+    for (index, (param, shape)) in body
+        .params
+        .iter()
+        .zip(args.iter().chain([result]))
+        .enumerate()
+    {
+        let PatKind::Binding(_, ident, name, None) = param.pat.kind else {
+            return Err("expected a simple argument binding".into());
+        };
+        if Shape::of(tcx, ctx.types.node_type(param.pat.hir_id))? != *shape {
+            return Err("contract parameter type differs from executable".into());
+        }
+        if index == args.len() {
+            if name.name.as_str() != "result" {
+                return Err("expected result as last argument".into());
+            }
+            out = Some(ident);
+        } else {
+            shape.labels(&name.name.to_string(), &mut names);
+        }
+        ctx.bindings.insert(ident, (base, shape.clone()));
+        base += shape.width();
+    }
+    let parse = |key: &str, ctx: &Clauses<'tcx>| -> Check<Value> {
+        let f = fields
+            .iter()
+            .find(|f| f.ident.name.as_str() == key)
+            .ok_or("missing clause list")?;
+        let E::Array(es) = f.expr.kind else {
+            return Err("expected literal clauses".into());
+        };
+        Ok(json!(
+            es.iter()
+                .map(|e| scalar(ctx.expr(e)?))
+                .collect::<Check<Vec<_>>>()?
+        ))
+    };
+    let ensures = parse("ensures", &ctx)?;
+    ctx.bindings.remove(&out.ok_or("missing result argument")?);
+    let requires = parse("requires", &ctx)?;
+    Ok((requires, ensures, names))
+}
