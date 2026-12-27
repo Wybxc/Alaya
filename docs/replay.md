@@ -16,7 +16,8 @@ runs. Each proof route has its own obligations.
 to its native quantified statement in both directions. Its negative
 controls bypass the executable diagnostics. The [fresh-process driver](../scripts/m2.py)
 also removes the producer before replay and tests a missing theorem, changed
-target, bad references, invalid representations and insufficient depth.
+target, invalid representations and insufficient depth. Alaya checks
+malformed instructions and references in the shared rewrite checker.
 
 ```sh
 lake build svr-check
@@ -44,7 +45,7 @@ can discharge the same assignment in the separate comparison environment.
 
 ```sh
 lake build svr-proof Svr.Runtime.Correct
-cargo build --locked -p alaya
+cargo build --locked -p alaya -p svr-examples
 lake env python3 scripts/books.py
 lake env lean scripts/ProviderControls.lean
 ```

@@ -49,6 +49,7 @@ def rules : List Rule := [
 ]
 
 def profile : Basis where
+  interpretation := "svr/trees/1"
   env := ⟨Trees.types, Trees.model, library, ``library, rules⟩
   families := [⟨"Tree", "Tree.induction", [
     ⟨"Leaf", "Tree.leaf", 1, []⟩, ⟨"Node", "Tree.node", 2, [0,1]⟩]⟩]

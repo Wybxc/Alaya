@@ -5,4 +5,4 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-alaya.workspace = true
+alaya = { workspace = true, features = ["language"] }

@@ -48,7 +48,7 @@ def verifyClient (api program source crate : String) (e : EvidenceInput) : MetaM
   let .ok book := (Json.parse program).bind Codec.book | throwError "client: malformed program"
   let [p] := book.programs.filter (·.law.id == "consumer_laws::three")
     | throwError "client: missing three"
-  let runtime ← match Trace.generalize (consumer h) h p Client.code.trace (.var 0) with
+  let runtime ← match Trace.generalize (consumer h) (runtimeLaws v) p Client.code.trace (.var 0) with
     | .error e => throwError "{e}"
     | .ok law => pure law
   let installation := dest ++ `Consuming

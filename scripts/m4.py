@@ -340,7 +340,7 @@ def negatives(public, stale, proof, cache):
         elif kind == "model":
             data["profile"] = "different-model"
         else:
-            data["theorems"][0]["id"] = data["contracts"][0]["id"]
+            data["laws"][1]["id"] = data["laws"][0]["id"]
         bad = put(cur / (kind + ".json"), data)
         errors[kind] = run(LINK, "client", bad, now / "client/program.json", reject=diagnostic)
     wrong = put(cur / "wrong.rs", (cur / "crates/limits/src/implementation.rs").read_text()

@@ -1,7 +1,7 @@
 # One proof language across two repositories
 
 Cargo and Lake use the same revision of
-[Alaya](https://github.com/Wybxc/Alaya/tree/b116b1ad268ac72008f34bf6af4811304506fbcd).
+[Alaya](https://github.com/Wybxc/Alaya/tree/1216f21f4116056f0e4c63872d512fe82f3fde79).
 [The pin check](../scripts/check_pins.py) compares the manifest, the Lake
 checkout, the Cargo declarations and both resolved Rust packages. Update
 both manifests and lockfiles in one change.
@@ -26,6 +26,13 @@ result. The [explicit client](../crates/limit-client/src/direct.rs) passes
 proofs directly. Its [search-assisted counterpart](../crates/limit-client/src/proofs.rs)
 uses `auto()` at specific argument positions under the same convention.
 
+The shared [header](https://github.com/Wybxc/Alaya/blob/main/Alaya/Language/Interface.lean)
+has one list of laws. The producer cannot mark its own proof as an
+executable contract. [The verifier](../Svr/Link/Public.lean) chooses the
+runtime laws after checking the profile and the exact public declarations.
+[Trace checking](../Svr/Link/Trace.lean) receives this separate list and
+compares it with actual calls and the returned operand.
+
 There are no legacy parser modes, compatibility crates or re-export shims.
 Use `#[alaya::module]` and the `proof!` and `exists!` types throughout.
 Use `#[logic]` to define predicates, as in [the public API](../crates/limits/src/verification.rs).
@@ -36,7 +43,7 @@ The verifier chooses what those predicates mean. The Rust strategy
 
 ```sh
 lake build svr-proof
-cargo build --locked -p alaya
+cargo build --locked -p alaya -p svr-examples
 python3 scripts/check_pins.py
 lake env python3 scripts/books.py
 ```

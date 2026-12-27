@@ -9,7 +9,7 @@ core() {
     cargo clippy --locked -p svr-borrow --all-targets -- -D warnings
     # m3 exercises both configurations of the borrowing crate.
     cargo test --workspace --all-features --locked --exclude svr-borrow
-    cargo build --locked -p alaya -p svr-search
+    cargo build --locked -p alaya -p svr-examples -p svr-search --bin alaya-elab --bin alaya-solve --bin svr-search
     bash scripts/extract.sh
     bash scripts/build-lean.sh
     python3 scripts/check_pins.py
@@ -23,13 +23,13 @@ core() {
 
 links() {
     cargo fetch --locked
-    lake build svr-link Svr.Link.Permissions Svr.DependencyAudit 2>&1 | awk -f scripts/lean-output.awk
+    lake build svr-link Alaya.Language.Permissions Svr.DependencyAudit 2>&1 | awk -f scripts/lean-output.awk
     python3 scripts/check_pins.py
     lake env python3 scripts/m4.py
 }
 
 comparison() {
-    cargo build --locked -p alaya
+    cargo build --locked -p alaya -p svr-examples --bin alaya-elab
     lake build svr-proof svr-link LimitExports TypingBook Alaya.Examples.TreeFacts 2>&1 | awk -f scripts/lean-output.awk
     lake env lean scripts/TreeSchema.lean
     lake env python3 scripts/books.py --comparison

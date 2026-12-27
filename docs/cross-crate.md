@@ -8,7 +8,10 @@ using Alaya's `#[logic]`. It means that both inputs are at most `top`.
 * `through` turns two bounds at `mid` and a proof of `mid <= top` into
   `cap(a, b, top)`. Its last step requests the Rust strategy `enclose`.
 
-The verifier fixes the interpretation of the predicate and checks the
+The header exports a single list of logical laws. Only SVR designates
+`maximum` as the contract of a runtime call, after comparing the header
+with the supported source-level API. The verifier fixes the interpretation
+of the predicate and checks the
 evidence for both laws. It exports only the [public interface](../proofs/limits/public/api.json)
 and the checked public declarations to the client. The
 [provider](../LimitProvider.lean) must separately establish that the Rust

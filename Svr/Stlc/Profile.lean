@@ -77,6 +77,7 @@ def rules : List Rule := [
 
 def profile : Basis := {
   Standard.profile with
+  interpretation := "svr/stlc/1"
   env := ⟨types, model, library, ``library, rules ++ Standard.profile.env.rules⟩
   families := ⟨"Tm", "Tm.induction", [
     ⟨"Var", "Tm.var", 1, []⟩, ⟨"Abs", "Tm.abs", 2, [1]⟩, ⟨"App", "Tm.app", 2, [0,1]⟩]⟩ ::

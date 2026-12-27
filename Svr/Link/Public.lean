@@ -1,9 +1,9 @@
-import Svr.Link.Interface
+import Alaya.Language.Interface
 
 /-! Verifier-side ABI for the bounds library. This module does not import a
 Rust implementation or an implementation theorem. -/
 namespace Svr.Limits
-open Alaya Alaya.Proof Alaya.Language Svr.Link Lean
+open Alaya Alaya.Proof Alaya.Language Lean
 
 inductive Revision where
   | bounds
@@ -58,17 +58,20 @@ def profile : Basis :=
   {Standard.profile with defaults := ["Int.le_refl", "Or.left", "Or.right"]}
 
 def revision (h : Interface) : Except String Revision := do
-  unless h.moduleId == "limits" && h.profile == "alaya/standard/1" do
+  unless h.moduleId == "limits" do
     throw "link: incompatible interpretation"
   h.validate profile
   let [decl] := h.definitions | throw "link: expected one public predicate"
   unless decl.transparency == .transparent do throw "link: incompatible transparency"
   unless decl == capDecl do throw "link: predicate interpretation differs"
-  unless h.theorems == [through] do throw "link: incompatible theorem interface"
   unless h.strategies == ["limits::enclose"] do throw "link: incompatible strategy registry"
-  if h.contracts == [maximum .bounds] then return .bounds
-  if h.contracts == [maximum .exact] then return .exact
+  if h.laws == [maximum .bounds, through] then return .bounds
+  if h.laws == [maximum .exact, through] then return .exact
   throw "link: unsupported maximum contract"
+
+/-- Execution authority is supplied by the verifier for the actual Rust
+callee. An imported logical fact cannot opt into this table. -/
+def runtimeLaws (v : Revision) : List Law := [maximum v]
 
 def producer (h : Interface) : Input := {basis := profile, definitions := h.definitions}
 def exported : Name := `LimitExports.Checked

@@ -31,8 +31,8 @@ run_meta do
     [``Explicit.ClientWP, ``VerifiedProvider, ``LimitExports.Checked.through]
     [``actual, ``ClientWP, ``LimitExports.Checked.maximum]
 run_meta Alaya.Language.audit [``actual, ``direct, ``three,
-    ``Svr.Link.Permissions.public_names, ``Svr.Link.Permissions.registry, ``Svr.Link.Permissions.unchanged,
-    ``Svr.Link.Permissions.planner, ``Svr.Link.Permissions.source,
+    ``Alaya.Language.Permissions.public_names, ``Alaya.Language.Permissions.registry, ``Alaya.Language.Permissions.unchanged,
+    ``Alaya.Language.Permissions.planner, ``Alaya.Language.Permissions.source,
     ``Svr.Link.Trace.matches_iff, ``Svr.Link.Trace.logical_only, ``Svr.Link.Trace.local_trace,
     ``Svr.Link.Trace.matched, ``Svr.Link.Trace.no_fresh,
     ``Svr.Limits.Client.inOrder_iff, ``Svr.Limits.Client.combined, ``Svr.Limits.Explicit.ClientWP,

@@ -1,6 +1,6 @@
 import LimitExports
 import Svr.Link.Consumer
-import Svr.Link.Permissions
+import Alaya.Language.Permissions
 import Svr.DependencyAudit
 
 /-! This artifact depends on the checked public interface and the local
@@ -30,7 +30,7 @@ open Svr.Limits
 -- This call has no premise jobs. A site policy must still authorize it.
 -- Test the three consumers of the fixed IR separately.
 run_meta do
-  let .ok (h, _) := fromPublic LimitExports.header | throwError "invalid public interface"
+  let .ok (h, version) := fromPublic LimitExports.header | throwError "invalid public interface"
   let i := consumer h
   let p :: _ := (← Alaya.Language.readBook (include_str "proofs/limits/direct/program.json")).programs
     | throwError "expected direct client"
@@ -39,7 +39,7 @@ run_meta do
   let .error planner := Alaya.Language.plan i bad | throwError "planner ignored using()"
   let .error source := Alaya.Language.Intent.schedule (Alaya.Language.Intent.registry i bad) bad
     | throwError "source accounting ignored using()"
-  let .error trace := Svr.Link.Trace.generalize i h bad Client.code.trace (.var 0)
+  let .error trace := Svr.Link.Trace.generalize i (runtimeLaws version) bad Client.code.trace (.var 0)
     | throwError "runtime continuation ignored using()"
   unless planner == "permission: public call limits::maximum is not allowed" &&
       trace == planner && source == "intent: public call limits::maximum is not allowed" do

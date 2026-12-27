@@ -1,26 +1,21 @@
 //! Public mathematical API and a domain strategy. Neither one imports
 //! the implementation module.
 use alaya::language::{Book, DefaultSolver, Interface, Obligation, Profile, Solver};
-use alaya::{Catalog, Certificate, Definition, Result, logic, prove};
+use alaya::{Catalog, Certificate, Result, logic, prove};
 
 include!("laws.rs");
 
-#[logic]
+#[logic(id = "limits.cap")]
 pub fn cap(a: Int, b: Int, top: Int) -> Prop {
     a <= top && b <= top
 }
 
-fn declaration() -> Result<Definition> {
-    let mut d = cap()?;
-    d.id = "limits.cap".into();
-    Ok(d)
-}
-
-pub fn export(mut profile: Profile) -> Result<(Interface, Book)> {
-    let d = declaration()?;
-    profile.catalog.declare(&d)?;
-    let book = limits::BOOK.lower(&profile, &[])?;
-    let header = Interface::from_book(&book, vec![d], &["limits::maximum"], &["limits::enclose"]);
+pub fn export(profile: Profile) -> Result<(Interface, Book)> {
+    let d = cap()?;
+    let mut local = profile.clone();
+    local.catalog.declare(&d)?;
+    let book = limits::BOOK.lower(&local, &[])?;
+    let header = Interface::from_book(&profile, &book, vec![d], &["limits::enclose"])?;
     Ok((header, book))
 }
 

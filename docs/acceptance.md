@@ -26,7 +26,7 @@ The [workflow](../.github/workflows/ci.yml) runs two jobs in parallel.
   provider. See the [link checks](cross-crate.md).
 
 On a new checkout the focused commands use binaries from `core`. To prepare
-just the proof tools, run `cargo build --locked -p alaya` and
+just the proof tools, run `cargo build --locked -p alaya -p svr-examples` and
 `lake build svr-proof`. After an intentional source change, regenerate the
 review inputs with `lake env python3 scripts/books.py --write` or
 `lake env python3 scripts/m4.py --write` for the limits crates. Inspect the

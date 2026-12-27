@@ -9,7 +9,7 @@ proofs = ["svr-limits/proofs", "dep:alaya", "dep:serde_json"]
 
 [dependencies]
 svr-limits = { path = "../limits" }
-alaya = { workspace = true, optional = true }
+alaya = { workspace = true, optional = true, features = ["language"] }
 serde_json = { workspace = true, optional = true }
 
 [[bin]]

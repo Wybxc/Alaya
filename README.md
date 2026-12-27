@@ -39,7 +39,7 @@ identify a Rust return value.
 
 ```sh
 lake build svr-proof
-cargo build --locked -p alaya
+cargo build --locked -p alaya -p svr-examples
 mkdir -p out
 .lake/build/bin/svr-proof --profile zero catalog > out/zero.json
 target/debug/alaya-elab out/zero.json crates/examples/src/smart_add.rs > out/add.json

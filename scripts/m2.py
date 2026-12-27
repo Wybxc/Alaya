@@ -46,7 +46,7 @@ def prepare(work, replay_only):
             target = work / f"{name}.{kind}.json"
             if replay_only and kind != "claim":
                 shutil.copyfile(FIX / target.name, target)
-            require(target.read_bytes() == (FIX / target.name).read_bytes(),
+            require(json.loads(target.read_text()) == json.loads((FIX / target.name).read_text()),
                     f"stale fixture {target.name}")
     require(not (work / "proof-producer").exists(), "producer still installed")
 
@@ -107,12 +107,8 @@ def negatives(work):
     changed.write_text(SOURCE.read_text().replace("Const(0) => x,", "Const(0) => Const(0),"))
     require(changed.read_bytes() != SOURCE.read_bytes(), "mutation missed source")
     replay(work, "run", c, r, changed, ("source", "differs from the checked program"))
-    replay(work, "rewrite", c, mutate(p, ["steps", 2, 1, 2], "backward"),
-           expected=("step", "direction"))
-    replay(work, "rewrite", c, mutate(p, ["steps", 4, 1, 2], 400),
-           expected=("step", "must precede"))
-    replay(work, "rewrite", c, mutate(p, ["steps", 2, 1, 5], ["const", "True", []]),
-           expected=("step", "wrong output"))
+    # Alaya tests malformed rewrite instructions. This consumer still
+    # has to reject a valid certificate paired with a different target.
 
 
 def measure(work, samples):
