@@ -3,74 +3,62 @@
 [![Lean and Rust CI](https://github.com/Wybxc/Alaya/actions/workflows/ci.yml/badge.svg)](https://github.com/Wybxc/Alaya/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Alaya lets you write a proof tool in Rust and check its output independently
-in Lean 4. It also works as a standalone Lean library for defining logical
-functions, transforming typed expressions and reasoning about their meaning.
+Write proofs in Rust, specify what a Rust type means and check the
+result in Lean 4. The same language describes a mathematical lemma and
+the evidence used by a verified program. The verifier fixes the statement,
+assumptions and allowed rules. Lean reconstructs each submitted derivation
+and checks a proof of the original claim.
 
-A proof producer receives a claim and returns a certificate. The verifier
-chooses the mathematical library, statement, assumptions and allowed rules.
-Alaya reconstructs the derivation and asks the Lean kernel to check a proof
-of the original claim. You can keep the evidence and discard the producer.
+| I want to | Start here |
+| --- | --- |
+| Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
+| Give a type a model | [An expression datatype](examples/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
+| Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |
+| Verify a program | [Borrowing](docs/programs/borrowing.md) and [cross-crate contracts](docs/programs/cross-crate.md) |
+| Use the logic library independently | [Rust tactics](docs/rust.md) or [Lean terms](#try-the-expression-library-in-lean) |
+
+The [architecture guide](docs/architecture.md) explains which parts
+are shared and what each check establishes.
 
 ## Check Rust proofs
 
-[Self-verified Rust](svr/README.md) now lives here. The
-[Cargo subcommand](docs/compiler.md) compiles actual Rust targets,
-extracts their enabled proof modules and checks the proofs in Lean.
-The [SVR compiler hooks](svr/docs/compiler.md) additionally check
-trait dispatch, type models, executable visitors and borrowing clients.
-
 Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
-Run these commands from the checkout. Rustup uses the pinned nightly and
-compiler components. The focused command checks just the Alaya examples.
+Run these commands from the checkout. The [Cargo command](docs/compiler.md)
+uses this repository's pinned compiler. The first command checks the
+[worked examples](examples) including the supported program proofs.
 
 ```sh
 cargo alaya
-cargo alaya -p alaya-examples --example proofs --no-search
+cargo alaya -p proofs
+cargo alaya inspect -p contracts --lib
 ```
 
-For the complete acceptance suite use `cargo alaya verify`. The
-[test guide](docs/testing.md) lists the smaller groups.
+For the full acceptance suite use `cargo alaya verify`. The
+[test guide](docs/testing.md) lists smaller groups.
 
 ## Try a proof
 
-Install [Elan](https://lean-lang.org/install/). The project pins Lean
-4.34.1 and uses its bundled libraries. The Lean tests include a
-[saved proof](AlayaTest/ModelReplay.lean) generated in Rust. They run
-without a Rust installation.
-
-```sh
-git clone https://github.com/Wybxc/Alaya.git
-cd Alaya
-lake build
-lake test
-```
-
-With Rust, try the [proof module](rust/alaya/tests/books/values.rs).
-One of its four functions passes on an existential without selecting a witness.
+The [values example](examples/proofs/src/values.rs) passes on an
+existential without choosing a witness.
 
 ```rust
-pub fn unpack<A>(r: fn(A) -> Prop, h: exists!(x: A, r(x))) -> exists!(x: A, r(x)) {
-    h
+#[alaya::module]
+pub mod example {
+    pub fn unpack<A>(r: fn(A) -> Prop, h: exists!(x: A, r(x))) -> exists!(x: A, r(x)) {
+        h
+    }
 }
 ```
 
-Build the shared front end and the Lean checker. Remove the direct transitivity
-lemma from the profile so the equality example has to supply its own proof.
-
-```sh
-lake build alaya-proof
-cargo build --locked -p alaya
-lake exe alaya-proof --without Eq.trans catalog > /tmp/alaya-profile.json
-target/debug/alaya-elab /tmp/alaya-profile.json rust/alaya/tests/books/values.rs > /tmp/alaya-book.json
-lake exe alaya-proof --without Eq.trans check --no-search /tmp/alaya-book.json
-```
-
-See the [proof module guide](docs/language.md) for the calling convention
-and the [Rust API](docs/rust.md) for custom strategies and definitions.
-The [test guide](docs/testing.md) separates acceptance from experiments.
+Add the [`alaya` crate](crates/alaya) to an edition 2024 library and put
+the module in `src/lib.rs`. From the Alaya checkout, check that library
+with `cargo alaya --manifest-path ../example/Cargo.toml --lib --no-search`.
+See [using another Cargo target](docs/compiler.md#a-separate-cargo-target).
 
 ## Try the expression library in Lean
+
+The pure Lean package uses Lean 4.34.1 and its bundled libraries.
+Run `lake build` and `lake test` from the root without installing Rust.
 
 Save the following as `Try.lean` in the checkout. Run `lake env lean Try.lean`
 to check it. The example is silent on success.
@@ -140,8 +128,11 @@ proofs without the standard libraries, reflection notation or JSON support.
 Alaya supports simply typed functions with explicit type arguments on
 polymorphic declarations. It includes logic, booleans, natural numbers and
 lists. The checker also includes integers. The [tree example](Alaya/Examples/Tree.lean)
-shows how to add another datatype. Alaya does not verify Rust programs
-or accept arbitrary recursive definitions.
+shows how to add another datatype. [Self-verified Rust](svr/README.md)
+relates selected executable fragments to their mathematical models, with
+[explicit assumptions](docs/programs/compiler.md). The current theorems
+cover those fragments. Arbitrary Rust programs and unrestricted recursion
+remain outside their scope.
 
 Lean proofs cover type checking, β-reduction and [unfolding a named
 function](Alaya/Spec/Unfold.lean). See [what a successful check

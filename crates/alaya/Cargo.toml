@@ -1,0 +1,34 @@
+[package]
+name = "alaya"
+description = "Build typed logical expressions and replayable proof certificates for Alaya"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+alaya-core.workspace = true
+alaya-macros = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json.workspace = true
+
+[dev-dependencies]
+syn.workspace = true
+
+[features]
+default = ["language", "spec"]
+syntax = ["dep:alaya-macros", "alaya-core/syntax"]
+language = ["syntax", "alaya-core/language"]
+spec = ["syntax", "alaya-macros/spec", "dep:serde"]
+
+[[bin]]
+name = "alaya-solve"
+required-features = ["language"]
+
+[[bin]]
+name = "alaya-elab"
+required-features = ["language"]
+
+[[bin]]
+name = "alaya-quote"
+required-features = ["language"]

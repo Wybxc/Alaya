@@ -1,0 +1,47 @@
+# Rust examples
+
+Run [`cargo alaya`](../docs/compiler.md) from the checkout. The examples
+use the same public [`alaya` crate](../crates/alaya) as a downstream project.
+
+## Write proofs
+
+Start with [proofs](proofs/src/values.rs). The functions return proof
+values and can pass on an existential without opening it. Continue with
+[method calls](proofs/src/steps.rs), [higher-order lemmas](proofs/src/functions.rs)
+and [structural induction](proofs/src/structural.rs).
+
+```sh
+cargo alaya -p proofs
+```
+
+For larger examples, [laws](laws/src) proves facts about expression
+visitors, trees and typing. [Strategies](strategies/src) builds proof
+certificates directly in Rust.
+
+## Describe an implementation
+
+[Expressions](expressions/src) puts the executable and its type model
+in the same crate. The model is a feature, so the visitor can run by
+itself. [Contracts](contracts/src/selectors.rs) shows two selectors with
+one trait and two different traits implemented by the same Rust type.
+
+```sh
+cargo alaya inspect -p expressions --lib --features spec
+cargo alaya inspect -p contracts --lib
+cargo alaya -p contracts
+```
+
+## Verify a program
+
+[Borrowing](borrowing/src) swaps safe and raw providers under one
+client. [Substitution](substitution/src) and [expression search](expression-search/src)
+use the same expression datatype. [Limits](limits/src) exports laws to
+a [separately checked client](limit-client/src). The
+[program verification library](../svr) supplies their execution models.
+
+```sh
+cargo alaya
+cargo alaya verify links
+```
+
+[Architecture](../docs/architecture.md) · [Proof language](../docs/language.md) · [Models and contracts](../docs/programs/models.md)

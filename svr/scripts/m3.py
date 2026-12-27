@@ -4,14 +4,14 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "crates/borrow/src"
+SRC = ROOT / "../examples/borrowing/src"
 LEAN = ROOT / ".lake/build/lib/lean/Svr/Borrow"
 FIXED = [SRC / "client.rs", ROOT / "Svr/Borrow/Client.lean", ROOT / "Svr/Borrow/Interface.lean",
          ROOT / "Svr/Borrow/Link.lean", LEAN / "Client.olean", LEAN / "Link.olean",
          SRC / "scoped.rs", ROOT / "Svr/Borrow/Blocks.lean", ROOT / "Svr/Borrow/Bump.lean",
          ROOT / "Svr/Borrow/BumpProof.lean", LEAN / "Blocks.olean", LEAN / "Bump.olean",
-         LEAN / "BumpProof.olean", ROOT / "crates/spec/src/selectors.rs",
-         ROOT / "crates/spec/tests/trait_client.rs", LEAN.parent / "Model/Contract.olean"]
+         LEAN / "BumpProof.olean", ROOT / "../examples/contracts/src/selectors.rs",
+         ROOT / "../examples/contracts/tests/trait_client.rs", LEAN.parent / "Model/Contract.olean"]
 
 
 def run(*args):
@@ -30,8 +30,8 @@ def snapshot():
 
 def compile_provider(raw):
     provider = "RawProvider" if raw else "SafeProvider"
-    features = ["--features", "svr-borrow/raw"] if raw else []
-    run("cargo", "test", "--locked", "-p", "svr-borrow", "-p", "svr-spec", *features)
+    features = ["--features", "borrowing/raw"] if raw else []
+    run("cargo", "test", "--locked", "-p", "borrowing", "-p", "contracts", *features)
     # Recheck only the provider translation and its instantiation of the existing theorem.
     run("lake", "env", "lean", ROOT / f"{provider}.lean")
 

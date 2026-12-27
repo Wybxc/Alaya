@@ -75,7 +75,7 @@
       "transparency": "transparent"
     },
     "footprint": "value",
-    "implId": "svr_spec::selectors::Larger",
+    "implId": "contracts::selectors::Larger",
     "members": [
       {
         "args": [
@@ -117,7 +117,7 @@
         "transparency": "transparent"
       }
     ],
-    "traitId": "svr_spec::selectors::Combine"
+    "traitId": "contracts::selectors::Combine"
   },
   "first": {
     "ensures": {
@@ -172,7 +172,7 @@
       "transparency": "transparent"
     },
     "footprint": "fieldOf",
-    "implId": "svr_spec::selectors::First",
+    "implId": "contracts::selectors::First",
     "members": [
       {
         "args": [
@@ -225,7 +225,7 @@
         "transparency": "transparent"
       }
     ],
-    "traitId": "svr_spec::selectors::Select"
+    "traitId": "contracts::selectors::Select"
   },
   "larger": {
     "ensures": {
@@ -280,7 +280,7 @@
       "transparency": "transparent"
     },
     "footprint": "fieldOf",
-    "implId": "svr_spec::selectors::Larger",
+    "implId": "contracts::selectors::Larger",
     "members": [
       {
         "args": [
@@ -357,6 +357,6 @@
         "transparency": "transparent"
       }
     ],
-    "traitId": "svr_spec::selectors::Select"
+    "traitId": "contracts::selectors::Select"
   }
 }

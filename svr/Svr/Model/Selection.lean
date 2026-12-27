@@ -61,13 +61,13 @@ inductive Service where
   | combine
 
 def Service.implementation : Service → String
-  | .first => "svr_spec::selectors::First"
-  | .larger | .combine => "svr_spec::selectors::Larger"
+  | .first => "contracts::selectors::First"
+  | .larger | .combine => "contracts::selectors::Larger"
 
 def Service.symbol : Service → String
-  | .first => "svr_borrow::first"
-  | .larger => "svr_borrow::larger_mut"
-  | .combine => "svr_limits::maximum"
+  | .first => "borrowing::first"
+  | .larger => "borrowing::larger_mut"
+  | .combine => "limits::maximum"
 
 /-- Identity includes the trait and the chosen Rust implementation. Two
 methods may have members with identical local names and different types. -/
@@ -84,7 +84,7 @@ def bound (calls : List Call) (s : Service) (d : Dictionary) : Bool := Id.run do
     | .fieldOf => (["&mut (i32,i32)"], "&mut i32")
     | .value => (["i32", "i32"], "i32")
   return c.inputs == args && c.result == result && c.target == s.symbol &&
-    d.traitId == "svr_spec::selectors::" ++ owner && d.implId == s.implementation &&
+    d.traitId == "contracts::selectors::" ++ owner && d.implId == s.implementation &&
     d.footprint == footprint &&
     m.id == owner ++ ".accepts" && m.typeParams == 0 && m.args == List.replicate arity (.con "Int") &&
     m.result == .prop && d.ensures.id == owner ++ "." ++ method

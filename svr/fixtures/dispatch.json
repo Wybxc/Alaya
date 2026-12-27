@@ -1,33 +1,33 @@
 [
   {
-    "implId": "svr_spec::selectors::Larger",
+    "implId": "contracts::selectors::Larger",
     "inputs": [
       "i32",
       "i32"
     ],
     "method": "combine",
     "result": "i32",
-    "target": "svr_limits::maximum",
-    "traitId": "svr_spec::selectors::Combine"
+    "target": "limits::maximum",
+    "traitId": "contracts::selectors::Combine"
   },
   {
-    "implId": "svr_spec::selectors::First",
+    "implId": "contracts::selectors::First",
     "inputs": [
       "&mut (i32,i32)"
     ],
     "method": "select",
     "result": "&mut i32",
-    "target": "svr_borrow::first",
-    "traitId": "svr_spec::selectors::Select"
+    "target": "borrowing::first",
+    "traitId": "contracts::selectors::Select"
   },
   {
-    "implId": "svr_spec::selectors::Larger",
+    "implId": "contracts::selectors::Larger",
     "inputs": [
       "&mut (i32,i32)"
     ],
     "method": "select",
     "result": "&mut i32",
-    "target": "svr_borrow::larger_mut",
-    "traitId": "svr_spec::selectors::Select"
+    "target": "borrowing::larger_mut",
+    "traitId": "contracts::selectors::Select"
   }
 ]

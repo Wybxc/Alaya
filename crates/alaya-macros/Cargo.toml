@@ -1,0 +1,19 @@
+[package]
+name = "alaya-macros"
+description = "Surface syntax for mathematical declarations and structured Alaya proofs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn.workspace = true
+quote.workspace = true
+proc-macro2.workspace = true
+alaya-core = { workspace = true, features = ["syntax"], optional = true }
+
+[features]
+spec = ["dep:alaya-core", "syn/visit-mut"]

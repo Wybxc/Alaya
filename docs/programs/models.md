@@ -1,0 +1,152 @@
+# Type models and trait contracts
+
+A Rust type can participate in multiple specifications. Choose the value
+that its contracts can observe, describe any extra resource needed to own
+it, then state each operation's guarantees on the relevant trait. Use
+[`alaya::spec`](../../crates/alaya/src/spec) for these declarations.
+The [contracts example](../../examples/contracts) consumes the runtime
+crates. The [type-specific projection](../../examples/expressions/src/model.rs)
+lives with its type behind the `spec` feature. An ordinary runtime build
+needs none of these macros.
+
+## Which declaration should I write?
+
+| Question | Rust declaration | Independent check |
+| --- | --- | --- |
+| What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../svr/Svr/Model/Value.lean) |
+| What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../svr/Svr/Model/Borrow.lean) |
+| What can a generic caller rely on? | [`#[spec] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../svr/Svr/Model/Selection.lean) and [the caller rule](../../svr/Svr/Model/Contract.lean) |
+| Which implementation supplies the observation? | [`#[spec] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../svr/SafeProvider.lean), [raw](../../svr/RawProvider.lean) and [by-value](../../svr/LimitProvider.lean) providers |
+
+## Model a value
+
+Import `alaya::spec::{Model, math, model}`. This is the built-in
+implementation for signed 64-bit values.
+
+```rust
+impl Model for i64 {
+    type Value = math::Int;
+
+    #[model]
+    fn model(self) -> Self::Value {
+        int(self)
+    }
+}
+```
+
+The associated type is resolved by rustc. The macro consumes the ghost
+function and emits a projection description. There is no runtime function
+that returns a mathematical integer. Structural enum projections use
+`match self`. Each arm maps a Rust constructor to a constructor of
+`Self::Value`, applying `.model()` to each field once in order. A discarded
+Rust match checks the actual constructor names, arities, field model bounds
+and exhaustiveness. The logical constructor names still need verification.
+
+In the expression example, `Box<Expr>` has the same mathematical value as
+`Expr`. Its ownership predicate transfers the contents of one owned box.
+The [interpreter](../../svr/Svr/Model/Value.lean) reads the constructor table
+selected by Rust. `interpreted` proves its meaning for every tree and
+`valid_iff` proves that its image is exactly the existing validity predicate
+on a 64-bit target. [Both visitors](../../svr/Svr/Model/Visitors.lean) use this
+equivalence on the inputs and actual execution outputs.
+
+## Model a loan
+
+```rust
+impl<T: Model> Ownable for &mut T {
+    #[predicate]
+    fn own(self, value: Self::Value) {
+        exclusive(self, value.entry, value.on_release)
+    }
+}
+```
+
+The associated `Model::Value` for `&mut T` is `math::Loan<T::Value>`.
+During a reborrow, the field and parent share one exclusive authority.
+A live view gives the entry value and facts quantified over legal endings.
+`release_actual` connects a sealed execution to the final field and pair.
+`release_unique` makes the result unique for that execution.
+`no_fixed_final` proves that the same starting loan admits different
+endings, since a client can choose the write later. The macro cannot
+produce a future value or an ownership token.
+
+## Put guarantees on a trait
+
+```rust
+#[spec]
+pub trait Select {
+    #[ghost]
+    fn accepts(x: Int, y: Int, chosen: Int) -> Prop;
+
+    #[ensures(field_of(result, p))]
+    #[ensures(Self::accepts(p.entry.0, p.entry.1, result.entry))]
+    fn select(p: &mut (i32, i32)) -> &mut i32;
+}
+```
+
+The two clauses describe the returned place and the value at entry.
+The implementation provides a meaning for `accepts` and forwards the
+original operands to a named runtime function. The trait owns the
+postconditions. The [macro](../../crates/alaya-macros/src/spec/specification.rs)
+rejects implementations that add their own clauses.
+
+* `First` requires the chosen value to equal the left input. On ties the
+  trait promise alone does not identify a side. The underlying `first`
+  function separately proves that it returns the left place.
+* `Larger` requires the value to bound both inputs. The field guarantee
+  implies it is one of them, so the client can use `maximum`. Safe and raw
+  providers choose different sides on ties. Both prove this contract.
+* `Larger` also implements `Combine`. Its two-argument `accepts` is applied
+  separately to each operand. The runtime result is an `i32` returned by
+  `limits::maximum`. This trait gives no permission to mutate a field.
+
+Rust checks each ghost member's signature. Alaya's mathematical front end
+elaborates member and clause syntax during expansion. The compiler
+provides a separate [dispatch table](../../svr/fixtures/dispatch.json) from the
+actual implementation body. The macro cannot nominate a function. Lean checks the trait,
+implementation, member, result kind and callee identities and interprets the
+definitions with [`Library.interpret`](../../Alaya/Spec/Definition.lean).
+The interpreter checks declarations in dependency order. The provider still
+has to establish the resulting formula for its actual execution. Changing
+the target, confusing the two traits or supplying the first-field provider
+under the maximum contract is rejected.
+
+## Check a change
+
+```sh
+cargo run --locked -p contracts -- models
+cargo run --locked -p contracts -- selectors
+cargo alaya extract
+(cd svr && lake build Svr.Model.Visitors BorrowExperiment LimitProvider)
+```
+
+The extraction check compares fresh declarations against the reviewed
+[models](../../svr/fixtures/models.json) and [methods](../../svr/fixtures/selectors.json).
+After a deliberate change, redirect the two individual commands into those
+files, inspect the changes and rerun the checks. Lake tracks each input.
+The [compiler adapter](compiler.md) resolves each field's original Rust type,
+associated sort and actual forwarders under both configurations.
+The [generic Rust client](../../examples/contracts/tests/trait_client.rs) runs under
+both borrow providers during `core`. The `links` group also checks the
+by-value contract across the three library snapshots.
+
+## Scope and design references
+
+This is a checked fragment. Supported structural projections are signed
+integers, indices, pairs, owned boxes, expression constructors and loans.
+The current method interpreters handle a field of `&mut (i32, i32)` and a
+binary `i32` operation. Bodies in `#[spec] impl` are direct forwarding
+calls. A new sort or execution shape needs its own interpretation and
+provider proof. The trait front end is an untrusted producer, just like
+the ordinary proof macro. The Lean theorems concern the checked declarations
+and the linked runtime fragments. They do not verify rustc or arbitrary
+Rust traits.
+
+The separation between ordinary models and resource definitions follows
+[Rattle's marker traits](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/core/src/marker.rt#L94-L110).
+Its [Score example](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/impl_trait/cards/src/lib.rt#L6-L38)
+and [trait method rules](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/statements/README.md#L193-L201)
+motivate the shared clause and implementation-specific ghost members.
+The associated type and ownership predicate draw on
+[Gillian-Rust's prophecy-enabled Ownable](https://github.com/GillianPlatform/gillian-rust/blob/83d739e83034d71162fb66b569041cf301123df7/gilogic/src/prophecies.rs#L15-L21).
+SVR uses its own restricted Rust syntax and release semantics.

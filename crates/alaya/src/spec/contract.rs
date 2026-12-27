@@ -1,0 +1,69 @@
+//! A trait dictionary selects ghost definitions. Alaya elaborates their
+//! bodies and the common clause with the same catalog as a proof module.
+pub use crate::Result;
+use crate::{Catalog, Definition, Ty};
+use serde::Serialize;
+use std::marker::PhantomData;
+
+/// The Rust type parameter records the trait's declared mathematical signature.
+pub struct Ghost<F> {
+    definition: Definition,
+    signature: PhantomData<F>,
+}
+
+impl<F> Ghost<F> {
+    pub fn new(definition: Definition) -> Self {
+        Self {
+            definition,
+            signature: PhantomData,
+        }
+    }
+
+    pub fn definition(self) -> Definition {
+        self.definition
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Footprint {
+    Value,
+    FieldOf,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Method {
+    footprint: Footprint,
+    trait_id: &'static str,
+    impl_id: &'static str,
+    members: Vec<Definition>,
+    ensures: Definition,
+}
+
+impl Method {
+    /// Check the typed trait clause against the actual selected definitions.
+    pub fn new(
+        footprint: Footprint,
+        trait_id: &'static str,
+        impl_id: &'static str,
+        members: Vec<Definition>,
+        ensures: Definition,
+    ) -> Result<Self> {
+        let mut catalog = Catalog::standard();
+        for member in &members {
+            catalog.declare(member)?;
+        }
+        catalog.declare(&ensures)?;
+        if ensures.result != Ty::Prop {
+            return Err("a method guarantee must be a proposition".into());
+        }
+        Ok(Self {
+            footprint,
+            trait_id,
+            impl_id,
+            members,
+            ensures,
+        })
+    }
+}

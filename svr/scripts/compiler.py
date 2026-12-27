@@ -27,10 +27,63 @@ def change(file, *edits):
         file.write_text(original)
 
 
+def downstream(root, env):
+    """An independent crate may share an example's name and use only alaya."""
+    src = root / "src"
+    src.mkdir(parents=True)
+    manifest = root / "Cargo.toml"
+    manifest.write_text(f"""[workspace]
+[package]
+name = "contracts"
+edition = "2024"
+version = "0.0.0"
+[features]
+alternate = []
+[dependencies]
+alaya = {{ path = {json.dumps(str(WORKSPACE / "crates/alaya"))} }}
+""")
+    (src / "lib.rs").write_text("""
+use alaya::spec::{Model, Shape, math::Sort, model};
+pub enum Sample { At(i32) }
+pub enum Point {}
+impl Sort for Point {
+    fn shape() -> Shape { Shape::Named("point") }
+}
+impl Model for Sample {
+    type Value = Point;
+    #[model]
+    fn model(self) -> Self::Value {
+        match self { Self::At(x) => Self::Value::At(x.model()) }
+    }
+}
+#[cfg(not(feature = "alternate"))]
+#[alaya::module]
+pub mod first { pub fn keep(p: Prop, h: proof!(p)) -> proof!(p) { h } }
+#[cfg(feature = "alternate")]
+#[alaya::module]
+pub mod second { pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) { h } }
+""")
+    # Keep dependency resolution identical to the workspace even with a
+    # populated registry and no network access.
+    shutil.copyfile(WORKSPACE / "Cargo.lock", root / "Cargo.lock")
+    subprocess.check_call(["cargo", "metadata", "--offline", "--format-version=1"],
+                          cwd=root, env=env, stdout=subprocess.DEVNULL)
+    for name, flags in [("first", []), ("second", ["--features", "alternate"])]:
+        report = json.loads(subprocess.check_output(
+            [CARGO_ALAYA, "inspect", "--lib", "--offline", *flags], cwd=root, env=env))
+        [module] = report["books"]
+        [view] = report["declarations"]
+        if (module["item"] != f"contracts::{name}::BOOK" or "bindings" in report
+                or view["kind"] != "model" or view["value"] != "Point"):
+            raise AssertionError(report)
+    print("Checked independent model resolution and cfg selection", flush=True)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     env = rust_env(CARGO_TARGET_DIR=str(OUT / "build"))
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+        downstream(Path(tmp) / "downstream", env)
         repo = stage(Path(tmp))
         fixtures = repo / "fixtures"
         fixtures.mkdir()
@@ -38,13 +91,13 @@ def main():
             dest = fixtures / f"{key}.json"
             dest.parent.mkdir(exist_ok=True)
             shutil.copyfile(WORKSPACE / "svr/fixtures" / f"{key}.json", dest)
-        spec = repo / "crates/spec/src"
+        spec = repo / "../examples/contracts/src"
         library = spec / "lib.rs"
         selectors = spec / "selectors.rs"
 
         def unchanged(key):
             output = subprocess.check_output(["cargo", "run", "-q", "--offline", "--locked",
-                                              "-p", "svr-spec", "--", key], cwd=repo, env=env)
+                                              "-p", "contracts", "--", key], cwd=repo, env=env)
             if json.loads(output) != json.loads((fixtures / f"{key}.json").read_text()):
                 raise AssertionError(f"mutation changed the erased {key} descriptor")
 
@@ -58,18 +111,20 @@ def main():
         with change(library, ("integer: Declaration<i64>", "integer: Declaration<i32>"),
                     ("word: Declaration<i32>", "word: Declaration<i64>")):
             unchanged("models")
-            reject("svr-spec", "Rust model mismatch for integer")
+            reject("contracts", "Rust model mismatch for integer")
         with change(selectors, ("larger_mut as select_larger", "first as select_larger")):
             unchanged("selectors")
-            reject("svr-spec", "dispatch.json differs")
+            reject("contracts", "dispatch.json differs")
+        with change(selectors, ("input <= chosen", "chosen <= input")):
+            reject("contracts", "selectors.json differs")
         with change(selectors, ("maximum(a, b)", "maximum(b, a)")):
-            reject("svr-spec", "changed argument or order")
+            reject("contracts", "changed argument or order")
         with change(selectors, ("maximum(a, b)", "{ let _ = maximum(a, b); a }")):
-            reject("svr-spec", "expected to return the direct call result")
-        with change(repo / "crates/runtime/src/simplifier.rs", ("Const(0) => x", "Const(0) => Const(0)")):
-            reject("svr-runtime", "owned.json differs")
-        with change(repo / "crates/transform/src/lib.rs", ("i == slot", "i != slot")):
-            reject("svr-transform", "substitution.json differs")
+            reject("contracts", "expected to return the direct call result")
+        with change(repo / "../examples/expressions/src/simplifier.rs", ("Const(0) => x", "Const(0) => Const(0)")):
+            reject("expressions", "owned.json differs")
+        with change(repo / "../examples/substitution/src/lib.rs", ("i == slot", "i != slot")):
+            reject("substitution", "substitution.json differs")
 
 
 if __name__ == "__main__":

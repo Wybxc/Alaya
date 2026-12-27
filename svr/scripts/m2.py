@@ -13,7 +13,7 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 CHECK = ROOT / ".lake/build/bin/svr-check"
 FIX = ROOT / "fixtures/m2"
-SOURCE = ROOT / "crates/runtime/src/simplifier.rs"
+SOURCE = ROOT / "../examples/expressions/src/simplifier.rs"
 RULE = "svr.runtime.simplify.correct/v1"
 FOUNDATION = {"propext", "Quot.sound", "Classical.choice"}
 CASES = ("single", "addition", "product", "polynomial")
@@ -38,7 +38,7 @@ def prepare(work, replay_only):
     require({p.name for p in claims} == {f"{x}.claim.json" for x in CASES}, claims)
     if not replay_only:
         producer = work / "proof-producer"
-        shutil.copy2(ROOT.parent / "target/debug/svr-search", producer)
+        shutil.copy2(ROOT.parent / "target/debug/expression-search", producer)
         call([producer, work, *claims], cwd=work)
         producer.unlink()
     for name in CASES:
@@ -150,13 +150,13 @@ def main():
     if opts.record:
         result = {"system": platform.system(), "arch": platform.machine(),
                   "toolchain": (ROOT / "lean-toolchain").read_text().strip(),
-                  "author_file": "crates/examples/src/simplify_law.rs",
-                  "author_bytes": (ROOT / "crates/examples/src/simplify_law.rs").stat().st_size,
+                  "author_file": "../examples/laws/src/simplify_law.rs",
+                  "author_bytes": (ROOT / "../examples/laws/src/simplify_law.rs").stat().st_size,
                   "shared_proof_ir_bytes": (FIX / "explicit.program.json").stat().st_size,
                   "shared_model_source_bytes": (FIX / "explicit.proof.rs").stat().st_size,
                   "helper": {
-                      "author_file": "crates/examples/src/smart_add.rs",
-                      "author_bytes": (ROOT / "crates/examples/src/smart_add.rs").stat().st_size,
+                      "author_file": "../examples/laws/src/smart_add.rs",
+                      "author_bytes": (ROOT / "../examples/laws/src/smart_add.rs").stat().st_size,
                       "ir_bytes": (ROOT / "proofs/smart_add/program.json").stat().st_size,
                       "source_bytes": (ROOT / "proofs/smart_add/proof.rs").stat().st_size,
                   },

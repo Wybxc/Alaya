@@ -8,7 +8,7 @@ import Svr.Proof.Replacing
 namespace BorrowExperiment
 open Svr.Borrow
 
-def wrapper := include_str "crates/borrow/src/lib.rs"
+def wrapper := include_str "../examples/borrowing/src/lib.rs"
 def expected :=
   "#![deny(unsafe_op_in_unsafe_fn)]\n\nmod client;\nmod first;\n" ++
   "#[cfg(feature = \"raw\")]\nmod raw;\n#[cfg(not(feature = \"raw\"))]\nmod safe;\nmod scoped;\n\n" ++

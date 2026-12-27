@@ -5,7 +5,7 @@ namespace SafeProvider
 open Svr.Borrow Svr.Model.Selection
 
 def code := Selector.Program.branch false .gt .left .right
-def source := include_str "crates/borrow/src/safe.rs"
+def source := include_str "../examples/borrowing/src/safe.rs"
 theorem linked : Selector.render code = source := by decide +kernel
 
 theorem verified : Implements .larger instances.larger (Selector.run code) := by

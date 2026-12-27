@@ -6,27 +6,27 @@ cd "$(dirname "$0")/.."
 proofs() (
     lake build
     lake test
-    cargo test --locked -p alaya -p alaya-examples
+    cargo test --locked -p alaya -p alaya-core -p strategies
     cargo check --locked -p alaya --no-default-features
     cargo check --locked -p alaya --no-default-features --features syntax
     lake build alaya-proof
     cargo build --locked -p alaya -p cargo-alaya
-    cargo alaya -p alaya-examples
+    cargo alaya -p proofs
     for suite in controls derivations placement; do
         lake env python3 "scripts/$suite.py"
     done
     mkdir -p target/alaya
     lake env lean --run Checker/Request.lean > target/alaya/claim.json
-    cargo run --locked -p alaya-examples --example solve < target/alaya/claim.json > target/alaya/proof.json
+    cargo run --locked -p strategies --example solve < target/alaya/claim.json > target/alaya/proof.json
     lake exe alaya-check target/alaya/claim.json target/alaya/proof.json
 )
 
 core() (
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-    cargo clippy --locked -p svr-borrow --all-targets -- -D warnings
-    cargo test --locked -p svr-search -p svr-spec-macros -p svr-transform
-    cargo build --locked -p alaya -p svr-search --bin alaya-elab --bin alaya-solve --bin svr-search
+    cargo clippy --locked -p borrowing --all-targets -- -D warnings
+    cargo test --locked -p expression-search -p alaya-macros --features alaya-macros/spec -p substitution
+    cargo build --locked -p alaya -p expression-search --bin alaya-elab --bin alaya-solve --bin expression-search
     cargo alaya extract
     cd svr
     bash scripts/build-lean.sh

@@ -53,14 +53,14 @@ def Node.render (n : Node) (arm : String) : String :=
     recCall n.left ++ recCall n.right ++ "        ),\n"
 
 def render (p : Program) : String :=
-  "#![forbid(unsafe_code)]\n\nuse svr_runtime::simplifier::Expr;\n\n" ++
+  "#![forbid(unsafe_code)]\n\nuse expressions::simplifier::Expr;\n\n" ++
   "pub fn substitute(e: Expr, slot: usize, value: &Expr) -> Expr {\n" ++
   "    use Expr::*;\n    match e {\n" ++
   "        Var(i) if i " ++ p.test.rust ++ " slot => " ++ p.hit.rust ++ ",\n" ++
   "        Const(_) | Var(_) => " ++ p.miss.rust ++ ",\n" ++
   p.add.render "Add" ++ p.mul.render "Mul" ++ "    }\n}\n"
 
-def source := include_str "../../crates/transform/src/lib.rs"
+def source := include_str "../../../examples/substitution/src/lib.rs"
 
 theorem linked : render code = source := by decide +kernel
 

@@ -39,7 +39,7 @@ def Body.arm (pat : String) (body : Body) :=
     (match body with | .bind .. | .matchZero .. => "\n" | _ => ",\n")
 
 def render (p : Program) : String :=
-  "// Adapted from Alaya rust/client/src/simplifier.rs, Apache-2.0. See LICENSE-Alaya.\n" ++
+  "// Adapted from Alaya examples/strategies/src/simplifier.rs, Apache-2.0. See LICENSE.\n" ++
   "// The runtime module is compiled without the proof producer.\n" ++
   "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum Expr {\n" ++
   "    Const(i64),\n    Var(usize),\n    Add(Box<Expr>, Box<Expr>),\n" ++
@@ -57,12 +57,12 @@ def simplify : Program := by_elab
     | throwError "invalid owned Rust program"
   return Lean.toExpr p
 
-def crateRoot : String := include_str "../../crates/runtime/src/lib.rs"
+def crateRoot : String := include_str "../../../examples/expressions/src/lib.rs"
 
-theorem root_linked : crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n" := by
+theorem root_linked : crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n\n#[cfg(feature = \"spec\")]\npub mod model;\n" := by
   decide +kernel
 
-def source : String := include_str "../../crates/runtime/src/simplifier.rs"
+def source : String := include_str "../../../examples/expressions/src/simplifier.rs"
 
 theorem linked : render simplify = source := by decide +kernel
 

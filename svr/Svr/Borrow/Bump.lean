@@ -14,7 +14,7 @@ def routine (first second : Stmt) (result : Expr) : Block :=
     (.statement second (.result result))
 
 def code := routine (guarded "nested") (guarded "primary") (.var "intermediate")
-def source := include_str "../../crates/borrow/src/scoped.rs"
+def source := include_str "../../../examples/borrowing/src/scoped.rs"
 theorem linked : render code = source := by decide +kernel
 
 def bump (limit x : Int) := if x < limit then x + 1 else x

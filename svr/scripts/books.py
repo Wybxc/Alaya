@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECK = ROOT / ".lake/build/bin/svr-proof"
 ELAB = ROOT.parent / "target/debug/alaya-elab"
 SOLVE = ROOT.parent / "target/debug/alaya-solve"
-SOURCE = ROOT / "crates/examples/src"
+SOURCE = ROOT.parent / "examples/laws/src"
 
 
 def run(*args, reject=None, env=None):
@@ -41,7 +41,7 @@ class Book:
 
 # Use the same compiler identities, profiles and exclusions as cargo alaya.
 BOOKS = {item: Book(**info) for item, info in
-         json.loads((ROOT / "compiler/books.json").read_text()).items()}
+         json.loads((ROOT.parent / "crates/cargo-alaya/src/programs/books.json").read_text()).items()}
 DEFAULT = tuple(b for b in BOOKS.values() if not b.comparison)
 [COMPARISON] = [b for b in BOOKS.values() if b.comparison]
 RUNTIME = {b.name: b for b in DEFAULT if b.quoted}
@@ -108,7 +108,7 @@ def main():
         work = Path(folder)
         books = (COMPARISON,) if args.comparison else DEFAULT
         options = ["--features", "comparison"] if args.comparison else []
-        report = json.loads(run("cargo", "alaya", "inspect", "-p", "svr-examples",
+        report = json.loads(run("cargo", "alaya", "inspect", "-p", "laws",
                                 "--lib", *options, env=rust_env()))
         compiled = {}
         for src in report["books"]:

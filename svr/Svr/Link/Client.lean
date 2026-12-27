@@ -65,7 +65,7 @@ def Chain.trace (p : Chain) : List Invocation := [
   ⟨"limits::maximum", [], [.var 0, .var (p.last.index + 1)]⟩]
 
 def Chain.render (p : Chain) :=
-  "use svr_limits::maximum;\n\npub fn three(a: i32, b: i32, c: i32) -> i32 {\n" ++
+  "use limits::maximum;\n\npub fn three(a: i32, b: i32, c: i32) -> i32 {\n" ++
   "    let mid = maximum(" ++ p.first.print ++ ", " ++ p.second.print ++ ");\n" ++
   "    maximum(mid, " ++ p.last.print ++ ")\n}\n"
 

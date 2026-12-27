@@ -10,7 +10,7 @@ def spec : Alaya.Program.Contract Expr Expr where
 
 /-- Both parts must hold for the same syntax tree. -/
 def Implements (file : String) (p : Program) (c : Alaya.Program.Contract Expr Expr) : Prop :=
-  (crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n" ∧ render p = file) ∧
+  (crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n\n#[cfg(feature = \"spec\")]\npub mod model;\n" ∧ render p = file) ∧
     c.Refines (Runs p)
 
 def fits : Expr → Bool

@@ -12,7 +12,7 @@ crate next to the checkout, put the following in its `Cargo.toml`.
 
 ```toml
 [dependencies]
-alaya = { path = "../Alaya/rust/alaya" }
+alaya = { path = "../Alaya/crates/alaya" }
 serde_json = "1"
 ```
 
@@ -87,7 +87,7 @@ ambiguous names explicitly, for example `List::map`.
 
 The macros also support simple function types, generics, typed closures
 and explicit type arguments on library constants. The examples use
-`#[goal(catalog = catalog)]` for a [custom datatype](../rust/client/src/expressions.rs).
+`#[goal(catalog = catalog)]` for a [custom datatype](../examples/strategies/src/expressions.rs).
 The macro accepts a fragment of Rust syntax. Use an annotated binder
 such as `|x: A|`, a literal suffix such as `1i64` when needed to select
 `Int`, or a qualified operation when a numeric type is unclear. Literal
@@ -95,23 +95,24 @@ suffixes select how to encode constants. Arithmetic in the resulting
 formula is mathematical. Negative integer literals and reversed comparisons
 such as `n >= -1` use the same encoding in goals and proof parameters.
 
-The default `language` feature includes `syntax`. Enable only `syntax`
-for mathematical descriptors without the module parser and proof search.
-Set `default-features = false` to use just the typed builders, tactics and
-certificate API without a runtime Rust source parser.
+The default features are `language` for proof functions and `spec` for
+[models and trait contracts](programs/models.md). Both include `syntax`.
+With `default-features = false`, enable just `syntax` for mathematical
+descriptors or keep all features off for typed builders, tactics and
+the certificate API. The public crate never links to rustc internals.
 
 ### Embed mathematical expressions in another Rust macro
 
 An attribute macro that already has a `syn::Signature` and `syn::Expr`
-can call [`Profile::definition_ast`](../rust/alaya/src/math.rs). Pass a
+can call [`Profile::definition_ast`](../crates/alaya-core/src/math.rs). Pass a
 profile with the same catalog as the consumer. Use `declare_signature`
 to typecheck a clause against a member whose definition will be selected
 later. Registering a signature adds no theorem. The consumer must supply
 each selected definition and check the clause against those definitions.
-The [member test](../rust/alaya/tests/math.rs) exercises both stages.
+The [member test](../crates/alaya/tests/math.rs) exercises both stages.
 
 When the catalog is known during expansion,
-[`quote_definition`](../rust/alaya/src/math/emit.rs) emits Rust constructors
+[`quote_definition`](../crates/alaya-core/src/math/emit.rs) emits Rust constructors
 for the typed definition. Only the macro host needs the `syntax` feature.
 The generated application can use the core data types. A dynamic catalog
 such as the one in `#[goal(catalog = catalog)]` becomes available when the
@@ -123,7 +124,7 @@ mathematical arguments and body for the same reader at that point.
 A Rust procedure can compute any certificate it likes. To check intermediate
 assertions, scope and each branch of a proof, use a [proof module](language.md).
 It gives the planner a fixed program before any search runs. A custom
-procedure such as [strip_zeros](../rust/client/src/surface.rs) can still
+procedure such as [strip_zeros](../examples/strategies/src/surface.rs) can still
 discharge a goal via the solver interface.
 
 ## Work directly with the proof context

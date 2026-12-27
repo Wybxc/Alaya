@@ -10,8 +10,8 @@ namespace LimitClient
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
-def source := include_str "crates/limit-client/src/consumer.rs"
-def dispatch := include_str "crates/limit-client/src/lib.rs"
+def source := include_str "../examples/limit-client/src/consumer.rs"
+def dispatch := include_str "../examples/limit-client/src/lib.rs"
 
 run_meta do
   let _ ← Svr.Limits.clientWP (include_str "proofs/limits/public/api.json")

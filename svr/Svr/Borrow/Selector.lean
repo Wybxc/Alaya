@@ -97,7 +97,7 @@ theorem provides_larger (code : Program) :
     fun h k p hp => ⟨h p hp, _, field_verified hp⟩⟩
 
 def firstCode := Program.direct .left
-def firstSource := include_str "../../crates/borrow/src/first.rs"
+def firstSource := include_str "../../../examples/borrowing/src/first.rs"
 
 theorem first_linked : render firstCode = firstSource := by decide +kernel
 

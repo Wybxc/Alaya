@@ -145,7 +145,7 @@ impossible sibling and audit the transitive axioms of the public proofs.
 
 ### Recursion and loops
 
-The [list proof](../rust/client/src/lists.rs) uses a registered induction
+The [list proof](../examples/strategies/src/lists.rs) uses a registered induction
 theorem. The call on `tail` instantiates the current induction hypothesis.
 The step has no right to assume the theorem on the original list.
 A search procedure such as `strip_zeros` can loop over syntax, backtrack
@@ -158,7 +158,7 @@ derivation. They need no instruction to run a loop or manage a work queue.
 
 ## What would it take to verify the simplifier?
 
-The [Rust simplifier](../rust/client/src/simplifier.rs) removes additions
+The [Rust simplifier](../examples/strategies/src/simplifier.rs) removes additions
 of zero. For one input and a proposed output, a producer can prove they
 evaluate equally in every environment. Separately, the
 [mathematical model](../Alaya/Examples/ExpressionModel.lean) defines
@@ -184,5 +184,7 @@ Using the theorem for one particular result still requires evidence of
 that execution or an equivalent computation in a proved model. Also show
 that interpretations of the same output agree, at least up to the chosen
 equivalence. Prove termination and absence of failure separately when a
-total mathematical function is required. Alaya does not currently supply
-a Rust execution semantics or these implementation proofs.
+total mathematical function is required. The [verified visitor](programs/runtime.md)
+implements this argument for a specific [Rust module](../examples/expressions/src/simplifier.rs).
+The [source and execution proof](../svr/Svr/Runtime/Correct.lean) uses
+that module's representation and the supported execution model.

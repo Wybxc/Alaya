@@ -1,0 +1,63 @@
+# How the proof language fits together
+
+An Alaya project can start with one Rust dependency and a single theorem.
+Add a model when the theorem needs to talk about a Rust type. Add a
+contract when callers need to rely on an operation. Establishing that
+the operation implements the contract also requires an interpretation of
+its execution and resources.
+
+## What do I write?
+
+| Goal | Write | Example |
+| --- | --- | --- |
+| State and prove a fact | A function in `#[alaya::module]` that takes and returns proof values | [Forward an existential without choosing a witness](../examples/proofs/src/values.rs) |
+| Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../examples/expressions/src/model.rs) |
+| Describe an extra resource | `impl Ownable` with a `#[predicate]` | [Boxes and exclusive loans](../crates/alaya/src/spec/instances.rs) |
+| Give several implementations the same contract | A `#[spec]` trait with ghost members and shared method clauses | [Select and Combine](../examples/contracts/src/selectors.rs) |
+| Use another crate's theorem | Import the public mathematical interface and supply the required evidence | [A client with explicit arguments](../examples/limit-client/src/direct.rs) |
+| Write a custom proof search procedure | Implement `Solver` and return evidence for the requested statement | [Bounds](../examples/limits/src/verification.rs) |
+
+A proof parameter is a value. A caller supplies the proof it intends to
+use. The same convention applies to a local lemma and an imported one.
+Destructuring an existential introduces a scoped witness. A Rust call
+returns an actual operand. To relate the two, the verifier must check the
+[execution trace and the provider](programs/cross-crate.md).
+A field projection needs the corresponding [loan authority](programs/borrowing.md)
+before it can be used to justify a write.
+
+## What is shared?
+
+- [`alaya`](../crates/alaya) is the public Rust API. Its `language` and
+  `spec` features can be enabled independently. Disabling default features
+  keeps the certificate and tactic API.
+- [`alaya-core`](../crates/alaya-core) provides the catalog, terms,
+  proof programs, elaboration, search and evidence. A ghost member and
+  a proof term use the same mathematical resolver. This crate does not
+  import the compiler, example programs or resource semantics.
+- [`alaya-macros`](../crates/alaya-macros) captures the selected module
+  and declaration tokens. The specification attributes reuse the core
+  resolver to check logical bodies and clauses.
+- [`cargo-alaya`](../crates/cargo-alaya) is the only Rust crate linked
+  to rustc internals. The driver sees the target selected by Cargo,
+  including its feature flags, expanded modules and resolved types.
+  [Program adapters](../crates/cargo-alaya/src/programs) connect the
+  supported examples to typed operations and concrete callees.
+
+## What has been proved?
+
+[Alaya.Language](../Alaya/Language) checks proof programs against a fixed
+basis and permissions. Each step creates an obligation. An authored step
+must stand on its own even if a solver could prove the final conclusion.
+See [source recovery and its scope](programs/completeness.md).
+
+[Self-verified Rust](../svr) adds the interpretation of specific Rust types,
+runtime fragments, borrows and links. This is a separate Lean package
+that imports Alaya. Pure proofs need neither Noel nor the Rust compiler.
+The two packages share the same evidence and checking machinery.
+
+Use [`cargo alaya inspect`](compiler.md) to see what rustc selected.
+An inspected declaration alone carries no proof. For a new execution
+fragment, supply a semantics, a correspondence check and a provider
+theorem. The [existing type models](programs/models.md) show all three.
+
+[Example index](../examples) · [Acceptance guide](testing.md) · [Repository history](programs/repositories.md)

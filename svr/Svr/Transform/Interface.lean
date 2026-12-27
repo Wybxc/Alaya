@@ -23,7 +23,7 @@ def spec : Alaya.Program.Contract Request Expr where
 
 def Implements (file : String) (p : Program) (c : Alaya.Program.Contract Request Expr) : Prop :=
   (render p = file ∧ Owned.render Owned.simplify = Owned.source ∧
-    Owned.crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n") ∧
+    Owned.crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n\n#[cfg(feature = \"spec\")]\npub mod model;\n") ∧
   c.Refines (Runs p)
 
 /-- A call through each logical contract, with arbitrary intermediate

@@ -1,0 +1,45 @@
+{
+  "laws::addition::BOOK": {
+    "name": "smart_add",
+    "profile": "zero",
+    "program": "proofs/smart_add/program.json",
+    "quoted": "proofs/smart_add/proof.rs",
+    "target": "Svr.Runtime.SmartProof"
+  },
+  "laws::simplification::BOOK": {
+    "name": "simplify_law",
+    "profile": "simplify",
+    "program": "fixtures/m2/explicit.program.json",
+    "quoted": "fixtures/m2/explicit.proof.rs",
+    "target": "Svr.Runtime.Correct"
+  },
+  "laws::substitution::BOOK": {
+    "name": "substitution_law",
+    "profile": "substitution",
+    "program": "proofs/substitution_law/program.json",
+    "quoted": "proofs/substitution_law/proof.rs",
+    "module": true,
+    "target": "TransformProof"
+  },
+  "laws::transport::lambda::BOOK": {
+    "name": "transport",
+    "profile": "stlc",
+    "without": ["Typing.cast_term", "Typing.cast_type", "Eq.trans"],
+    "program": "proofs/typing/transport.json",
+    "target": "TransportBook"
+  },
+  "laws::trees::BOOK": {
+    "name": "trees",
+    "profile": "trees",
+    "program": "proofs/trees/program.json",
+    "evidence": "proofs/trees/evidence.json",
+    "target": "TreeBook"
+  },
+  "laws::casts::lambda::BOOK": {
+    "name": "typing",
+    "profile": "stlc",
+    "program": "proofs/typing/program.json",
+    "target": "TypingBook",
+    "comparison": true
+  }
+}

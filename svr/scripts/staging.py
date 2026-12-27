@@ -9,8 +9,9 @@ WORKSPACE = Path(__file__).resolve().parents[2]
 def stage(root):
     for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
         shutil.copyfile(WORKSPACE / name, root / name)
-    for path in ("rust", "compiler", "svr/crates", "svr/compiler"):
+    for path in ("crates", "examples"):
         shutil.copytree(WORKSPACE / path, root / path, copy_function=shutil.copyfile)
+    (root / "svr").mkdir()
     return root / "svr"
 
 

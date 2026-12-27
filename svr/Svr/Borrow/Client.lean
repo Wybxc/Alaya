@@ -12,7 +12,7 @@ def render (p : Program) :=
   "pub fn increase_max(p: &mut (i32, i32)) {\n    *larger_mut(p) += " ++
   toString p.increment ++ ";\n}\n"
 
-def source := include_str "../../crates/borrow/src/client.rs"
+def source := include_str "../../../examples/borrowing/src/client.rs"
 def code : Program := ⟨1⟩
 theorem linked : render code = source := by decide +kernel
 

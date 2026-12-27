@@ -16,12 +16,12 @@ text = true
 
 [[input_file]]
 name = "transformSource"
-path = "crates/transform/src/lib.rs"
+path = "../examples/substitution/src/lib.rs"
 text = true
 
 [[input_dir]]
 name = "runtimeSources"
-path = "crates/runtime/src"
+path = "../examples/expressions/src"
 text = true
 
 # Scope each external input to the module that actually reads it.
@@ -117,17 +117,17 @@ rev = "a428b5eda14a506cb78e5a7831d5d46c6a8f973b"
 
 [[input_file]]
 name = "borrowClient"
-path = "crates/borrow/src/client.rs"
+path = "../examples/borrowing/src/client.rs"
 text = true
 
 [[input_file]]
 name = "scopedClient"
-path = "crates/borrow/src/scoped.rs"
+path = "../examples/borrowing/src/scoped.rs"
 text = true
 
 [[input_file]]
 name = "firstSource"
-path = "crates/borrow/src/first.rs"
+path = "../examples/borrowing/src/first.rs"
 text = true
 
 [[lean_lib]]
@@ -147,12 +147,12 @@ needs = ["firstSource"]
 
 [[input_file]]
 name = "safeSource"
-path = "crates/borrow/src/safe.rs"
+path = "../examples/borrowing/src/safe.rs"
 text = true
 
 [[input_file]]
 name = "rawSource"
-path = "crates/borrow/src/raw.rs"
+path = "../examples/borrowing/src/raw.rs"
 text = true
 
 [[lean_lib]]
@@ -165,7 +165,7 @@ needs = ["rawSource"]
 
 [[input_file]]
 name = "borrowDispatch"
-path = "crates/borrow/src/lib.rs"
+path = "../examples/borrowing/src/lib.rs"
 text = true
 
 [[lean_lib]]
@@ -201,22 +201,22 @@ text = true
 
 [[input_file]]
 name = "limitClientRoot"
-path = "crates/limit-client/src/lib.rs"
+path = "../examples/limit-client/src/lib.rs"
 text = true
 
 [[input_file]]
 name = "limitClientSource"
-path = "crates/limit-client/src/consumer.rs"
+path = "../examples/limit-client/src/consumer.rs"
 text = true
 
 [[input_file]]
 name = "limitImplementation"
-path = "crates/limits/src/implementation.rs"
+path = "../examples/limits/src/implementation.rs"
 text = true
 
 [[input_file]]
 name = "limitRoot"
-path = "crates/limits/src/lib.rs"
+path = "../examples/limits/src/lib.rs"
 text = true
 
 [[lean_lib]]

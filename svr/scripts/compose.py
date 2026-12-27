@@ -29,7 +29,7 @@ def prepare(work, replay_only):
             shutil.copyfile(FIX / f"{n}.compose.json", work / f"{n}.compose.json")
     else:
         tool = work / "producer"
-        shutil.copy2(ROOT.parent / "target/debug/svr-search", tool)
+        shutil.copy2(ROOT.parent / "target/debug/expression-search", tool)
         subprocess.run([tool, work, *claims], check=True, cwd=work, timeout=60)
         tool.unlink()
     for name in NAMES:
@@ -37,9 +37,9 @@ def prepare(work, replay_only):
             file = work / f"{name}.{suffix}.json"
             require(json.loads(file.read_text()) == json.loads((FIX / file.name).read_text()),
                     f"stale {file.name}")
-    for crate in ["transform", "runtime"]:
-        src = Path("crates") / crate / "src"
-        shutil.copytree(ROOT / src, work / src)
+    for crate in ["substitution", "expressions"]:
+        src = Path("examples") / crate / "src"
+        shutil.copytree(ROOT.parent / src, work / src)
     require(not (work / "producer").exists(), "producer left behind")
 
 
@@ -100,10 +100,10 @@ def regressions(work):
     require(bad[3] == 1, "expected collision at zero")
     bad[3] = 0
     replay(work, capture, bad, "reification:")
-    for path, before, after in [("transform/src/lib.rs", "i == slot", "i != slot"),
-                                ("runtime/src/simplifier.rs", "Const(0) => x", "Const(0) => y"),
-                                ("runtime/src/lib.rs", "pub mod", "mod")]:
-        source = work / "crates" / path
+    for path, before, after in [("substitution/src/lib.rs", "i == slot", "i != slot"),
+                                ("expressions/src/simplifier.rs", "Const(0) => x", "Const(0) => y"),
+                                ("expressions/src/lib.rs", "pub mod simplifier", "mod simplifier")]:
+        source = work / "examples" / path
         saved = source.read_text()
         require(saved.count(before) == 1, "missing source mutation")
         source.write_text(saved.replace(before, after))

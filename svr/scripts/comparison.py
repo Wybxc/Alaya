@@ -7,7 +7,7 @@ import tempfile
 from books import CHECK, ELAB, ROOT, run
 
 LINK = ROOT / ".lake/build/bin/svr-link"
-CLIENT = ROOT / "crates/limit-client/src"
+CLIENT = ROOT / "../examples/limit-client/src"
 API = ROOT / "proofs/limits/public/api.json"
 
 

@@ -24,7 +24,7 @@ cargo build --locked -p alaya
 lake env python3 scripts/controls.py
 lake env python3 scripts/derivations.py
 lake env python3 scripts/placement.py
-cargo alaya -p alaya-examples
+cargo alaya -p proofs
 ```
 
 | Change | First check | What a passing check establishes |
@@ -32,7 +32,7 @@ cargo alaya -p alaya-examples
 | Lowering, scopes, permissions, holes | `controls.py` | Counterexamples reach the expected phase. A valid last line cannot hide a bad step. A solver cannot silently replace assigned evidence. |
 | Source writer or independent reader | `derivations.py` | Six standalone derivations generate Rust modules. Cargo accepts them. The reader recovers the fixed claim, ordered allowlist and original certificate without search. |
 | Congruence inference | `placement.py` | Rust agrees with exhaustive Lean enumeration on success, ambiguity and failure. The script compares assigned operands and actual hole targets. |
-| Proof expressions and induction | `cargo alaya -p alaya-examples` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
+| Proof expressions and induction | `cargo alaya -p proofs` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
 | Definitions and goals | `cargo test --locked -p alaya --test math --test language` | Descriptors, syntax trees and module signatures resolve to the same logical terms. Abstract members still require actual definitions. |
 | Lightweight API | `cargo check --locked -p alaya --no-default-features` | The library can be used without the module front end. |
 

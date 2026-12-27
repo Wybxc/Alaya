@@ -6,7 +6,17 @@ version = 4
 name = "alaya"
 version = "0.1.0"
 dependencies = [
+ "alaya-core",
  "alaya-macros",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "alaya-core"
+version = "0.1.0"
+dependencies = [
  "proc-macro2",
  "quote",
  "serde",
@@ -15,21 +25,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "alaya-examples"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "serde_json",
-]
-
-[[package]]
 name = "alaya-macros"
 version = "0.1.0"
 dependencies = [
+ "alaya-core",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "borrowing"
+version = "0.1.0"
 
 [[package]]
 name = "cargo-alaya"
@@ -41,10 +48,63 @@ dependencies = [
 ]
 
 [[package]]
+name = "contracts"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "borrowing",
+ "expressions",
+ "limits",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "expression-search"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "expressions",
+ "serde_json",
+ "substitution",
+]
+
+[[package]]
+name = "expressions"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "laws"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+]
+
+[[package]]
+name = "limit-client"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "limits",
+ "serde_json",
+]
+
+[[package]]
+name = "limits"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde_json",
+]
 
 [[package]]
 name = "memchr"
@@ -59,6 +119,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "proofs"
+version = "0.1.0"
+dependencies = [
+ "alaya",
 ]
 
 [[package]]
@@ -114,27 +181,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "svr-borrow"
-version = "0.1.0"
-
-[[package]]
-name = "svr-examples"
-version = "0.1.0"
-dependencies = [
- "alaya",
-]
-
-[[package]]
-name = "svr-limit-client"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "serde_json",
- "svr-limits",
-]
-
-[[package]]
-name = "svr-limits"
+name = "strategies"
 version = "0.1.0"
 dependencies = [
  "alaya",
@@ -142,47 +189,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "svr-runtime"
-version = "0.1.0"
-
-[[package]]
-name = "svr-search"
+name = "substitution"
 version = "0.1.0"
 dependencies = [
- "alaya",
- "serde_json",
- "svr-runtime",
- "svr-transform",
-]
-
-[[package]]
-name = "svr-spec"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "serde",
- "serde_json",
- "svr-borrow",
- "svr-limits",
- "svr-runtime",
- "svr-spec-macros",
-]
-
-[[package]]
-name = "svr-spec-macros"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "svr-transform"
-version = "0.1.0"
-dependencies = [
- "svr-runtime",
+ "expressions",
 ]
 
 [[package]]

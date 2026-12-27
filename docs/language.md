@@ -1,8 +1,9 @@
 # Writing a checked proof module
 
-Use the `alaya` crate with its default `language` feature and put one inline module in its
-own file. Import `Alaya.Language` in Lean to use the independent reviewer.
-The [sample book](../rust/alaya/tests/books/values.rs) starts with
+Use the `alaya` crate with its `language` feature. An inline proof module
+can share a file with other Rust items. Each module has its own scope.
+Import `Alaya.Language` in Lean to use the independent reviewer.
+The [sample book](../examples/proofs/src/values.rs) starts with
 an equality proof.
 
 ```rust
@@ -19,7 +20,7 @@ The macro captures the source in `compare::BOOK`. Call
 profile, linked declarations and a fixed expected law to the reviewer.
 The host can implement `Solver::propose`. A cache hit is another proposal.
 The Lean planner still checks each obligation, including unused assertions.
-The [mathematical front end](../rust/alaya/src/math.rs) also serves
+The [mathematical front end](../crates/alaya-core/src/math.rs) also serves
 `#[logic]` and `#[goal]`. All three forms share types, operators, name
 resolution, binders and term elaboration. The [feature list](rust.md#what-the-attributes-generate)
 explains how to use only descriptors or only the typed Rust API.
@@ -77,7 +78,7 @@ file cannot declare its own execution authority.
 
 ## Reading a proof
 
-In [chain](../tests/language/steps.rs) the ordinary arguments are
+In [chain](../examples/proofs/src/steps.rs) the ordinary arguments are
 `a, b, c, d: Int` followed by the three bounds `ab`, `bc` and `cd`.
 The first line derives `a <= c` and the second derives `a <= d`.
 
@@ -107,9 +108,9 @@ remains available for writing producers. The proof language has a single
 argument order and a single meaning of return, including inside branches.
 
 For larger examples, follow the recursive result in
-[reverse over append](../tests/language/structural.rs), the lifted premise
-in [higher-order composition](../tests/language/nesting.rs) and the change
-of environment in [substitution](../tests/language/induction.rs).
+[reverse over append](../examples/proofs/src/structural.rs), the lifted premise
+in [higher-order composition](../examples/proofs/src/nesting.rs) and the change
+of environment in [substitution](../examples/proofs/src/induction.rs).
 [Testing](testing.md) explains how to run them against independent goals.
 
 ## What is proved

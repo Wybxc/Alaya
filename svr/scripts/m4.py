@@ -117,9 +117,9 @@ def verify_direct(out, fresh, api, client):
 
 def build_rust(repo, out, cache):
     env = rust_env(CARGO_TARGET_DIR=str(OUT / "cargo"))
-    cargo = ("--offline", "--locked", "-p", "svr-limits", "-p", "svr-limit-client")
+    cargo = ("--offline", "--locked", "-p", "limits", "-p", "limit-client")
     # The last change touches only the public proof API.
-    if out.name != "contract":
+    if out.parent.name != "contract":
         run("cargo", "test", *cargo, cwd=repo, env=env)
     run("cargo", "build", *cargo, "--features", "proofs", cwd=repo, env=env)
     provider = OUT / "cargo/debug/limits-export"
@@ -157,7 +157,7 @@ def stage_sources(repo, out):
     for crate, files in {"limits": ["lib.rs", "implementation.rs", "laws.rs"],
                          "limit-client": ["lib.rs", "consumer.rs", "proofs.rs", "direct.rs"]}.items():
         for file in files:
-            rel = Path("crates") / crate / "src" / file
+            rel = Path("../examples") / crate / "src" / file
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(repo / rel, out / rel)
 
@@ -165,7 +165,7 @@ def stage_sources(repo, out):
 def verify(out, stage, public, built):
     pub = out / "proofs/limits/public"
     consumer = out / "proofs/limits/client"
-    client = out / "crates/limit-client/src"
+    client = out / "../examples/limit-client/src"
     api = pub / "api.json"
     proof = ["verify", api, consumer / "program.json", consumer / "evidence.json",
              client / "consumer.rs", client / "lib.rs"]
@@ -198,23 +198,23 @@ def compare(old, new, rel, same=True):
 
 
 def validate_history(history, refresh):
-    old, private, changed = [OUT / s for s in SNAPSHOTS]
-    for name in ("crates/limit-client/src/consumer.rs", "crates/limit-client/src/proofs.rs",
+    old, private, changed = [OUT / s / "svr" for s in SNAPSHOTS]
+    for name in ("../examples/limit-client/src/consumer.rs", "../examples/limit-client/src/proofs.rs",
                  "proofs/limits/client/program.json"):
-        if not refresh or name.startswith("crates/"):
+        if not refresh or name.startswith("../examples/"):
             compare(ROOT, old, name)
         compare(old, private, name)
         compare(private, changed, name)
-    direct = "crates/limit-client/src/direct.rs"
+    direct = "../examples/limit-client/src/direct.rs"
     for path in [direct, "proofs/limits/direct/program.json", "proofs/limits/direct/proof.rs"]:
-        if not refresh or path.startswith("crates/"):
+        if not refresh or path.startswith("../examples/"):
             compare(ROOT, old, path)
         compare(old, private, path)
         compare(private, changed, path, False)
-    compare(old, private, "crates/limits/src/laws.rs")
-    compare(private, changed, "crates/limits/src/laws.rs", False)
-    compare(old, private, "crates/limits/src/implementation.rs", False)
-    compare(private, changed, "crates/limits/src/implementation.rs")
+    compare(old, private, "../examples/limits/src/laws.rs")
+    compare(private, changed, "../examples/limits/src/laws.rs", False)
+    compare(old, private, "../examples/limits/src/implementation.rs", False)
+    compare(private, changed, "../examples/limits/src/implementation.rs")
     for file in ("public/api", "public/evidence", "public/program", "client/evidence"):
         rel = f"proofs/limits/{file}.json"
         if not refresh:
@@ -259,14 +259,14 @@ def force_cache_hit(cache, out, old, role):
 
 def logical_only(repo, public, proof):
     """Prove exactly the original relation, then require a runtime operand."""
-    src = repo / "crates/limit-client/src/proofs.rs"
+    src = repo / "../examples/limit-client/src/proofs.rs"
     edit(src, "(top, (first_pair, last_pair))", """Exists::intro(
             Exists(|z: Int| cap(a, b, z) && cap(b, c, z)),
             top,
             And::intro(first_pair, last_pair)
         )""")
     cargo = rust_env(CARGO_TARGET_DIR=str(OUT / "cargo"))
-    run("cargo", "build", "--offline", "--locked", "-p", "svr-limit-client",
+    run("cargo", "build", "--offline", "--locked", "-p", "limit-client",
         "--features", "proofs", cwd=repo, env=cargo)
     client = OUT / "cargo/debug/limits-client"
     directory = OUT / "logical-only"
@@ -297,7 +297,7 @@ def stale_direct(public, old, current):
     api = current / "proofs/limits/public/api.json"
     now = current / "proofs/limits/direct"
     before = old / "proofs/limits/direct"
-    root = current / "crates/limit-client/src"
+    root = current / "../examples/limit-client/src"
     env = artifact_env(public)
 
     def reject(ir, proof, reason):
@@ -314,8 +314,8 @@ def stale_direct(public, old, current):
 
 
 def negatives(public, stale, proof, cache):
-    cur = OUT / "contract"
-    old = OUT / "private"
+    cur = OUT / "contract/svr"
+    old = OUT / "private/svr"
     now = cur / "proofs/limits"
     api = now / "public/api.json"
     original = json_file(api)
@@ -345,9 +345,9 @@ def negatives(public, stale, proof, cache):
             data["laws"][1]["id"] = data["laws"][0]["id"]
         bad = put(cur / (kind + ".json"), data)
         errors[kind] = run(LINK, "client", bad, now / "client/program.json", reject=diagnostic)
-    wrong = put(cur / "wrong.rs", (cur / "crates/limits/src/implementation.rs").read_text()
+    wrong = put(cur / "wrong.rs", (cur / "../examples/limits/src/implementation.rs").read_text()
                 .replace("{ b } else { a }", "{ a } else { b }"))
-    errors["lesser"] = run(LINK, "provider", api, wrong, cur / "crates/limits/src/lib.rs",
+    errors["lesser"] = run(LINK, "provider", api, wrong, cur / "../examples/limits/src/lib.rs",
                            env=env, reject="contract: maximum violated")
     bad = json_file(now / "client/program.json")
     bad["programs"][0][2]["invoke"][2][2][0] = ["var", 1]
@@ -381,26 +381,27 @@ def main():
             path for path in os.environ["LEAN_PATH"].split(os.pathsep)
             if path and Path(path).resolve() != root.resolve())
         for stage in SNAPSHOTS:
-            out = OUT / stage
+            out = OUT / stage / "svr"
+            out.mkdir(parents=True, exist_ok=True)
             if stage == "private":
-                shutil.copyfile(FIXTURES / "implementation.rs", repo / "crates/limits/src/implementation.rs")
+                shutil.copyfile(FIXTURES / "implementation.rs", repo / "../examples/limits/src/implementation.rs")
             if stage == "contract":
                 shutil.copyfile(public / "LimitExports.olean", stale / "LimitExports.olean")
-                shutil.copyfile(FIXTURES / "laws.rs", repo / "crates/limits/src/laws.rs")
+                shutil.copyfile(FIXTURES / "laws.rs", repo / "../examples/limits/src/laws.rs")
                 # The stronger result adds a choice proof before the bounds.
-                shutil.copyfile(FIXTURES / "direct.rs", repo / "crates/limit-client/src/direct.rs")
+                shutil.copyfile(FIXTURES / "direct.rs", repo / "../examples/limit-client/src/direct.rs")
             stage_sources(repo, out)
             history[stage] = build_rust(repo, out, cache)
             print(stage, {k: len(r["searched"]) for k, r in history[stage].items()}, flush=True)
             proof = verify(out, stage, public, built)
             print("linked", stage, flush=True)
         validate_history(history, args.write)
-        stale_direct(public, OUT / "private", OUT / "contract")
+        stale_direct(public, OUT / "private/svr", OUT / "contract/svr")
         failures = negatives(public, stale, proof, cache)
         failures["logical_only"] = logical_only(repo, public, proof)
         report = {"search": history, "rejections": failures}
         if args.write:
-            inputs = OUT / "initial/proofs/limits"
+            inputs = OUT / "initial/svr/proofs/limits"
             for target in (ROOT / "proofs/limits").glob("*/*"):
                 source = inputs / target.relative_to(ROOT / "proofs/limits")
                 if source.is_file() and digest(source) != digest(target):

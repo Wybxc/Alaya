@@ -49,7 +49,7 @@ publish = false
 path = "all.rs"
 
 [dependencies]
-alaya = {{ path = {json.dumps(str(ROOT / "rust/alaya"))} }}
+alaya = {{ path = {json.dumps(str(ROOT / "crates/alaya"))} }}
 """)
     # Cargo supplies the dependency search paths for this toolchain.
     # Reuse the workspace resolution, including its proc-macro dependencies.
