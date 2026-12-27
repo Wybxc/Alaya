@@ -1,11 +1,6 @@
 use crate::Result;
-use crate::language::{
-    Code, Hint, Site,
-    calls::Context,
-    logic::{error, site},
-    lower::message,
-};
-use syn::{Attribute, Block, Expr, Macro, Stmt, Token, punctuated::Punctuated};
+use crate::language::{Code, Hint, Site, calls::Context, logic::site, lower::message};
+use syn::{Attribute, Block, Expr, Macro, Stmt, Token};
 
 pub(crate) fn selected(ctx: &Context<'_>, attrs: &[Attribute], default: &Hint) -> Result<Hint> {
     if attrs.is_empty() {
@@ -37,16 +32,20 @@ impl Context<'_> {
         default: &Hint,
     ) -> Result<Code> {
         let mut hint = selected(self, attrs, default)?;
-        let args = m
-            .parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
-            .map_err(message)?
-            .into_iter()
-            .collect::<Vec<_>>();
-        let [claim, proof] = args.as_slice() else {
-            return Err(error(m, "an assertion requires evidence or auto()"));
-        };
-        let prop = self.scope.prop(claim)?;
-        hint.add_at(self, proof, Some(&prop))?;
+        let (claim, proof) = m
+            .parse_body_with(|input: syn::parse::ParseStream<'_>| {
+                let claim = crate::math::formula::claim(input)?;
+                if !input.peek(Token![,]) {
+                    return Err(input.error("an assertion requires evidence or auto()"));
+                }
+                input.parse::<Token![,]>()?;
+                let proof: Expr = input.parse()?;
+                input.parse::<Option<Token![,]>>()?;
+                Ok((claim, proof))
+            })
+            .map_err(message)?;
+        let prop = self.scope.prop(&claim)?;
+        hint.add_at(self, &proof, Some(&prop))?;
         let next = self.stmts(tail, end, default)?;
         Ok(Code::Establish(
             site(m),

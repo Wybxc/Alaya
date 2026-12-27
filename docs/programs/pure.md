@@ -48,7 +48,9 @@ checks against the weaker contract, but `three` loses the bound on `b`.
 - Use integers of any machine width, booleans, tuples and fieldless
   enums with consecutive discriminants starting at zero and no destructor.
   Clauses can project tuple fields, compare integers, use structural equality
-  and refer to constants or enum variants. Arithmetic in clauses is mathematical.
+  and refer to constants or enum variants. Use `!`, `&&`, `||` and
+  `==>` as in [proof types](../language.md#connectives). Arithmetic in
+  clauses is mathematical.
   The parameters in a postcondition always refer to the inputs at entry.
 - Write local bindings, assignments, `if`, simple `match` expressions and
   direct calls to other annotated functions in the same target. The driver

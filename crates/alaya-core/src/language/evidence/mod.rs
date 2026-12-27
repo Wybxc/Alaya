@@ -225,7 +225,7 @@ impl Context<'_> {
             vars: self.scope.vars.iter().rev().map(|v| v.0.clone()).collect(),
             facts,
         };
-        let (term, blocks, _) = parse::parse(self, names, e, None)?;
+        let (term, blocks, _) = parse::parse(self, names, parse::Evidence::Expression(e), None)?;
         if !blocks.is_empty() {
             return Err("a structured block needs an enclosing proof program".into());
         }
@@ -267,7 +267,16 @@ impl crate::language::Hint {
         e: &Expr,
         expected: Option<&Term>,
     ) -> Result<()> {
-        let (term, blocks, holes) = parse::parse(ctx, Names::default(), e, expected)?;
+        self.add_evidence(ctx, parse::Evidence::Expression(e), expected)
+    }
+
+    fn add_evidence(
+        &mut self,
+        ctx: &Context<'_>,
+        evidence: parse::Evidence<'_>,
+        expected: Option<&Term>,
+    ) -> Result<()> {
+        let (term, blocks, holes) = parse::parse(ctx, Names::default(), evidence, expected)?;
         if !ctx.quoted && self.1.is_none() {
             self.1 = Some(crate::language::Access::Linked);
         }

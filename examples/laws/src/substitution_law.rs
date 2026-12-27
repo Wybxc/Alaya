@@ -10,28 +10,25 @@ pub mod substitution {
     ) -> proof!(eval(subst(s, e), env) == eval(e, mapped)) {
         match e {
             Const(n) => calc! {
-                eval(subst(s, e), env) == eval(e, env) => Eq::lift(Expr::subst_const());
-                _ == n => Expr::eval_const();
-                _ == eval(e, mapped) => Eq::symm(Expr::eval_const());
+                eval(subst(s, e), env) == eval(e, env) by Expr::subst_const();
+                _ == n by Expr::eval_const();
+                _ == eval(e, mapped) by Expr::eval_const();
             },
             Var(i) => calc! {
-                eval(subst(s, e), env) == eval(s(i), env) => Eq::lift(Expr::subst_var());
-                _ == mapped(i) => variables(i);
-                _ == eval(e, mapped) => Eq::symm(Expr::eval_var());
+                eval(subst(s, e), env) == eval(s(i), env) by Expr::subst_var();
+                _ == mapped(i) by variables(i);
+                _ == eval(e, mapped) by Expr::eval_var();
             },
             Add(x, y) => {
                 let left = subst(s, x);
                 let right = subst(s, y);
                 calc! {
                     eval(subst(s, e), env) == eval(Add(left, right), env)
-                        => Eq::lift(Expr::subst_add());
-                    _ == eval(left, env) + eval(right, env) => Expr::eval_add();
+                        by Expr::subst_add();
+                    _ == eval(left, env) + eval(right, env) by Expr::eval_add();
                     _ == eval(x, mapped) + eval(y, mapped)
-                        => Eq::lift(
-                            eval_with(x, .., variables),
-                            eval_with(y, .., variables),
-                        );
-                    _ == eval(e, mapped) => Eq::symm(Expr::eval_add());
+                        by eval_with(x, .., variables), eval_with(y, .., variables);
+                    _ == eval(e, mapped) by Expr::eval_add();
                 }
             }
             Mul(x, y) => {
@@ -39,14 +36,11 @@ pub mod substitution {
                 let right = subst(s, y);
                 calc! {
                     eval(subst(s, e), env) == eval(Mul(left, right), env)
-                        => Eq::lift(Expr::subst_mul());
-                    _ == eval(left, env) * eval(right, env) => Expr::eval_mul();
+                        by Expr::subst_mul();
+                    _ == eval(left, env) * eval(right, env) by Expr::eval_mul();
                     _ == eval(x, mapped) * eval(y, mapped)
-                        => Eq::lift(
-                            eval_with(x, .., variables),
-                            eval_with(y, .., variables),
-                        );
-                    _ == eval(e, mapped) => Eq::symm(Expr::eval_mul());
+                        by eval_with(x, .., variables), eval_with(y, .., variables);
+                    _ == eval(e, mapped) by Expr::eval_mul();
                 }
             }
         }

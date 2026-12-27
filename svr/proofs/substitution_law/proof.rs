@@ -40,16 +40,16 @@ pub mod quoted{
     proof!( "substitution::eval_with/Var/next/post" , {
         let p0 = premise( 1 ) ;
         p0 });
-    proof!( "substitution::eval_with/Add/next/next/§block_25_17/§block_31_29/pre0" , {
+    proof!( "substitution::eval_with/Add/next/next/§block_25_17/§block_30_28/pre0" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "substitution::eval_with/Add/next/next/§block_25_17/§block_31_29/next/post" , {
+    proof!( "substitution::eval_with/Add/next/next/§block_25_17/§block_30_28/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "substitution::eval_with/Add/next/next/§block_25_17/next/§block_32_29/pre0" , {
+    proof!( "substitution::eval_with/Add/next/next/§block_25_17/next/§block_30_57/pre0" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "substitution::eval_with/Add/next/next/§block_25_17/next/§block_32_29/next/post" , {
+    proof!( "substitution::eval_with/Add/next/next/§block_25_17/next/§block_30_57/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
     proof!( "substitution::eval_with/Add/next/next/§block_25_17/next/next/line0" , {
@@ -79,19 +79,19 @@ pub mod quoted{
     proof!( "substitution::eval_with/Add/next/next/next/post" , {
         let p0 = premise( 1 ) ;
         p0 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/§block_46_29/pre0" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/§block_42_28/pre0" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/§block_46_29/next/post" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/§block_42_28/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/next/§block_47_29/pre0" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/next/§block_42_57/pre0" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/next/§block_47_29/next/post" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/next/§block_42_57/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/next/next/line0" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/next/next/line0" , {
         let p0 = Eq::refl( symbol!( "Expr.eval" ) ) ;
         let p1 = rule( "Expr.subst_mul" ) ;
         let p2 = specialize( p1 , x2 , x4 , x3 ) ;
@@ -99,18 +99,18 @@ pub mod quoted{
         let p4 = Eq::refl( x1 ) ;
         let p5 = Eq::congr( p3 , p4 ) ;
         p5 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/next/next/line1" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/next/next/line1" , {
         let p0 = rule( "Expr.eval_mul" ) ;
         let p1 = specialize( p0 , ( ( symbol!( "Expr.subst" ) )( x2 ) )( x4 ) , ( ( symbol!( "Expr.subst" ) )( x2 ) )( x3 ) , x1 ) ;
         p1 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/next/next/line2" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/next/next/line2" , {
         let p0 = Eq::refl( symbol!( "Int.mul" ) ) ;
         let p1 = premise( 2 ) ;
         let p2 = Eq::congr( p0 , p1 ) ;
         let p3 = premise( 1 ) ;
         let p4 = Eq::congr( p2 , p3 ) ;
         p4 });
-    proof!( "substitution::eval_with/Mul/next/next/§block_40_17/next/next/line3" , {
+    proof!( "substitution::eval_with/Mul/next/next/§block_37_17/next/next/line3" , {
         let p0 = rule( "Expr.eval_mul" ) ;
         let p1 = specialize( p0 , x4 , x3 , x0 ) ;
         let p2 = Eq::symm( p1 ) ;

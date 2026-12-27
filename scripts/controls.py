@@ -8,6 +8,20 @@ from replay import CHECK, ELAB, QUOTE, ROOT, SOLVE, KernelBatch, require, run, s
 
 # A proof of existence is neither an A nor permission to export a local A.
 LOWERING = [
+    ("""pub fn f(g: fn(Nat) -> Nat, n: Nat, m: Nat) -> proof!(g(n+m) == g(m+n)) {
+            calc! { g(n+m) == g(m+n) by Nat::add_comm(); }
+        }""", "ambiguous change in a `by` row"),
+    ("""pub fn f(p: Prop, q: Prop, h: proof!(p), eq: proof!(p == q)) -> proof!(q) {
+            let x = h.rewrite(eq); x
+        }""", "give .rewrite an expected proposition"),
+    ("""pub fn f(a: Int, b: Int, ab: proof!(a == b)) -> proof!(a == b) {
+            calc! { a == b by auto(); }
+        }""", "needs a supplied equality proof"),
+    ("""pub fn f(p: Prop, q: Prop, h: proof!(p), eq: proof!(p == q)) -> proof!(q) {
+            h.rewrite(eq, eq)
+        }""", "unused equality proof"),
+    ("""pub fn f(p: Prop, q: Prop, h: proof!(p >>= q)) -> proof!(p ==> q) { h }""",
+        "shift assignment is not a logical connective"),
     ("""pub fn f<A>(r: fn(A) -> Prop, h: exists!(x: A, r(x))) -> exists!(x: A, r(x)) {
             (h, h)
         }""", "unknown value h"),
@@ -44,6 +58,8 @@ PLANNING = [
 # These all elaborate and plan. A true final theorem cannot excuse a false
 # intermediate assertion, an invalid branch or mismatched endpoints.
 REVIEW = [
+    ("""pub fn f(p: Prop, q: Prop, r: Prop, h: proof!(p ==> q ==> r))
+            -> proof!((p ==> q) ==> r) { h }""", "target mismatch"),
     ("""pub fn f(p: Prop, q: Prop, h: proof!(p)) -> proof!(p) {
             assert!(q, h); h
         }""", "assert / conclusion: target mismatch"),
@@ -93,6 +109,25 @@ def check(folder):
         if reject is None:
             return write(name, data)
 
+    # Require explicit evidence after local orientation and argument inference.
+    batch.add("check", "--no-search", lower("""
+        pub fn mixed(a: Nat, b: Nat, c: Nat, d: Nat, ab: proof!(a == b), cd: proof!(c == d))
+                -> proof!(a+d == b+c) {
+            calc! { a+d == b+c by ab, cd; }
+        }
+        pub fn cast(a: Nat, b: Nat, c: Nat, d: Nat,
+                    ab: proof!(a == b), cd: proof!(c == d), h: proof!(a == d))
+                -> proof!(b == c) {
+            h.rewrite(ab, cd)
+        }
+        pub fn commute(g: fn(Nat) -> Nat, n: Nat, m: Nat) -> proof!(g(n+m) == g(m+n)) {
+            calc! { g(n+m) == g(m+n) by Nat::add_comm(m,n); }
+        }
+        pub fn connect(p: Prop, q: Prop, r: Prop, h: proof!(p ==> q ==> r))
+                -> proof!(Imp(p, Imp(q, r))) {
+            assert!(p ==> (q ==> r), h);
+            h
+        }""", name="direct.json"))
     for body, error in LOWERING:
         lower(body, error)
     for body, error in PLANNING:

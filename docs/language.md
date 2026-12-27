@@ -25,6 +25,20 @@ The [mathematical front end](../crates/alaya-core/src/math.rs) also serves
 resolution, binders and term elaboration. The [feature list](rust.md#what-the-attributes-generate)
 explains how to use only descriptors or only the typed Rust API.
 
+## Connectives
+
+Write `proof!(a < c && b < c)`, `proof!(p || q)` and `proof!(!p ==> r)`.
+Negation means implication to `False`. Implication binds more loosely
+than `||` and associates to the right. For example, `p ==> q ==> r`
+means `p ==> (q ==> r)`. Parentheses can change this grouping. These
+forms also work under binders, in `exists!` and in `assert!` claims.
+
+The same implication syntax works inside [contract clauses](programs/pure.md).
+A mathematical clause uses `Imp`. A clause on an executable function
+goes through rustc as a boolean predicate. The extra punctuation is local
+to the enclosing attribute or macro. In a Rust expression outside those
+delimiters, use the ordinary mathematical function `Imp(p, q)`.
+
 ## Name a predicate
 
 Declare a mathematical function next to a proof. List the functions the
@@ -73,7 +87,7 @@ A named premise makes it possible to tell two proofs of the same
 proposition apart. A caller can use a whole existential package, or
 open it locally with `let (x, hx) = found;`. The continuation must work
 for every such `x`. This gives a logical witness without choosing any
-runtime value. Likewise `h: proof!(Or(p, q))` can be returned unchanged.
+runtime value. Likewise `h: proof!(p || q)` can be returned unchanged.
 Use `assert!(p, evidence);` for a mandatory check and `let h = evidence;`
 to name a reusable fact. Both must pass review even when the final
 expression ignores them.
@@ -84,6 +98,58 @@ to install a rule. The verifier must select the expected statement and
 library independently. For ordinary source the reviewed input is the
 lowered book. For canonical generated functions `check-function` also
 checks the text and any supplied lowering against the fixed specification.
+
+## Rewrite a proof value
+
+Give the result an expected proposition, either at a binding or as the
+return type. The type of the receiver tells the elaborator where to start.
+
+```rust
+pub fn replace<A>(x: A, y: A, p: fn(A) -> Prop,
+                  xy: proof!(x == y), hx: proof!(p(x))) -> proof!(p(y)) {
+    hx.rewrite(xy)
+}
+```
+
+`.rewrite` compares the two propositions. Unchanged subterms contribute
+reflexivity. At each changed application it processes the function before
+the argument. Give one equality per changed subtree in that order.
+`lam.rewrite(shape, arrow)` in [preservation](../examples/laws/src/transport.rs)
+changes both the term and its type. The elaborator can insert symmetry
+independently at each site. Lean sees the actual `Eq::symm`, congruence and
+transport steps. The method needs no domain-specific cast or solver.
+
+## Calculate with named reasons
+
+Write the endpoints of each edge and supply the reason after `by`.
+
+```rust
+calc! {
+    eval(smartAdd(left, right), env) == eval(smartAdd(left, Const(0)), env)
+        by literal;
+    _ == eval(left, env) by Expr::drop_zero();
+    _ == eval(left, env) + 0 by Int::add_zero();
+    _ == eval(left, env) + eval(right, env) by vanished;
+}
+```
+
+Here `_` repeats the last right endpoint. In the [complete proof](../examples/laws/src/smart_add.rs)
+`literal` changes a subexpression and `Int::add_zero()` is used in reverse.
+An equality row accepts comma-separated reasons, as in the
+[recursive simplifier](../examples/laws/src/simplify_law.rs). A row over
+another relation takes one proof of that edge.
+
+Only the supplied reasons participate. Their order is fixed. The elaborator
+uses the two endpoints to infer omitted mathematical arguments, positions and
+directions. If several assignments work, bind the reason to a typed name or
+supply its arguments. For example, `by Nat::add_comm()` can match a sum
+in both directions. `by Nat::add_comm(m, n)` identifies one instance.
+An unused or missing reason is an error.
+
+Use `=>` to supply an exact proof expression, including `=> auto()` for
+a search request. `Eq::lift(...)` keeps the direction of each argument.
+These explicit forms can also disambiguate a row. Test the example with
+`cargo alaya -p laws --module addition --no-search`.
 
 ## Sharing a specification
 

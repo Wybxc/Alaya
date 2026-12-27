@@ -1,10 +1,14 @@
 //! Determine where an ordered list of supplied reasons can act. The only
 //! choices concern positions in the given terms. Neither proof terms nor
 //! available rules are enumerated.
-use super::{Frame, Parser, error};
+use super::{
+    Frame, Parser,
+    congruence::{Mode, Reasons},
+    error,
+};
 use crate::{Result, Term};
 use std::collections::BTreeMap;
-use syn::{Expr, ExprCall};
+use syn::Expr;
 
 struct Input<'e> {
     source: &'e Expr,
@@ -47,12 +51,13 @@ impl Parser<'_, '_> {
     pub(super) fn placements(
         &self,
         f: &Frame<'_>,
-        call: &ExprCall,
+        args: &Reasons,
+        mode: Mode,
         left: &Term,
         right: &Term,
     ) -> Result<Vec<Term>> {
-        let mut inputs = Vec::with_capacity(call.args.len());
-        for source in &call.args {
+        let mut inputs = Vec::with_capacity(args.len());
+        for source in args {
             let inferred = match source {
                 Expr::Path(p) if p.qself.is_none() => {
                     let Some((_, q)) = self.ctx.reference(f, &p.path, None, true)? else {
@@ -70,6 +75,15 @@ impl Parser<'_, '_> {
             {
                 return Err(error(source, "expected an equality proof"));
             }
+            if mode.reversible() && matches!(inferred, Ok(None)) {
+                return Err(error(
+                    source,
+                    format!(
+                        "{} needs a supplied equality proof. Bind it to a typed name first",
+                        mode.name()
+                    ),
+                ));
+            }
             inputs.push(Input { source, inferred });
         }
         // Preserve the original fully typed path and its local diagnostics.
@@ -86,21 +100,30 @@ impl Parser<'_, '_> {
                 .collect();
         };
         let start = Prefixes::from([(0, Ways::One(vec![]))]);
-        let mut solutions = self.align_changes(f, &inputs, left, right, start)?;
+        let mut solutions = self.align_changes(f, &inputs, mode, left, right, start)?;
         match solutions.remove(&inputs.len()) {
             Some(Ways::One(placed)) => Ok(placed),
             Some(Ways::Many) => Err(error(
-                call,
-                "ambiguous change in Eq::lift, give this equality a type or supply its mathematical arguments",
+                pending.source,
+                format!(
+                    "ambiguous change in {}, give this equality a type or supply its mathematical arguments",
+                    mode.name()
+                ),
             )),
             None => Err(match &pending.inferred {
                 Err(why) => error(
-                    call,
-                    format!("no matching change in Eq::lift. Without a target, {why}"),
+                    pending.source,
+                    format!(
+                        "no matching change in {}. Without a target, {why}",
+                        mode.name()
+                    ),
                 ),
                 _ => error(
                     pending.source,
-                    "no ordered placement in Eq::lift, give this equality a type",
+                    format!(
+                        "no ordered placement in {}, give this equality a type",
+                        mode.name()
+                    ),
                 ),
             }),
         }
@@ -110,6 +133,7 @@ impl Parser<'_, '_> {
         &self,
         f: &Frame<'_>,
         inputs: &[Input<'_>],
+        mode: Mode,
         left: &Term,
         right: &Term,
         mut before: Prefixes,
@@ -123,36 +147,44 @@ impl Parser<'_, '_> {
         let mut stop = vec![];
         for (&i, ways) in &before {
             let Some(arg) = inputs.get(i) else { continue };
-            let p = match &arg.inferred {
+            match &arg.inferred {
                 Ok(Some(p)) => {
                     let (_, x, y) = p.equation()?;
-                    if !locals.agrees(depth, 0, x, left)? || !locals.agrees(depth, 0, y, right)? {
-                        continue;
+                    let fits = |a, b| -> Result<bool> {
+                        Ok(locals.agrees(depth, 0, x, a)? && locals.agrees(depth, 0, y, b)?)
+                    };
+                    if fits(left, right)? || (mode.reversible() && fits(right, left)?) {
+                        // A fully instantiated reason determines its own position.
+                        stop.push(i);
+                        record(&mut after, i + 1, ways.push(p.clone()));
                     }
-                    // A supplied whole equality always stops descent here.
-                    stop.push(i);
-                    p.clone()
                 }
                 unknown => {
                     let Some(t) = f.ty(left) else { continue };
                     if f.ty(right).as_ref() != Some(&t) {
                         continue;
                     }
-                    let at = Term::eq(t, left.clone(), right.clone());
-                    if unknown.is_err() {
-                        // The same application matcher must succeed with
-                        // just this expected type. Errors are never evidence.
-                        let Ok(Some(q)) = self.ctx.proposition_at(f, arg.source, Some(&at)) else {
-                            continue;
-                        };
-                        if !locals.agrees(depth, 0, &q, &at)? {
-                            continue;
+                    // At most two endpoint constraints per position. An
+                    // application that fits both must be disambiguated.
+                    let orientations = [(left, right), (right, left)];
+                    for (a, b) in orientations
+                        .into_iter()
+                        .take(1 + usize::from(mode.reversible()))
+                    {
+                        let at = Term::eq(t.clone(), a.clone(), b.clone());
+                        if unknown.is_err() {
+                            let Ok(Some(q)) = self.ctx.proposition_at(f, arg.source, Some(&at))
+                            else {
+                                continue;
+                            };
+                            if !locals.agrees(depth, 0, &q, &at)? {
+                                continue;
+                            }
                         }
+                        record(&mut after, i + 1, ways.push(at));
                     }
-                    at
                 }
-            };
-            record(&mut after, i + 1, ways.push(p));
+            }
         }
         for i in stop {
             before.remove(&i);
@@ -161,8 +193,8 @@ impl Parser<'_, '_> {
             let l = locals.head(depth, left)?;
             let r = locals.head(depth, right)?;
             if let (Term::App(g, x), Term::App(h, y)) = (l.as_ref(), r.as_ref()) {
-                let mid = self.align_changes(f, inputs, g, h, before)?;
-                for (i, ways) in self.align_changes(f, inputs, x, y, mid)? {
+                let mid = self.align_changes(f, inputs, mode, g, h, before)?;
+                for (i, ways) in self.align_changes(f, inputs, mode, x, y, mid)? {
                     record(&mut after, i, ways);
                 }
             }

@@ -353,6 +353,7 @@ impl Scope<'_> {
                 .or_else(|| self.hint(&b.right, vars)),
             E::Binary(_) => Some(Ty::Prop),
             E::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => Some(Ty::int()),
+            E::Unary(u) if matches!(u.op, syn::UnOp::Not(_)) => Some(Ty::Prop),
             E::Lit(x) => match &x.lit {
                 Lit::Int(n) if n.suffix() == "i64" => Some(Ty::int()),
                 Lit::Int(n) if n.suffix() == "u64" => Some(Ty::nat()),
@@ -432,6 +433,10 @@ impl Scope<'_> {
                 } else {
                     Ok(value)
                 }
+            }
+            E::Unary(u) if matches!(u.op, syn::UnOp::Not(_)) => {
+                let prop = self.expr(&u.expr, Some(&Ty::Prop), vars)?;
+                Ok(crate::implies(prop, constant("False")))
             }
             E::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => {
                 if let E::Lit(lit) = u.expr.as_ref()

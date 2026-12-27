@@ -8,21 +8,21 @@ pub mod addition {
         #[given(literal, other)]
         if right == Const(0) {
             let vanished: proof!(eval(right, env) == 0) = calc! {
-                eval(right, env) == eval(Const(0), env) => Eq::lift(literal);
-                _ == 0 => Expr::eval_const();
+                eval(right, env) == eval(Const(0), env) by literal;
+                _ == 0 by Expr::eval_const();
             };
             calc! {
                 eval(smartAdd(left, right), env) == eval(smartAdd(left, Const(0)), env)
-                    => Eq::lift(literal);
-                _ == eval(left, env) => Eq::lift(Expr::drop_zero());
-                _ == eval(left, env) + 0 => Eq::symm(Int::add_zero());
-                _ == eval(left, env) + eval(right, env) => Eq::lift(Eq::symm(vanished));
+                    by literal;
+                _ == eval(left, env) by Expr::drop_zero();
+                _ == eval(left, env) + 0 by Int::add_zero();
+                _ == eval(left, env) + eval(right, env) by vanished;
             }
         } else {
             calc! {
                 eval(smartAdd(left, right), env) == eval(Add(left, right), env)
-                    => Eq::lift(Expr::keep_add(other));
-                _ == eval(left, env) + eval(right, env) => Expr::eval_add();
+                    by Expr::keep_add(other);
+                _ == eval(left, env) + eval(right, env) by Expr::eval_add();
             }
         }
     }

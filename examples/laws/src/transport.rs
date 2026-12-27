@@ -14,7 +14,7 @@ pub mod lambda {
             Var(i) => {
                 let image: proof!(typed(dst, sigma(i), ty)) =
                     Typing::image(hs, Typing::var_inv(ht));
-                transport(Eq::lift(Tm::sub_var(sigma, i)), image)
+                image.rewrite(Tm::sub_var())
             }
             Abs(a, body) => {
                 let (b, (arrow, hbody)) = Typing::abs_inv(ht);
@@ -23,7 +23,7 @@ pub mod lambda {
                     substitution(hbody, lifted);
                 let lam: proof!(typed(dst, abs(a, sub(up(sigma), body)), arr(a, b))) =
                     Typing::abstract_term(under);
-                transport(Eq::lift(Tm::sub_abs(sigma, a, body), arrow), lam)
+                lam.rewrite(Tm::sub_abs(), arrow)
             }
             App(f, x) => {
                 let (domain, (hf, hx)) = Typing::app_inv(ht);
@@ -31,7 +31,7 @@ pub mod lambda {
                 let right: proof!(typed(dst, sub(sigma, x), domain)) = substitution(hx, hs);
                 let app: proof!(typed(dst, app(sub(sigma, f), sub(sigma, x)), ty)) =
                     Typing::apply_term(left, right);
-                transport(Eq::lift(Tm::sub_app(sigma, f, x)), app)
+                app.rewrite(Tm::sub_app())
             }
         }
     }
@@ -52,31 +52,31 @@ pub mod lambda {
                 let (next, (inner, shape)) = Step::body(reduces);
                 let ih: proof!(typed(cons(a, ctx), next, b)) = preservation(hbody, inner);
                 let lam: proof!(typed(ctx, abs(a, next), arr(a, b))) = Typing::abstract_term(ih);
-                transport(Eq::lift(shape, arrow), lam)
+                lam.rewrite(shape, arrow)
             }
             App(f, x) => {
                 let (domain, (hf, hx)) = Typing::app_inv(ht);
                 match Step::application(reduces) {
                     Beta(a, body, (redex, shape)) => {
                         let function: proof!(typed(ctx, abs(a, body), arr(domain, ty))) =
-                            transport(Eq::lift(Eq::symm(redex)), hf);
+                            hf.rewrite(redex);
                         let (domain_eq, hbody) = Typing::arrow_inv(function);
                         let argument: proof!(typed(ctx, x, a)) =
-                            transport(Eq::lift(Eq::symm(domain_eq)), hx);
+                            hx.rewrite(domain_eq);
                         let image = Typing::singleton(argument);
                         let beta: proof!(typed(ctx, sub(single(x), body), ty)) =
                             substitution(hbody, image);
-                        transport(Eq::lift(shape), beta)
+                        beta.rewrite(shape)
                     }
                     Function(g, (inner, shape)) => {
                         let ih: proof!(typed(ctx, g, arr(domain, ty))) = preservation(hf, inner);
                         let app: proof!(typed(ctx, app(g, x), ty)) = Typing::apply_term(ih, hx);
-                        transport(Eq::lift(shape), app)
+                        app.rewrite(shape)
                     }
                     Argument(y, (inner, shape)) => {
                         let ih: proof!(typed(ctx, y, domain)) = preservation(hx, inner);
                         let app: proof!(typed(ctx, app(f, y), ty)) = Typing::apply_term(hf, ih);
-                        transport(Eq::lift(shape), app)
+                        app.rewrite(shape)
                     }
                 }
             }

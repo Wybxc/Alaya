@@ -134,6 +134,12 @@ impl Context<'_> {
         if let Some(p) = evidence {
             return Ok(Binding::Evidence(pattern, p, forwarded));
         }
+        if value.is_none() && matches!(rhs, Expr::MethodCall(m) if m.method == "rewrite") {
+            return Err(error(
+                rhs,
+                "give .rewrite an expected proposition with proof!(...)",
+            ));
+        }
         if value.is_none()
             && let Expr::Call(call) = rhs
             && let Expr::Path(p) = call.func.as_ref()

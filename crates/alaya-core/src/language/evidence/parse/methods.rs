@@ -12,6 +12,13 @@ impl Context<'_> {
         let Expr::MethodCall(m) = e else {
             return self.forward(e);
         };
+        if !m.attrs.is_empty() || m.turbofish.is_some() {
+            return Err(error(m, "unexpected proof method modifiers"));
+        }
+        if m.method == "rewrite" {
+            // Receiver and destination are needed together at check time.
+            return Ok(Cow::Borrowed(e));
+        }
         Ok(Cow::Owned(self.method(frame, m)?))
     }
 
@@ -19,9 +26,6 @@ impl Context<'_> {
     // unexpanded receiver here and again during ordinary type inference
     // would duplicate all work at every link in a long method chain.
     fn method(&self, frame: &Frame<'_>, m: &syn::ExprMethodCall) -> Result<Expr> {
-        if !m.attrs.is_empty() || m.turbofish.is_some() {
-            return Err(error(m, "unexpected proof method modifiers"));
-        }
         let expand = |x: &Expr| self.expand(frame, x).map(Cow::into_owned);
         let receiver = expand(&m.receiver)?;
         let mut args = m
@@ -76,7 +80,12 @@ impl Context<'_> {
                     p
                 }
             }
-            _ => return Err(error(m, "expected .symm(), .trans(rhs) or .congr(arg)")),
+            _ => {
+                return Err(error(
+                    m,
+                    "expected .symm(), .trans(rhs), .congr(arg) or .rewrite(equality)",
+                ));
+            }
         };
         args.insert(0, receiver);
         Ok(Expr::Call(syn::ExprCall {

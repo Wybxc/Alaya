@@ -86,7 +86,7 @@ def controls(work, compiled):
         run(CHECK, "--profile", book.profile, "--without", rule, "plan", ROOT / book.program,
             reject=f"rule {rule} is not allowed")
     # The lifted substitutions and branch evidence are independently scoped.
-    mutate("stlc", "transport", "Eq::lift(shape), app", "Eq::lift(redex), app",
+    mutate("stlc", "transport", "app.rewrite(shape)", "app.rewrite(redex)",
            "unknown local evidence redex")
     mutate("stlc", "transport", "shape, arrow", "arrow, shape", "next change")
     # A helper must be checked before a client is allowed to use it.

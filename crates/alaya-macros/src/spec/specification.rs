@@ -142,7 +142,7 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause>
         if !attr.path().is_ident("ensures") {
             return Err(Error::new_spanned(attr, "expected a method postcondition"));
         }
-        let e: Expr = attr.parse_args()?;
+        let e = attr.parse_args_with(alaya_core::math::formula::proposition)?;
         if let Call::Field(p) = call
             && e == parse_quote!(field_of(result, #p))
         {

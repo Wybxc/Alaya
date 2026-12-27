@@ -39,7 +39,8 @@ pub enum Side {
 }
 
 #[spec]
-#[ensures((side == Side::Left && result == pair.0) || (side == Side::Right && result == pair.1))]
+#[ensures(side == Side::Left ==> result == pair.0)]
+#[ensures(side == Side::Right ==> result == pair.1)]
 pub fn choose(pair: (i16, i16), side: Side) -> i16 {
     match side {
         Side::Left => pair.0,

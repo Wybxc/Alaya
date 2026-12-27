@@ -18,7 +18,7 @@ struct BlockProof {
 
 impl syn::parse::Parse for BlockProof {
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
-        let goal = input.parse()?;
+        let goal = crate::math::formula::claim(input)?;
         input.parse::<Token![,]>()?;
         Ok(Self {
             goal,

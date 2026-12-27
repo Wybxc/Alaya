@@ -39,7 +39,7 @@ impl syn::parse::Parse for Package {
         input.parse::<syn::Token![:]>()?;
         let ty = input.parse()?;
         input.parse::<syn::Token![,]>()?;
-        let post = input.parse()?;
+        let post = crate::math::formula::proposition(input)?;
         Ok(Self { name, ty, post })
     }
 }
@@ -52,7 +52,7 @@ impl Scope<'_> {
             Type::Macro(m) if m.mac.path.is_ident("proof") => {
                 let p = m
                     .mac
-                    .parse_body::<Expr>()
+                    .parse_body_with(crate::math::formula::proposition)
                     .map_err(crate::language::lower::message)?;
                 Ok(Some(EvidenceType::Proof(self.prop(&p)?)))
             }

@@ -19,7 +19,7 @@ pub mod steps {
         c: Int,
         ab: proof!(a <= b),
         bc: proof!(b < c),
-    ) -> proof!(And(a < c, b < c)) {
+    ) -> proof!(a < c && b < c) {
         (ab.trans(bc), bc)
     }
 
@@ -59,9 +59,9 @@ pub mod steps {
         p: Prop,
         q: Prop,
         r: Prop,
-        yes: proof!(Imp(p, q)),
-        no: proof!(Imp(Imp(p, False), r)),
-        to_q: proof!(Imp(r, q)),
+        yes: proof!(p ==> q),
+        no: proof!(!p ==> r),
+        to_q: proof!(r ==> q),
     ) -> proof!(q) {
         #[given(hp, hn)]
         if p { yes(hp) } else { to_q(no(hn)) }

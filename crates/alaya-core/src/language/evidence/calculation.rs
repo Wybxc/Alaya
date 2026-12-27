@@ -11,22 +11,41 @@ use crate::language::{
 use crate::{Result, Term, Ty};
 use syn::{Attribute, Expr, Macro, Token, punctuated::Punctuated};
 
+mod kw {
+    syn::custom_keyword!(by);
+}
+
+enum Justification {
+    Exact(Box<Expr>),
+    By(super::parse::Reasons),
+}
+
 struct Row {
     at: Site,
     attrs: Vec<Attribute>,
     relation: Expr,
-    proof: Expr,
+    proof: Justification,
 }
 
 impl syn::parse::Parse for Row {
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
         let attrs = input.call(Attribute::parse_outer)?;
         let relation = input.parse()?;
-        if !input.peek(Token![=>]) {
-            return Err(input.error("each calculation edge needs => evidence or => auto()"));
-        }
-        input.parse::<Token![=>]>()?;
-        let proof = input.parse()?;
+        let proof = if input.peek(kw::by) {
+            input.parse::<kw::by>()?;
+            let mut reasons = Punctuated::new();
+            reasons.push_value(input.parse()?);
+            while input.peek(Token![,]) {
+                reasons.push_punct(input.parse()?);
+                reasons.push_value(input.parse()?);
+            }
+            Justification::By(reasons)
+        } else if input.peek(Token![=>]) {
+            input.parse::<Token![=>]>()?;
+            Justification::Exact(input.parse()?)
+        } else {
+            return Err(input.error("each calculation edge needs by evidence or => evidence"));
+        };
         Ok(Self {
             at: site(&relation),
             attrs,
@@ -160,7 +179,11 @@ impl Chain {
                     "a calculation edge supplies its own evidence",
                 ));
             }
-            hint.add_at(ctx, &row.proof, Some(&prop))?;
+            let evidence = match &row.proof {
+                Justification::Exact(e) => super::parse::Evidence::Expression(e),
+                Justification::By(reasons) => super::parse::Evidence::By(reasons),
+            };
+            hint.add_evidence(ctx, evidence, Some(&prop))?;
             lines.push((row.at, prop, hint));
         }
         Ok(Code::Calc(self.at, lines).attach())

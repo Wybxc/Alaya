@@ -1,8 +1,9 @@
 //! The Rust compiler typechecks each clause in the same lexical scope as
 //! the executable. No string parser and no runtime call are needed.
 use super::{Tokens, binding};
+use alaya_core::math::formula::predicate;
 use quote::quote;
-use syn::{Error, Expr, FnArg, ItemFn, Result, ReturnType, parse_quote};
+use syn::{Error, FnArg, ItemFn, Result, ReturnType, parse_quote};
 
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let sig = &f.sig;
@@ -37,9 +38,9 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let mut ensures = Vec::new();
     for attr in std::mem::take(&mut f.attrs) {
         if attr.path().is_ident("requires") {
-            requires.push(attr.parse_args::<Expr>()?);
+            requires.push(attr.parse_args_with(predicate)?);
         } else if attr.path().is_ident("ensures") {
-            ensures.push(attr.parse_args::<Expr>()?);
+            ensures.push(attr.parse_args_with(predicate)?);
         } else {
             f.attrs.push(attr);
         }

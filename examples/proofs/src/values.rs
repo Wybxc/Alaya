@@ -8,11 +8,11 @@ pub mod compare {
         h
     }
 
-    pub fn either(p: Prop, q: Prop, h: proof!(Or(p, q))) -> proof!(Or(p, q)) {
+    pub fn either(p: Prop, q: Prop, h: proof!(p || q)) -> proof!(p || q) {
         h
     }
 
-    pub fn identity() -> proof!(Forall(|p: Prop| Imp(p, p))) {
+    pub fn identity() -> proof!(Forall(|p: Prop| p ==> p)) {
         forall(|p: Prop| imply(p, |h| h))
     }
 }

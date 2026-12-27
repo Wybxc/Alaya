@@ -16,10 +16,10 @@ pub mod quoted{
         let p4 = Eq::refl( x0 ) ;
         let p5 = Eq::congr( p3 , p4 ) ;
         p5 });
-    proof!( "simplification::eval_simplify/Add/next/next/§block_15_17/§block_21_37/next/post" , {
+    proof!( "simplification::eval_simplify/Add/next/next/§block_15_17/§block_21_28/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "simplification::eval_simplify/Add/next/next/§block_15_17/next/§block_21_60/next/post" , {
+    proof!( "simplification::eval_simplify/Add/next/next/§block_15_17/next/§block_21_51/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
     proof!( "simplification::eval_simplify/Add/next/next/§block_15_17/next/next/line0" , {
@@ -49,10 +49,10 @@ pub mod quoted{
     proof!( "simplification::eval_simplify/Add/next/next/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "simplification::eval_simplify/Mul/next/next/§block_28_17/§block_34_37/next/post" , {
+    proof!( "simplification::eval_simplify/Mul/next/next/§block_28_17/§block_34_28/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
-    proof!( "simplification::eval_simplify/Mul/next/next/§block_28_17/next/§block_34_60/next/post" , {
+    proof!( "simplification::eval_simplify/Mul/next/next/§block_28_17/next/§block_34_51/next/post" , {
         let p0 = premise( 0 ) ;
         p0 });
     proof!( "simplification::eval_simplify/Mul/next/next/§block_28_17/next/next/line0" , {

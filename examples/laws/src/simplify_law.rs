@@ -14,12 +14,12 @@ pub mod simplification {
                 let right = simplify(y);
                 calc! {
                     eval(simplify(e), env) == eval(Expr::smartAdd(left, right), env)
-                        => Eq::lift(Expr::simplify_add());
+                        by Expr::simplify_add();
                     _ == eval(left, env) + eval(right, env)
-                        => Expr::eval_smartAdd();
+                        by Expr::eval_smartAdd();
                     _ == eval(x, env) + eval(y, env)
-                        => Eq::lift(eval_simplify(x, env), eval_simplify(y, env));
-                    _ == eval(e, env) => Eq::symm(Expr::eval_add());
+                        by eval_simplify(x, env), eval_simplify(y, env);
+                    _ == eval(e, env) by Expr::eval_add();
                 }
             }
             Mul(x, y) => {
@@ -27,12 +27,12 @@ pub mod simplification {
                 let right = simplify(y);
                 calc! {
                     eval(simplify(e), env) == eval(Expr::mul(left, right), env)
-                        => Eq::lift(Expr::simplify_mul());
+                        by Expr::simplify_mul();
                     _ == eval(left, env) * eval(right, env)
-                        => Expr::eval_mul();
+                        by Expr::eval_mul();
                     _ == eval(x, env) * eval(y, env)
-                        => Eq::lift(eval_simplify(x, env), eval_simplify(y, env));
-                    _ == eval(e, env) => Eq::symm(Expr::eval_mul());
+                        by eval_simplify(x, env), eval_simplify(y, env);
+                    _ == eval(e, env) by Expr::eval_mul();
                 }
             }
         }

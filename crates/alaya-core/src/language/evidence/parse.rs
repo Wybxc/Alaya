@@ -91,16 +91,27 @@ fn edges(x: &Expr) -> Result<Vec<Edge>> {
         .collect()
 }
 
+pub(super) use congruence::Reasons;
+
+pub(super) enum Evidence<'e> {
+    Expression(&'e Expr),
+    By(&'e Reasons),
+}
+
 pub(super) fn parse(
     ctx: &Context<'_>,
     names: Names,
-    e: &Expr,
+    evidence: Evidence<'_>,
     expected: Option<&Term>,
 ) -> Result<(ProofExpr, Vec<Subproof>, Vec<Site>)> {
-    if !ctx.quoted {
-        crate::language::logic::evidence_attributes(e)?;
-    } else {
-        crate::language::logic::unannotated(e)?;
+    match evidence {
+        Evidence::Expression(e) if ctx.quoted => crate::language::logic::unannotated(e)?,
+        Evidence::Expression(e) => crate::language::logic::evidence_attributes(e)?,
+        Evidence::By(reasons) => {
+            for reason in reasons {
+                crate::language::logic::evidence_attributes(reason)?;
+            }
+        }
     }
     let root = Frame {
         name: None,
@@ -116,7 +127,33 @@ pub(super) fn parse(
         holes: vec![],
         shared: BTreeMap::new(),
     };
-    p.proof.result = p.check(&root, e, None, expected)?;
+    p.proof.result = match evidence {
+        Evidence::Expression(e) => p.check(&root, e, None, expected)?,
+        Evidence::By(reasons) => {
+            let prop = expected.ok_or("missing calculation target")?;
+            let reason = reasons.first().ok_or("missing calculation evidence")?;
+            let proof = if let Ok((_, left, right)) = prop.equation()
+                && !ctx.facts.agrees(root.values.vars.len(), 0, left, right)?
+            {
+                p.lift_equalities(&root, reasons, congruence::Mode::By, prop, None)?
+            } else {
+                if reasons.len() != 1 {
+                    return Err(error(
+                        reason,
+                        "only a changed equality takes multiple reasons",
+                    ));
+                }
+                p.check(&root, reason, None, expected)?
+            };
+            if !p.holes.is_empty() {
+                return Err(error(
+                    reason,
+                    "by requires explicit evidence. Use => for a proof hole",
+                ));
+            }
+            proof
+        }
+    };
     Ok((p.proof, p.blocks, p.holes))
 }
 
@@ -338,6 +375,9 @@ impl<'a> Parser<'_, 'a> {
             match e {
                 Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
                 Expr::Closure(c) => return self.closure(f, c, preferred, expected),
+                Expr::MethodCall(m) if m.method == "rewrite" => {
+                    return self.rewrite(f, m, expected, preferred);
+                }
                 Expr::Path(p) if p.qself.is_none() => {
                     let name = path(&p.path)?;
                     if !self.shared.contains_key(&name)
@@ -532,7 +572,13 @@ impl<'a> Parser<'_, 'a> {
             ("Eq.trans", [a, b]) => (Head::Trans, vec![*a, *b]),
             ("Eq.congr", [a, b]) => (Head::Congr, vec![*a, *b]),
             ("Eq.lift", _) if !self.ctx.quoted => {
-                return self.lift_equalities(f, c, expected, preferred);
+                let goal = expected
+                    .filter(|p| p.equation().is_ok())
+                    .ok_or_else(|| error(c, "Eq::lift needs an expected equality"))?;
+                if c.args.is_empty() {
+                    return Err(error(c, "Eq::lift needs at least one equality proof"));
+                }
+                return self.lift_equalities(f, &c.args, congruence::Mode::Lift, goal, preferred);
             }
             ("funext", [h]) => (Head::Funext, vec![*h]),
             ("rewrite", [h, d, loc, x, y]) => {

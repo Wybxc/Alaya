@@ -30,7 +30,7 @@ pub mod nesting {
         c: A,
         p: Prop,
         q: Prop,
-        split: proof!(Or(p, q)),
+        split: proof!(p || q),
         left: fn(h: proof!(p)) -> proof!(a == b),
         right: fn(h: proof!(q)) -> proof!(a == b),
         next: proof!(b == c),
@@ -44,7 +44,7 @@ pub mod nesting {
         )
     }
 
-    pub fn strengthen<A>(p: Prop, h: proof!(p)) -> fn(x: A) -> proof!(And(x == x, p)) {
+    pub fn strengthen<A>(p: Prop, h: proof!(p)) -> fn(x: A) -> proof!(x == x && p) {
         |x| (Eq::refl(x), h)
     }
 }

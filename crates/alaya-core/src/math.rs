@@ -3,6 +3,8 @@
 //! binders participate in mathematical name resolution.
 use crate::logic::{Scope, argument, error, message};
 mod emit;
+#[doc(hidden)]
+pub mod formula;
 pub use emit::quote_definition;
 
 use crate::{Catalog, Constant, Definition, Result, Theorem, Ty};
