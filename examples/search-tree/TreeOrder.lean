@@ -1,4 +1,4 @@
-import Alaya.Language.Cli
+import Alaya.Cli
 
 /-! The interpretation owns the data type, its denotation and the small
 constructor rules. The induction proving preservation lives in Rust. -/
@@ -38,6 +38,10 @@ theorem right (x : Int) (l : Bst) (k : Int) (r : Bst) (h : Int.lt k x) :
     insert x (node l k r) = node l k (insert x r) := by
   rw [insert, ite_eq_right (Int.not_le.mpr h)]
 
+theorem scaleMono (a b k : Int) (ab : Int.le a b) (hk : Int.le (Int.ofNat 0) k) :
+    Int.le (Int.mul a k) (Int.mul b k) :=
+  Int.mul_le_mul_of_nonneg_right ab hk
+
 def decl : TypeDecl := ⟨"Bst", 0, "TreeOrder.Bst"⟩
 def types := decl :: Integers.types
 def model := Integers.model.extend decl (fun _ => Bst)
@@ -59,6 +63,7 @@ def rules : List Rule := [
   rule%[library] "Int.le_cases" Catalog.leCases,
   rule%[library] "Int.le_of_lt" Catalog.leOfLt,
   rule%[library] "Int.le_trans" Catalog.intLeTrans,
+  rule%[library] "Int.scale_mono" scaleMono,
   rule%[library] "Bst.induction" induction,
   rule%[library] "Bst.unpack" unpack,
   rule%[library] "Bst.make" make,
@@ -77,4 +82,4 @@ def basis : Basis where
 
 end TreeOrder
 
-def main := Alaya.Language.Cli.library TreeOrder.basis #[`TreeOrder]
+def main := Alaya.Cli.library TreeOrder.basis #[`TreeOrder]

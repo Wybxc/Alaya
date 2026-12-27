@@ -14,6 +14,7 @@ and checks a proof of the original claim.
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
 | Verify a Rust function | [A maximum with three postconditions](examples/pure/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
+| Apply a mathematical lemma to a Rust implementation | [A multiplication shortcut](examples/pure/examples/scaled.rs) and [`#[using]`](docs/programs/pure.md#use-a-proved-lemma) |
 | Give a type a model | [An expression datatype](examples/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
 | Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |
 | Verify a program | [Borrowing](docs/programs/borrowing.md) and [cross-crate contracts](docs/programs/cross-crate.md) |
@@ -35,6 +36,7 @@ modules and pure function contracts in the [worked examples](examples).
 cargo alaya
 cargo alaya -p proofs -p laws --lib
 cargo alaya -p pure --deny-unverified
+cargo alaya -p pure --example scaled --no-search
 cargo alaya -p laws --module addition --no-search
 cargo alaya inspect -p contracts --lib
 ```

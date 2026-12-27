@@ -182,6 +182,7 @@ srcDir = "proofs/borrowing"
 [[lean_exe]]
 name = "svr-proof"
 root = "Checker.Proofs"
+supportInterpreter = true
 
 [[input_dir]]
 name = "limitInterface"

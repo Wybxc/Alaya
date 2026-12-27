@@ -22,17 +22,17 @@ def main():
         events = list(map(json.loads, output.splitlines()))
         files = [Path(e["filename"]) for e in events if e["reason"] == "alaya-artifact"]
         published = {f.stem: json.loads(f.read_text()) for f in files}
-        require(published.keys() == {"order", "client"}, files)
+        require(published.keys() == {"order", "keys", "client", "lib"}, files)
         linked = published["client"]
         provider, client = linked["modules"]
         require([provider] == published["order"]["modules"], "stale or missing dependency")
         require(client["imports"] == ["order"], "lost direct import")
         require(all(m["evidence"] is None for m in linked["modules"]), "unexpected solver evidence")
 
-        def reject(archive, reason, *, plan=False):
+        def reject(archive, reason, *, plan=False, program=False):
             path = work / "bad.json"
             path.write_text(json.dumps(archive))
-            action = "plan-archive" if plan else "check-archive"
+            action = "check-program" if program else ("plan-archive" if plan else "check-archive")
             run("lake", "env", ".lake/build/bin/tree-proof", action, path,
                 cwd=PROJECT, reject=reason)
 
@@ -61,7 +61,20 @@ def main():
         forward = deepcopy(linked)
         forward["modules"].reverse()
         reject(forward, "missing or forward import", plan=True)
-    print("Verified ordered insertion across two crates and rejected forged proof archives")
+
+        # The executable rescaling needs the actual bounds lemma. Removing
+        # the call must lose the proof even though the contract is unchanged.
+        executable = published["lib"]
+        require(executable["libraries"] == [["search_tree::keys", published["keys"]]],
+                "program did not use this build's proof")
+        unassisted = deepcopy(executable)
+        unassisted["functions"][0]["using"] = []
+        unassisted["libraries"] = []
+        reject(unassisted, "contract verification failed for tree_client::scale_key", program=True)
+        tampered = deepcopy(executable)
+        tampered["libraries"][0][1]["modules"][0]["interface"]["laws"][-1]["requires"] = []
+        reject(tampered, "incompatible declaration", program=True)
+    print("Verified ordered insertion, key scaling and rejection of forged proof archives")
 
 
 if __name__ == "__main__":

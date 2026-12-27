@@ -55,6 +55,7 @@ root = "Bench.Proofs"
 [[lean_exe]]
 name = "alaya-proof"
 root = "Checker.Language"
+supportInterpreter = true
 
 # cargo alaya writes the current rustc-selected books under target.
 # Keep these targets outside the default library and track each input.

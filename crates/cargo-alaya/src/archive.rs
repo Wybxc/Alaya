@@ -168,11 +168,14 @@ impl Archive {
 /// Stage artifacts privately. A failed target cannot publish an incomplete
 /// build or overwrite the last successful interface.
 #[derive(Default)]
-pub(crate) struct Outputs(BTreeMap<PathBuf, PathBuf>);
+pub(crate) struct Outputs {
+    staged: BTreeMap<PathBuf, PathBuf>,
+    failed: BTreeSet<PathBuf>,
+}
 
 impl Outputs {
     pub fn stage(&mut self, session: &Session, dest: PathBuf, value: &impl Serialize) -> Check<()> {
-        if self.0.contains_key(&dest) {
+        if self.staged.contains_key(&dest) {
             return Err(format!(
                 "ambiguous output {}. Select one Cargo configuration",
                 dest.display()
@@ -180,14 +183,21 @@ impl Outputs {
         }
         let tmp = session
             .scratch
-            .join(format!("artifact-{}.json", self.0.len()));
+            .join(format!("artifact-{}.json", self.staged.len()));
         write(&tmp, value)?;
-        self.0.insert(dest, tmp);
+        self.staged.insert(dest, tmp);
         Ok(())
     }
 
-    fn read(&self, path: &PathBuf) -> Check<Vec<u8>> {
-        fs::read(self.0.get(path).unwrap_or(path)).map_err(|e| {
+    pub fn block(&mut self, dest: PathBuf) {
+        self.failed.insert(dest);
+    }
+
+    pub fn read(&self, path: &Path) -> Check<Vec<u8>> {
+        if self.failed.contains(path) {
+            return Err(format!("depends on failed interface {}", path.display()));
+        }
+        fs::read(self.staged.get(path).map_or(path, PathBuf::as_path)).map_err(|e| {
             format!(
                 "{}: {e}. Build the proof dependency with `cargo alaya build`",
                 path.display()
@@ -196,7 +206,7 @@ impl Outputs {
     }
 
     pub fn publish(self, session: &Session) -> Check<()> {
-        for (dest, tmp) in self.0 {
+        for (dest, tmp) in self.staged {
             fs::create_dir_all(dest.parent().unwrap())
                 .and_then(|_| fs::rename(tmp, &dest))
                 .map_err(|e| format!("{}: {e}", dest.display()))?;

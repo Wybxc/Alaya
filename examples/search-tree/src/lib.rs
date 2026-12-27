@@ -61,3 +61,22 @@ pub mod order {
         unfold(within, (a, b))
     }
 }
+
+// Clients that only rescale keys need no tree induction certificate.
+#[alaya::module]
+pub mod keys {
+    pub fn scale_bounds(
+        lo: Int,
+        x: Int,
+        hi: Int,
+        k: Int,
+        low: proof!(lo <= x),
+        high: proof!(x <= hi),
+        positive: proof!(0 <= k),
+    ) -> proof!(lo * k <= x * k && x * k <= hi * k) {
+        (
+            Int::scale_mono(low, positive),
+            Int::scale_mono(high, positive),
+        )
+    }
+}

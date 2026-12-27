@@ -4,7 +4,7 @@ use super::layout::{Shape, bin, number, scalar, slot};
 use crate::{Check, path};
 use rustc_ast::LitKind;
 use rustc_hir::{
-    BinOpKind as B, Expr, ExprKind as E, HirId, PatKind, UnOp,
+    BinOpKind as B, Expr, ExprKind as E, HirId, PatKind, Stmt, StmtKind, UnOp,
     def::{CtorOf, DefKind, Res},
     def_id::{DefId, LocalDefId},
 };
@@ -54,6 +54,59 @@ struct Clauses<'tcx> {
 }
 
 impl<'tcx> Clauses<'tcx> {
+    fn application(&self, item: &'tcx Expr<'tcx>) -> Check<Value> {
+        let E::Tup([owner, law, args]) = item.kind else {
+            return Err("expected a proof application".into());
+        };
+        let E::AddrOf(_, _, entry) = owner.kind else {
+            return Err("expected a reference to a proof module".into());
+        };
+        let E::Path(ref q) = entry.kind else {
+            return Err("expected a proof module path".into());
+        };
+        let Res::Def(DefKind::Const, id) = self.types.qpath_res(q, entry.hir_id) else {
+            return Err("expected a proof module descriptor".into());
+        };
+        if self.tcx.item_name(id).as_str() != "BOOK"
+            || !matches!(self.types.expr_ty(entry).kind(),
+                ty::Adt(def, _) if path(self.tcx, def.did()) == "alaya_core::language::Source")
+        {
+            return Err("#[using] needs an #[alaya::module]".into());
+        }
+        let module = path(self.tcx, self.tcx.parent(id));
+        let (E::Lit(lit), E::Tup(args)) = (law.kind, args.kind) else {
+            return Err("expected a theorem name and its arguments".into());
+        };
+        let LitKind::Str(name, _) = lit.node else {
+            return Err("expected a theorem name".into());
+        };
+        let args = args
+            .iter()
+            .map(|arg| {
+                if !self.types.expr_ty(arg).is_integral() {
+                    return Err("#[using] currently accepts integer expressions".into());
+                }
+                scalar(self.expr(arg)?)
+            })
+            .collect::<Check<Vec<_>>>()?;
+        Ok(json!([module, name.as_str(), args]))
+    }
+
+    fn applications(&self, stmts: &'tcx [Stmt<'tcx>]) -> Check<Vec<Value>> {
+        if stmts.is_empty() {
+            return Ok(vec![]);
+        }
+        if let [stmt] = stmts
+            && let StmtKind::Let(binding) = stmt.kind
+            && matches!(binding.pat.kind, PatKind::Wild)
+            && let Some(e) = binding.init
+            && let E::Tup(items) = e.kind
+        {
+            return items.iter().map(|item| self.application(item)).collect();
+        }
+        Err("unexpected statements in a contract".into())
+    }
+
     fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Value>> {
         let ty = self.types.expr_ty(e);
         let shape = Shape::of(self.tcx, ty)?;
@@ -177,12 +230,19 @@ impl<'tcx> Clauses<'tcx> {
     }
 }
 
+pub(super) struct Contract {
+    pub requires: Value,
+    pub ensures: Value,
+    pub names: Vec<String>,
+    pub using: Vec<Value>,
+}
+
 pub(super) fn read<'tcx>(
     tcx: TyCtxt<'tcx>,
     id: LocalDefId,
     args: &[Shape],
     result: &Shape,
-) -> Check<(Value, Value, Vec<String>)> {
+) -> Check<Contract> {
     let body = tcx.hir_body_owned_by(id);
     let E::Block(block, _) = body.value.kind else {
         return Err("malformed predicate".into());
@@ -245,5 +305,11 @@ pub(super) fn read<'tcx>(
     let ensures = parse("ensures", &ctx)?;
     ctx.bindings.remove(&out.ok_or("missing result argument")?);
     let requires = parse("requires", &ctx)?;
-    Ok((requires, ensures, names))
+    let using = ctx.applications(block.stmts)?;
+    Ok(Contract {
+        requires,
+        ensures,
+        names,
+        using,
+    })
 }

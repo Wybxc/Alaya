@@ -2,6 +2,7 @@
 use crate::{
     Check,
     library::Libraries,
+    pure::Program,
     review,
     session::{Session, cargo, nightly, output},
     targets::Mode,
@@ -251,32 +252,50 @@ fn check(
                 session.diagnostic(target, e);
             }
         })?;
-        libraries.check_all(session, vec![(report, src)], false)?;
+        libraries.check_all(session, vec![(report, src)], Default::default(), false)?;
         return Ok(());
     }
     let keep_going = args.iter().any(|s| s == "--keep-going");
     let mut checked = 0;
     let mut failed = 0;
     let mut proofs = Vec::new();
+    let mut programs = Vec::new();
+    let mut record_error = |report: &Value, error: String| -> Check<()> {
+        session.diagnostic(report, &error);
+        if !keep_going {
+            return Err(error);
+        }
+        eprintln!("error: {error}");
+        failed += 1;
+        Ok(())
+    };
     for report in targets {
         let result = if mode == Mode::Extract {
             review::check_target(session, report)
         } else {
-            check_target(session, report, deny, libraries, &mut proofs)
+            check_target(
+                session,
+                report,
+                deny || libraries.build,
+                &mut proofs,
+                &mut programs,
+            )
         };
         match result {
             Ok(active) => checked += usize::from(active),
-            Err(error) => {
-                session.diagnostic(report, &error);
-                if !keep_going {
-                    return Err(error);
-                }
-                eprintln!("error: {error}");
-                failed += 1;
-            }
+            Err(error) => record_error(report, error)?,
         }
     }
-    failed += libraries.check_all(session, proofs, keep_going)?;
+    // Check current providers before clients. During an ordinary check only
+    // interfaces needed by a selected proof or program have to be staged.
+    let needed = programs.iter().flat_map(Program::dependencies).collect();
+    let proof_errors = libraries.check_all(session, proofs, needed, keep_going)?;
+    for program in programs {
+        if let Err(e) = program.check(session, libraries) {
+            record_error(program.report, e)?;
+        }
+    }
+    failed += proof_errors;
     if failed != 0 {
         return Err(format!("verification failed with {failed} error(s)"));
     }
@@ -297,9 +316,9 @@ fn check(
 fn check_target<'a>(
     session: &Session,
     report: &'a Value,
-    deny: bool,
-    libraries: &mut Libraries,
+    strict: bool,
     proofs: &mut Vec<(&'a Value, verify::Source)>,
+    programs: &mut Vec<Program<'a>>,
 ) -> Check<bool> {
     if report["declarations"]
         .as_array()
@@ -309,7 +328,7 @@ fn check_target<'a>(
             "Found model or trait declarations in {}. They require a separate Lean interpretation.",
             report["crate"].as_str().unwrap_or_default()
         );
-        if deny || libraries.build {
+        if strict {
             return Err(message);
         }
         session.status(message);
@@ -320,10 +339,9 @@ fn check_target<'a>(
             proofs.push((report, src));
         }
     }
-    let programs = crate::pure::check(
-        session,
-        report,
-        libraries.build.then_some(&mut libraries.outputs),
-    )?;
-    Ok(active || programs)
+    if let Some(program) = Program::read(session, report)? {
+        programs.push(program);
+        return Ok(true);
+    }
+    Ok(active)
 }

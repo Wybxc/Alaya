@@ -5,19 +5,21 @@ open Lean
 
 abbrev KernelCheck := String → MetaM Json → IO (Except String Json)
 
-/-- Load the verifier's fixed imports once. Every use gets a fresh Core and
-Meta state over the original environment, including after a failed check. -/
+/-- Each request starts with fresh Core and Meta state over the original
+environment, including after a failed check. -/
+def kernel (env : Environment) : KernelCheck := fun file act => do
+  let core : Core.Context := {
+    fileName := file, fileMap := default, maxRecDepth := 16384, maxHeartbeats := 4000000000 }
+  let run : MetaM (Except String Json) := do
+    try return .ok (← act)
+    catch e => return .error (← e.toMessageData.toString)
+  let (answer, _, _) ← run.toIO core {env}
+  return answer
+
+/-- The proof checker needs only the kernel declarations. -/
 def loadKernel (imports : Array Import) : IO KernelCheck := do
   initSearchPath (← findSysroot)
-  let env ← importModules imports {}
-  return fun file act => do
-    let core : Core.Context := {
-      fileName := file, fileMap := default, maxRecDepth := 16384, maxHeartbeats := 4000000000 }
-    let run : MetaM (Except String Json) := do
-      try return .ok (← act)
-      catch e => return .error (← e.toMessageData.toString)
-    let (answer, _, _) ← run.toIO core {env}
-    return answer
+  return kernel (← importModules imports {})
 
 def inKernel (imports : Array Import) (file : String) (act : MetaM Json) : IO (Except String Json) := do
   (← loadKernel imports) file act

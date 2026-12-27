@@ -8,3 +8,4 @@ path = "../.."
 [[lean_exe]]
 name = "tree-proof"
 root = "TreeOrder"
+supportInterpreter = true

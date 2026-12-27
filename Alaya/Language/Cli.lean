@@ -130,11 +130,14 @@ def library (basis : Basis) (modules : Array Name) : List String → IO UInt32 :
     modules.map fun name => {module := name})
 
 /-- Optional registry for projects with several independent proof libraries. -/
-def libraries (entries : List (String × Basis × Array Name)) : List String → IO UInt32
+def select (handler : Basis → Array Name → List String → IO UInt32)
+    (entries : List (String × Basis × Array Name)) : List String → IO UInt32
   | "--profile" :: key :: args =>
     match entries.filter (·.1 == key) with
-    | [(_, basis, modules)] => library basis modules args
+    | [(_, basis, modules)] => handler basis modules args
     | _ => report (.error s!"unknown or ambiguous logic profile: {key}")
-  | args => library Standard.profile #[] args
+  | args => handler Standard.profile #[] args
+
+def libraries := select library
 
 end Alaya.Language.Cli

@@ -76,8 +76,8 @@ struct Settings {
     dest: PathBuf,
 }
 
-impl Settings {
-    fn resolve(session: &Session, report: &Value, src: &Source) -> Check<Self> {
+impl Logic {
+    fn package<'a>(session: &'a Session, report: &Value) -> Check<(&'a Path, Host, Self)> {
         let id = report["package_id"].as_str().ok_or("missing package ID")?;
         let package = &session.packages[id];
         let dir = package.manifest.parent().unwrap();
@@ -91,9 +91,7 @@ impl Settings {
                 )
             })?
         };
-        let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
-        let module = config.modules.remove(path).unwrap_or_default();
-        let host = match (config.lake, config.checker) {
+        let host = match (config.lake.take(), config.checker.take()) {
             (None, None) => Host {
                 root: home(session),
                 tool: "alaya-proof".into(),
@@ -122,10 +120,23 @@ impl Settings {
                 );
             }
         };
-        let mut flags = Vec::new();
-        if let Some(profile) = module.profile.or(config.profile) {
-            flags.extend(["--profile".into(), profile]);
+        Ok((dir, host, config))
+    }
+
+    fn flags(&self, profile: Option<String>) -> Vec<String> {
+        match profile.or_else(|| self.profile.clone()) {
+            None => vec![],
+            Some(key) => vec!["--profile".into(), key],
         }
+    }
+}
+
+impl Settings {
+    fn resolve(session: &Session, report: &Value, src: &Source) -> Check<Self> {
+        let (dir, host, mut config) = Logic::package(session, report)?;
+        let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
+        let module = config.modules.remove(path).unwrap_or_default();
+        let mut flags = config.flags(module.profile);
         for name in &module.without {
             flags.extend(["--without".into(), name.clone()]);
         }
@@ -189,12 +200,32 @@ impl Libraries {
         }
     }
 
-    fn profile(&mut self, settings: &Settings) -> Check<Profile> {
-        let host = &settings.host;
+    fn prepare(&mut self, host: &Host) -> Check<()> {
         if !self.built.contains(host) {
             output(lake(&host.root).args(["build", &host.tool]))?;
             self.built.insert(host.clone());
         }
+        Ok(())
+    }
+
+    pub fn check_program(
+        &mut self,
+        session: &Session,
+        report: &Value,
+        file: &Path,
+    ) -> Check<String> {
+        let (_, host, config) = Logic::package(session, report)?;
+        self.prepare(&host)?;
+        output(
+            host.command(&config.flags(None))
+                .arg("check-program")
+                .arg(file),
+        )
+    }
+
+    fn profile(&mut self, settings: &Settings) -> Check<Profile> {
+        let host = &settings.host;
+        self.prepare(host)?;
         let key = (host.clone(), settings.flags.clone());
         if let Some(p) = self.catalogs.get(&key) {
             return Ok(p.clone());
@@ -214,10 +245,10 @@ impl Libraries {
         &mut self,
         session: &Session,
         selected: Vec<(&Value, Source)>,
+        mut needed: BTreeSet<PathBuf>,
         keep: bool,
     ) -> Check<usize> {
         let mut pending = Vec::new();
-        let mut needed = BTreeSet::new();
         for (report, src) in selected {
             let settings = Settings::resolve(session, report, &src)
                 .inspect_err(|e| session.diagnostic(report, e))?;
@@ -235,7 +266,6 @@ impl Libraries {
                 ));
             }
         }
-        let mut failed = BTreeSet::new();
         let mut errors = 0;
         while !pending.is_empty() {
             let Some(index) = pending
@@ -253,23 +283,14 @@ impl Libraries {
             let (report, src, settings) = pending.remove(index);
             let dest = settings.dest.clone();
             let export = local.remove(&dest);
-            let result = if let Some(path) = settings.imports.values().find(|p| failed.contains(*p))
-            {
-                Err(format!(
-                    "{} depends on failed interface {}",
-                    src.path(),
-                    path.display()
-                ))
-            } else {
-                self.check(session, report, &src, settings, export)
-            };
+            let result = self.check(session, report, &src, settings, export);
             if let Err(error) = result {
                 session.diagnostic(report, &error);
                 if !keep {
                     return Err(error);
                 }
                 eprintln!("error: {error}");
-                failed.insert(dest);
+                self.outputs.block(dest);
                 errors += 1;
             }
         }

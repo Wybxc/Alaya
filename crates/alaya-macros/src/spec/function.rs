@@ -3,7 +3,29 @@
 use super::{Tokens, binding};
 use alaya_core::math::formula::predicate;
 use quote::quote;
-use syn::{Error, FnArg, ItemFn, Result, ReturnType, parse_quote};
+use syn::{Error, Expr, ExprCall, FnArg, ItemFn, LitStr, Result, ReturnType, parse_quote};
+
+/// Keep the module reference and the actual operands in HIR. Only the
+/// final component names an Alaya theorem rather than a Rust item.
+fn application(call: ExprCall) -> Result<Tokens> {
+    let Expr::Path(mut f) = *call.func else {
+        return Err(Error::new_spanned(
+            call.func,
+            "expected a proof module and lemma",
+        ));
+    };
+    if f.qself.is_some()
+        || f.path.segments.len() < 2
+        || f.path.segments.iter().any(|s| !s.arguments.is_empty())
+    {
+        return Err(Error::new_spanned(f, "expected module::lemma(arguments)"));
+    }
+    let id = f.path.segments.pop().unwrap().into_value().ident;
+    f.path.segments.pop_punct();
+    let lemma = LitStr::new(&id.to_string(), id.span());
+    let args = call.args.iter();
+    Ok(quote! { (&#f::BOOK, #lemma, (#(#args,)*)) })
+}
 
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let sig = &f.sig;
@@ -36,11 +58,14 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     }
     let mut requires = Vec::new();
     let mut ensures = Vec::new();
+    let mut uses = Vec::new();
     for attr in std::mem::take(&mut f.attrs) {
         if attr.path().is_ident("requires") {
             requires.push(attr.parse_args_with(predicate)?);
         } else if attr.path().is_ident("ensures") {
             ensures.push(attr.parse_args_with(predicate)?);
+        } else if attr.path().is_ident("using") {
+            uses.push(application(attr.parse_args()?)?);
         } else {
             f.attrs.push(attr);
         }
@@ -54,9 +79,18 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let (pre, post) = (requires.len(), ensures.len());
     let mut inputs = sig.inputs.clone();
     inputs.push(parse_quote!(result: #result));
+    let evidence = (!uses.is_empty()).then(|| {
+        quote! {
+            let _ = (#(#uses,)*);
+        }
+    });
+    // Ghost arithmetic is unbounded. Comparing a product with i32::MAX
+    // is meaningful here even when the Rust operands have type i32.
     let clauses = syn::parse2(quote! {
-        #[allow(dead_code, unused_variables, clippy::too_many_arguments)]
+        #[allow(dead_code, unused_variables, clippy::too_many_arguments,
+                clippy::absurd_extreme_comparisons)]
         fn __alaya_contract(#inputs) -> ::alaya::spec::Clauses<#pre, #post> {
+            #evidence
             ::alaya::spec::Clauses {
                 requires: [#(#requires),*],
                 ensures: [#(#ensures),*],

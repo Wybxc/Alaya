@@ -41,6 +41,49 @@ example : ((checked.«downstream::three».run (fun | 0 => -8 | 1 => 12 | _ => 3)
     replay("invalid operand")
 
 
+def use_proofs(root, out, check):
+    # Resolve both a Cargo dependency rename and a Rust module alias. This
+    # client has no published inputs on a fresh run.
+    example = (ROOT / "examples/pure/examples/scaled.rs").read_text()
+    library, body = example.split("use alaya::spec;")
+    client = ("use alaya::spec;\nuse theory::algebra as rules;" + body.split("fn main()")[0]
+              .replace("algebra::", "rules::"))
+    name = "contract verification failed for downstream::scaled"
+    check("use alaya::spec;" + body.split("fn main()")[0].replace(
+        "#[using(algebra::drop_zero(x, y, scale))]", ""), reject=name)
+
+    provider = root / "theory"
+    (provider / "src").mkdir(parents=True)
+    source = provider / "src/lib.rs"
+    source.write_text(library)
+    manifest = root / "Cargo.toml"
+    (provider / "Cargo.toml").write_text(manifest.read_text().replace("[workspace]", "")
+                                        .replace('"downstream"', '"lemmas"'))
+    with manifest.open("a") as f:
+        f.write('theory = { package = "lemmas", path = "theory" }\n')
+    check(client, "build", "--workspace", "--no-search", "--deny-unverified")
+    proof = out / "alaya/interfaces/lemmas/algebra.json"
+    contract = out / "alaya/contracts/downstream/lib.json"
+    published = proof.read_bytes()
+    saved = json.loads(contract.read_text())
+    require(saved["libraries"] == [["lemmas::algebra", json.loads(published)]],
+            "program did not include the selected proof module")
+    require(saved["functions"][0]["using"][0][0] == "lemmas::algebra",
+            "proof reference did not use rustc identity")
+
+    # The implication must hold on the actual execution path. The proof
+    # alone cannot justify the shortcut when y is one.
+    check(client.replace("if y == 0", "if y == 1"), "-p", "downstream", reject=name)
+    source.write_text(library.replace("pub fn drop_zero", "fn drop_zero"))
+    check(client, "--workspace", "--no-search", reject="does not export drop_zero")
+    # --keep-going must not let the program fall back to a stale interface.
+    source.write_text(library.replace("by zero;", "by Int::add_zero();"))
+    res = check(client, "build", "--workspace", "--keep-going", "--no-search",
+                reject="depends on failed interface")
+    require("Verified contract of downstream::scaled" not in res.stderr, res.stderr)
+    require(proof.read_bytes() == published, "failed proof replaced a published interface")
+
+
 def exercise(root):
     # Use the actual Cargo plugin lookup. A user project needs no Lake files.
     out = ROOT / "target/pure-controls"
@@ -128,6 +171,8 @@ pub fn needs_equality(n: i16) -> i16 { lower_bound(n) }
         ("#[requires(result == 0)] fn wrong(x:i32)->i32 { x }", "not available in a precondition"),
     ]:
         check("#[alaya::spec] #[ensures(result == 0)] " + body, reject=reason)
+
+    use_proofs(root, out, check)
 
 
 if __name__ == "__main__":

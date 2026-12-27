@@ -1,5 +1,5 @@
 import Alaya.Program.Run
-import Alaya.Language.Wire
+import Alaya.Program.Evidence
 
 /-! Closed MIR programs are data, never Lean source. The only generated
 declarations are proofs of the fixed denotation from Program.Pure. -/
@@ -75,26 +75,52 @@ private def code (ctx : Frame) : Nat → Json → Except String Code
       return .call target args base sig.outputs.length (← next tail)
     | _ => throw "invalid program instruction"
 
-def decode (data : String) : Except String (List (String × Function)) := do
+structure Item where
+  label : String
+  program : Function
+  uses : List Application
+
+structure Bundle where
+  libraries : List (String × Json)
+  functions : List Item
+
+private def library (j : Json) : Except String (String × Json) := do
+  let [.str owner, archive] ← arr j | throw "invalid program proof module"
+  let path := owner.splitOn "::"
+  unless path.length ≥ 2 && path.all (!·.isEmpty) do throw "invalid proof module path"
+  return (owner, archive)
+
+private def application (limit : Nat) (j : Json) : Except String Application := do
+  let [.str owner, .str id, args] ← arr j | throw "invalid theorem application"
+  if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
+  return ⟨owner, id, ← many (expression limit 128) args⟩
+
+def decode (data : String) : Except String Bundle := do
   let j ← Json.parse data
-  fields j ["format","functions"]
+  fields j ["format","libraries","functions"]
   unless (← j.getObjVal? "format") == .str "alaya/pure/1" do throw "wrong program version"
-  let mut seen : List (String × Function) := []
+  let libraries ← many library (← j.getObjVal? "libraries")
+  let owners := libraries.map Prod.fst
+  unless owners.Nodup do throw "duplicate proof module"
+  let mut seen : List Item := []
   for f in ← arr (← j.getObjVal? "functions") do
-    fields f ["name","inputs","outputs","locals","requires","ensures","body"]
+    fields f ["name","inputs","outputs","locals","requires","ensures","using","body"]
     let name ← (← f.getObjVal? "name").getStr?
-    if name.isEmpty || seen.any (·.1 == name) then throw "invalid or duplicate function"
+    if name.isEmpty || seen.any (·.label == name) then throw "invalid or duplicate function"
     let inputs ← many bounds (← f.getObjVal? "inputs")
     let outputs ← many bounds (← f.getObjVal? "outputs")
     let locals ← many bounds (← f.getObjVal? "locals")
     let pre ← many (expression inputs.length 128) (← f.getObjVal? "requires")
     let post ← many (expression (inputs.length + outputs.length) 128) (← f.getObjVal? "ensures")
     if post.isEmpty then throw s!"{name} needs a postcondition"
-    let frame : Frame := ⟨inputs.length, inputs ++ outputs ++ locals, seen.map (·.2.signature)⟩
+    let uses ← many (application inputs.length) (← f.getObjVal? "using")
+    let frame : Frame := ⟨inputs.length, inputs ++ outputs ++ locals, seen.map (·.program.signature)⟩
     let body ← code frame 1024 (← f.getObjVal? "body")
-    seen := seen ++ [(name, ⟨⟨inputs, outputs, pre, post⟩, body⟩)]
+    seen := seen ++ [⟨name, ⟨⟨inputs, outputs, pre, post⟩, body⟩, uses⟩]
   if seen.isEmpty then throw "empty program"
-  return seen
+  let used := (seen.flatMap Item.uses).map Application.owner
+  unless owners.all used.contains do throw "unused proof module"
+  return ⟨libraries, seen⟩
 
 end Input
 
@@ -103,14 +129,20 @@ private def install (name : Name) (value : Lean.Expr) : Term.TermElabM Lean.Expr
   addDecl (.defnDecl {name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
   return mkConst name
 
+-- A registered symbol refers to Int.le or Int.lt directly. Omega
+-- recognizes the overloaded relations that appear in program conditions.
+private theorem le_iff (a b : Int) : Int.le a b ↔ a ≤ b := Iff.rfl
+private theorem lt_iff (a b : Int) : Int.lt a b ↔ a < b := Iff.rfl
+
 /-- The solver can only propose a term of the already constructed goal.
 Each previous declaration must pass both the kernel and axiom audit before
 its contract can be used in this environment. -/
-private def verify (fs : List (String × Function)) : Term.TermElabM Json := do
+def verify (basis : Language.Basis) (bundle : Input.Bundle) : Term.TermElabM Json := do
+  let imports ← checkImports basis ((← getCurrNamespace) ++ `AlayaProof) bundle.libraries
   let mut providers := []
   let mut linked := mkConst ``Linked.empty
   let mut results := #[]
-  for (label, f) in fs do
+  for ⟨label, f, uses⟩ in bundle.functions do
     let lib ← Meta.mkListLit (mkConst ``Provider) providers
     let body := toExpr f
     let goal := mkApp2 (mkConst ``Function.Correct) body lib
@@ -118,17 +150,22 @@ private def verify (fs : List (String × Function)) : Term.TermElabM Json := do
     -- of an existing Lean declaration is performed with a supplied name.
     let name := Name.str ((← getCurrNamespace) ++ `checked) label
     let term ← `(by
-      unfold Function.Correct Checks
-      intro s h
-      simp [Signature.contract, Code.denote, Expr.eval, Op.apply,
-        holds, fits, bit, update, values, Contract.call, wp_branch, wp_establish,
-        wp_return, wp_fail, wp_call] at h ⊢
+      unfold Function.Assisted
+      intro s facts h
+      simp [Alaya.Logic.implies, le_iff, lt_iff, Signature.contract, Code.denote,
+        Expr.eval, Op.apply, holds, fits, bit, update, values, Contract.call, wp_branch, wp_establish,
+        wp_return, wp_fail, wp_call] at facts h ⊢
       <;> (repeat' first | apply And.intro | intro) <;> omega)
     try
-      let proof ← Term.withoutErrToSorry do
-        let p ← Term.elabTermEnsuringType term goal
+      let (facts, evidence) ← factsFor imports uses
+      let assisted := mkApp3 (mkConst ``Function.Assisted) body lib facts
+      let solution ← Term.withoutErrToSorry do
+        let p ← Term.elabTermEnsuringType term assisted
         Term.synthesizeSyntheticMVarsNoPostponing
         instantiateMVars p
+      let proof := mkApp5 (mkConst ``Function.close) body lib facts evidence solution
+      if let some err := (← Core.getMessageLog).toList.find? (·.severity == .error) then
+        throwError "{err.data}"
       if proof.hasSorry || proof.hasMVar then
         throwError "a verification condition is not proved"
       let d := Declaration.thmDecl {name, levelParams := [], type := goal, value := proof}
@@ -159,12 +196,17 @@ private def verify (fs : List (String × Function)) : Term.TermElabM Json := do
       throwError "contract verification failed for {label}\n{e.toMessageData}"
   return Json.mkObj [("ok", true), ("checked", .arr results)]
 
-elab "#alaya_program " file:str : command => do
-  let path := ((System.FilePath.mk (← getFileName)).parent.getD ".") / file.getString
+/-- Install checked contracts in the current namespace using the project's
+own interpretation. The file is relative to the importing Lean source. -/
+def checkFile (basis : Language.Basis) (file : String) : Command.CommandElabM Unit := do
+  let path := ((System.FilePath.mk (← getFileName)).parent.getD ".") / file
   let program ← match Input.decode (← IO.FS.readFile path) with
     | .ok p => pure p
     | .error e => throwError "invalid Alaya program: {e}"
-  let result ← Command.liftTermElabM (verify program)
+  let result ← Command.liftTermElabM (verify basis program)
   IO.println result.compress
+
+elab "#alaya_program " file:str : command =>
+  checkFile Language.Standard.profile file.getString
 
 end Alaya.Program.Pure

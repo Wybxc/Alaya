@@ -104,16 +104,23 @@ def prepare (basis : Basis) (text : String) : Except String Json := do
 
 /-- Recompute every import, including unused exports and private helpers,
 before making its public, verifier-generated theorem names available. -/
-def replay (basis : Basis) (text : String) : MetaM Json := do
+def verify (basis : Basis) (text : String) (out : Name)
+    (expected : Option String := none) : MetaM CheckedModule := do
   let (entries, main) ← liftCheck (parse text)
+  if let some id := expected then
+    unless main.header.isSome && main.book.moduleId == id do
+      throwError "archive: expected a published module {id}"
   let mut prior : List Loaded := []
   for e in entries do
     let some h := e.header | throwError "archive: private module as dependency"
     let env ← liftCheck (scope basis prior e)
-    let out := Name.num `Alaya.Imported prior.length
-    let exports := (← verifyBook (env.input basis e) e.book e.evidence out).exports
+    let imported := Name.num (out ++ `Imported) prior.length
+    let exports := (← verifyBook (env.input basis e) e.book e.evidence imported).exports
     prior := prior ++ [⟨h.moduleId, env.closure, e.definitions, exports⟩]
   let env ← liftCheck (rootScope basis prior main)
-  return (← verifyBook (env.input basis main) main.book main.evidence `Alaya.Verified).report
+  verifyBook (env.input basis main) main.book main.evidence out
+
+def replay (basis : Basis) (text : String) : MetaM Json := do
+  return (← verify basis text `Alaya.Verified).report
 
 end Alaya.Language.Archive

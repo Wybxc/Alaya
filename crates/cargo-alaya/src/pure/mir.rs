@@ -255,7 +255,12 @@ fn lower(
         .map(|l| Shape::of(tcx, l.ty))
         .collect::<Check<Vec<_>>>()?;
     let args = &shapes[1..=body.arg_count];
-    let (requires, ensures, names) = contract::read(tcx, helper, args, &shapes[0])?;
+    let contract::Contract {
+        requires,
+        ensures,
+        names,
+        using,
+    } = contract::read(tcx, helper, args, &shapes[0])?;
     let mut inputs = vec![];
     let mut outputs = vec![];
     let mut locals = vec![];
@@ -280,7 +285,7 @@ fn lower(
     let program = frame.block(mir::START_BLOCK, &mut vec![], &mut 4096)?;
     Ok((
         json!({"name":path(tcx,id),"inputs":inputs,"outputs":outputs,"locals":locals,
-        "requires":requires,"ensures":ensures,"body":program}),
+        "requires":requires,"ensures":ensures,"using":using,"body":program}),
         FunctionSite::capture(tcx, id, names),
     ))
 }

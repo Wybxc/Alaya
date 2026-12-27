@@ -14,6 +14,12 @@ ordered within inclusive lower and upper bounds. It allows duplicates and
 inserts an equal key on the left. Its helper `singleton` is private.
 The [client](../examples/search-tree/client/src/lib.rs) uses the exported
 theorem twice and uses a separate exported predicate in another statement.
+Its executable `scale_key` rescales two bounds and an interior key.
+The exported `scale_bounds` lemma proves that the key stays between
+the new bounds. From this fact and the preconditions, the program
+checker proves all three products fit in an `i32`. The integer lemma lives
+in `keys`. A program importing just this module has no dependency on
+the larger tree induction certificate in `order`.
 The second command selects just the client. It replays the published provider
 without invoking a solver or recompiling its proof from source.
 
@@ -32,14 +38,19 @@ and declare a Lean executable in [lakefile.toml](../examples/search-tree/lakefil
 3. Declare the interpretation ID and available rules in a `Basis`.
    A `Family` describes an eliminator and the recursive fields of each
    constructor. A `Cover` describes the alternatives of a case rule.
-4. Expose the same protocol as the standard checker with a typed entry point.
+4. Import `Alaya.Cli` and expose a typed entry point. Set
+   `supportInterpreter = true` on the Lean executable so it can run
+   the program checker's tactics.
 
 ```lean
-def main := Alaya.Language.Cli.library TreeOrder.basis #[`TreeOrder]
+def main := Alaya.Cli.library TreeOrder.basis #[`TreeOrder]
 ```
 
 The array names the compiled Lean modules needed by the kernel. For several
 profiles in one project, use [`Cli.libraries`](../svr/Checker/Proofs.lean).
+The package profile checks the program and every proof it uses. A host
+dedicated to mathematical modules can use `Alaya.Language.Cli.library`
+without interpreter support.
 The authority to load and run this executable comes from the local Cargo
 project. Review its Lean code just as you would a build script.
 The interface file cannot select the checker, Lean imports or any solver.
@@ -121,7 +132,26 @@ check flag or executable from the archive is trusted. `--no-search` requires
 the current source to be explicit. Published dependencies can carry solver
 evidence, which is checked again without running a solver.
 
-These are mathematical interfaces. A theorem asserting that a value exists
-does not prove that any Rust function returns it. A runtime provider also
-needs a proof relating the program to that contract. See the
-[separate execution check](programs/cross-crate.md).
+## Apply an exported theorem to a Rust function
+
+A mathematical theorem supplies one fact to a program proof. A program
+still needs an execution proof for its actual body. The [pure program
+checker](programs/pure.md#use-a-proved-lemma) performs both checks with
+the project's interpretation. In `scale_key`, rustc resolves
+`#[using(search_tree::keys::scale_bounds(lo, x, hi, k))]` through the
+ordinary Cargo dependency. An explicit `imports.order` is needed for
+the proof module's own calls to `order::insert_ordered`.
+
+The program artifact includes the proof archive for independent replay.
+In a Lean file beside `TreeOrder.lean`, use the same basis to obtain
+the executable's correctness theorem.
+
+```lean
+import TreeOrder
+set_option maxHeartbeats 10000000
+set_option maxRecDepth 8192
+run_cmd Alaya.Program.Pure.checkFile TreeOrder.basis "target/alaya/contracts/tree_client/lib.json"
+#check checked.«tree_client::scale_key».implements
+```
+
+For programs that transfer resources, see [the SVR execution check](programs/cross-crate.md).

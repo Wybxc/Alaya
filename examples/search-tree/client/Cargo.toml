@@ -5,7 +5,7 @@ version = "0.1.0"
 publish = false
 
 [dependencies]
-alaya = { path = "../../../crates/alaya", default-features = false, features = ["language"] }
+alaya = { path = "../../../crates/alaya", features = ["language", "spec"] }
 search-tree = { path = ".." }
 
 [package.metadata.alaya.logic]

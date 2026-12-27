@@ -12,6 +12,7 @@ its execution and resources.
 | --- | --- | --- |
 | State and prove a fact | A function in `#[alaya::module]` that takes and returns proof values | [Forward an existential without choosing a witness](../examples/proofs/src/values.rs) |
 | Verify a pure function | A `#[spec]` free function with `#[ensures(...)]` and optional `#[requires(...)]` | [Maximum and its caller](../examples/pure/src/lib.rs) |
+| Use mathematical evidence for a Rust operation | `#[using(module::lemma(arguments))]` on a specified function | [Scaling a key and its bounds](../examples/search-tree/client/src/lib.rs) |
 | Give a predicate a reusable name | `#[alaya::logic]` and an explicit `definitions(...)` list | [Two bounds and their conjunction](../examples/proofs/examples/definitions.rs) |
 | Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../examples/expressions/src/model.rs) |
 | Describe an extra resource | `impl Ownable` with a `#[predicate]` | [Boxes and exclusive loans](../crates/alaya/src/spec/instances.rs) |
@@ -70,6 +71,9 @@ See [source recovery and its scope](programs/completeness.md).
 
 [Pure functions](programs/pure.md) share a fixed semantics in the Alaya
 package. Every contract is checked against a weakest precondition.
+The [project host](../Alaya/Cli.lean) replays the named proof archives
+under its own interpretation. Only a checked public theorem can justify
+[a fact about the inputs](../Alaya/Program/Evidence.lean).
 [An execution theorem](../Alaya/Program/Run.lean) connects this modular
 proof to a deterministic interpreter that calls the verified bodies.
 

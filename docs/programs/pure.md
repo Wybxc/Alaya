@@ -40,6 +40,59 @@ The continuation must work for *every* result allowed by the postconditions.
 Try removing the second clause from `maximum`. Its implementation still
 checks against the weaker contract, but `three` loses the bound on `b`.
 
+## Use a proved lemma
+
+The [scaled example](../../examples/pure/examples/scaled.rs) computes
+`(x + y) * scale`. When `y` is zero it skips the addition. Arithmetic
+automation treats the two products as separate terms. A proof written
+in Rust justifies the shortcut for both the output and the overflow check.
+
+```rust
+#[alaya::module]
+pub mod algebra {
+    pub fn drop_zero(
+        x: Int, y: Int, scale: Int, zero: proof!(y == 0),
+    ) -> proof!((x + y) * scale == x * scale) {
+        calc! {
+            (x + y) * scale == (x + 0) * scale by zero;
+            _ == x * scale by Int::add_zero();
+        }
+    }
+}
+
+#[alaya::spec]
+#[requires(-100 <= x + y && x + y <= 100)]
+#[requires(-100 <= (x + y) * scale && (x + y) * scale <= 100)]
+#[ensures(result == (x + y) * scale)]
+#[using(algebra::drop_zero(x, y, scale))]
+pub fn scaled(x: i32, y: i32, scale: i32) -> i32 {
+    if y == 0 { x * scale } else { (x + y) * scale }
+}
+```
+
+```sh
+cargo alaya build -p pure --example scaled --no-search
+```
+
+The result is a [proof interface](../modules.md) and a program artifact
+that contains the proof and its dependencies. Try removing `#[using]`.
+The arithmetic solver alone cannot relate the two products. Try keeping
+the proof and changing the branch to `if y == 1`. The lemma still checks,
+but its premise no longer holds on the shortcut path.
+
+Each `#[using]` supplies one application. Its arguments are integer
+expressions over the original inputs. The proof arguments stay implicit.
+Lean replays the [public theorem](../../Alaya/Program/Evidence.lean) and
+specializes it at those inputs. In this example the resulting fact is
+`y = 0 → (x + y) * scale = x * scale`. All premises remain conditions.
+The published contract has exactly the author's preconditions.
+
+The module path follows Rust resolution, including `use` aliases and
+renamed Cargo dependencies. Enable `language` and `spec` for a local proof.
+For another crate select both packages together, or first run
+`cargo alaya build -p <provider>` in the same workspace. Only public
+monomorphic theorems with `Int` parameters are supported at this boundary.
+
 ## What is supported?
 
 - Annotate safe, monomorphic free functions with an explicit return type
