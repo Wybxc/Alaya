@@ -106,7 +106,7 @@ theorem correct {run : Provider} (h : Borrow.Provides run larger) : Correct run 
   rw [← projection h]
   exact Effect.sound (checked h l k pre)
 
-run_meta Svr.audit [``Blocks.projection, ``checks_child, ``checks_body, ``post, ``checked, ``framed, ``correct]
+run_meta Alaya.Language.audit [``Blocks.projection, ``checks_child, ``checks_body, ``post, ``checked, ``framed, ``correct]
 #print axioms Svr.Borrow.Bump.correct
 
 end Svr.Borrow.Bump

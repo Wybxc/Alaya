@@ -1,10 +1,31 @@
 name: independent replay
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      comparison:
+        description: Run alternate proof presentations and logical witness controls
+        type: boolean
+        default: false
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 jobs:
   verify:
+    name: ${{ matrix.group }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, links]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -13,30 +34,8 @@ jobs:
         with:
           build: "false"
           test: "false"
-      - name: Build and check Lean roots sequentially
-        run: bash scripts/build-lean.sh
-      - name: Audit transitive assumptions of installed theorems
-        run: |
-          set -o pipefail
-          lake env lean scripts/CheckAxioms.lean 2>&1 | awk -f scripts/lean-output.awk
-      - name: Compile and test the Rust workspace
-        run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-          cargo test --workspace --locked
-          cargo test --workspace --all-features --locked
-          python3 scripts/check_pins.py
-      - name: Reproduce evidence and check it after the producer exits
-        run: |
-          bash scripts/extract.sh
-          cargo build -p svr-search --locked
-          lake env python3 scripts/m2.py
-          lake env python3 scripts/compose.py
-      - name: Check provider replacement against a fixed client
-        run: |
-          python3 scripts/m3.py
-          cargo clippy --locked -p svr-borrow --all-targets --features raw -- -D warnings
-      - name: Rebuild staged proof programs and replay independent evidence
-        run: bash scripts/proofs.sh
-      - name: Recheck public links and invalidate stale cache entries
-        run: lake env python3 scripts/m4.py
+      - name: Verify proofs and execution
+        run: bash scripts/verify.sh "${{ matrix.group }}"
+      - name: Check alternate typing and proof presentations
+        if: inputs.comparison && matrix.group == 'core'
+        run: bash scripts/verify.sh comparison

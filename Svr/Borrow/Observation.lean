@@ -120,7 +120,7 @@ theorem completed_stable (inv : Tracks k p i s) {n : Nat} {z : Int}
           exact (ite_eq_right ne).trans ih
       · contradiction
 
-run_meta Svr.audit [``observed, ``sealed_view, ``field_verified, ``double_return,
+run_meta Alaya.Language.audit [``observed, ``sealed_view, ``field_verified, ``double_return,
   ``sealed_stable, ``can_seal, ``completed_stable]
 
 end Svr.Borrow

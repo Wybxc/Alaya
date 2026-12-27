@@ -1,15 +1,15 @@
-import Svr.Contract
+import Alaya.Program.Contract
 import Svr.Runtime.Source
 
 namespace Svr.Owned
 open Alaya.Examples.Expressions
 
-def spec : Contract Expr Expr where
+def spec : Alaya.Program.Contract Expr Expr where
   pre := Valid
   post e out := Valid out ∧ ∀ ρ, e.eval ρ = out.eval ρ
 
 /-- Both parts must hold for the same syntax tree. -/
-def Implements (file : String) (p : Program) (c : Contract Expr Expr) : Prop :=
+def Implements (file : String) (p : Program) (c : Alaya.Program.Contract Expr Expr) : Prop :=
   (crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n" ∧ render p = file) ∧
     c.Refines (Runs p)
 
@@ -29,6 +29,6 @@ theorem use_run (sound : Implements source simplify spec)
     (_ : Alaya.TyEnv 0) (ρ : Nat → Int) : input.eval ρ = output.eval ρ :=
   (sound.2 input output ((fits_iff _).mp legal) ⟨depth, computed⟩).2 ρ
 
-run_meta Svr.audit [``fits_iff, ``use_run]
+run_meta Alaya.Language.audit [``fits_iff, ``use_run]
 
 end Svr.Owned

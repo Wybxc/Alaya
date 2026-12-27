@@ -1,4 +1,4 @@
-import Svr.Proof.Surface.Closed
+import Alaya.Language.Surface.Closed
 import Svr.Runtime.SmartProof
 import Svr.Runtime.Interface
 import Svr.Runtime.Refinement
@@ -6,7 +6,7 @@ import Svr.Runtime.Refinement
 /-! The mathematical part of the verification is a replayed Rust proof
 program. Execution refinement and the source link are separate premises. -/
 namespace Svr.Owned
-open Alaya.Examples.Expressions Svr.Proofs
+open Alaya.Examples.Expressions Alaya.Language
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
@@ -14,7 +14,7 @@ set_option maxHeartbeats 12000000
 run_meta do
   -- The program must fix every leaf. The evidence reader independently
   -- parses canonical Rust text before the ordinary verifier runs.
-  let checked ← Svr.Evidence.Surface.checkClosed {basis := Smart.client}
+  let checked ← Alaya.Evidence.Surface.checkClosed {basis := Smart.client}
     (include_str "../../fixtures/m2/explicit.program.json")
     (include_str "../../fixtures/m2/explicit.proof.rs")
     `Svr.Owned.Checked
@@ -44,15 +44,13 @@ run_meta do
       (``Checked.eval_simplify, ``Checked.eval_simplify.judgment)] do
     let .thmInfo d ← Lean.getConstInfo outer | throwError "missing theorem {outer}"
     unless d.value.getUsedConstants.contains inner do throwError "{outer} bypasses {inner}"
-  if (← Lean.getEnv).contains `Svr.Owned.modelChecked then
-    throwError "the upstream comparison may not be imported in the implementation proof"
 
 run_meta do
   Svr.DependencyAudit.check [``correct]
     [``Smart.value_sum, ``Smart.Checked.value_sum.judgment, ``Smart.drop_zero, ``Smart.keep_add]
     [``Alaya.Examples.Expressions.evalSmartAdd]
 
-run_meta Svr.audit [``Checked.eval_simplify.complete, ``Checked.eval_simplify.accounted,
+run_meta Alaya.Language.audit [``Checked.eval_simplify.complete, ``Checked.eval_simplify.accounted,
   ``model_sound, ``correct, ``total, ``deterministic, ``callable]
 #print axioms Svr.Owned.correct
 

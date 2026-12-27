@@ -1,15 +1,14 @@
 name = "svr"
 version = "0.1.0"
-defaultTargets = ["Svr", "svr-check", "BorrowExperiment", "svr-proof", "ProofBook", "LambdaBook", "LimitExports", "svr-link", "LimitLink", "TransformProof", "ComposeBook", "TreeBook", "EvidenceBook", "WitnessBook", "CompositionBook", "FunctionBook", "ReplacementBook", "BranchBook", "EnvironmentBook", "TransportBook", "CaptureBook", "FocusedBook", "DecisionBook"]
+defaultTargets = ["Svr", "svr-check", "svr-proof", "svr-link", "BorrowExperiment", "LimitLink", "ComposeBook"]
 
 [[require]]
 name = "alaya"
 git = "https://github.com/Wybxc/Alaya.git"
-rev = "4c7a698ca50be34022b8f1fc9caa821450517aad"
+rev = "b116b1ad268ac72008f34bf6af4811304506fbcd"
 
 [[lean_lib]]
 name = "Svr"
-needs = ["runtimeSources", "evidence", "smartAddition", "borrowClient", "scopedClient", "firstSource", "transformSource"]
 
 [[input_dir]]
 name = "smartAddition"
@@ -26,10 +25,62 @@ name = "runtimeSources"
 path = "crates/runtime/src"
 text = true
 
-[[input_dir]]
-name = "evidence"
-path = "fixtures"
+# Scope each external input to the module that actually reads it.
+# Other Svr modules inherit changes only along ordinary Lean imports.
+[[input_file]]
+name = "ownedProgram"
+path = "fixtures/m2/owned.json"
 text = true
+
+[[input_file]]
+name = "transformProgram"
+path = "fixtures/transform/substitution.json"
+text = true
+
+[[input_file]]
+name = "simplifierProgram"
+path = "fixtures/m2/explicit.program.json"
+text = true
+
+[[input_file]]
+name = "simplifierEvidence"
+path = "fixtures/m2/explicit.proof.rs"
+text = true
+
+[[input_file]]
+name = "polynomialRun"
+path = "fixtures/m2/polynomial.run.json"
+text = true
+
+[[input_file]]
+name = "polynomialRewrite"
+path = "fixtures/m2/polynomial.rewrite.json"
+text = true
+
+[[lean_lib]]
+name = "RuntimeSource"
+roots = ["Svr.Runtime.Source"]
+needs = ["runtimeSources", "ownedProgram"]
+
+[[lean_lib]]
+name = "TransformSource"
+roots = ["Svr.Transform.Source"]
+needs = ["transformSource", "transformProgram"]
+
+[[lean_lib]]
+name = "SmartAddition"
+roots = ["Svr.Runtime.SmartProof"]
+needs = ["smartAddition"]
+
+[[lean_lib]]
+name = "SimplifierLaw"
+roots = ["Svr.Runtime.Correct"]
+needs = ["simplifierProgram", "simplifierEvidence"]
+
+[[lean_lib]]
+name = "Polynomial"
+roots = ["Svr.Replay.Installed"]
+needs = ["polynomialRun", "polynomialRewrite"]
 
 [[lean_exe]]
 name = "svr-check"
@@ -54,6 +105,21 @@ text = true
 name = "firstSource"
 path = "crates/borrow/src/first.rs"
 text = true
+
+[[lean_lib]]
+name = "BorrowClient"
+roots = ["Svr.Borrow.Client"]
+needs = ["borrowClient"]
+
+[[lean_lib]]
+name = "ScopedClient"
+roots = ["Svr.Borrow.Bump"]
+needs = ["scopedClient"]
+
+[[lean_lib]]
+name = "FirstField"
+roots = ["Svr.Borrow.Selector"]
+needs = ["firstSource"]
 
 [[input_file]]
 name = "safeSource"
@@ -85,24 +151,6 @@ needs = ["borrowDispatch"]
 [[lean_exe]]
 name = "svr-proof"
 root = "ProofMain"
-
-[[input_dir]]
-name = "fundamentals"
-path = "proofs/fundamentals"
-text = true
-
-[[lean_lib]]
-name = "ProofBook"
-needs = ["fundamentals"]
-
-[[input_dir]]
-name = "lambdaEvidence"
-path = "proofs/lambda"
-text = true
-
-[[lean_lib]]
-name = "LambdaBook"
-needs = ["lambdaEvidence"]
 
 [[input_dir]]
 name = "limitInterface"
@@ -167,14 +215,14 @@ text = true
 name = "TransformProof"
 needs = ["substitutionLaw"]
 
-[[input_dir]]
-name = "compositionReceipts"
-path = "proofs/composition"
+[[input_file]]
+name = "compositionReceipt"
+path = "proofs/composition/copy.compose.json"
 text = true
 
 [[lean_lib]]
 name = "ComposeBook"
-needs = ["compositionReceipts"]
+needs = ["compositionReceipt"]
 
 [[input_dir]]
 name = "treeEvidence"
@@ -184,38 +232,6 @@ text = true
 [[lean_lib]]
 name = "TreeBook"
 needs = ["treeEvidence"]
-
-[[input_file]]
-name = "authorProgram"
-path = "proofs/authored/program.json"
-text = true
-
-[[lean_lib]]
-name = "EvidenceBook"
-needs = ["authorProgram"]
-
-[[input_file]]
-name = "replacementInline"
-path = "proofs/replacement/inline.json"
-text = true
-
-[[input_file]]
-name = "replacementNamed"
-path = "proofs/replacement/named.json"
-text = true
-
-[[lean_lib]]
-name = "ReplacementBook"
-needs = ["replacementInline", "replacementNamed"]
-
-[[input_file]]
-name = "nestingProgram"
-path = "proofs/nesting/program.json"
-text = true
-
-[[lean_lib]]
-name = "NestingBook"
-needs = ["nestingProgram"]
 
 [[input_file]]
 name = "typingProgram"
@@ -234,112 +250,3 @@ text = true
 [[lean_lib]]
 name = "TransportBook"
 needs = ["typingTransport"]
-
-[[input_file]]
-name = "inductionProgram"
-path = "proofs/induction/program.json"
-text = true
-
-[[lean_lib]]
-name = "InductionBook"
-needs = ["inductionProgram"]
-
-[[input_file]]
-name = "environmentProgram"
-path = "proofs/induction/environment.json"
-text = true
-
-[[lean_lib]]
-name = "EnvironmentBook"
-needs = ["environmentProgram"]
-
-[[input_dir]]
-name = "focusedPrograms"
-path = "proofs/focus"
-text = true
-
-[[lean_lib]]
-name = "FocusedBook"
-needs = ["focusedPrograms"]
-
-[[input_dir]]
-name = "capturedPrograms"
-path = "proofs/recursion"
-text = true
-
-[[lean_lib]]
-name = "CaptureBook"
-needs = ["capturedPrograms"]
-
-[[input_dir]]
-name = "decisions"
-path = "proofs/decision"
-text = true
-
-[[lean_lib]]
-name = "DecisionBook"
-needs = ["decisions"]
-
-[[input_file]]
-name = "structuralProgram"
-path = "proofs/structural/program.json"
-text = true
-
-[[lean_lib]]
-name = "StructuralBook"
-needs = ["structuralProgram"]
-
-[[input_file]]
-name = "calculationProgram"
-path = "proofs/calculations/program.json"
-text = true
-
-[[input_file]]
-name = "strictProgram"
-path = "proofs/calculations/strict.json"
-text = true
-
-[[input_file]]
-name = "endpointProgram"
-path = "proofs/calculations/endpoints.json"
-text = true
-
-[[input_file]]
-name = "editedBranch"
-path = "proofs/calculations/branch.json"
-text = true
-
-[[lean_lib]]
-name = "BranchBook"
-needs = ["endpointProgram", "editedBranch"]
-
-[[lean_lib]]
-name = "CalculationBook"
-needs = ["calculationProgram", "strictProgram", "endpointProgram"]
-
-[[input_file]]
-name = "functionProgram"
-path = "proofs/functions/program.json"
-text = true
-
-[[lean_lib]]
-name = "FunctionBook"
-needs = ["functionProgram"]
-
-[[input_file]]
-name = "witnessProgram"
-path = "proofs/witness/program.json"
-text = true
-
-[[lean_lib]]
-name = "WitnessBook"
-needs = ["witnessProgram"]
-
-[[input_file]]
-name = "compositionProgram"
-path = "proofs/blocks/program.json"
-text = true
-
-[[lean_lib]]
-name = "CompositionBook"
-needs = ["compositionProgram"]

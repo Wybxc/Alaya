@@ -54,7 +54,7 @@ def install (c : Claim) (r : Receipt) (name : Name) : MetaM Json := do
   for n in [subName, Replay.theoremName] do
     unless t.value.getUsedConstants.contains n do throwError "dependency: bypassed {n}"
   addDecl d
-  Svr.audit [name]
+  Alaya.Language.audit [name]
   let deps ← collectAxioms name
   return Json.mkObj [("ok", true), ("name", c.name), ("dependencies", toJson allowed),
     ("axioms", toJson (deps.toList.map Name.toString))]

@@ -1,4 +1,4 @@
-import Svr.Audit
+import Alaya.Language.Audit
 
 /-! Simply typed lambda terms with de Bruijn indices and explicit domain
 annotations. Substitution is simultaneous and shifts images at a binder. -/
@@ -97,7 +97,7 @@ theorem capture_is_wrong (a : Tp) :
   rw [avoids_capture]
   simp
 
-run_meta Svr.audit [``map_under, ``rename_typed, ``weaken, ``liftEnv, ``singletonEnv,
+run_meta Alaya.Language.audit [``map_under, ``rename_typed, ``weaken, ``liftEnv, ``singletonEnv,
   ``avoids_capture, ``capture_is_wrong]
 
 end Svr.Stlc

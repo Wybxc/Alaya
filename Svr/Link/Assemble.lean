@@ -2,7 +2,7 @@ import Svr.Link.Consumer
 import Svr.Link.Implementation
 
 namespace Svr.Limits
-open Lean Svr.Link Svr.Proofs
+open Lean Svr.Link Alaya.Language
 
 theorem compose {v : Revision} {file crate : String} {p : Implementation.Program}
     (impl : Implementation.Linked v file crate p) (wp : Client.WP v)
@@ -37,6 +37,6 @@ def finish (v : Revision) (p : Implementation.Program) (file crate source dispat
     toExpr source, toExpr dispatch, ← Meta.mkEqRefl (toExpr source), ← Meta.mkEqRefl (toExpr dispatch)]
   publish out result proof
 
-run_meta Svr.audit [``compose]
+run_meta Alaya.Language.audit [``compose]
 
 end Svr.Limits

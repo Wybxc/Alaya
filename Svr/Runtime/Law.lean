@@ -1,9 +1,9 @@
-import Svr.Proof.Basis
+import Alaya.Language.Basis
 
 /-! Independent policy for the universal statement shared by all four
 runtime examples. Both proof styles get the very same ambient catalog. -/
 namespace Svr.Owned
-open Alaya.Proof Svr.Proofs
+open Alaya.Proof Alaya.Language
 
 def lawRules : List String := [
   "Expr.induction", "proof.cut", "Eq.trans",
@@ -21,7 +21,7 @@ theorem law_default (id : String) :
     id ∈ lawBasis.defaults ↔ id ∈ Standard.profile.defaults ∧ id ∈ lawRules := by
   simp [lawBasis, Basis.filtered_defaults]
 
-run_meta Svr.audit [``law_rule, ``law_default]
+run_meta Alaya.Language.audit [``law_rule, ``law_default]
 #print axioms law_rule
 
 end Svr.Owned

@@ -66,7 +66,7 @@ theorem appCases (f x u : Tm) (P : Prop) (h : Step (.app f x) u)
   | fn e => exact left _ ⟨e, rfl⟩
   | arg e => exact right _ ⟨e, rfl⟩
 
-run_meta Svr.audit [``induction, ``varInv, ``absInv, ``appInv, ``arrowInv, ``castTm, ``castTp,
+run_meta Alaya.Language.audit [``induction, ``varInv, ``absInv, ``appInv, ``arrowInv, ``castTm, ``castTp,
   ``image, ``makeAbs, ``makeApp, ``noVar, ``bodyStep, ``appCases]
 
 end Svr.Stlc

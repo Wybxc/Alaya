@@ -1,6 +1,6 @@
+use alaya::language::Requests;
 use std::{env, fs};
 use svr_limits::verification::{Bounds, export};
-use svr_proof::Requests;
 
 fn main() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
@@ -25,8 +25,12 @@ fn main() -> Result<(), String> {
             );
         }
         [action, path, store, report] if action == "cached" => {
-            let evidence =
-                svr_proof::cached_search(&Bounds, &read(path)?, store.as_ref(), report.as_ref())?;
+            let evidence = alaya::language::cached_search(
+                &Bounds,
+                &read(path)?,
+                store.as_ref(),
+                report.as_ref(),
+            )?;
             println!(
                 "{}",
                 serde_json::to_string(&evidence).map_err(|e| e.to_string())?

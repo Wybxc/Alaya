@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod substitution {
     #[decreases(e)]
     fn eval_with(

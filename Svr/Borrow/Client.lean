@@ -18,7 +18,7 @@ theorem linked : render code = source := by decide +kernel
 
 /-- The continuation requires a checked addition and handles every allowed
 final pair. Field selection and the result of the call are both abstract. -/
-def wp (program : Program) (callee : Contract Pair View) (p : Pair) (K : Pair → Prop) :=
+def wp (program : Program) (callee : Alaya.Program.Contract Pair View) (p : Pair) (K : Pair → Prop) :=
   callee.call p fun r =>
     let z := r.entry + program.increment
     word z ∧ (∃ q, r.ends z q) ∧ ∀ q, r.ends z q → K q
@@ -48,6 +48,6 @@ theorem contract_of_callable (h : larger.Valid) : increase.Valid := by
   obtain ⟨r, _, _, ⟨q, hq⟩, finish⟩ := larger.call_sound h (verified.2 p hp)
   exact ⟨q, finish q hq⟩
 
-run_meta Svr.audit [``linked, ``verified, ``contract_of_callable]
+run_meta Alaya.Language.audit [``linked, ``verified, ``contract_of_callable]
 
 end Svr.Borrow.Client

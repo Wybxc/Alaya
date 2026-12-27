@@ -1,13 +1,14 @@
-import Svr.Proof.Program
+import Alaya.Program
 import Svr.Borrow.Link
 import Svr.Runtime.Correct
 
 /-! Project runtime theorems into proof programs. Runtime state and
 observations enter the pure world only through a proved interface. -/
 namespace Svr.Script
+open Alaya.Program
 open Alaya.Examples.Expressions
 
-def twice (e : Expr) : Program Expr :=
+def twice (e : Expr) : Block Expr :=
   invoke Owned.spec Owned.callable e fun a =>
   invoke Owned.spec Owned.callable a ret
 
@@ -25,7 +26,7 @@ theorem twice_checked : Checks Owned.spec twice := by
 open Borrow Borrow.Authority
 open scoped Noel.Logic
 
-def increment (v : larger.Valid) (p : Pair) : Program Pair :=
+def increment (v : larger.Valid) (p : Pair) : Block Pair :=
   invoke larger v p fun r =>
     abbrevValue (r.entry + Client.code.increment) fun z =>
     establish (word z) (.choose (r.ends z) ret)
@@ -67,6 +68,6 @@ theorem transfer {run : Provider} (h : Provides run larger) (l : Layout) (k : Re
   rw [write_ok safe]
   exact finish_ok _
 
-run_meta Svr.audit [``twice_checked, ``wp_increment, ``increment_checked, ``transfer]
+run_meta Alaya.Language.audit [``twice_checked, ``wp_increment, ``increment_checked, ``transfer]
 
 end Svr.Script

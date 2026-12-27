@@ -5,17 +5,19 @@ version = 4
 [[package]]
 name = "alaya"
 version = "0.1.0"
-source = "git+https://github.com/Wybxc/Alaya.git?rev=4c7a698ca50be34022b8f1fc9caa821450517aad#4c7a698ca50be34022b8f1fc9caa821450517aad"
+source = "git+https://github.com/Wybxc/Alaya.git?rev=b116b1ad268ac72008f34bf6af4811304506fbcd#b116b1ad268ac72008f34bf6af4811304506fbcd"
 dependencies = [
  "alaya-macros",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]
 name = "alaya-macros"
 version = "0.1.0"
-source = "git+https://github.com/Wybxc/Alaya.git?rev=4c7a698ca50be34022b8f1fc9caa821450517aad#4c7a698ca50be34022b8f1fc9caa821450517aad"
+source = "git+https://github.com/Wybxc/Alaya.git?rev=b116b1ad268ac72008f34bf6af4811304506fbcd#b116b1ad268ac72008f34bf6af4811304506fbcd"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -112,17 +114,16 @@ dependencies = [
 name = "svr-examples"
 version = "0.1.0"
 dependencies = [
- "serde_json",
- "svr-proof",
+ "alaya",
 ]
 
 [[package]]
 name = "svr-limit-client"
 version = "0.1.0"
 dependencies = [
+ "alaya",
  "serde_json",
  "svr-limits",
- "svr-proof",
 ]
 
 [[package]]
@@ -131,27 +132,6 @@ version = "0.1.0"
 dependencies = [
  "alaya",
  "serde_json",
- "svr-proof",
-]
-
-[[package]]
-name = "svr-proof"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "proc-macro2",
- "serde",
- "serde_json",
- "svr-proof-macros",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "svr-proof-macros"
-version = "0.1.0"
-dependencies = [
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]

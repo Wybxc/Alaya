@@ -7,12 +7,12 @@ abbrev Provider := Layout → State → Except Fault State
 
 /-- Existential packaging hides the chosen field. A client can only rely
 on the view guaranteed by the callee. -/
-def Provides (run : Provider) (spec : Contract Pair View) : Prop :=
+def Provides (run : Provider) (spec : Alaya.Program.Contract Pair View) : Prop :=
   ∀ l k p, spec.pre p →
     Triple (init k p) (run l (init k p))
       fun s => ∃ i, s = loan k p i ∧ spec.post p (view s i)
 
-theorem Provides.callable {run : Provider} {spec : Contract Pair View}
+theorem Provides.callable {run : Provider} {spec : Alaya.Program.Contract Pair View}
     (h : Provides run spec) : spec.Valid := by
   intro p hp
   obtain ⟨s, _, _, i, _, post⟩ := (h ⟨.left⟩ ⟨0, 0⟩ p hp).sound
@@ -76,7 +76,7 @@ theorem returns (code : Program) (l : Layout) (k : Region) (p : Pair) :
   | branch raw cmp yes no =>
     cases raw <;> simp [run, projected, init, loan, borrowField]
 
-theorem provides_iff (code : Program) (spec : Contract Pair View) :
+theorem provides_iff (code : Program) (spec : Alaya.Program.Contract Pair View) :
     Provides (run code) spec ↔
       ∀ k p, spec.pre p → spec.post p (view (loan k p (select p code)) (select p code)) := by
   constructor
@@ -116,7 +116,7 @@ theorem wrong_max : ¬ Provides (run lesser) larger := by
   have bad := (provides_larger _).mp h (1,2) (by simp [valid, word])
   exact (by decide : (1 : Int) ≠ 2) bad
 
-run_meta Svr.audit [``Provides.callable, ``returns, ``provides_iff, ``provides_larger,
+run_meta Alaya.Language.audit [``Provides.callable, ``returns, ``provides_iff, ``provides_larger,
   ``first_linked, ``first_correct, ``wrong_first, ``wrong_max]
 
 end Selector

@@ -1,5 +1,5 @@
-import Svr.Proof.Provider
-import Svr.Proof.Surface.Closed
+import Alaya.Language.Provider
+import Alaya.Language.Surface.Closed
 import Svr.Runtime.Smart
 import Svr.DependencyAudit
 
@@ -7,13 +7,13 @@ import Svr.DependencyAudit
 the exact program, evidence, public IDs and authorization of the runtime
 proof. Fail for the right reason even though the old theorem is in scope. -/
 namespace ProviderControls
-open Lean Svr.Proofs Svr.Owned
+open Lean Alaya.Language Svr.Owned
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
 private def check (b : Basis) (out : Name) : MetaM CheckedModule :=
-  Svr.Evidence.Surface.checkClosed {basis := b}
+  Alaya.Evidence.Surface.checkClosed {basis := b}
     (include_str "../fixtures/m2/explicit.program.json")
     (include_str "../fixtures/m2/explicit.proof.rs") out
 

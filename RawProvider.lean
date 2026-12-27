@@ -16,6 +16,6 @@ theorem provides : Provides (Selector.run code) larger := by
 theorem result : Selector.render code = source ∧ Client.Correct (Selector.run code) :=
   ⟨linked, Client.correct provides⟩
 
-run_meta Svr.audit [``linked, ``provides, ``result]
+run_meta Alaya.Language.audit [``linked, ``provides, ``result]
 #print axioms RawProvider.result
 end RawProvider

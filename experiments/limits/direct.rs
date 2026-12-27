@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod consumer_laws {
     pub fn three(a: Int, b: Int, c: Int) -> exists!(top: Int, cap(a, b, top) && cap(b, c, top)) {
         let (mid, (_, (a_mid, b_mid))) = limits::maximum(a, b);

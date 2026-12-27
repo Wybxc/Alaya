@@ -56,6 +56,6 @@ theorem step_triple {s t : State} {k : Region} {p : Pair} {i : Side} {γ : Name}
   let after := inv.preserved ok
   Triple.intro ok (inv.identity.trans after.identity.symm) after
 
-run_meta Svr.audit [``Triple.sound, ``Triple.frame, ``Triple.bind, ``Triple.no_failure, ``step_triple]
+run_meta Alaya.Language.audit [``Triple.sound, ``Triple.frame, ``Triple.bind, ``Triple.no_failure, ``step_triple]
 
 end Svr.Borrow.Authority

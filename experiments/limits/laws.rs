@@ -1,27 +1,27 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod limits {
-    #[theorem]
-    #[ensures((result == a || result == b) && (a <= result && b <= result))]
-    pub fn maximum(a: Int, b: Int) -> Int {
+    pub fn maximum(a: Int, b: Int) -> exists!(z: Int, (z == a || z == b) && (a <= z && b <= z)) {
         match Int::le_cases(a, b) {
-            Ordered => return b,
-            Reversed => {
-                Int::le_of_lt(b, a);
-                return a;
+            Ordered(ab) => (b, auto()),
+            Reversed(ba) => {
+                let bound = Int::le_of_lt(ba);
+                (a, auto())
             }
         }
     }
 
-    #[theorem]
-    #[requires(a <= mid)]
-    #[requires(b <= mid)]
-    #[requires(mid <= top)]
-    #[ensures(cap(a, b, top))]
     #[by(enclose)]
-    pub fn through(a: Int, b: Int, mid: Int, top: Int) {
-        #[by(auto)]
-        Int::le_trans(a, mid, top);
-        #[by(auto)]
-        Int::le_trans(b, mid, top);
+    pub fn through(
+        a: Int,
+        b: Int,
+        mid: Int,
+        top: Int,
+        am: proof!(a <= mid),
+        bm: proof!(b <= mid),
+        mt: proof!(mid <= top),
+    ) -> proof!(cap(a, b, top)) {
+        let left = Int::le_trans(am, mt);
+        let right = Int::le_trans(bm, mt);
+        auto()
     }
 }

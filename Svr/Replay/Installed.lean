@@ -56,7 +56,7 @@ run_meta do
     ⟨ruleID, start, x, 2⟩ `Svr.BadTarget | throwError "accepted unrelated goal"
   unless err.phase == "kernel" do throwError "wrong target rejection phase"
 
-run_meta Svr.audit [``correspondence, ``viaRun, ``viaRewrite,
+run_meta Alaya.Language.audit [``correspondence, ``viaRun, ``viaRewrite,
   ``polynomial_by_execution, ``polynomial_by_rewrite]
 #print axioms Svr.Replay.polynomial_by_execution
 

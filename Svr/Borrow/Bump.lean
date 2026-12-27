@@ -19,7 +19,7 @@ theorem linked : render code = source := by decide +kernel
 
 def bump (limit x : Int) := if x < limit then x + 1 else x
 
-def spec (limit : Int) : Contract Pair (Int × Pair) where
+def spec (limit : Int) : Alaya.Program.Contract Pair (Int × Pair) where
   pre p := valid p ∧ word limit
   post p r :=
     let m := bump limit (maximum p)
@@ -77,6 +77,6 @@ theorem checks_update {s : State} {i : Side} {f : Frames} {γ : Name} {limit : I
     simp [lt, step, act, live, current, safe, bump]
   · simp [lt, bump, same]
 
-run_meta Svr.audit [``Blocks.no_out_of_scope, ``linked, ``elaborated, ``range, ``checks_update]
+run_meta Alaya.Language.audit [``Blocks.no_out_of_scope, ``linked, ``elaborated, ``range, ``checks_update]
 
 end Svr.Borrow.Bump

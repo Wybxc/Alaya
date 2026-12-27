@@ -1,20 +1,17 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod consumer_laws {
-    #[theorem]
-    #[ensures(cap(a, b, result) && cap(b, c, result))]
-    pub fn three(a: Int, b: Int, c: Int) -> Int {
-        let mid = limits::maximum(a, b);
-        let top = limits::maximum(mid, c);
-        limits::through(a, b, mid, top);
-        Int::le_trans(b, mid, top);
+    pub fn three(a: Int, b: Int, c: Int) -> exists!(top: Int, cap(a, b, top) && cap(b, c, top)) {
+        let (mid, mid_bounds) = limits::maximum(a, b);
+        let (top, top_bounds) = limits::maximum(mid, c);
+        let first_pair = limits::through(a, b, mid, top, auto(), auto(), auto());
+        let b_top = Int::le_trans(b, mid, top, auto(), auto());
         #[by(enclose)]
-        have!(last_pair, cap(b, c, top));
-        return top;
+        let last_pair: proof!(cap(b, c, top)) = auto();
+        (top, (first_pair, last_pair))
     }
 
-    #[theorem]
-    #[requires(x <= y)]
-    #[ensures(cap(x, y, y))]
     #[by(enclose)]
-    pub fn upper_pair(x: Int, y: Int) {}
+    pub fn upper_pair(x: Int, y: Int, xy: proof!(x <= y)) -> proof!(cap(x, y, y)) {
+        auto()
+    }
 }

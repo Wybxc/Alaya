@@ -1,10 +1,11 @@
-import Svr.Proof.Composition
+import Alaya.Program
 import Svr.Proof.Effect
 
 /-! Replacement for verification, including framed state. No equality of
 executions or private choices is needed. The replacement has its own
 operational adequacy proof in Effect. -/
 namespace Svr.Script.Effect
+open Alaya.Program
 open Borrow
 open scoped Noel.Logic
 
@@ -50,7 +51,7 @@ theorem framed {a b : Effect A} (replace : Refines a b)
     Authority.own s ∗ₙ F ⊢ₙ spatial a s (fun x => delivered s K x ∗ₙ F) :=
   Effect.frame (replace s K checked) F
 
-run_meta Svr.audit [``refl, ``trans, ``provider, ``bind, ``branch, ``framed]
+run_meta Alaya.Language.audit [``refl, ``trans, ``provider, ``bind, ``branch, ``framed]
 #print axioms bind
 #print axioms framed
 

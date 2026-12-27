@@ -1,5 +1,5 @@
 import Svr.Transform.Replay
-import Svr.Runner
+import Alaya.Language.Runner
 open Lean Alaya.Proof Svr.Replay
 
 private def failCheck (d : Diagnostic) : IO UInt32 := do
@@ -17,7 +17,7 @@ private def install (route : Route) (claim : Claim) (data : Json) :
   | .error e => return .error e
   | .ok (decl, deps) =>
     addDecl decl
-    Svr.audit [name]
+    Alaya.Language.audit [name]
     let axioms ← collectAxioms name
     return .ok <| Json.mkObj [("ok", true), ("name", claim.name), ("dependencies", toJson deps),
       ("axioms", toJson (axioms.toList.map Name.toString))]
@@ -50,15 +50,15 @@ private def compose (mode : String) (base : System.FilePath) (request proof : St
     ("runtime/src/simplifier.rs", Svr.Owned.source), ("transform/src/lib.rs", Svr.Substitution.source)]
   for (path, expected) in files do
     unless (← IO.FS.readFile (base / "crates" / path)) == expected do
-      return ← Svr.report (.error s!"source: mismatch in {path}")
+      return ← Alaya.Language.Cli.report (.error s!"source: mismatch in {path}")
   let .ok c := (← readJSON request).bind Protocol.decodeClaim
-    | return ← Svr.report (.error "protocol: invalid Alaya claim")
+    | return ← Alaya.Language.Cli.report (.error "protocol: invalid Alaya claim")
   let .ok r := (← readJSON proof).bind Svr.Compose.decode
-    | return ← Svr.report (.error "protocol: invalid composite receipt")
+    | return ← Alaya.Language.Cli.report (.error "protocol: invalid composite receipt")
   let mut mods : Array Import := #[{module := `Svr.Transform.Replay}]
   if mode != "without-subst" then mods := mods.push {module := `TransformProof}
   if mode != "without-simplify" then mods := mods.push {module := `Svr.Runtime.Correct}
-  Svr.report (← Svr.inKernel mods request (Svr.Compose.install c r `Svr.ReplayedBoth))
+  Alaya.Language.Cli.report (← Alaya.Language.Cli.inKernel mods request (Svr.Compose.install c r `Svr.ReplayedBoth))
 
 def main (args : List String) : IO UInt32 := do
   try

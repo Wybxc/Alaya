@@ -25,9 +25,9 @@ The checked chain is
 * The [Rust induction](../crates/examples/src/simplify_law.rs) exhibits
   both recursive results and the evaluation of the smart constructor
   in separate steps of the addition case. `Checked.eval_simplify`
-  replays sixteen fixed obligations and their assembly. A
-  [separate comparison](../corpus/simplifier/README.md) also checks
-  the earlier four-branch solver script under the same rule ceiling.
+  replays the fixed obligations and their assembly. An
+  [alternate presentation](../corpus/simplifier/named.rs) names the
+  equality proofs under the same rule ceiling.
   The [addition helper](../crates/examples/src/smart_add.rs) proves
   the key evaluation rule by a separate split on the shape of the
   right tree. [Its verifier](../Svr/Runtime/SmartProof.lean) excludes
@@ -35,10 +35,8 @@ The checked chain is
   holds the caller and its evidence fixed.
   [Correct.lean](../Svr/Runtime/Correct.lean) checks this proof against the
   independently written target `model_sound` and inspects actual proof terms
-  along the path to `correct`. The upstream derivation from
-  `AlayaTest/proofs/simplify-sound.proof.json` (Apache-2.0) is replayed
-  separately in [Reference](../Svr/Runtime/Reference.lean). An import of
-  that comparison into the implementation proof fails the build.
+  along the path to `correct`. The original model derivation has its
+  own [independent upstream replay](https://github.com/Wybxc/Alaya/blob/main/AlayaTest/ModelReplay.lean).
 * `correct` proves both source linkage and refinement. For every valid input
   and every normal return, the output is representable and has the same
   evaluation for **every** environment. `total` and `deterministic` apply

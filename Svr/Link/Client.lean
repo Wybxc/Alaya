@@ -3,7 +3,7 @@ import Svr.Link.Public
 /-! Runtime client with a pure relational trace. No provider implementation
 or choice of a mathematical witness occurs in this module. -/
 namespace Svr.Limits.Client
-open Svr.Proofs
+open Alaya.Language
 
 abbrev Fn := Int → Int → Int
 def word (x : Int) : Prop := -2147483648 ≤ x ∧ x ≤ 2147483647
@@ -92,6 +92,6 @@ theorem link {v : Revision} (checked : WP v) (f : Fn) (implementation : Implemen
   obtain ⟨last, done⟩ := implementation (f a b) c
   exact ⟨done (safe ha hb) hc, checked _ _ _ _ _ ab last⟩
 
-run_meta Svr.audit [``inOrder_iff, ``combined, ``wp_iff, ``link]
+run_meta Alaya.Language.audit [``inOrder_iff, ``combined, ``wp_iff, ``link]
 
 end Svr.Limits.Client

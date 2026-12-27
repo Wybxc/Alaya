@@ -5,7 +5,7 @@ of runtime calls. An existential witness returned by a logical proof is
 insufficient for this use. Every result becomes a universally bound input
 and only its callee's postcondition can be assumed. -/
 namespace Svr.Link.Trace
-open Svr.Proofs Alaya Alaya.Proof Lean
+open Alaya.Language Alaya Alaya.Proof Lean
 
 deriving instance DecidableEq for Invocation
 
@@ -149,7 +149,7 @@ theorem no_fresh {f : Focus} {inv : Invocation} {draft next : Draft} {c : Called
   simp only [Bind.bind, Except.bind, value, ↓reduceIte]
   rfl
 
-run_meta Svr.audit [``matches_iff, ``logical_only, ``local_trace, ``matched, ``no_fresh]
+run_meta Alaya.Language.audit [``matches_iff, ``logical_only, ``local_trace, ``matched, ``no_fresh]
 #print axioms matched
 #print axioms no_fresh
 

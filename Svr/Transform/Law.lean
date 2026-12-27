@@ -1,9 +1,9 @@
-import Svr.Proof.Basis
+import Alaya.Language.Basis
 
 /-! The execution contract uses one mathematical theorem. Its proof
 may use only the constructor equations and structural rules below. -/
 namespace Svr.Substitution
-open Alaya.Proof Svr.Proofs
+open Alaya.Proof Alaya.Language
 
 def lawRules : List String := [
   "Expr.induction", "proof.cut", "Eq.trans",
@@ -28,6 +28,6 @@ theorem no_shortcut (r : Rule) (h : r ∈ lawBasis.env.rules) :
   simp only [lawRules, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with h | h | h | h | h | h | h | h | h | h | h <;> rw [h] <;> decide
 
-run_meta Svr.audit [``law_rule, ``law_default, ``no_shortcut]
+run_meta Alaya.Language.audit [``law_rule, ``law_default, ``no_shortcut]
 #print axioms no_shortcut
 end Svr.Substitution

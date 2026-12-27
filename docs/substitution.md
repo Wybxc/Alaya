@@ -53,30 +53,26 @@ and proves `eval(subst(s, e), env) == eval(e, mapped)` by induction.
 The variable branch uses `variables(i)`. An addition or multiplication
 passes the very same premise on to **both** smaller trees. The public
 theorem supplies the function `|i| eval(s(i), env)` and proves the
-premise by beta conversion. [Five complete versions](../corpus/variables/README.md)
-compare how much of this structure is visible in the Rust file.
+premise by beta conversion.
 
-The [initial profile](../Svr/Transform/Law.lean) has eight constructor
-equations, induction, cut and equality transitivity. The [module
-checker](expressions.md#a-whole-explicit-file) reconstructs 26 fixed
-helper obligations and one public obligation. The [program](../proofs/substitution_law/program.json)
-is 14,850 bytes and its [canonical Rust evidence](../proofs/substitution_law/proof.rs)
-is 6,107 bytes. Its 6,284-byte JSON counterpart is a round-trip control.
-The [source tests](../scripts/variables.py) include mismatched variable
-indices, the old environment in place of the new one, a discarded
-premise and a changed verifier profile.
+[The profile](../Svr/Transform/Law.lean) authorizes the constructor
+equations, induction, cut and equality transitivity.
+[The source checks](../scripts/books.py) regenerate the
+[program](../proofs/substitution_law/program.json) and its
+[canonical evidence](../proofs/substitution_law/proof.rs). The public
+theorem cannot refer to a private helper before that helper is checked.
+Removing the variable equation also prevents review.
 
 [The link](../TransformProof.lean) supplies an independent Lean type for
 the public theorem and specializes it to the one-slot replacement.
 [Dependency checks](../scripts/CheckAxioms.lean) trace
 `Svr.Compose.inline_and_simplify` through the public theorem and the
-private helper. The earlier `ProofBook.eval_subst` remains in the
-comparison suite and is excluded from this execution proof.
+private helper.
 
 ```sh
 lake build svr-proof TransformProof ComposeBook
-cargo build --locked -p svr-proof -p svr-examples
-lake env python3 scripts/styles.py variables
+cargo build --locked -p alaya -p svr-examples
+lake env python3 scripts/books.py
 ```
 
 `Svr.Substitution.correct` proves that for every legal request, normal
@@ -113,9 +109,8 @@ original `Claim.holds` proposition. [The installed proof](../ComposeBook.lean)
 also proves a bidirectional correspondence with the original quantified
 integer statement. No execution record is an assumption of that theorem.
 
-The fresh-process suite checks the 339, 227 and 172 byte receipts for repeated
-use, capture avoidance and a dead binding respectively. It tests eighteen
-rejections, including omissions of either theorem in the import environment.
+The fresh-process suite checks receipts for repeated use, capture avoidance
+and a dead binding. It tests rejections, including omissions of either theorem in the import environment.
 An intermediate padded with zero reaches the correct final result but fails
 the first equation. An extra identity application around the original
 proposition preserves its truth but fails the syntax link. The Lean module

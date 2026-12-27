@@ -16,12 +16,12 @@ theorem fits_iff (r : Request) : fits r = true ↔ legal r := by
 def update (k : Nat) (v : Expr) (ρ : Nat → Int) (i : Nat) : Int :=
   if i = k then v.eval ρ else ρ i
 
-def spec : Contract Request Expr where
+def spec : Alaya.Program.Contract Request Expr where
   pre := legal
   post r out := Owned.Valid out ∧
     ∀ ρ, r.input.eval (update r.slot r.value ρ) = out.eval ρ
 
-def Implements (file : String) (p : Program) (c : Contract Request Expr) : Prop :=
+def Implements (file : String) (p : Program) (c : Alaya.Program.Contract Request Expr) : Prop :=
   (render p = file ∧ Owned.render Owned.simplify = Owned.source ∧
     Owned.crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n") ∧
   c.Refines (Runs p)
@@ -46,6 +46,6 @@ theorem use_both (sub : Implements source code spec)
   have after := wp.2 mid (sub.2 r mid wp.1 ⟨n, substRun⟩)
   exact (after.2 out (simpProof.2 mid out after.1 ⟨m, simpRun⟩)).2 ρ
 
-run_meta Svr.audit [``fits_iff, ``continuation, ``use_both]
+run_meta Alaya.Language.audit [``fits_iff, ``continuation, ``use_both]
 
 end Svr.Substitution

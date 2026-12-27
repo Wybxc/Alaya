@@ -1,19 +1,19 @@
-import Svr.Proof.Provider
-import Svr.Proof.Surface.Closed
+import Alaya.Language.Provider
+import Alaya.Language.Surface.Closed
 import Svr.Runtime.Smart
 import Svr.DependencyAudit
 
 /-! Publish the checked Rust proof of the addition helper. The consuming
 simplifier script and all of its certificates are unchanged. -/
 namespace Svr.Owned.Smart
-open Alaya.Examples.Expressions Svr.Proofs
+open Alaya.Examples.Expressions Alaya.Language
 open Alaya.Examples.Expressions.Expr
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
 run_meta do
-  let result ← Svr.Evidence.Surface.checkClosed {basis := profile}
+  let result ← Alaya.Evidence.Surface.checkClosed {basis := profile}
     (include_str "../../proofs/smart_add/program.json")
     (include_str "../../proofs/smart_add/proof.rs")
     `Svr.Owned.Smart.Checked
@@ -36,7 +36,7 @@ run_meta do
      ``Alaya.Proof.Catalog.intAddZero, ``evalConst, ``evalAdd]
     [``Alaya.Examples.Expressions.evalSmartAdd]
 
-run_meta Svr.audit [``Checked.value_sum.complete, ``Checked.value_sum.accounted,
+run_meta Alaya.Language.audit [``Checked.value_sum.complete, ``Checked.value_sum.accounted,
   ``value_sum, ``same_catalog]
 #print axioms value_sum
 end Svr.Owned.Smart

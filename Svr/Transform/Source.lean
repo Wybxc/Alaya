@@ -66,6 +66,6 @@ theorem linked : render code = source := by decide +kernel
 
 theorem swapped : render {code with test := .ne} ≠ source := by decide +kernel
 
-run_meta Svr.audit [``linked, ``swapped]
+run_meta Alaya.Language.audit [``linked, ``swapped]
 
 end Svr.Substitution

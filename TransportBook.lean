@@ -1,4 +1,4 @@
-import Svr.Proof.Module
+import Alaya.Language.Module
 import Svr.Stlc.Profile
 import Svr.DependencyAudit
 
@@ -6,7 +6,7 @@ import Svr.DependencyAudit
 propositional transport. The two convenience lemmas are absent from
 the verifier's profile, even for substitution. -/
 namespace TransportBook
-open Svr.Proofs Svr.Stlc
+open Alaya.Language Svr.Stlc
 
 set_option maxRecDepth 32768
 set_option maxHeartbeats 96000000
@@ -26,6 +26,18 @@ theorem preservation (term out : Tm) (ctx : Ctx) (ty : Tp) :
     Typed ctx term ty → Step term out → Typed ctx out ty :=
   Checked.preservation term out ctx ty
 
+/-- The free variable survives beta reduction underneath another binder. -/
+theorem underBinder (a : Tp) : Typed [.base] (.abs a (.var 1)) (.arr a .base) := by
+  apply preservation (.app (.abs .base (.abs a (.var 1))) (.var 0))
+  · exact .application (.abstraction (.abstraction (.variableAt rfl))) (.variableAt rfl)
+  · exact Step.beta (a := .base) (t := .abs a (.var 1)) (x := .var 0)
+
+theorem noCapture (b : Tp) (different : b ≠ .base) :
+    ¬ Typed [.base] (.abs b (.var 0)) (.arr b .base) := by
+  intro wrong
+  have inside := (arrowInv _ _ _ _ _ wrong).2
+  exact different (Option.some.inj (varInv _ _ _ inside))
+
 -- This checks references in installed types and proof terms, including
 -- helpers. Removing a rule from the catalog would miss a transitive use.
 run_meta do
@@ -34,7 +46,7 @@ run_meta do
   Svr.DependencyAudit.check [``preservation]
     [``Checked.substitution, ``appCases, ``singletonEnv] [``castTm, ``castTp]
 
-run_meta Svr.audit [``substitution, ``preservation,
+run_meta Alaya.Language.audit [``noCapture, ``underBinder, ``substitution, ``preservation,
   ``Checked.substitution.complete, ``Checked.preservation.complete,
   ``Checked.substitution.accounted, ``Checked.preservation.accounted]
 #print axioms substitution

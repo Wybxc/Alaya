@@ -1,10 +1,10 @@
-import Svr.Proof.Module
+import Alaya.Language.Module
 
 /-! A public header names a fixed interpretation, logical declarations,
 runtime contracts, additional theorems, and available search strategies.
 The header has no native theorem names. Those come only from replay. -/
 namespace Svr.Link
-open Alaya Alaya.Proof Svr.Proofs Lean
+open Alaya Alaya.Proof Alaya.Language Lean
 
 structure Interface where
   moduleId : String
@@ -20,7 +20,7 @@ def laws (h : Interface) := h.contracts ++ h.theorems
 
 def parse (j : Json) : Except String Interface := do
   Codec.fields j ["format", "module", "profile", "definitions", "contracts", "theorems", "strategies"]
-  unless (← j.getObjVal? "format") == .str "svr/interface/1" do throw "link: interface version"
+  unless (← j.getObjVal? "format") == .str "alaya/interface/1" do throw "link: interface version"
   return {
     moduleId := ← (← j.getObjVal? "module").getStr?
     profile := ← (← j.getObjVal? "profile").getStr?

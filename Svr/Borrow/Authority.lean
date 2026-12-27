@@ -144,6 +144,6 @@ theorem adequate {s : State} {out : Except Fault State} {K : State → Spatial}
           (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.wand_elim_right))) r h
     · exact False.elim h
 
-run_meta Svr.audit [``exclusive, ``inhabit, ``strong, ``adequate]
+run_meta Alaya.Language.audit [``exclusive, ``inhabit, ``strong, ``adequate]
 
 end Svr.Borrow.Authority

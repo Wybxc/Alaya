@@ -81,23 +81,23 @@ theorem checks_scope {A : Type} (γ : Name) (body : Name → Effect A) (s : Stat
 def selectRun (run : Provider) (l : Layout) : Machine Unit :=
   fun s => (run l s).map fun t => ((),t)
 
-def selector (spec : Contract Pair View) (k : Region) (p : Pair) :
-    Contract State (Unit × State) where
+def selector (spec : Alaya.Program.Contract Pair View) (k : Region) (p : Pair) :
+    Alaya.Program.Contract State (Unit × State) where
   pre s := s = init k p ∧ spec.pre p
   post _ x := ∃ i, x.2 = loan k p i ∧ spec.post p (view x.2 i)
 
-theorem implements {run : Provider} {spec : Contract Pair View} (h : Borrow.Provides run spec)
+theorem implements {run : Provider} {spec : Alaya.Program.Contract Pair View} (h : Borrow.Provides run spec)
     (l : Layout) (k : Region) (p : Pair) :
     Effect.Provides (selectRun run l) (selector spec k p) := by
   rintro _ ⟨rfl,pre⟩
   obtain ⟨_,ok,_,i,rfl,post⟩ := (h l k p pre).sound
   exact ⟨(), _, by rw [selectRun, ok]; rfl, .project .now i rfl, i, rfl, post⟩
 
-def select {run : Provider} {spec : Contract Pair View} (h : Borrow.Provides run spec)
+def select {run : Provider} {spec : Alaya.Program.Contract Pair View} (h : Borrow.Provides run spec)
     (l : Layout) (k : Region) (p : Pair) :=
   Effect.call _ _ (implements h l k p)
 
-theorem checks_select {run : Provider} {spec : Contract Pair View} (h : Borrow.Provides run spec)
+theorem checks_select {run : Provider} {spec : Alaya.Program.Contract Pair View} (h : Borrow.Provides run spec)
     (l : Layout) (k : Region) (p : Pair) (K : Unit → State → Prop) :
     checks (select h l k p) (init k p) K ↔
       spec.pre p ∧ ∀ i, spec.post p (view (loan k p i) i) → K () (loan k p i) := by
@@ -108,7 +108,7 @@ theorem checks_select {run : Provider} {spec : Contract Pair View} (h : Borrow.P
   rintro _ _ ⟨i,rfl,post⟩
   exact cont i post
 
-run_meta Svr.audit [``checks_load, ``checks_perform, ``checks_reborrow, ``checks_scope,
+run_meta Alaya.Language.audit [``checks_load, ``checks_perform, ``checks_reborrow, ``checks_scope,
   ``implements, ``checks_select]
 
 end Svr.Borrow.Commands

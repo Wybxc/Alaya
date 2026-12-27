@@ -53,7 +53,7 @@ run_meta do
       | throwError "invalid execution or substituted request reached the kernel"
     unless reason.startsWith "kernel:" do throwError "{reason}"
 
-run_meta Svr.audit [``exact_request, ``checked, ``correspondence, ``inline_and_simplify, ``beta_equivalent,
+run_meta Alaya.Language.audit [``exact_request, ``checked, ``correspondence, ``inline_and_simplify, ``beta_equivalent,
   ``alternative_simplifies]
 #print axioms inline_and_simplify
 

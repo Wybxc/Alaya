@@ -55,7 +55,7 @@ theorem duplicate (r : Noel.Good Authority.Resource) :
     ¬ (Authority.own s ∗ₙ Authority.own s).holds r :=
   Effect.cannot_duplicate .now r
 
-run_meta Svr.audit [``nested, ``reactivated, ``suspended, ``skipped_child_return,
+run_meta Alaya.Language.audit [``nested, ``reactivated, ``suspended, ``skipped_child_return,
   ``double_return, ``leaked_name, ``erased_assertion, ``duplicate]
 
 end Svr.Borrow.ScopeTest

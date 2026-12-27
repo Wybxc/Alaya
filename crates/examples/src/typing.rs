@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod lambda {
     #[decreases(term)]
     pub fn substitution(

@@ -1,0 +1,131 @@
+"""Tie the authored Rust proofs to the exact inputs installed by Lean."""
+import argparse
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECK = ROOT / ".lake/build/bin/svr-proof"
+ELAB = ROOT / "target/debug/alaya-elab"
+SOLVE = ROOT / "target/debug/alaya-solve"
+SOURCE = ROOT / "crates/examples/src"
+
+
+def run(*args, reject=None):
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=300)
+    message = result.stdout + result.stderr
+    if reject is not None:
+        if result.returncode != 1 or reject not in message:
+            raise AssertionError((args, reject, result.returncode, message[:600]))
+    elif result.returncode or "PANIC at" in message:
+        raise RuntimeError((args, message[:900]))
+    return result.stdout
+
+
+@dataclass(frozen=True)
+class Book:
+    name: str
+    profile: str
+    program: str
+    quoted: str = ""
+    evidence: str = ""
+    module: bool = False
+
+
+RUNTIME = (
+    Book("smart_add", "zero", "proofs/smart_add/program.json", "proofs/smart_add/proof.rs"),
+    Book("simplify_law", "simplify", "fixtures/m2/explicit.program.json",
+         "fixtures/m2/explicit.proof.rs"),
+    Book("substitution_law", "substitution", "proofs/substitution_law/program.json",
+         "proofs/substitution_law/proof.rs", module=True),
+)
+PROFILES = (
+    Book("transport", "stlc", "proofs/typing/transport.json"),
+    Book("trees", "trees", "proofs/trees/program.json", evidence="proofs/trees/evidence.json"),
+)
+COMPARISON = Book("typing", "stlc", "proofs/typing/program.json")
+
+
+def build(book, work):
+    profile = work / (book.profile + ".json")
+    flags = ("--profile", book.profile)
+    if not profile.exists():
+        profile.write_text(run(CHECK, *flags, "catalog"))
+    src = SOURCE / (book.name + ".rs")
+    program = work / (book.name + ".program.json")
+    program.write_text(run(ELAB, profile, src))
+    artifacts = {book.program: program.read_text()}
+    if book.quoted:
+        # The installed Lean theorem reads this text independently and
+        # checks it against the closed author's program.
+        mode = ["--module"] if book.module else []
+        artifacts[book.quoted] = run(CHECK, *flags, "closed-source", *mode, program)
+    elif book.evidence:
+        jobs = work / (book.name + ".jobs.json")
+        jobs.write_text(run(CHECK, *flags, "plan", program))
+        artifacts[book.evidence] = run(SOLVE, jobs)
+    return artifacts
+
+
+def controls(work):
+    def mutate(profile, name, old, new, error=None):
+        text = (SOURCE / (name + ".rs")).read_text()
+        if old not in text:
+            raise AssertionError(f"missing control in {name} for {old}")
+        bad = work / "bad.rs"
+        bad.write_text(text.replace(old, new, 1))
+        return run(ELAB, work / (profile + ".json"), bad, reject=error)
+
+    # Proof facts in the zero branch must not be visible in the other arm.
+    mutate("zero", "smart_add", "Expr::keep_add(other)", "Expr::keep_add(vanished)",
+           "unknown local evidence vanished")
+    for book, rule in [(RUNTIME[0], "Expr.drop_zero"), (RUNTIME[1], "Expr.eval_smartAdd"),
+                       (RUNTIME[2], "Expr.subst_var")]:
+        run(CHECK, "--profile", book.profile, "--without", rule, "plan", ROOT / book.program,
+            reject=f"rule {rule} is not allowed")
+    # The lifted substitutions and branch evidence are independently scoped.
+    mutate("stlc", "transport", "Eq::lift(shape), app", "Eq::lift(redex), app",
+           "unknown local evidence redex")
+    mutate("stlc", "transport", "shape, arrow", "arrow, shape", "next change")
+    # A helper must be checked before a client is allowed to use it.
+    book = json.loads((ROOT / RUNTIME[2].program).read_text())
+    book["programs"].reverse()
+    before = work / "forward.json"
+    before.write_text(json.dumps(book))
+    run(CHECK, "--profile", "substitution", "plan", before, reject="eval_with")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true", help="regenerate review inputs for a source edit")
+    parser.add_argument("--comparison", action="store_true", help="check only the cast-based typing variant")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="books-") as folder:
+        work = Path(folder)
+        books = (COMPARISON,) if args.comparison else RUNTIME + PROFILES
+        artifacts = {}
+        for book in books:
+            artifacts.update(build(book, work))
+        for path, data in artifacts.items():
+            target = ROOT / path
+            if target.is_file():
+                old = target.read_text()
+                if old == data or (path.endswith(".json") and json.loads(old) == json.loads(data)):
+                    continue
+            if not args.write:
+                raise AssertionError(f"{path} differs from its author source, regenerate with --write")
+            target.write_text(data)
+            print("updated", path)
+        if args.comparison:
+            for cast in ("Typing.cast_term", "Typing.cast_type"):
+                run(CHECK, "--profile", "stlc", "--without", cast, "plan",
+                    ROOT / COMPARISON.program, reject=f"rule {cast} is not allowed")
+        else:
+            controls(work)
+    print("Checked authored programs and review inputs for", ", ".join(b.name for b in books))
+
+
+if __name__ == "__main__":
+    main()

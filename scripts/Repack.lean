@@ -5,7 +5,7 @@ import Svr.Link.Consumer
 logical proofs obtain a fresh witness by opening a package or by a
 direct invocation of the same local proof. -/
 namespace Repack
-open Svr.Limits Svr.Evidence.Surface
+open Svr.Limits Alaya.Evidence.Surface
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 24000000
@@ -26,7 +26,7 @@ theorem package (a b c : Int) : ∃ z, cap a b z ∧ cap b c z :=
 theorem invocation (a b c : Int) : ∃ z, cap a b z ∧ cap b c z :=
   Invocation.three a b c
 
-run_meta Svr.audit [``package, ``invocation, ``Package.three.accounted,
+run_meta Alaya.Language.audit [``package, ``invocation, ``Package.three.accounted,
   ``Invocation.three.accounted, ``Package.three.complete, ``Invocation.three.complete]
 #print axioms package
 #print axioms invocation

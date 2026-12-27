@@ -1,7 +1,7 @@
-import Svr.Runner
+import Alaya.Language.Runner
 import Svr.Link.Assemble
 
-open Lean Svr.Proofs Svr.Limits
+open Lean Alaya.Language Svr.Limits
 
 private def prepare (lib : Bool) (api data : String) : Except String Json := do
   let h ← input api
@@ -27,12 +27,12 @@ private def execute : List String → IO (Except String Json)
     let api ← IO.FS.readFile header
     let book ← IO.FS.readFile ir
     let proof ← IO.FS.readFile evidence
-    Svr.inKernel #[{module := `Svr.Link.Public}] ir (checkedExports api book proof)
+    Alaya.Language.Cli.inKernel #[{module := `Svr.Link.Public}] ir (checkedExports api book proof)
   | ["provider", header, file, crate] => do
     let api ← IO.FS.readFile header
     let body ← IO.FS.readFile file
     let root ← IO.FS.readFile crate
-    Svr.inKernel #[{module := `Svr.Link.Assemble}] file (verifyProvider api body root)
+    Alaya.Language.Cli.inKernel #[{module := `Svr.Link.Assemble}] file (verifyProvider api body root)
   | [mode, header, ir, cert, source, root] => do
     unless mode == "verify" || mode == "verify-closed" do
       return .error "expected verify or verify-closed"
@@ -42,7 +42,7 @@ private def execute : List String → IO (Except String Json)
     let body ← IO.FS.readFile source
     let dispatch ← IO.FS.readFile root
     let check := if mode == "verify-closed" then closedWP else clientWP
-    Svr.inKernel publicModules ir (check api program receipts body dispatch)
+    Alaya.Language.Cli.inKernel publicModules ir (check api program receipts body dispatch)
   | _ => return .error "svr-link catalog | (library|client|client-source) API IR | exports API IR EVIDENCE | provider API FILE ROOT | (verify|verify-closed) API IR EVIDENCE FILE ROOT"
 
-def main (args : List String) : IO UInt32 := do Svr.report (← execute args)
+def main (args : List String) : IO UInt32 := do Alaya.Language.Cli.report (← execute args)

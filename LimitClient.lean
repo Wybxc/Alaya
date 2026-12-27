@@ -32,12 +32,12 @@ open Svr.Limits
 run_meta do
   let .ok (h, _) := fromPublic LimitExports.header | throwError "invalid public interface"
   let i := consumer h
-  let p :: _ := (← Svr.Proofs.readBook (include_str "proofs/limits/direct/program.json")).programs
+  let p :: _ := (← Alaya.Language.readBook (include_str "proofs/limits/direct/program.json")).programs
     | throwError "expected direct client"
   let .invoke s n c hint tail := p.code | throwError "expected a public call"
   let bad := {p with code := .invoke s n c {hint with usingOnly := some []} tail}
-  let .error planner := Svr.Proofs.plan i bad | throwError "planner ignored using()"
-  let .error source := Svr.Proofs.Intent.schedule (Svr.Proofs.Intent.registry i bad) bad
+  let .error planner := Alaya.Language.plan i bad | throwError "planner ignored using()"
+  let .error source := Alaya.Language.Intent.schedule (Alaya.Language.Intent.registry i bad) bad
     | throwError "source accounting ignored using()"
   let .error trace := Svr.Link.Trace.generalize i h bad Client.code.trace (.var 0)
     | throwError "runtime continuation ignored using()"
@@ -48,6 +48,11 @@ run_meta do
 -- Logical existence needs a total contract. The continuation is checked
 -- for arbitrary results, without invoking that existence theorem.
 run_meta do
+  Svr.DependencyAudit.check [``Consuming.three]
+    [``LimitExports.Checked.maximum, ``LimitExports.Checked.through] []
+  Svr.DependencyAudit.check [``ClientWP]
+    [``Universal, ``LimitExports.Checked.through, ``Client.combined]
+    [``Consuming.three, ``LimitExports.Checked.maximum]
   Svr.DependencyAudit.check [``Explicit.Consuming.three]
     [``LimitExports.Checked.maximum, ``LimitExports.Checked.through] [``Consuming.three]
   Svr.DependencyAudit.check [``Explicit.ClientWP]

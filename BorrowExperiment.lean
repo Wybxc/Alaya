@@ -83,7 +83,7 @@ theorem first : Selector.render Selector.firstCode = Selector.firstSource ∧
     Provides (Selector.run Selector.firstCode) Svr.Borrow.first :=
   ⟨Selector.first_linked, Selector.first_correct⟩
 
-run_meta Svr.audit [``replacement, ``framed, ``different, ``first, ``nested, ``nested_frame,
+run_meta Alaya.Language.audit [``replacement, ``framed, ``different, ``first, ``nested, ``nested_frame,
   ``replace_in_block, ``distinct_finals]
 #print axioms replace_in_block
 #print axioms nested_frame

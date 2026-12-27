@@ -1,39 +1,62 @@
-# Research gates
+# Acceptance and test cleanup
 
-The verifier chooses the program, target, environment, allowed dependencies and required
-proof roots. A search cache can suggest evidence only. A rejection test must observe
-the expected diagnostic from that stage. Compilation errors, crashes and timeouts fail
-the test. Audit kernel dependencies against propext, Classical.choice and Quot.sound.
+Start with the smallest check that can catch the change. Run both ordinary
+jobs before landing changes across the execution and public API boundary.
 
-## Implementation milestones
+| Change | First local check | Failure to investigate |
+| --- | --- | --- |
+| Runtime, MIR or visitor | `bash scripts/extract.sh`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
+| Mathematical proof | `lake env python3 scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
+| Borrowing | `python3 scripts/m3.py` | The client changed across providers, or an execution or resource law failed |
+| Cross-crate dependency | `bash scripts/verify.sh links` | Stale evidence, public dependency, or return operand |
+| Shared proof language | [Alaya's focused tests](https://github.com/Wybxc/Alaya/blob/main/docs/testing.md) | A pure inference, permission, replay or source-reading error |
 
-1. **M2.** Extract the Rust function used by the producer into an explicit execution
-   semantics. State representation, machine bounds and frontend assumptions. Prove all
-   normal returns preserve evaluation under every environment. Reify new goals, check
-   the claimed computation and actually apply this theorem. Replay saved evidence without
-   search. Reject a changed result, an equivalent uncomputed result, changed code, a
-   different goal and missing theorem. Measure input size, bytes and independent replay
-   time against ordinary rewrite derivations for the same targets.
-2. **M3.** Prove the first-field and maximum contracts for escaping references. Track
-   names, exclusive ownership, reborrows, delayed observations, resolution and returns.
-   Prove the checked increment client using the interface. Switch to raw pointers under
-   a specified memory semantics, keeping the client proof fixed. Exercise invalid fields,
-   invalid pointer authority, early observation, overflow and duplicate return.
-3. **M4.** Distribute a public specification, theorem and strategy in a library crate.
-   Verify a client from its public interface. Compare search after changing a private
-   implementation and a public contract. Recheck stale evidence with current dependencies,
-   including forced cache hits and incompatible interpretation changes.
+## Default checks
 
-## Proof programming milestones
+The [workflow](../.github/workflows/ci.yml) runs two jobs in parallel.
+`bash scripts/verify.sh` runs the same pair locally in sequence.
 
-P1 gives logical contracts a weakest precondition and execution meaning. P2 admits
-covered elimination and decreasing recursive calls. P3 fixes scoped obligations before
-solvers run, with a checked root for each required step. P4 exposes them in readable Rust.
-The acceptance corpus includes reversal, a filter bound, evaluation after substitution,
-existential composition and a typed lambda calculus. Mutations target omitted assertions,
-incorrect branches, witness escape, recursion and dependency cycles.
+* `core` builds the Rust tools, checks both source projections, installs the
+  runtime and borrowing theorems and checks fresh author input. It audits
+  proof dependencies and axioms, tests missing and wrong providers and
+  replays the simplifier, visitor composition and provider replacement.
+* `links` builds the linker, tests private and public changes in separate
+  Cargo snapshots, and checks both clients with no provider in their
+  import path. The final kernel proof connects both to the actual Rust
+  provider. See the [link checks](cross-crate.md).
 
-A logical value returned by a proof contract is an existential witness. Every possible
-witness satisfying the postcondition must support the continuation. A runtime result
-needs a separate execution judgment. A resourceful continuation receives only resources
-transferred to it and the preserved frame. Only pure facts may be freely copied.
+On a new checkout the focused commands use binaries from `core`. To prepare
+just the proof tools, run `cargo build --locked -p alaya` and
+`lake build svr-proof`. After an intentional source change, regenerate the
+review inputs with `lake env python3 scripts/books.py --write` or
+`lake env python3 scripts/m4.py --write` for the limits crates. Inspect the
+diff and build the consuming theorem. CI never rewrites these inputs.
+
+## What belongs in each group
+
+Keep a direct positive example and a counterexample for each independent
+claim. A true final proposition can mask an invalid intermediate step, a
+wrong provider, an escaped witness or a different execution. Keep those
+failures with the layer that can observe them. Check a failure's phase or
+the relevant rule, avoiding complete diagnostic snapshots.
+
+The pure grammar, source construction and library examples have moved to
+Alaya. The retired syntax, counts of proof lines and jobs, document copies,
+identical certificate encodings and repeated demonstrations have no gate
+here. One closed implementation proof needs its program and canonical
+text. A proof with holes also needs an independent verifier for each
+proposed answer. Lake tracks external inputs at the modules that read
+them, so changing a visitor fixture leaves borrowing proofs cached.
+
+The [comparison group](../corpus) covers alternate presentations, the
+tree schema and additional logical witness controls. Run it for changes
+to those mechanisms with `bash scripts/verify.sh comparison` or dispatch
+the workflow with `comparison` selected. Use [replay measurements](replay.md)
+to study costs separately. Machine timings and historical reports do not
+decide correctness.
+
+When retiring a test, identify which incorrect implementation it catches.
+If the same error is covered by a stronger check, remove the duplicate.
+If the tested form is gone, keep any surviving invariant on current input.
+Keep failures that expose different trust boundaries even if the examples
+prove the same statement.

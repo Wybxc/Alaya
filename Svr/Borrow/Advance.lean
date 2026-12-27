@@ -69,7 +69,7 @@ theorem preserves {k p i} (a : Advances s t) (h : Tracks k p i s) : Tracks k p i
 
 end Advances
 
-run_meta Svr.audit [``Advances.trans, ``Advances.region, ``Advances.after_projection,
+run_meta Alaya.Language.audit [``Advances.trans, ``Advances.region, ``Advances.after_projection,
   ``Advances.stable, ``Advances.preserves]
 
 end Svr.Borrow

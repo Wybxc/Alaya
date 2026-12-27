@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod quoted{
     proof!( "substitution::eval_with/Const/§block_12_25/line0" , {
         let p0 = Eq::refl( symbol!( "Expr.eval" ) ) ;

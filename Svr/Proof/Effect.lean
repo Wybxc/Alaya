@@ -1,10 +1,11 @@
-import Svr.Proof.Sequence
+import Alaya.Program
 import Svr.Borrow.Advance
 
 /-! State in a logical block is a description. The permission to act
 is supplied once, in the Noel assertion at the execution boundary.
 The operational interpretation must follow the actual borrow protocol. -/
 namespace Svr.Script
+open Alaya.Program
 open Borrow
 open scoped Noel.Logic
 
@@ -12,7 +13,7 @@ abbrev Machine (A : Type) := State → Except Fault (A × State)
 
 structure Effect (A : Type) where
   run : Machine A
-  logical : State → Program (A × State)
+  logical : State → Block (A × State)
   adequate : ∀ s K, wp (logical s) K →
     ∃ v t, run s = .ok (v,t) ∧ Advances s t ∧ K (v,t)
 
@@ -33,7 +34,7 @@ def pure (x : A) : Effect A where
 
 def bind (c : Effect A) (k : A → Effect B) : Effect B where
   run s := c.run s >>= fun (x,t) => (k x).run t
-  logical s := Script.bind (c.logical s) fun (x,t) => (k x).logical t
+  logical s := Alaya.Program.bind (c.logical s) fun (x,t) => (k x).logical t
   adequate s K h := by
     obtain ⟨v,t,ok,moved,next⟩ := c.adequate s _ ((wp_bind _ _ _).mp h)
     obtain ⟨w,u,done,more,post⟩ := (k v).adequate t K next
@@ -49,7 +50,7 @@ theorem checks_pure (x : A) (s : State) (K : A → State → Prop) :
 /-- The assertion is erased from execution, and mandatory for verification. -/
 def establish (p : Prop) : Effect Unit where
   run s := .ok ((),s)
-  logical s := Script.establish p (ret ((),s))
+  logical s := Alaya.Program.establish p (ret ((),s))
   adequate s _ h := ⟨(), s, rfl, .now, h.2 h.1⟩
 
 theorem checks_assert (p : Prop) (s : State) (K : Unit → State → Prop) :
@@ -59,7 +60,7 @@ theorem checks_assert (p : Prop) (s : State) (K : Unit → State → Prop) :
 selected branch executes. The continuation receives its resulting state. -/
 def branch (p : Prop) [Decidable p] (yes no : Effect A) : Effect A where
   run s := if p then yes.run s else no.run s
-  logical s := Script.branch p (Decidable.em p) (yes.logical s) (no.logical s)
+  logical s := Alaya.Program.branch p (Decidable.em p) (yes.logical s) (no.logical s)
   adequate s K h := by
     split
     · rename_i pos; exact yes.adequate s K (h.1 pos)
@@ -165,7 +166,7 @@ theorem cannot_duplicate {s t : State} (m : Advances s t) (r : Noel.Good Authori
     ¬ (Authority.own s ∗ₙ Authority.own t).holds r :=
   Authority.exclusive (congrArg Region.allocation m.region) r
 
-run_meta Svr.audit [``sound, ``checks_pure, ``checks_bind, ``checks_assert, ``checks_branch,
+run_meta Alaya.Language.audit [``sound, ``checks_pure, ``checks_bind, ``checks_assert, ``checks_branch,
   ``checks_call, ``checks_primitive, ``strong, ``frame, ``cannot_fail, ``cannot_duplicate]
 
 end Effect

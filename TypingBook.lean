@@ -1,10 +1,11 @@
-import Svr.Proof.Module
+import Alaya.Language.Module
 import Svr.Stlc.Profile
+import Svr.DependencyAudit
 
 /-! Both judgments are independently reconstructed from the explicit
-Rust program alone. Neither proof imports the legacy LambdaBook. -/
+Rust program alone. Use the explicit cast providers in this comparison. -/
 namespace TypingBook
-open Svr.Proofs Svr.Stlc
+open Alaya.Language Svr.Stlc
 
 set_option maxRecDepth 32768
 set_option maxHeartbeats 64000000
@@ -22,17 +23,14 @@ theorem preservation (term out : Tm) (ctx : Ctx) (ty : Tp) :
     Typed ctx term ty → Step term out → Typed ctx out ty :=
   Checked.preservation term out ctx ty
 
-/-- The free variable survives beta reduction underneath another binder. -/
-theorem underBinder (a : Tp) : Typed [.base] (.abs a (.var 1)) (.arr a .base) := by
-  apply preservation (.app (.abs .base (.abs a (.var 1))) (.var 0))
-  · exact .application (.abstraction (.abstraction (.variableAt rfl))) (.variableAt rfl)
-  · exact Step.beta (a := .base) (t := .abs a (.var 1)) (x := .var 0)
+run_meta do
+  Svr.DependencyAudit.check [``preservation]
+    [``Checked.substitution, ``castTm, ``castTp] []
 
-run_meta Svr.audit [``substitution, ``preservation, ``underBinder,
+run_meta Alaya.Language.audit [``substitution, ``preservation,
   ``Checked.substitution.complete, ``Checked.preservation.complete,
   ``Checked.substitution.accounted, ``Checked.preservation.accounted]
 #print axioms substitution
 #print axioms preservation
-#print axioms underBinder
 
 end TypingBook

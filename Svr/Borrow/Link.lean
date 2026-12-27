@@ -70,6 +70,6 @@ theorem lesser_counterexample :
       maximum s.mem = 2 ∧ ¬ increase.post (1,2) s.mem :=
   ⟨finished ⟨0,0⟩ (1,2) .left 2, rfl, rfl, fun h => (by decide : (2 : Int) ≠ 3) h.2⟩
 
-run_meta Svr.audit [``link, ``correct, ``with_frame, ``overflow, ``lesser_counterexample]
+run_meta Alaya.Language.audit [``link, ``correct, ``with_frame, ``overflow, ``lesser_counterexample]
 
 end Svr.Borrow.Client

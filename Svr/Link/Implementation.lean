@@ -98,6 +98,6 @@ theorem rejected (v : Revision) (p : Program) (bad : accepts p = false) :
   cases cmp <;> cases yes <;> cases no <;>
     simp [accepts, run, Value.read] at bad a b
 
-run_meta Svr.audit [``selected, ``implements, ``correct, ``rejected]
+run_meta Alaya.Language.audit [``selected, ``implements, ``correct, ``rejected]
 
 end Svr.Limits.Implementation

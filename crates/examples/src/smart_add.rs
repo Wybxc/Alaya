@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod addition {
     pub fn value_sum(
         left: Expr,

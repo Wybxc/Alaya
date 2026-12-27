@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod quoted{
     proof!( "simplification::eval_simplify/Const/post" , {
         let p0 = Eq::refl( symbol!( "Expr.eval" ) ) ;

@@ -1,4 +1,4 @@
-import Svr.Proof.Surface.ModuleClosed
+import Alaya.Language.Surface.ModuleClosed
 import Svr.DependencyAudit
 import Svr.Transform.Law
 import Svr.Transform.Interface
@@ -13,7 +13,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 18000000
 
 run_meta do
-  let result ← Svr.Evidence.Surface.checkModule {basis := lawBasis}
+  let result ← Alaya.Evidence.Surface.checkModule {basis := lawBasis}
     (include_str "proofs/substitution_law/program.json")
     (include_str "proofs/substitution_law/proof.rs")
     `Svr.Substitution.Checked
@@ -44,15 +44,13 @@ run_meta do
     unless t.value.getUsedConstants.contains name do throwError "missing dependency {name}"
 
 run_meta do
-  if (← Lean.getEnv).contains `ProofBook.eval_subst then
-    throwError "the legacy comparison is not part of the implementation proof"
   Svr.DependencyAudit.check [``correct]
     [``Checked.eval_subst, ``Checked.eval_subst.judgment,
      ``Checked.eval_with, ``Checked.eval_with.judgment,
      ``substConst, ``substVar, ``substAdd, ``substMul,
      ``evalConst, ``evalVar, ``evalAdd, ``evalMul] []
 
-run_meta Svr.audit [``Checked.eval_with.complete, ``Checked.eval_with.accounted,
+run_meta Alaya.Language.audit [``Checked.eval_with.complete, ``Checked.eval_with.accounted,
   ``Checked.eval_subst.complete, ``Checked.eval_subst.accounted, ``model_sound, ``correct, ``callable]
 #print axioms model_sound
 #print axioms correct

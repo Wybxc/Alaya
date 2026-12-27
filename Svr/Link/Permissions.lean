@@ -4,7 +4,7 @@ import Svr.Link.Interface
 restriction. These requirements apply before checking an answer, even
 if the call has no premises and therefore no solver jobs. -/
 namespace Svr.Link.Permissions
-open Svr.Proofs Alaya Alaya.Proof
+open Alaya.Language Alaya Alaya.Proof
 
 theorem planner {f : Focus} {inv : Invocation} {hint : Hint}
     {site : Site} {name : String} {k : Focus → Build StepId}
@@ -54,7 +54,7 @@ theorem registry (i : Input) (p : Program) :
 theorem unchanged (i : Input) (d : Law) (rule : Rule) :
     (i.extend d rule).external = i.external := rfl
 
-run_meta Svr.audit [``planner, ``source, ``unchanged, ``registry, ``public_names]
+run_meta Alaya.Language.audit [``planner, ``source, ``unchanged, ``registry, ``public_names]
 #print axioms planner
 #print axioms source
 end Svr.Link.Permissions

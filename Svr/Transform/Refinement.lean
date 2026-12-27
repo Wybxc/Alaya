@@ -83,7 +83,7 @@ theorem wrong_guard :
     (Expr.var 0).eval (fun _ => 0) ≠ (Expr.const 7).eval (fun _ => 0) :=
   ⟨⟨1, rfl⟩, by decide⟩
 
-run_meta Svr.audit [``cloning, ``computes, ``runs_iff, ``total, ``deterministic,
+run_meta Alaya.Language.audit [``cloning, ``computes, ``runs_iff, ``total, ``deterministic,
   ``valid_result, ``wrong_guard]
 
 end Svr.Substitution

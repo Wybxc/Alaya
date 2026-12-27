@@ -1,7 +1,7 @@
 //! Public mathematical API and a domain strategy. Neither one imports
 //! the implementation module.
+use alaya::language::{Book, DefaultSolver, Interface, Obligation, Profile, Solver};
 use alaya::{Catalog, Certificate, Definition, Result, logic, prove};
-use svr_proof::{Book, DefaultSolver, Interface, Obligation, Profile, Solver};
 
 include!("laws.rs");
 

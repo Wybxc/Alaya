@@ -1,28 +1,26 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod trees {
-    #[theorem]
     #[decreases(t)]
-    #[ensures(mirror(mirror(t)) == t)]
-    pub fn mirror_twice<A>(t: Tree<A>) {
+    pub fn mirror_twice<A>(t: Tree<A>) -> proof!(mirror(mirror(t)) == t) {
         match t {
-            Leaf(_) => {}
+            Leaf(_) => auto(),
             Node(l, r) => {
-                mirror_twice(l);
-                mirror_twice(r);
+                let left = mirror_twice(l);
+                let right = mirror_twice(r);
+                auto()
             }
         }
     }
 
-    #[theorem]
     #[decreases(t)]
-    #[ensures(size(mirror(t)) == size(t))]
-    pub fn mirror_size<A>(t: Tree<A>) {
+    pub fn mirror_size<A>(t: Tree<A>) -> proof!(size(mirror(t)) == size(t)) {
         match t {
-            Leaf(_) => {}
+            Leaf(_) => auto(),
             Node(l, r) => {
-                mirror_size(l);
-                mirror_size(r);
-                Nat::add_comm(size(r), size(l));
+                let left = mirror_size(l);
+                let right = mirror_size(r);
+                let swap = Nat::add_comm(size(r), size(l));
+                auto()
             }
         }
     }

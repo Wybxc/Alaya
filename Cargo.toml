@@ -8,11 +8,9 @@ version = "0.1.0"
 publish = false
 
 [workspace.dependencies]
-alaya = { git = "https://github.com/Wybxc/Alaya.git", rev = "4c7a698ca50be34022b8f1fc9caa821450517aad" }
+alaya = { git = "https://github.com/Wybxc/Alaya.git", rev = "b116b1ad268ac72008f34bf6af4811304506fbcd" }
 svr-runtime = { path = "crates/runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 syn = { version = "2", features = ["full", "extra-traits"] }
 quote = "1"
-proc-macro2 = { version = "1", features = ["span-locations"] }
-svr-proof = { path = "crates/proof" }

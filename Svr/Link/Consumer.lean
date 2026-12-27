@@ -1,9 +1,9 @@
 import Svr.Link.Client
 import Svr.Link.Trace
-import Svr.Proof.Surface.ModuleClosed
+import Alaya.Language.Surface.ModuleClosed
 
 namespace Svr.Limits
-open Alaya Alaya.Proof Svr.Proofs Svr.Link Lean
+open Alaya Alaya.Proof Alaya.Language Svr.Link Lean
 
 /-- Synchronously validate a native specialization against the kernel.
 Only the verifier supplies these expressions. -/
@@ -12,7 +12,7 @@ def publish (name : Name) (type value : Expr) : MetaM Unit := do
   if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) decl then
     throwError "link: incompatible native statement {name}"
   addDecl decl
-  Svr.audit [name]
+  Alaya.Language.audit [name]
 
 def checkHeader (api : String) (out : Name := `Svr.Limits.LoadedHeader) : MetaM Unit := do
   let saved := mkConst `LimitExports.header
@@ -32,7 +32,7 @@ inductive EvidenceInput where
 
 def directSource (api program : String) : Except String String := do
   let (h, _) ← fromPublic api
-  Svr.Evidence.Surface.moduleSource (consumer h) program `Svr.Limits.Explicit.Consuming
+  Alaya.Evidence.Surface.moduleSource (consumer h) program `Svr.Limits.Explicit.Consuming
 
 def verifyClient (api program source crate : String) (e : EvidenceInput) : MetaM Json := do
   let (h, v) ← match fromPublic api with
@@ -54,7 +54,7 @@ def verifyClient (api program source crate : String) (e : EvidenceInput) : MetaM
   let installation := dest ++ `Consuming
   let result ← match e with
     | .suggestions text => fromWire (consumer h) program text installation
-    | .closed text => Svr.Evidence.Surface.checkModule (consumer h) program text installation
+    | .closed text => Alaya.Evidence.Surface.checkModule (consumer h) program text installation
   let universal := dest ++ `Universal
   Trace.strengthen (consumer h) p runtime (installation ++ `three) universal
   let wp := dest ++ `ClientWP

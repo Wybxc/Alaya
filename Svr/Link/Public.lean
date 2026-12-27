@@ -3,7 +3,7 @@ import Svr.Link.Interface
 /-! Verifier-side ABI for the bounds library. This module does not import a
 Rust implementation or an implementation theorem. -/
 namespace Svr.Limits
-open Alaya Alaya.Proof Svr.Proofs Svr.Link Lean
+open Alaya Alaya.Proof Alaya.Language Svr.Link Lean
 
 inductive Revision where
   | bounds
@@ -16,7 +16,7 @@ def guarantee : Revision → Int → Int → Int → Prop
   | .bounds => cap
   | .exact => fun a b z => (z = a ∨ z = b) ∧ cap a b z
 
-def contract (v : Revision) : Contract (Int × Int) Int :=
+def contract (v : Revision) : Alaya.Program.Contract (Int × Int) Int :=
   ⟨fun _ => True, fun (a,b) => guarantee v a b⟩
 
 theorem stronger (a b r : Int) (h : guarantee .exact a b r) : guarantee .bounds a b r := h.2
@@ -50,15 +50,15 @@ def maximum (v : Revision) : Law := {
 def through : Law := {
   id := "limits::through"
   args := ["a","b","mid","top"].map fun id => (id, .con "Int")
-  requires := [("", binary "Int.le" (.var 3) (.var 1)),
-    ("", binary "Int.le" (.var 2) (.var 1)), ("", binary "Int.le" (.var 1) (.var 0))]
+  requires := [("am", binary "Int.le" (.var 3) (.var 1)),
+    ("bm", binary "Int.le" (.var 2) (.var 1)), ("mt", binary "Int.le" (.var 1) (.var 0))]
   ensures := [Raw.var 3, .var 2, .var 0].foldl Raw.app (.const "limits.cap") }
 
 def profile : Basis :=
   {Standard.profile with defaults := ["Int.le_refl", "Or.left", "Or.right"]}
 
 def revision (h : Interface) : Except String Revision := do
-  unless h.moduleId == "limits" && h.profile == "svr/standard/1" do
+  unless h.moduleId == "limits" && h.profile == "alaya/standard/1" do
     throw "link: incompatible interpretation"
   h.validate profile
   let [decl] := h.definitions | throw "link: expected one public predicate"
@@ -86,6 +86,6 @@ def checkedExports (api program proof : String) : MetaM Json := do
   let result ← fromWire (producer h) program proof exported
   return result.report
 
-run_meta Svr.audit [``stronger, ``strict_change]
+run_meta Alaya.Language.audit [``stronger, ``strict_change]
 
 end Svr.Limits

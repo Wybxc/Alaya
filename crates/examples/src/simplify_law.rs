@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod simplification {
     #[decreases(e)]
     pub fn eval_simplify(

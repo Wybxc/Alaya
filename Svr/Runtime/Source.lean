@@ -1,5 +1,5 @@
 import Svr.Runtime.Owned
-import Svr.Audit
+import Alaya.Language.Audit
 
 /-! Translation validation by printing the *interpreted* syntax tree. The
 surface is deliberately canonical. Every byte of the module, including the
@@ -80,6 +80,6 @@ theorem counterexample :
     (Expr.add (.var 0) (.const 0)).eval (fun _ => 1) ≠ (Expr.const 0).eval (fun _ => 1) :=
   ⟨⟨2, rfl⟩, by decide⟩
 
-run_meta Svr.audit [``root_linked, ``linked, ``bad_source, ``counterexample]
+run_meta Alaya.Language.audit [``root_linked, ``linked, ``bad_source, ``counterexample]
 
 end Svr.Owned

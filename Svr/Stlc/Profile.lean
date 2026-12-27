@@ -1,11 +1,11 @@
 import Svr.Stlc.Rules
-import Svr.Proof.Basis
+import Alaya.Language.Basis
 
 /-! An external signature, interpretation and registered eliminators.
 Only syntax, reductions, typing rules, renaming infrastructure and inversion
 are imported. Neither substitution typing nor preservation is available. -/
 namespace Svr.Stlc.Registry
-open Alaya Alaya.Proof Svr.Proofs
+open Alaya Alaya.Proof Alaya.Language
 
 def tpD : TypeDecl := ⟨"Tp", 0, "Svr.Stlc.Tp"⟩
 def tmD : TypeDecl := ⟨"Tm", 0, "Svr.Stlc.Tm"⟩

@@ -1,5 +1,5 @@
-import Svr.Contract
-import Svr.Audit
+import Alaya.Program.Contract
+import Alaya.Language.Audit
 
 /-! Public, relational interface. No pointer representation or implementation
 module is available here. An escape chooses one field once, before its caller
@@ -33,15 +33,15 @@ def Field (p : Pair) (i : Side) (r : View) : Prop :=
   r.entry = get p i ∧ (∀ z, word z → ∃ q, r.ends z q) ∧
     ∀ z q, r.ends z q → word z ∧ valid q ∧ Final p i z q
 
-def first : Contract Pair View where
+def first : Alaya.Program.Contract Pair View where
   pre := valid
   post p r := Field p .left r
 
-def larger : Contract Pair View where
+def larger : Alaya.Program.Contract Pair View where
   pre := valid
   post p r := r.entry = maximum p ∧ ∃ i, Field p i r
 
-def increase : Contract Pair Pair where
+def increase : Alaya.Program.Contract Pair Pair where
   pre p := valid p ∧ maximum p < 2147483647
   post p q := valid q ∧ maximum q = maximum p + 1
 
@@ -49,6 +49,6 @@ theorem first_spec {p : Pair} {r : View} (h : first.post p r) :
     r.entry = p.1 ∧ ∀ z q, r.ends z q → q.1 = z ∧ q.2 = p.2 :=
   ⟨h.1, fun z q e => (h.2.2 z q e).2.2⟩
 
-run_meta Svr.audit [``first_spec]
+run_meta Alaya.Language.audit [``first_spec]
 
 end Svr.Borrow

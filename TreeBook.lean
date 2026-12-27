@@ -1,8 +1,8 @@
 import Svr.Tree.Registry
-import Svr.Proof.Module
+import Alaya.Language.Module
 
 namespace TreeBook
-open Svr.Proofs Svr.TreeRegistry Alaya.Trees
+open Alaya.Language Svr.TreeRegistry Alaya.Trees
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
@@ -17,7 +17,7 @@ theorem mirror_twice (A : Type) (t : Tree A) : mirror (mirror t) = t :=
 theorem mirror_size (A : Type) (t : Tree A) : size (mirror t) = size t :=
   Checked.mirror_size A t
 
-run_meta Svr.audit [``mirror_twice, ``mirror_size]
+run_meta Alaya.Language.audit [``mirror_twice, ``mirror_size]
 #print axioms mirror_size
 
 end TreeBook

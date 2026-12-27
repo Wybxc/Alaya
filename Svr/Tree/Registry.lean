@@ -1,11 +1,11 @@
 import Alaya.Examples.Tree
-import Svr.Proof.Basis
+import Alaya.Language.Basis
 
 /-! Import the upstream polymorphic type, its fold, and size by denotation.
 The extension uses their original native interpretation. Register the
 equations and eliminator by checked quotation of their theorem types. -/
 namespace Svr.TreeRegistry
-open Alaya Alaya.Trees Alaya.Proof Svr.Proofs
+open Alaya Alaya.Trees Alaya.Proof Alaya.Language
 
 def mirror {A : Type} : Tree A → Tree A :=
   Tree.fold Tree.leaf (fun l r => Tree.node r l)
@@ -45,7 +45,7 @@ def rules : List Rule := [
   rule%[library] "Tree.mirror_leaf" mirrorLeaf,
   rule%[library] "Tree.mirror_node" mirrorNode,
   rule%[library] "Nat.add_comm" commute,
-  rule%[library] "proof.cut" Script.cut
+  rule%[library] "proof.cut" Alaya.Program.cut
 ]
 
 def profile : Basis where
@@ -54,6 +54,6 @@ def profile : Basis where
     ⟨"Leaf", "Tree.leaf", 1, []⟩, ⟨"Node", "Tree.node", 2, [0,1]⟩]⟩]
   defaults := ["Tree.mirror_leaf", "Tree.mirror_node", "Tree.size_leaf", "Tree.size_node"]
 
-run_meta Svr.audit [``Trees.size_fold, ``Trees.size_leaf, ``sizeNode, ``induction, ``foldLeaf, ``foldNode]
+run_meta Alaya.Language.audit [``Trees.size_fold, ``Trees.size_leaf, ``sizeNode, ``induction, ``foldLeaf, ``foldNode]
 
 end Svr.TreeRegistry

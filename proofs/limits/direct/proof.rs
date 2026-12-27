@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod quoted{
     proof!( "consumer_laws::three/next/assert" , {
         let p0 = premise( 0 ) ;

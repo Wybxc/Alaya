@@ -32,7 +32,7 @@ theorem nested_retained : query done inner = .ok (.scalar 17) := rfl
 theorem outer_retained : query done outer = .ok (.scalar 9) := rfl
 theorem pair_returned : query done (.pair k) = .ok (.pair (4, 9)) := rfl
 
-run_meta Svr.audit [``early, ``early_parent, ``parent_suspended, ``out_of_order,
+run_meta Alaya.Language.audit [``early, ``early_parent, ``parent_suspended, ``out_of_order,
   ``no_child_reuse, ``no_double_return, ``foreign_generation, ``too_large,
   ``nested_retained, ``outer_retained, ``pair_returned]
 

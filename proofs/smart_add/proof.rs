@@ -1,4 +1,4 @@
-#[svr_proof::module]
+#[alaya::module]
 pub mod quoted{
     proof!( "addition::value_sum/case0/§block_10_59/line0" , {
         let p0 = Eq::refl( symbol!( "Expr.eval" ) ) ;

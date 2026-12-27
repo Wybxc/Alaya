@@ -90,6 +90,6 @@ theorem valid_result {e : Expr} (h : Valid e) : Valid e.simplify := by
     · exact left h.1
     · exact ⟨left h.1, right h.2⟩
 
-run_meta Svr.audit [``computes, ``runs_iff, ``valid_result]
+run_meta Alaya.Language.audit [``computes, ``runs_iff, ``valid_result]
 
 end Svr.Owned
