@@ -8,7 +8,7 @@ its theorems. Neither is supplied by a proof file or a solver. -/
 namespace Alaya.Language.Cli
 open Lean
 
-private def checkFile (imports : Array Import)
+private def checkFile (kernel : KernelCheck)
     (defaultInput : Input) (spec file : String) (tail : List String) : IO (Except String Json) := do
   let lowered ← match tail with
     | [] => pure none
@@ -16,20 +16,20 @@ private def checkFile (imports : Array Import)
     | _ => return .error "expected at most one Rust lowering"
   let declaration ← IO.FS.readFile spec
   let text ← IO.FS.readFile file
-  inKernel imports file do
+  kernel file do
     Rust.checkFunction defaultInput declaration text lowered `Alaya.Fixed
 
-def execute (imports : Array Import) (defaultInput : Input) : List String → IO (Except String Json)
+def execute (kernel : KernelCheck) (defaultInput : Input) : List String → IO (Except String Json)
   | ["catalog"] => return .ok (Codec.basis defaultInput.basis)
   | ["check-derivation", spec, certificate] => do
     let declaration ← IO.FS.readFile spec
     let data ← IO.FS.readFile certificate
-    inKernel imports certificate do
+    kernel certificate do
       Rust.original defaultInput declaration data `Alaya.Fixed.judgment
   | ["write-function", spec, certificate] => do
     return Rust.writeFunction (← IO.FS.readFile spec) (← IO.FS.readFile certificate)
   | "check-function" :: spec :: file :: tail =>
-    checkFile imports defaultInput spec file tail
+    checkFile kernel defaultInput spec file tail
   | ["quote", file] => do
     let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
     return answers.map fun xs => Alaya.Evidence.Codec.expressions (Answers.quoteAll xs)
@@ -52,31 +52,31 @@ def execute (imports : Array Import) (defaultInput : Input) : List String → IO
   | ["check-closed", "--module", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
-    inKernel imports file do
+    kernel file do
       return (← Alaya.Evidence.Surface.checkModule defaultInput ir data `Alaya.Verified).report
   | ["check-closed", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
-    inKernel imports file do
+    kernel file do
       return (← Alaya.Evidence.Surface.checkClosed defaultInput ir data `Alaya.Verified).report
   | ["check-source", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
-    inKernel imports file do
+    kernel file do
       return (← Alaya.Evidence.Surface.checkSource defaultInput ir data `Alaya.Verified).report
   | ["check-expressions", file, expressions] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile expressions
-    inKernel imports file do
+    kernel file do
       return (← Answers.fromExpressions defaultInput ir data `Alaya.Verified).report
   | ["check", "--no-search", file] => do
     let ir ← IO.FS.readFile file
-    inKernel imports file do
+    kernel file do
       return (← explicitBook defaultInput ir `Alaya.Verified).report
   | ["check", file, evidence] => do
     let ir ← IO.FS.readFile file
     let data ← IO.FS.readFile evidence
-    inKernel imports file do
+    kernel file do
       return (← fromWire defaultInput ir data `Alaya.Verified).report
   | _ => return .error ("usage: alaya-proof [--without RULE]... [--definitions FILE] catalog | plan IR | (quote|source) EVIDENCE | " ++
       "closed-source [--module] IR | read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
@@ -113,7 +113,7 @@ def run (profile : Basis) (importsForReplay : Input → Array Import)
       pure (defs, rest)
     | rest => pure ([], rest)
   let input : Input := {basis, definitions}
-  match ← execute (importsForReplay input) input args with
+  match ← execute (inKernel (importsForReplay input)) input args with
   | .ok (.str source) => IO.print source; return 0
   | result => report result
 

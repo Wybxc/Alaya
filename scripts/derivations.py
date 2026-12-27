@@ -1,10 +1,9 @@
 """Exercise the canonical source theorem on independently specified derivations."""
 import json
-import os
 from pathlib import Path
 import tempfile
 
-from replay import CHECK, ELAB, ROOT, require, run, compile_rust
+from replay import CHECK, ELAB, ROOT, KernelBatch, require, run, compile_rust
 
 A = ["param", 0]
 PROP = ["prop"]
@@ -101,7 +100,6 @@ def cases():
         [[3, ["hyp", 0]], [2, ["intro", 0]], [1, ["intro", 1]], [0, ["intro", 2]]])
 
 
-
 def main():
     with tempfile.TemporaryDirectory(prefix="derivations-", dir=ROOT / "target") as out:
         check(Path(out))
@@ -115,36 +113,30 @@ def check(folder):
 
     profile = write("profile.json", run(CHECK, "catalog"))
     generated = {}
+    batch = KernelBatch()
+    round_trips = []
     for spec, cert in cases():
         name = spec["law"]["id"].split("::")[1]
         header = write(name + ".spec.json", spec)
         d = write(name + ".certificate.json", cert)
-        original = json.loads(run(CHECK, "check-derivation", header, d))
+        original = batch.add("check-derivation", header, d)
         file = write(name + ".rs", run(CHECK, "write-function", header, d))
         ir = write(name + ".program.json", run(ELAB, profile, file))
         # No external program can solve holes. Only the specification, source
         # and proposed lowering are inputs to the independent reader.
-        reviewed = json.loads(run(CHECK, "check-function", header, file, ir,
-                                  env=dict(os.environ, PATH=str(folder))))
-        require(original["ok"] and reviewed["ok"] and reviewed["direct"]
-                and reviewed["claim"] == original["claim"] and reviewed["lowering_checked"],
-                f"{name}: changed judgment")
-        require(reviewed["evidence"]["answers"] == [[spec["law"]["id"], cert]],
-                f"{name}: changed scope, step or reference")
+        reviewed = batch.add("check-function", header, file, ir)
+        round_trips.append((name, spec, cert, original, reviewed))
         generated[name] = (header, d, file, ir)
     compile_rust(folder, [files[2] for files in generated.values()])
-    print("Reconstructed", ", ".join(generated), "from standalone derivations", flush=True)
 
     header, _, source, ir = generated["unpack"]
     text = source.read_text()
-    # The text alone must also suffice when Rust lowering is unavailable.
-    require(not json.loads(run(CHECK, "check-function", header, source))["lowering_checked"],
-            "text replay required a proposed lowering")
-    for old, new in [("( r )( result )", 'symbol!( "True" )'),
-                     ('#[using( )]', '#[using( "Int.lt_add_one" , )]')]:
+    text_only = (header, source)
+    for key, old, new in [("post", "( r )( result )", 'symbol!( "True" )'),
+                          ("rules", '#[using( )]', '#[using( "Int.lt_add_one" , )]')]:
         require(text.count(old) == 1, f"no unique mutation site for {old}")
-        run(CHECK, "check-function", header, write("changed.rs", text.replace(old, new)),
-            reject="different declaration or permissions")
+        batch.add("check-function", header, write(f"changed-{key}.rs", text.replace(old, new)),
+                  reject="different declaration or permissions")
 
     for field in ["contract", "permission", "proof", "exports"]:
         book = json.loads(ir.read_text())
@@ -157,17 +149,17 @@ def check(folder):
             code["contract"][1][2][0]["result"] = "p0"
         if field == "exports":
             book["exports"] = []
-        run(CHECK, "check-function", header, source, write("changed.json", book),
-            reject="wrong module or exports" if field == "exports" else "Rust lowering differs")
+        batch.add("check-function", header, source, write(f"changed-{field}.json", book),
+                  reject="wrong module or exports" if field == "exports" else "Rust lowering differs")
 
     header, d, source, ir = generated["next"]
     spec = json.loads(header.read_text())
     spec["allowed"] = []
     denied = write("denied.spec.json", spec)
-    run(CHECK, "check-derivation", denied, d, reject="not allowed")
+    batch.add("check-derivation", denied, d, reject="not allowed")
     same = write("denied.rs", run(CHECK, "write-function", denied, d))
-    run(CHECK, "check-function", denied, same, reject="not allowed")
-    run(CHECK, "check-function", denied, source, ir, reject="different declaration or permissions")
+    batch.add("check-function", denied, same, reject="not allowed")
+    batch.add("check-function", denied, source, ir, reject="different declaration or permissions")
 
     header, d, source, ir = generated["map"]
     spec = json.loads(header.read_text())
@@ -178,14 +170,28 @@ def check(folder):
     text = source.read_text()
     escape = text.replace("within( s5 , specialize( p1 , s4 )", "within( s3 , specialize( p1 , s4 )")
     require(escape != text, "no witness scope to mutate")
-    run(CHECK, "check-function", header, write("escape.rs", escape),
-        reject="expected a canonical proof function")
+    batch.add("check-function", header, write("escape.rs", escape),
+              reject="expected a canonical proof function")
 
     header, _, source, ir = generated["indices"]
     spec = json.loads(header.read_text())
     spec["allowed"].reverse()
-    run(CHECK, "check-function", write("reordered.spec.json", spec), source, ir,
-        reject="different declaration or permissions")
+    batch.add("check-function", write("reordered.spec.json", spec), source, ir,
+              reject="different declaration or permissions")
+
+    # A failure must not poison the next environment. Recheck a valid
+    # function without supplying a Rust lowering after all mutations.
+    direct = batch.add("check-function", *text_only)
+    results = batch.check(folder)
+    require(not results[direct]["lowering_checked"], "text replay required a proposed lowering")
+    for name, spec, cert, first, second in round_trips:
+        original, reviewed = results[first], results[second]
+        require(original["ok"] and reviewed["ok"] and reviewed["direct"]
+                and reviewed["claim"] == original["claim"] and reviewed["lowering_checked"],
+                f"{name}: changed judgment")
+        require(reviewed["evidence"]["answers"] == [[spec["law"]["id"], cert]],
+                f"{name}: changed scope, step or reference")
+    print("Reconstructed", ", ".join(generated), "from standalone derivations", flush=True)
 
 
 if __name__ == "__main__":

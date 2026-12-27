@@ -26,7 +26,33 @@ def run(*args, reject=None, env=None, cwd=ROOT):
     return result.stdout
 
 
-def compile_rust(folder, files):
+class KernelBatch:
+    """Check independent requests against a single immutable Lean import set."""
+
+    def __init__(self):
+        self.requests = []
+
+    def add(self, *args, reject=None):
+        self.requests.append(([str(arg) for arg in args], reject))
+        return len(self.requests) - 1
+
+    def check(self, folder):
+        manifest = folder / "checks.json"
+        manifest.write_text(json.dumps([args for args, _ in self.requests]))
+        # The verifier cannot invoke a solver or another external tool.
+        mixed = any(reject is not None for _, reject in self.requests)
+        rows = json.loads(run(CHECK, "--batch", manifest, env=dict(os.environ, PATH=str(folder)),
+                              reject='"error"' if mixed else None))
+        require(len(rows) == len(self.requests), "wrong number of independent checks")
+        for (args, reject), row in zip(self.requests, rows):
+            if reject is None:
+                require(row.keys() == {"value"}, (args, row))
+            else:
+                require(row.keys() == {"error"} and reject in row["error"], (args, reject, row))
+        return [row.get("value") for row in rows]
+
+
+def staged_crate(folder, files):
     # Compile all staged modules in a single rustc process. Each module
     # remains separate even when several cases use the same logical name.
     source = folder / "all.rs"
@@ -58,6 +84,11 @@ alaya = {{ path = {json.dumps(str(ROOT / "crates/alaya"))} }}
     env["CARGO_TARGET_DIR"] = str(ROOT / "target")
     run("cargo", "metadata", "--offline", "--manifest-path", manifest,
         "--format-version=1", env=env)
+    return manifest, env
+
+
+def compile_rust(folder, files):
+    manifest, env = staged_crate(folder, files)
     [report] = json.loads(run("cargo", "alaya", "inspect", "--offline",
                             "--manifest-path", manifest, "--lib", env=env))["targets"]
     captured = {Path(book["file"]).resolve(): book["text"] for book in report["books"]}

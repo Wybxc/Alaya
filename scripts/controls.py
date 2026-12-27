@@ -1,9 +1,10 @@
 """Small counterexamples at the boundary where each error must be rejected."""
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 
-from replay import CHECK, ELAB, QUOTE, ROOT, SOLVE, require, run
+from replay import CHECK, ELAB, QUOTE, ROOT, SOLVE, KernelBatch, require, run, staged_crate
 
 # A proof of existence is neither an A nor permission to export a local A.
 LOWERING = [
@@ -57,6 +58,26 @@ REVIEW = [
 ]
 
 
+def rejected_hole(folder):
+    source = folder / "control.rs"
+    manifest, env = staged_crate(folder, [source])
+    result = subprocess.run(["cargo", "alaya", "--manifest-path", manifest, "--lib",
+                             "--offline", "--no-search", "--message-format=json"],
+                            cwd=ROOT, env=env, capture_output=True, text=True, timeout=240)
+    events = list(map(json.loads, result.stdout.splitlines()))
+    require(result.returncode == 101 and events
+            and events[-1] == {"reason": "build-finished", "success": False},
+            (result.returncode, result.stderr))
+    [error] = [m["message"] for m in events
+               if m["reason"] == "compiler-message" and m["message"]["level"] == "error"]
+    require("unfilled hole" in error["message"], error)
+    [span] = error["spans"]
+    line = source.read_text().splitlines()[span["line_start"] - 1]
+    require(Path(span["file_name"]).samefile(source) and span["is_primary"]
+            and line[span["column_start"] - 1:span["column_end"] - 1] == "auto"
+            and source.read_bytes()[span["byte_start"]:span["byte_end"]] == b"auto", span)
+
+
 def check(folder):
     def write(name, data):
         p = folder / name
@@ -64,25 +85,27 @@ def check(folder):
         return p
 
     profile = write("profile.json", run(CHECK, "catalog"))
+    batch = KernelBatch()
 
-    def lower(body, reject=None):
-        source = write("control.rs", "#[alaya::module] pub mod controls {\n" + body + "\n}")
+    def lower(body, reject=None, name="book.json"):
+        source = write("control.rs", "#[alaya::module]\npub mod controls {\n" + body + "\n}\n")
         data = run(ELAB, profile, source, reject=reject)
         if reject is None:
-            return write("book.json", data)
+            return write(name, data)
 
     for body, error in LOWERING:
         lower(body, error)
     for body, error in PLANNING:
         run(CHECK, "plan", lower(body), reject=error)
-    for body, error in REVIEW:
-        run(CHECK, "check", "--no-search", lower(body), reject=error)
+    for i, (body, error) in enumerate(REVIEW):
+        batch.add("check", "--no-search", lower(body, name=f"review-{i}.json"), reject=error)
 
-    ir = lower("""pub fn f(p: Prop, h: proof!(p)) -> proof!(p) {
+    ir = lower("""pub fn f(p: Prop, h: proof!(p)) -> proof!(And(p, p)) {
         assert!(p, h);
-        auto()
+        (h, /* 证据 */ auto())
     }""")
-    run(CHECK, "check", "--no-search", ir, reject="unfilled hole")
+    # A multibyte comment makes the source column differ from the byte offset.
+    rejected_hole(folder)
     # The definition file is untrusted even when supplied without Rust.
     # A declaration can refer only to previously checked declarations.
     ident = {"id": "identity", "params": 0, "args": [["prop"]], "result": ["prop"],
@@ -101,21 +124,22 @@ def check(folder):
             == json.loads(quoted.read_text()), "Rust and Lean disagree on the proof expressions")
     require(json.loads(run(CHECK, "elaborate", quoted)) == json.loads(answers.read_text()),
             "quotation changed the certificate")
-    run(CHECK, "check-source", ir, canonical)
+    batch.add("check-source", ir, canonical)
 
-    def reject(change, error):
+    def reject(name, change, error):
         data = json.loads(answers.read_text())
         change(data["answers"])
-        run(CHECK, "check", ir, write("bad.json", data), reject=error)
+        batch.add("check", ir, write(f"{name}.json", data), reject=error)
 
-    reject(lambda rows: rows.pop(), "coverage: missing")
-    reject(lambda rows: rows.append(rows[0]), "coverage:")
+    reject("missing", lambda rows: rows.pop(), "coverage: missing")
+    reject("duplicate", lambda rows: rows.append(rows[0]), "coverage:")
     # A solver can neither replace an authored step by another derivation
     # nor hide an unauthorized instruction in unused evidence.
-    reject(lambda rows: rows[0][1]["steps"].append(rows[0][1]["steps"][0]),
+    reject("replaced", lambda rows: rows[0][1]["steps"].append(rows[0][1]["steps"][0]),
            "supplied proof differs")
-    reject(lambda rows: rows[-1][1]["steps"].append([0, ["fact", "Int.next_le_of_lt", []]]),
+    reject("unauthorized", lambda rows: rows[-1][1]["steps"].append([0, ["fact", "Int.next_le_of_lt", []]]),
            "not allowed")
+    batch.check(folder)
     print("Checked scope, policy, induction, all authored steps and untrusted solver answers")
 
 

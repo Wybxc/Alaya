@@ -21,6 +21,8 @@ cache across feature changes, an excluded dependency becoming a root,
 a same-name library and binary, and `cfg(test)` builds. The program
 checks also protect `--lib` from a broken sibling binary and check that
 JSON reports a failed build for rejected contracts.
+The proofs group also checks that an error in a downstream crate
+highlights the exact `auto` token, even after multibyte source text.
 
 For individual language experiments, build the two independent executables once. The Python drivers use only the
 standard library. Run from the checkout with the default Cargo target directory.
@@ -67,6 +69,16 @@ Import each new Lean test in [AlayaTest.lean](../AlayaTest.lean). Running
 wire examples depend on the wire fixtures and the saved theorem depend
 on the proof fixture independently. A directory glob on the parent library
 would build both under the parent's dependencies and miss input changes.
+
+## Independent replay in one process
+
+[KernelBatch](../scripts/replay.py) sends the scope, permission and
+derivation checks to the [proof checker](../Checker/Language.lean) with
+no solver on its executable path. The checker loads the standard Lean
+imports once. Each request starts with that original environment and
+fresh elaboration state. The batch finishes all requests and returns
+a failing status if any request fails. The tests check every result,
+including the reason for each rejection and a valid replay after failures.
 
 ## Retiring tests
 
