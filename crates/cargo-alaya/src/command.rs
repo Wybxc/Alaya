@@ -38,6 +38,7 @@ Cargo options:
       --test <NAME>      Check a named integration test
       --all-targets      Check all Cargo targets
   -F, --features <LIST>  Enable features
+      --keep-going       Check other targets after a failure
   -m, --manifest-path <PATH>  Path to Cargo.toml
   -q, --quiet            Suppress progress
   -v, --verbose...       Show Cargo details
@@ -209,22 +210,42 @@ fn check(session: &Session, args: &[String], module: Option<&str>, no_search: bo
         targets.push(report);
     }
     if let Some(path) = module {
-        let (report, src) = verify::select(session, &targets, path)?;
+        let (report, src) = verify::select(session, &targets, path).inspect_err(|e| {
+            if let [target] = targets.as_slice() {
+                session.diagnostic(target, e);
+            }
+        })?;
         if session.joint()
             && matches!(
                 report["adapter"].as_str(),
                 Some("provider" | "client" | "direct")
             )
         {
-            return programs::links(session, report, no_search);
+            return programs::links(session, report, no_search)
+                .inspect_err(|e| session.diagnostic(report, e));
         }
-        return verify::books(session, report, &[src], no_search);
+        return verify::books(session, report, &[src], no_search)
+            .inspect_err(|e| session.diagnostic(report, e));
     }
+    let keep_going = args.iter().any(|s| s == "--keep-going");
     let mut checked = 0;
+    let mut failed = 0;
     for report in targets {
-        if check_target(session, report, no_search)? {
-            checked += 1;
+        match check_target(session, report, no_search) {
+            Ok(active) => checked += usize::from(active),
+            Err(error) => {
+                session.diagnostic(report, &error);
+                if !keep_going {
+                    return Err(error);
+                }
+                eprintln!("error: {error}");
+                failed += 1;
+            }
         }
+    }
+    if failed != 0 {
+        let noun = if failed == 1 { "target" } else { "targets" };
+        return Err(format!("verification failed for {failed} Cargo {noun}"));
     }
     if checked == 0 {
         session.status(

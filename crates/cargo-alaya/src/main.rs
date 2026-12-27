@@ -12,6 +12,7 @@ extern crate rustc_span;
 
 mod command;
 mod definitions;
+mod diagnostics;
 mod programs;
 mod session;
 mod targets;

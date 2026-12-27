@@ -225,7 +225,7 @@ impl Context<'_> {
             vars: self.scope.vars.iter().rev().map(|v| v.0.clone()).collect(),
             facts,
         };
-        let (term, blocks) = parse::parse(self, names, e, None)?;
+        let (term, blocks, _) = parse::parse(self, names, e, None)?;
         if !blocks.is_empty() {
             return Err("a structured block needs an enclosing proof program".into());
         }
@@ -257,6 +257,7 @@ impl crate::language::Hint {
             Some(crate::language::Access::Only(vec![source.into()])),
             vec![term],
             vec![],
+            vec![],
         )
     }
 
@@ -266,10 +267,12 @@ impl crate::language::Hint {
         e: &Expr,
         expected: Option<&Term>,
     ) -> Result<()> {
-        let (term, blocks) = parse::parse(ctx, Names::default(), e, expected)?;
+        let (term, blocks, holes) = parse::parse(ctx, Names::default(), e, expected)?;
         if !ctx.quoted && self.1.is_none() {
             self.1 = Some(crate::language::Access::Linked);
         }
+        let premise = self.2.len();
+        self.4.extend(holes.into_iter().map(|site| (premise, site)));
         self.2.push(term);
         self.3.extend(blocks);
         Ok(())

@@ -18,10 +18,10 @@ use std::{
 
 #[derive(Deserialize)]
 pub(crate) struct Source {
-    file: String,
+    pub file: String,
     pub item: String,
     module: String,
-    text: String,
+    pub text: String,
     definitions: Vec<String>,
 }
 
@@ -179,8 +179,7 @@ impl Source {
             ));
         }
         let profile = profile.with_definitions(definitions)?;
-        let book =
-            elaborate(&self.text, &profile, imports).map_err(|e| format!("{}:{e}", self.file))?;
+        let book = elaborate(&self.text, &profile, imports).map_err(|e| self.diagnostic(&e))?;
         if book.module != self.module {
             return Err(format!("source module does not match {}", self.item));
         }
@@ -284,7 +283,7 @@ pub fn books(session: &Session, report: &Value, selected: &[Source], no_search: 
             }
             Ok(())
         };
-        replay().map_err(|e| format!("{} ({})\n{e}", src.file, src.item))?;
+        replay().map_err(|e| src.proof_diagnostic(&book, &e))?;
         let n = book.programs.len();
         let unit = if n == 1 { "proof" } else { "proofs" };
         session.status(format_args!(
@@ -374,7 +373,7 @@ pub fn program_examples(session: &Session, report: &Value, no_search: bool) -> C
             let plan = output(checker.command(&flags).arg("plan").arg(&input))?;
             Requests::decode(&plan)?
                 .close()
-                .map_err(|e| format!("{}:{e}", src.file))?;
+                .map_err(|e| src.proof_diagnostic(&book, &e))?;
         }
         total += book.programs.len();
         build.arg(&info.target);

@@ -165,10 +165,10 @@ def main():
             events = list(map(json.loads, result.stdout.splitlines()))
             diagnostics = [m["message"]["message"] for m in events
                            if m["reason"] == "compiler-message"]
-            if result.returncode != 101 or reason not in "\n".join([*diagnostics, result.stderr]):
+            if result.returncode != 101 or reason not in "\n".join(diagnostics):
                 raise AssertionError((reason, result.returncode, diagnostics, result.stderr[-1200:]))
             markers = [m for m in events if m["reason"] == "build-finished"]
-            if markers != [{"reason": "build-finished", "success": False}]:
+            if markers != [{"reason": "build-finished", "success": False}] or events[-1] != markers[0]:
                 raise AssertionError(("incorrect Cargo completion", markers))
             print("Rejected", reason, flush=True)
 

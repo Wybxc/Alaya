@@ -44,6 +44,9 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 Repeat `-p` or combine `--workspace` with `--exclude`. Use `--lib`,
 `--bin NAME`, `--example NAME` or `--test NAME` to narrow the selection.
 A dependency can compile without becoming a verification target.
+With `--keep-going`, Cargo builds the independent targets it can.
+Once compilation succeeds, a proof failure leaves other selected
+targets eligible for verification. The command still reports failure.
 The [limits crates](programs/cross-crate.md) have an optional `proofs`
 feature. Without it, Cargo checks the runtime code alone. The command
 reports when no proof or interpreted contract is active. Use `--module`
@@ -79,7 +82,7 @@ the solver's answers. See [the proof guide](language.md).
 
 `inspect` writes one JSON object to stdout. Its `targets` array has the
 same shape for one or many targets. Each entry records the Cargo
-`package_id`, `target`, `platform`, `profile` and `features`, the rustc
+`package_id`, `manifest_path`, `target`, `platform`, `profile` and `features`, the rustc
 `crate` name and whether it is a `test` build. The same library can
 have different modules under `cfg(test)`. `inspect` shows both builds.
 `check` replays identical inputs once.
@@ -90,9 +93,16 @@ cargo alaya inspect -p proofs --all-targets -q |
 ```
 
 For `check`, progress goes to stderr. `-q` silences progress.
-`--message-format=json` streams Cargo messages with a single
-`build-finished` after the verification result. Treat a nonzero exit
-as failure, including when compilation succeeded.
+`--message-format=json` streams [Cargo messages](https://doc.rust-lang.org/cargo/reference/external-tools.html#json-messages).
+Target-specific proof failures use `compiler-message`. When the captured
+proof line matches its source, the [diagnostic span](https://doc.rust-lang.org/rustc/json.html)
+identifies the token by file, line, column and byte range. For a nested
+`auto()` the elaborator retains each gap's position in proof order.
+These positions are local to diagnostics and leave the serialized proof
+unchanged. The command leaves the span empty when expansion changed the
+line. A single
+`build-finished` reports the final result, including Lean failures.
+A failed check exits with status 101.
 
 ## A separate Cargo target
 
@@ -127,8 +137,9 @@ command after changing the pin. Set `ALAYA_HOME` to the Alaya checkout
 if its location changes.
 
 The target must build with the pinned compiler. Pass `--locked` to forbid
-lockfile changes or `--frozen` for a locked, offline Cargo build. The driver reads the source descriptor embedded
-in the compiled module. Ordinary targets use the standard Alaya profile.
+lockfile changes or `--frozen` for a locked, offline Cargo build. The driver
+reads the source descriptor embedded in the compiled module. Ordinary
+targets use the standard Alaya profile.
 Use `inspect` with the same target to see its resolved model types,
 ownership implementations and trait members. Checking a proof module in
 a downstream crate does not certify adjacent Rust functions. A program

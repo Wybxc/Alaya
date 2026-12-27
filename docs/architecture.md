@@ -70,6 +70,13 @@ reviewed Rust inputs. [Worked proofs](../svr/proofs) keep the independent
 theorems near the evidence they consume. Importing the library does
 not run the example acceptance suite.
 
+At the command line, start with `cargo alaya` in your package. Cargo's
+usual selectors choose what to compile. `--module` narrows an active
+proof and `--no-search` requests explicit steps. A change of target
+flags preserves the selected target's proof obligations. The
+[verification command](compiler.md) does not execute a target program
+to discover its mathematical definitions or type models.
+
 Use [`cargo alaya inspect`](compiler.md) to see what rustc selected.
 An inspected declaration alone carries no proof. For a new execution
 fragment, supply a semantics, a correspondence check and a provider

@@ -7,8 +7,8 @@ mod targets;
 
 use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};
 use crate::language::{
-    Subproof,
-    logic::{Scope, error, path, plain},
+    Site, Subproof,
+    logic::{Scope, error, path, plain, site},
 };
 use crate::{Direction, Edge, Result, Term};
 use std::collections::BTreeMap;
@@ -27,6 +27,7 @@ struct Parser<'p, 'a> {
     frames: BTreeMap<Option<String>, Frame<'a>>,
     proof: ProofExpr,
     blocks: Vec<Subproof>,
+    holes: Vec<Site>,
     shared: BTreeMap<String, String>,
 }
 
@@ -95,7 +96,7 @@ pub(super) fn parse(
     names: Names,
     e: &Expr,
     expected: Option<&Term>,
-) -> Result<(ProofExpr, Vec<Subproof>)> {
+) -> Result<(ProofExpr, Vec<Subproof>, Vec<Site>)> {
     if !ctx.quoted {
         crate::language::logic::evidence_attributes(e)?;
     } else {
@@ -112,10 +113,11 @@ pub(super) fn parse(
         frames: BTreeMap::from([(None, root.clone())]),
         proof: ProofExpr::default(),
         blocks: vec![],
+        holes: vec![],
         shared: BTreeMap::new(),
     };
     p.proof.result = p.check(&root, e, None, expected)?;
-    Ok((p.proof, p.blocks))
+    Ok((p.proof, p.blocks, p.holes))
 }
 
 impl<'a> Parser<'_, 'a> {
@@ -326,6 +328,7 @@ impl<'a> Parser<'_, 'a> {
                 || matches!(e, Expr::Call(c)
                 if c.args.is_empty() && call_path(c)?.is_ident("auto")))
         {
+            self.holes.push(site(e));
             return Ok(self.emit(f, preferred, Head::Hole(Some(goal.clone())), vec![]));
         }
         if !self.ctx.quoted {
@@ -395,7 +398,10 @@ impl<'a> Parser<'_, 'a> {
                 let sub = super::inline::lower(self.ctx, &f.values, &f.path, &m.mac)?;
                 return Ok(self.use_block(f, sub, preferred));
             }
-            Expr::Infer(_) => Head::Hole(None),
+            Expr::Infer(_) => {
+                self.holes.push(site(e));
+                Head::Hole(None)
+            }
             Expr::Call(c) => return self.call(f, c, preferred, None),
             _ => return Err(error(e, "expected a proof expression")),
         };
@@ -566,6 +572,9 @@ impl<'a> Parser<'_, 'a> {
                 self.check(f, x, None, expected.get(i).and_then(Option::as_ref))
             })
             .collect::<Result<_>>()?;
+        if matches!(op, Head::Hole(_)) {
+            self.holes.push(site(c));
+        }
         Ok(self.emit(f, preferred, op, values))
     }
 }

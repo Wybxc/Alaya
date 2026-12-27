@@ -18,11 +18,14 @@ pub struct Hint(
     pub Option<Access>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub Vec<crate::language::ProofExpr>,
     #[serde(skip_serializing_if = "Vec::is_empty")] pub(crate) Vec<Subproof>,
+    // Per-premise hole locations are only for Rust diagnostics. They
+    // never participate in the proof program or its replay identity.
+    #[serde(skip)] pub(crate) Vec<(usize, Site)>,
 );
 
 impl Default for Hint {
     fn default() -> Self {
-        Self("auto".into(), None, vec![], vec![])
+        Self("auto".into(), None, vec![], vec![], vec![])
     }
 }
 
@@ -106,6 +109,27 @@ pub struct Arm(
 pub(crate) struct Subproof(pub Site, pub Law, pub Box<Code>);
 
 impl Code {
+    fn hint_at(&self, at: Site) -> Option<&Hint> {
+        let select = |site: &Site, hint: &Hint| *site == at && !hint.4.is_empty();
+        match self {
+            Self::Contract(s, h) | Self::Conclude(s, h) | Self::Ret(s, _, h) => {
+                select(s, h).then_some(h)
+            }
+            Self::Restrict(_, _, next) | Self::Let(_, _, next) => next.hint_at(at),
+            Self::Establish(s, _, _, h, next)
+            | Self::Unpack(s, _, _, h, next)
+            | Self::Invoke(s, _, _, h, next) => {
+                select(s, h).then_some(h).or_else(|| next.hint_at(at))
+            }
+            Self::Local(_, _, body, next) | Self::Subproof(_, _, body, next) => {
+                body.hint_at(at).or_else(|| next.hint_at(at))
+            }
+            Self::Eliminate(s, Split::Cover(_, _, Some(h)), _) if select(s, h) => Some(h),
+            Self::Eliminate(_, _, arms) => arms.iter().find_map(|arm| arm.2.hint_at(at)),
+            Self::Calc(_, rows) => rows.iter().find_map(|(s, _, h)| select(s, h).then_some(h)),
+        }
+    }
+
     /// A lexical mask applies to the facts introduced by the signature.
     /// Structural induction opens that telescope separately in every arm.
     pub(crate) fn restrict(self, at: Site, ids: Vec<String>, induction: bool) -> Self {
@@ -163,4 +187,17 @@ pub struct Book {
     pub module: String,
     pub exports: Vec<String>,
     pub programs: Vec<Program>,
+}
+
+impl Book {
+    /// Locate a nested gap by the owning instruction, premise and binding
+    /// order used by Lean's refinement pass. Never infer it from text.
+    pub fn hole_site(&self, at: Site, premise: usize, index: usize) -> Option<Site> {
+        let hint = self.programs.iter().find_map(|p| p.2.hint_at(at))?;
+        hint.4
+            .iter()
+            .filter(|(i, _)| *i == premise)
+            .nth(index)
+            .map(|(_, s)| *s)
+    }
 }

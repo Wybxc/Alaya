@@ -117,15 +117,20 @@ impl Session {
                     "indistinguishable Cargo targets for {src} ({name})"
                 ));
             }
-            let adapter = self.adapters.get(&unit.pkg_id).and_then(|config| {
+            let package = self
+                .packages
+                .get(&unit.pkg_id)
+                .ok_or_else(|| format!("unknown Cargo package {}", unit.pkg_id))?;
+            let adapter = (|| {
+                let config = &package.adapters;
                 match unit.target["kind"][0].as_str()? {
                     "lib" => config["lib"].as_str(),
                     "bin" => config["bin"][unit.target["name"].as_str()?].as_str(),
                     _ => None,
                 }
-            });
+            })();
             check.env(&key, json!({"dir":dir,"adapter":adapter}).to_string());
-            selected.push((unit, name, test, dir.join(key)));
+            selected.push((unit, package, name, test, dir.join(key)));
         }
         // Reserve inspect's stdout for its own JSON. For check, preserve
         // Cargo messages, but only finish the build after Lean has run.
@@ -146,7 +151,7 @@ impl Session {
             return Err("Rust compilation or compiler binding failed".into());
         }
         let mut reports = Vec::new();
-        for (unit, name, test, file) in selected {
+        for (unit, package, name, test, file) in selected {
             let mut report = read(&file).map_err(|e| {
                 format!(
                     "missing rustc report for {} ({name}, test={test}): {e}",
@@ -157,6 +162,7 @@ impl Session {
                 return Err(format!("rustc target differs from Cargo plan for {name}"));
             }
             report["package_id"] = json!(unit.pkg_id);
+            report["manifest_path"] = json!(package.manifest);
             report["target"] = unit.target.clone();
             report["platform"] = json!(unit.platform);
             report["profile"] = unit.profile["name"].clone();

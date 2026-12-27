@@ -62,7 +62,7 @@ pub(crate) fn links(session: &Session, report: &Value, no_search: bool) -> Check
         let api = Interface::from_book(&basis, &book, definitions, &["limits::enclose"])?;
         reviewed(&dir, "public/api.json", &api)?;
         reviewed(&dir, "public/program.json", &book)?;
-        explicit("library", "public/program.json")?;
+        explicit("library", "public/program.json").map_err(|e| src.proof_diagnostic(&book, &e))?;
         output(lake(&root).args(["build", "LimitExports", "LimitProvider"]))?;
         session.status("Verified the limits interface and provider");
     } else {
@@ -80,9 +80,10 @@ pub(crate) fn links(session: &Session, report: &Value, no_search: bool) -> Check
         let api: Interface = serde_json::from_value(read(&dir.join("public/api.json"))?)
             .map_err(|e| e.to_string())?;
         let imports = api.import(&mut client)?;
-        let book = source(session, report, item)?.lower(&client, &imports, &[])?;
+        let src = source(session, report, item)?;
+        let book = src.lower(&client, &imports, &[])?;
         reviewed(&dir, file, &book)?;
-        explicit("client", file)?;
+        explicit("client", file).map_err(|e| src.proof_diagnostic(&book, &e))?;
         output(lake(&root).args(["build", "LimitLink"]))?;
         session.status(format_args!(
             "Verified {item} against the public limits contract"

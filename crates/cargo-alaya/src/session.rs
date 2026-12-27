@@ -80,13 +80,18 @@ pub(crate) fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
     fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+pub(crate) struct Package {
+    pub manifest: PathBuf,
+    pub adapters: Value,
+}
+
 pub(crate) struct Session {
     pub root: PathBuf,
     pub scratch: PathBuf,
     pub invocation: Cell<usize>,
     pub quiet: bool,
     pub json: bool,
-    pub adapters: HashMap<String, Value>,
+    pub packages: HashMap<String, Package>,
 }
 
 impl Drop for Session {
@@ -154,24 +159,28 @@ impl Session {
             .join("alaya");
         // These adapters interpret the reviewed examples in this project.
         // Downstream packages cannot opt into them by sharing a crate name.
-        let mut adapters = HashMap::new();
-        if root.join("crates/cargo-alaya/Cargo.toml").is_file()
-            && root.join("svr/fixtures").is_dir()
+        let reviewed = root.join("crates/cargo-alaya/Cargo.toml").is_file()
+            && root.join("svr/fixtures").is_dir();
+        let mut packages = HashMap::new();
+        for package in meta["packages"]
+            .as_array()
+            .ok_or("missing Cargo packages")?
         {
-            for package in meta["packages"]
-                .as_array()
-                .ok_or("missing Cargo packages")?
-            {
-                if let Some(config) = package["metadata"].get("alaya") {
-                    adapters.insert(
-                        package["id"]
-                            .as_str()
-                            .ok_or("missing Cargo package id")?
-                            .to_owned(),
-                        config.clone(),
-                    );
-                }
-            }
+            let id = package["id"].as_str().ok_or("missing Cargo package id")?;
+            let manifest = package["manifest_path"]
+                .as_str()
+                .ok_or("missing package manifest")?;
+            packages.insert(
+                id.to_owned(),
+                Package {
+                    manifest: manifest.into(),
+                    adapters: if reviewed {
+                        package["metadata"]["alaya"].clone()
+                    } else {
+                        Value::Null
+                    },
+                },
+            );
         }
         fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         let now = SystemTime::now()
@@ -184,7 +193,7 @@ impl Session {
             scratch,
             invocation: Cell::new(0),
             json,
-            adapters,
+            packages,
             quiet: args.iter().any(|a| matches!(a.as_str(), "-q" | "--quiet")),
         })
     }
