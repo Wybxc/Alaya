@@ -95,9 +95,11 @@ rejects implementations that add their own clauses.
   `svr_limits::maximum`. This trait gives no permission to mutate a field.
 
 Rust checks each ghost member's signature. Alaya's mathematical front end
-elaborates the selected bodies and the trait clause. Lean checks the trait,
+elaborates member and clause syntax during expansion. The compiler
+provides a separate [dispatch table](../fixtures/dispatch.json) from the
+actual implementation body. The macro cannot nominate a function. Lean checks the trait,
 implementation, member, result kind and callee identities and interprets the
-definitions with [`Library.interpret`](https://github.com/Wybxc/Alaya/blob/main/Alaya/Spec/Definition.lean).
+definitions with [`Library.interpret`](../../Alaya/Spec/Definition.lean).
 The interpreter checks declarations in dependency order. The provider still
 has to establish the resulting formula for its actual execution. Changing
 the target, confusing the two traits or supplying the first-field provider
@@ -108,7 +110,7 @@ under the maximum contract is rejected.
 ```sh
 cargo run --locked -p svr-spec -- models
 cargo run --locked -p svr-spec -- selectors
-bash scripts/extract.sh
+cargo alaya extract
 lake build Svr.Model.Visitors BorrowExperiment LimitProvider
 ```
 

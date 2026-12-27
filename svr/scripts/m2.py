@@ -38,7 +38,7 @@ def prepare(work, replay_only):
     require({p.name for p in claims} == {f"{x}.claim.json" for x in CASES}, claims)
     if not replay_only:
         producer = work / "proof-producer"
-        shutil.copy2(ROOT / "target/debug/svr-search", producer)
+        shutil.copy2(ROOT.parent / "target/debug/svr-search", producer)
         call([producer, work, *claims], cwd=work)
         producer.unlink()
     for name in CASES:

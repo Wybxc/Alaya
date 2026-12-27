@@ -1,6 +1,21 @@
 # Checking a language change
 
-Build the two independent executables once. The Python drivers use only the
+Use [`cargo alaya`](compiler.md) for an ordinary verification run. The
+[acceptance groups](../scripts/verify.sh) are independent.
+
+| Command | Checks |
+| --- | --- |
+| `cargo alaya verify proofs` | Alaya kernel, proof language, exact source recovery and solver boundary |
+| `cargo alaya verify core` | SVR extraction, Rust and Lean integration, executable proofs, borrowing and replay |
+| `cargo alaya verify links` | Offline Cargo snapshots, public contracts, stale and substituted providers |
+| `cargo alaya verify compiler` | Isolated mutations of typed models, call bindings, return operands and visitors |
+| `cargo alaya verify comparison` | Alternate SVR presentations and logical witness cases |
+| `cargo alaya verify extended` | Additional Alaya language experiments |
+
+The first four run in parallel in CI. A bare `cargo alaya verify` runs
+the same four locally in sequence. The last two are available on demand.
+
+For individual language experiments, build the two independent executables once. The Python drivers use only the
 standard library. Run from the checkout with the default Cargo target directory.
 
 ```sh
@@ -22,12 +37,12 @@ lake env python3 scripts/language.py
 | Lightweight API | `cargo check --locked -p alaya --no-default-features` | The library can be used without the module front end. |
 
 Pull requests and pushes to main also run `lake build`, `lake test`,
-`cargo test --workspace --locked`, formatting, Clippy and a request from
+the Rust tests, formatting, Clippy and a request from
 Lean answered by a Rust solver. To exercise implementation-specific
 experiments, select **extended** when dispatching the workflow or run locally.
 
 ```sh
-lake env python3 scripts/language.py --extended
+cargo alaya verify extended
 lake exe proofBench 0 100
 ```
 

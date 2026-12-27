@@ -32,6 +32,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cargo-alaya"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -102,6 +111,78 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "svr-borrow"
+version = "0.1.0"
+
+[[package]]
+name = "svr-examples"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+]
+
+[[package]]
+name = "svr-limit-client"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde_json",
+ "svr-limits",
+]
+
+[[package]]
+name = "svr-limits"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde_json",
+]
+
+[[package]]
+name = "svr-runtime"
+version = "0.1.0"
+
+[[package]]
+name = "svr-search"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde_json",
+ "svr-runtime",
+ "svr-transform",
+]
+
+[[package]]
+name = "svr-spec"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde",
+ "serde_json",
+ "svr-borrow",
+ "svr-limits",
+ "svr-runtime",
+ "svr-spec-macros",
+]
+
+[[package]]
+name = "svr-spec-macros"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "svr-transform"
+version = "0.1.0"
+dependencies = [
+ "svr-runtime",
 ]
 
 [[package]]

@@ -17,7 +17,6 @@ inductive Footprint where
 structure Dictionary where
   traitId : String
   implId : String
-  target : String
   footprint : Footprint
   members : List SpecFn
   ensures : SpecFn
@@ -35,6 +34,24 @@ def instances : Instances := by_elab
   let .ok ds := Lean.fromJson? (α := Instances) json
     | throwError "invalid selector dictionary"
   return Lean.toExpr ds
+
+/-- The compiler derives these records from resolved methods and their
+forwarding MIR. The authoring macro cannot nominate its own runtime target. -/
+structure Call where
+  traitId : String
+  implId : String
+  method : String
+  inputs : List String
+  result : String
+  target : String
+  deriving Lean.FromJson, Lean.ToExpr
+
+def dispatch : List Call := by_elab
+  let .ok json := Lean.Json.parse (include_str "../../fixtures/dispatch.json")
+    | throwError "malformed compiler dispatch"
+  let .ok calls := Lean.fromJson? (α := List Call) json
+    | throwError "invalid compiler dispatch"
+  return Lean.toExpr calls
 
 abbrev Accepts := Int → Int → Int → Prop
 
@@ -54,19 +71,26 @@ def Service.symbol : Service → String
 
 /-- Identity includes the trait and the chosen Rust implementation. Two
 methods may have members with identical local names and different types. -/
-def bound (s : Service) (d : Dictionary) : Bool := Id.run do
+def bound (calls : List Call) (s : Service) (d : Dictionary) : Bool := Id.run do
   let [m] := d.members | return false
   let (owner, method, arity, footprint) := match s with
     | .first | .larger => ("Select", "select", 3, Footprint.fieldOf)
     | .combine => ("Combine", "combine", 2, Footprint.value)
   if footprint == .fieldOf && d.ensures != instances.first.ensures then return false
-  return d.traitId == "svr_spec::selectors::" ++ owner && d.implId == s.implementation &&
-    d.target == s.symbol && d.footprint == footprint &&
+  let [c] := calls.filter fun c =>
+    c.traitId == d.traitId && c.implId == d.implId && c.method == method
+    | return false
+  let (args, result) := match footprint with
+    | .fieldOf => (["&mut (i32,i32)"], "&mut i32")
+    | .value => (["i32", "i32"], "i32")
+  return c.inputs == args && c.result == result && c.target == s.symbol &&
+    d.traitId == "svr_spec::selectors::" ++ owner && d.implId == s.implementation &&
+    d.footprint == footprint &&
     m.id == owner ++ ".accepts" && m.typeParams == 0 && m.args == List.replicate arity (.con "Int") &&
     m.result == .prop && d.ensures.id == owner ++ "." ++ method
 
-def meaning (s : Service) (d : Dictionary) : Option Accepts := do
-  guard (bound s d)
+def meaning (s : Service) (d : Dictionary) (calls : List Call := dispatch) : Option Accepts := do
+  guard (bound calls s d)
   (Collections.lib.interpret d.members d.ensures
     (Integers.int ⇒ᵀ Integers.int ⇒ᵀ Integers.int ⇒ᵀ .prop)).toOption
 
@@ -95,7 +119,12 @@ theorem wrong_trait : meaning .larger instances.combine = none := by
 
 /-- A true ghost formula cannot authorize a different runtime function. -/
 theorem wrong_target :
-    meaning .larger {instances.larger with target := instances.first.target} = none := by
+    meaning .larger instances.larger
+      (dispatch.map fun c => {c with target := Service.first.symbol}) = none := by
+  run_tac byReduction
+
+theorem ambiguous_dispatch :
+    meaning .first instances.first (dispatch ++ dispatch) = none := by
   run_tac byReduction
 
 end Svr.Model.Selection

@@ -2,17 +2,17 @@
 
 Fix an interpreted library, local context, well-formed representable pure
 signature and ordered permissions. Given a compiled Alaya derivation for
-that specification, the [source theorem](https://github.com/Wybxc/Alaya/blob/main/Alaya/Language/Surface/Function.lean)
+that specification, the [source theorem](../../Alaya/Language/Surface/Function.lean)
 constructs a canonical Rust function. Its independent reader recovers
 the signature and proof, and checks a proposed lowering against them.
 The direct plan uses the original derivation without search. The
-[acceptance theorem](https://github.com/Wybxc/Alaya/blob/main/Alaya/Language/Acceptance.lean)
+[acceptance theorem](../../Alaya/Language/Acceptance.lean)
 spells out the remaining conditions for publication. Both public results
 are in the [downstream axiom audit](../scripts/CheckAxioms.lean).
 
 The construction uses `by_contract!` as the entire function body. Its
 explicit certificate records scopes, prior references, instruction order
-and the concluding node. The [end-to-end cases](https://github.com/Wybxc/Alaya/blob/main/scripts/derivations.py)
+and the concluding node. The [end-to-end cases](../../scripts/derivations.py)
 start with independent decks of assumptions and proof instructions.
 They check the generated Rust, compare the recovered certificate and
 reject changes to the statement, scope or permission list.

@@ -24,5 +24,5 @@ driver fixes the declaration and independently checks its evidence.
 
 ```sh
 lake build TransportBook
-bash scripts/verify.sh comparison
+cargo alaya verify comparison
 ```

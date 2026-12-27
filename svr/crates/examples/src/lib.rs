@@ -5,6 +5,7 @@ include!("substitution_law.rs");
 include!("trees.rs");
 
 // Check two independent derivations of the same typing judgments.
+#[cfg(feature = "comparison")]
 pub mod casts {
     include!("typing.rs");
 }

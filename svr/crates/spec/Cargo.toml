@@ -9,6 +9,6 @@ svr-runtime.workspace = true
 svr-spec-macros = { path = "../spec-macros" }
 svr-limits = { path = "../limits" }
 svr-borrow = { path = "../borrow" }
-alaya = { workspace = true, features = ["syntax"] }
+alaya.workspace = true
 serde.workspace = true
 serde_json.workspace = true

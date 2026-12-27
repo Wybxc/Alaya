@@ -12,6 +12,26 @@ chooses the mathematical library, statement, assumptions and allowed rules.
 Alaya reconstructs the derivation and asks the Lean kernel to check a proof
 of the original claim. You can keep the evidence and discard the producer.
 
+## Check Rust proofs
+
+[Self-verified Rust](svr/README.md) now lives here. The
+[Cargo subcommand](docs/compiler.md) compiles actual Rust targets,
+extracts their enabled proof modules and checks the proofs in Lean.
+The [SVR compiler hooks](svr/docs/compiler.md) additionally check
+trait dispatch, type models, executable visitors and borrowing clients.
+
+Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
+Run these commands from the checkout. Rustup uses the pinned nightly and
+compiler components. The focused command checks just the Alaya examples.
+
+```sh
+cargo alaya
+cargo alaya -p alaya-examples --example proofs --no-search
+```
+
+For the complete acceptance suite use `cargo alaya verify`. The
+[test guide](docs/testing.md) lists the smaller groups.
+
 ## Try a proof
 
 Install [Elan](https://lean-lang.org/install/). The project pins Lean
@@ -26,7 +46,7 @@ lake build
 lake test
 ```
 
-With stable Rust, try the [proof module](rust/alaya/tests/books/values.rs).
+With Rust, try the [proof module](rust/alaya/tests/books/values.rs).
 One of its four functions passes on an existential without selecting a witness.
 
 ```rust
@@ -130,16 +150,16 @@ and how to inspect them in Lean.
 
 ## Contributing
 
-Run the relevant checks from the repository root. Lake discovers the Lean
-files in [AlayaTest](AlayaTest/) automatically. The Rust tests include the
+Run the relevant checks from the repository root. Import new Lean tests in
+[AlayaTest.lean](AlayaTest.lean). The Rust tests include the
 guide examples and cross-process replay. For changes to the checker,
 include a small accepted input and an example of the error it should reject.
 
 ```sh
 lake test
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo alaya verify
 ```
 
 ## License

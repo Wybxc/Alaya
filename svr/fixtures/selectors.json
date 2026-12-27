@@ -117,7 +117,6 @@
         "transparency": "transparent"
       }
     ],
-    "target": "svr_limits::maximum",
     "traitId": "svr_spec::selectors::Combine"
   },
   "first": {
@@ -226,7 +225,6 @@
         "transparency": "transparent"
       }
     ],
-    "target": "svr_borrow::first",
     "traitId": "svr_spec::selectors::Select"
   },
   "larger": {
@@ -359,7 +357,6 @@
         "transparency": "transparent"
       }
     ],
-    "target": "svr_borrow::larger_mut",
     "traitId": "svr_spec::selectors::Select"
   }
 }

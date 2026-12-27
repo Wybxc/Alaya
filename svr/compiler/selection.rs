@@ -1,38 +1,12 @@
-//! Pinned compiler adapter for SVR's concrete model requests and forwarding impls.
-#![feature(rustc_private)]
-#![forbid(unsafe_code)]
-
-extern crate rustc_driver;
-extern crate rustc_hir;
-extern crate rustc_interface;
-extern crate rustc_middle;
-
-use rustc_driver::{Callbacks, Compilation};
+//! Bind the concrete Rust projections and forwarding methods.
+use super::local;
+use crate::{Check, path};
 use rustc_hir::{def::DefKind, def_id::DefId};
-use rustc_interface::interface::Compiler;
 use rustc_middle::{
     mir::{self, BorrowKind, ProjectionElem, Rvalue, StatementKind, TerminatorKind},
     ty::{self, Ty, TyCtxt, TypingEnv, Unnormalized},
 };
-use std::{
-    env, fs,
-    process::{Command, ExitCode},
-};
-
-type Check<T> = Result<T, String>;
-
-/// Compare DefIds inside rustc. Only carry names of named items across sessions.
-fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
-    let mut text = tcx.crate_name(id.krate).to_string();
-    for component in &tcx.def_path(id).data {
-        if let Some(name) = component.data.get_opt_name() {
-            text.push_str("::");
-            text.push_str(name.as_str());
-        }
-    }
-    text
-}
-
+use serde_json::{Value, json};
 fn name<'tcx>(tcx: TyCtxt<'tcx>, t: Ty<'tcx>) -> Check<String> {
     Ok(match t.kind() {
         ty::Int(_) | ty::Uint(_) => t.to_string(),
@@ -47,14 +21,8 @@ fn name<'tcx>(tcx: TyCtxt<'tcx>, t: Ty<'tcx>) -> Check<String> {
     })
 }
 
-fn local(tcx: TyCtxt<'_>, kind: DefKind, key: &str) -> Check<DefId> {
-    tcx.iter_local_def_id()
-        .map(|id| id.to_def_id())
-        .find(|&id| tcx.def_kind(id) == kind && path(tcx, id) == key)
-        .ok_or_else(|| format!("missing {key}"))
-}
-
-fn models(tcx: TyCtxt<'_>, lines: &mut Vec<String>) -> Check<()> {
+fn models(tcx: TyCtxt<'_>) -> Check<Value> {
+    let mut models = json!({});
     let env = TypingEnv::fully_monomorphized();
     let model = local(tcx, DefKind::Trait, "svr_spec::Model")?;
     let assoc = tcx
@@ -80,14 +48,9 @@ fn models(tcx: TyCtxt<'_>, lines: &mut Vec<String>) -> Check<()> {
         let resolved = tcx
             .try_normalize_erasing_regions(env, Unnormalized::new_wip(proj))
             .map_err(|_| format!("unresolved Model::Value for {t}"))?;
-        lines.push(format!(
-            "model\t{}\t{}\t{}",
-            field.name,
-            name(tcx, t)?,
-            name(tcx, resolved)?
-        ));
+        models[field.name.as_str()] = json!({"source":name(tcx,t)?, "value":name(tcx,resolved)?});
     }
-    Ok(())
+    Ok(models)
 }
 
 #[derive(Copy, Clone, PartialEq)]
@@ -171,9 +134,9 @@ fn forwarding(body: &mir::Body<'_>) -> Check<DefId> {
     Ok(callee)
 }
 
-fn inspect(tcx: TyCtxt<'_>) -> Check<Vec<String>> {
-    let mut lines = Vec::new();
-    models(tcx, &mut lines)?;
+pub(super) fn inspect(tcx: TyCtxt<'_>) -> Check<Value> {
+    let mut calls = Vec::new();
+    let ghost = local(tcx, DefKind::Struct, "svr_spec::contract::Ghost")?;
     let env = TypingEnv::fully_monomorphized();
     for (&trait_id, impls) in tcx.all_local_trait_impls(()) {
         if !trait_id.is_local()
@@ -208,7 +171,7 @@ fn inspect(tcx: TyCtxt<'_>) -> Check<Vec<String>> {
                 if body
                     .return_ty()
                     .ty_adt_def()
-                    .is_some_and(|a| path(tcx, a.did()) == "svr_spec::contract::Ghost")
+                    .is_some_and(|a| a.did() == ghost)
                 {
                     continue;
                 }
@@ -226,43 +189,21 @@ fn inspect(tcx: TyCtxt<'_>) -> Check<Vec<String>> {
                 let inputs = body
                     .args_iter()
                     .map(|x| name(tcx, body.local_decls[x].ty))
-                    .collect::<Check<Vec<_>>>()?
-                    .join(",");
-                let result = name(tcx, body.return_ty())?;
-                lines.push(format!(
-                    "call\t{owner}\t{ty}\t{}\t{inputs}->{result}\t{public}\t{}",
-                    item.name(),
-                    path(tcx, callee)
-                ));
+                    .collect::<Check<Vec<_>>>()?;
+                calls.push(json!({
+                    "traitId":owner, "implId":ty, "method":item.name().as_str(),
+                    "inputs":inputs, "result":name(tcx,body.return_ty())?,
+                    "target":public, "definition":path(tcx,callee),
+                }));
             }
         }
     }
-    lines.sort();
-    Ok(lines)
-}
-
-struct Inspect;
-
-impl Callbacks for Inspect {
-    fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        let result = inspect(tcx).and_then(|lines| {
-            let out = env::var_os("SVR_REPORT").ok_or("missing SVR_REPORT")?;
-            fs::write(out, lines.join("\n") + "\n").map_err(|e| e.to_string())
-        });
-        if let Err(message) = result {
-            tcx.dcx().err(format!("SVR compiler binding: {message}"));
-            return Compilation::Stop;
-        }
-        Compilation::Continue
-    }
-}
-
-fn main() -> ExitCode {
-    // RUSTC_WORKSPACE_WRAPPER passes rustc as argv[1].
-    let args: Vec<_> = env::args().skip(1).collect();
-    if !args.windows(2).any(|a| a == ["--crate-name", "svr_spec"]) {
-        let status = Command::new(&args[0]).args(&args[1..]).status().unwrap();
-        return ExitCode::from(status.code().unwrap_or(1) as u8);
-    }
-    rustc_driver::catch_with_exit_code(|| rustc_driver::compiler_entrypoint(&args, &mut Inspect))
+    calls.sort_by_cached_key(|c| {
+        (
+            c["traitId"].to_string(),
+            c["implId"].to_string(),
+            c["method"].to_string(),
+        )
+    });
+    Ok(json!({"models":models(tcx)?, "calls":calls}))
 }

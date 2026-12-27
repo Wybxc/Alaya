@@ -4,8 +4,7 @@ defaultTargets = ["Svr", "svr-check", "svr-proof", "svr-link", "BorrowExperiment
 
 [[require]]
 name = "alaya"
-git = "https://github.com/Wybxc/Alaya.git"
-rev = "dd024b4b725f8b2d96759e71686995bbd68614c5"
+path = ".."
 
 [[lean_lib]]
 name = "Svr"
@@ -42,10 +41,15 @@ name = "selectorInput"
 path = "fixtures/selectors.json"
 text = true
 
+[[input_file]]
+name = "dispatchInput"
+path = "fixtures/dispatch.json"
+text = true
+
 [[lean_lib]]
 name = "ModelSelection"
 roots = ["Svr.Model.Selection"]
-needs = ["selectorInput"]
+needs = ["selectorInput", "dispatchInput"]
 
 [[input_file]]
 name = "ownedProgram"

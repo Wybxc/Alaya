@@ -1,4 +1,4 @@
-name: Lean and Rust
+name: Alaya and SVR
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       extended:
-        description: "Run the additional proof review experiments and benchmarks"
+        description: Run alternate proofs and additional review experiments
         type: boolean
         default: false
 
@@ -19,38 +19,27 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  verify:
+    name: ${{ matrix.group }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [proofs, core, links, compiler]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: leanprover/lean-action@v1
+        if: matrix.group != 'compiler'
         with:
-          build: "true"
-          test: "true"
-      - name: Check the Rust library and replay generated proofs
-        run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
-          cargo check --locked -p alaya --no-default-features
-          cargo check --locked -p alaya --no-default-features --features syntax
-      - name: Check authored steps, scopes, permissions and exact source recovery
-        run: |
-          lake build alaya-proof
-          cargo build --locked -p alaya
-          lake env python3 scripts/controls.py
-          lake env python3 scripts/derivations.py
-          lake env python3 scripts/placement.py
-          lake env python3 scripts/language.py
-      - name: Give a Lean request to a Rust solver and check its reply
-        run: |
-          lake env lean --run Checker/Request.lean > "$RUNNER_TEMP/claim.json"
-          cargo run --locked -p alaya-examples --example solve < "$RUNNER_TEMP/claim.json" > "$RUNNER_TEMP/proof.json"
-          lake exe alaya-check "$RUNNER_TEMP/claim.json" "$RUNNER_TEMP/proof.json"
-      - name: Exercise proof replacement, focused review and benchmark paths
-        if: inputs.extended
-        run: |
-          lake env python3 scripts/language.py --extended
-          lake exe proofBench 0 100
+          build: "false"
+          test: "false"
+      - name: Run acceptance group
+        run: bash scripts/verify.sh "${{ matrix.group }}"
+      - name: Check additional explicit forms and replacements
+        if: inputs.extended && matrix.group == 'proofs'
+        run: bash scripts/verify.sh extended
+      - name: Compare proof styles and logical witnesses
+        if: inputs.extended && matrix.group == 'core'
+        run: bash scripts/verify.sh comparison

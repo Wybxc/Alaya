@@ -1,28 +1,28 @@
 //! A trait dictionary selects ghost definitions. Alaya elaborates their
 //! bodies and the common clause with the same catalog as a proof module.
+#[doc(hidden)]
+pub use alaya;
 pub use alaya::Result;
-use alaya::{Catalog, Definition, math::Profile};
+use alaya::{Catalog, Definition, Ty};
 use serde::Serialize;
 use std::marker::PhantomData;
 
 /// The Rust type parameter records the trait's declared mathematical signature.
 pub struct Ghost<F> {
-    id: &'static str,
-    source: &'static str,
+    definition: Definition,
     signature: PhantomData<F>,
 }
 
 impl<F> Ghost<F> {
-    pub fn new(id: &'static str, source: &'static str) -> Self {
+    pub fn new(definition: Definition) -> Self {
         Self {
-            id,
-            source,
+            definition,
             signature: PhantomData,
         }
     }
 
-    pub fn definition(&self) -> Result<Definition> {
-        Profile::new(Catalog::standard()).definition(self.id, self.source)
+    pub fn definition(self) -> Definition {
+        self.definition
     }
 }
 
@@ -39,32 +39,31 @@ pub struct Method {
     footprint: Footprint,
     trait_id: &'static str,
     impl_id: &'static str,
-    target: &'static str,
     members: Vec<Definition>,
     ensures: Definition,
 }
 
 impl Method {
-    /// Elaborate the trait clause after resolving the chosen implementation.
+    /// Check the typed trait clause against the actual selected definitions.
     pub fn new(
         footprint: Footprint,
         trait_id: &'static str,
         impl_id: &'static str,
-        target: &'static str,
         members: Vec<Definition>,
-        id: &str,
-        clause: &str,
+        ensures: Definition,
     ) -> Result<Self> {
         let mut catalog = Catalog::standard();
         for member in &members {
             catalog.declare(member)?;
         }
-        let ensures = Profile::new(catalog).definition(id, clause)?;
+        catalog.declare(&ensures)?;
+        if ensures.result != Ty::Prop {
+            return Err("a method guarantee must be a proposition".into());
+        }
         Ok(Self {
             footprint,
             trait_id,
             impl_id,
-            target,
             members,
             ensures,
         })

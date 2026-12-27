@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Each group also runs in a separate CI job on a fresh checkout.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+proofs() (
+    lake build
+    lake test
+    cargo test --locked -p alaya -p alaya-examples
+    cargo check --locked -p alaya --no-default-features
+    cargo check --locked -p alaya --no-default-features --features syntax
+    lake build alaya-proof
+    cargo build --locked -p alaya -p cargo-alaya
+    for suite in controls derivations placement language; do
+        lake env python3 "scripts/$suite.py"
+    done
+    mkdir -p target/alaya
+    lake env lean --run Checker/Request.lean > target/alaya/claim.json
+    cargo run --locked -p alaya-examples --example solve < target/alaya/claim.json > target/alaya/proof.json
+    lake exe alaya-check target/alaya/claim.json target/alaya/proof.json
+)
+
+core() (
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo clippy --locked -p svr-borrow --all-targets -- -D warnings
+    cargo test --locked -p svr-search -p svr-spec-macros -p svr-transform
+    cargo build --locked -p alaya -p svr-search --bin alaya-elab --bin alaya-solve --bin svr-search
+    cargo alaya extract
+    cd svr
+    bash scripts/build-lean.sh
+    lake env python3 scripts/books.py
+    lake env lean scripts/CheckAxioms.lean 2>&1 | awk -f scripts/lean-output.awk
+    lake env lean scripts/ProviderControls.lean 2>&1 | awk -f scripts/lean-output.awk
+    lake env python3 scripts/m2.py
+    lake env python3 scripts/compose.py
+    python3 scripts/m3.py
+)
+
+links() (
+    cargo fetch --locked
+    cd svr
+    lake build svr-link Alaya.Language.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f scripts/lean-output.awk
+    lake env python3 scripts/m4.py
+)
+
+compiler() (
+    cargo build --locked -p cargo-alaya
+    python3 svr/scripts/compiler.py
+)
+
+comparison() (
+    cargo build --locked -p alaya --bin alaya-elab
+    cd svr
+    lake build svr-proof svr-link LimitExports TypingBook Alaya.Examples.TreeFacts 2>&1 | awk -f scripts/lean-output.awk
+    lake env lean scripts/TreeSchema.lean
+    lake env python3 scripts/books.py --comparison
+    lake env python3 scripts/comparison.py
+)
+
+extended() (
+    lake build alaya-proof
+    cargo build --locked -p alaya -p cargo-alaya
+    lake env python3 scripts/language.py --extended
+)
+
+case "${1:-all}" in
+    proofs) proofs ;;
+    core) core ;;
+    links) links ;;
+    compiler) compiler ;;
+    comparison) comparison ;;
+    extended) extended ;;
+    all) proofs; core; links; compiler ;;
+    *) echo 'usage: cargo alaya verify [proofs|core|links|compiler|comparison|extended]' >&2; exit 2 ;;
+esac

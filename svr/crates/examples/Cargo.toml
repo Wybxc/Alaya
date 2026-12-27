@@ -6,3 +6,6 @@ publish.workspace = true
 
 [dependencies]
 alaya = { workspace = true, features = ["language"] }
+
+[features]
+comparison = []

@@ -6,5 +6,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
-alaya.workspace = true
+alaya = { workspace = true, features = ["language"] }
 serde_json.workspace = true
+
+[[example]]
+name = "proofs"
+crate-type = ["lib"]

@@ -37,7 +37,7 @@ dependencies of the resulting proofs.
 
 ## Replacement experiment
 
-Run `bash scripts/verify.sh links`. [The driver](../scripts/m4.py) stages
+Run `cargo alaya verify links`. [The driver](../scripts/m4.py) stages
 three builds in `out/cross`. The report in `out/cross/report.json` lists
 the searched and reused obligations and the reasons for rejection. An
 observed run with the proof-value API gave the following search counts.

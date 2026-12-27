@@ -29,7 +29,7 @@ def prepare(work, replay_only):
             shutil.copyfile(FIX / f"{n}.compose.json", work / f"{n}.compose.json")
     else:
         tool = work / "producer"
-        shutil.copy2(ROOT / "target/debug/svr-search", tool)
+        shutil.copy2(ROOT.parent / "target/debug/svr-search", tool)
         subprocess.run([tool, work, *claims], check=True, cwd=work, timeout=60)
         tool.unlink()
     for name in NAMES:

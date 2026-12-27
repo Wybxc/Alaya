@@ -1,0 +1,33 @@
+[
+  {
+    "implId": "svr_spec::selectors::Larger",
+    "inputs": [
+      "i32",
+      "i32"
+    ],
+    "method": "combine",
+    "result": "i32",
+    "target": "svr_limits::maximum",
+    "traitId": "svr_spec::selectors::Combine"
+  },
+  {
+    "implId": "svr_spec::selectors::First",
+    "inputs": [
+      "&mut (i32,i32)"
+    ],
+    "method": "select",
+    "result": "&mut i32",
+    "target": "svr_borrow::first",
+    "traitId": "svr_spec::selectors::Select"
+  },
+  {
+    "implId": "svr_spec::selectors::Larger",
+    "inputs": [
+      "&mut (i32,i32)"
+    ],
+    "method": "select",
+    "result": "&mut i32",
+    "target": "svr_borrow::larger_mut",
+    "traitId": "svr_spec::selectors::Select"
+  }
+]

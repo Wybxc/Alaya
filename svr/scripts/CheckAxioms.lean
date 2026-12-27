@@ -31,6 +31,7 @@ run_meta do
     ``Svr.Model.release_actual, ``Svr.Model.release_unique, ``Svr.Model.no_fixed_final,
     ``Svr.Model.Selection.first_meaning, ``Svr.Model.Selection.larger_meaning,
     ``Svr.Model.Selection.first_verified, ``Svr.Model.Selection.wrong_target,
+    ``Svr.Model.Selection.combine_meaning, ``Svr.Model.Selection.ambiguous_dispatch,
     ``Svr.Model.Selection.wrong_instance, ``Svr.Model.Selection.wrong_trait, ``BorrowExperiment.owned_result,
     ``BorrowExperiment.first, ``BorrowExperiment.replace_in_block, ``BorrowExperiment.nested_frame]
   for (visitor, implementation) in [(``Svr.Model.simplify_owned, ``Svr.Owned.correct),

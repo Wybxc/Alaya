@@ -5,24 +5,26 @@ own implementation. The program runs in ordinary Rust. An independent
 Lean process checks the source link, execution results, required
 mathematical claims and permissions.
 
-[Alaya](https://github.com/Wybxc/Alaya) supplies the proof language.
-Cargo and Lake pin the same revision. See the [module map](docs/migration.md)
-for the interface and the [repository layout evaluation](docs/repositories.md)
-for the tested local dependency layout.
+[Alaya](../README.md) supplies the proof language and the Rust compiler
+driver. The [module map](docs/migration.md) and [repository layout](docs/repositories.md)
+explain how the two libraries fit together.
 
 ## Start here
 
-Use Elan and rustup. The lockfiles select Lean 4.34.1 and Rust 1.92.0.
+Install Elan and rustup. The workspace pins Lean 4.34.1 and the Rust
+compiler used by [`cargo alaya`](../docs/compiler.md). Run any of the
+following commands from this directory or the repository root.
 
 ```sh
-bash scripts/verify.sh core
-bash scripts/verify.sh links
+cargo alaya
+cargo alaya extract
+cargo alaya verify core
+cargo alaya verify links
 ```
 
-The [acceptance guide](docs/acceptance.md) explains the two independent CI
-jobs and the optional comparisons. A plain `lake build` installs the
-implementation and linking theorems from the saved inputs. To work on one
-proof, start with its own Lean target.
+The [acceptance guide](docs/acceptance.md) explains the independent
+CI groups and optional comparisons. From `svr/`, a plain `lake build`
+installs the implementation and linking theorems from the reviewed inputs.
 
 | Question | Author input | Independent target |
 | --- | --- | --- |
@@ -54,13 +56,13 @@ lake build svr-proof
 cargo build --locked -p alaya -p svr-examples
 mkdir -p out
 .lake/build/bin/svr-proof --profile zero catalog > out/zero.json
-target/debug/alaya-elab out/zero.json crates/examples/src/smart_add.rs > out/add.json
+../target/debug/alaya-elab out/zero.json crates/examples/src/smart_add.rs > out/add.json
 lake env .lake/build/bin/svr-proof --profile zero check --no-search out/add.json
 ```
 
 The CLI checks an elaborated program. The installed theorem also fixes the
 mathematical target independently and uses a canonical evidence reader.
-The [language guide](https://github.com/Wybxc/Alaya/blob/main/docs/language.md)
+The [language guide](../docs/language.md)
 covers the syntax and [proof guarantees](docs/completeness.md) describe
 exactly which source forms have a construction theorem.
 

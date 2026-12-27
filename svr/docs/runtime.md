@@ -40,7 +40,7 @@ The checked chain is
   [Correct.lean](../Svr/Runtime/Correct.lean) checks this proof against the
   independently written target `model_sound` and inspects actual proof terms
   along the path to `correct`. The original model derivation has its
-  own [independent upstream replay](https://github.com/Wybxc/Alaya/blob/main/AlayaTest/ModelReplay.lean).
+  own [independent upstream replay](../../AlayaTest/ModelReplay.lean).
 * `correct` proves both source linkage and refinement. For every valid input
   and every normal return, the output is representable and has the same
   evaluation for **every** environment. `total` and `deterministic` apply
@@ -59,9 +59,10 @@ semantic preservation.
 
 ## Driver
 
-`svr-driver` checks the target width, invokes rustc on the runtime crate,
-retains the emitted MIR and checks the entry signature. It lowers the
-source AST with syn. Lean decodes the saved JSON as a typed `Program`,
+[The driver](compiler.md) checks the target width and the entry signature
+of the actual compiled crate. The [HIR projector](../compiler/trees.rs)
+uses resolved local bindings, variants and calls to build the program.
+Lean decodes the saved JSON as a typed `Program`,
 uses that value directly in `run` and checks the renderer and crate root.
 JSON decoding and source parsing are candidate generators. Fidelity is
 checked on the re-rendered module. This is a source semantics, without a

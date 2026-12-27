@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import tempfile
 
+from staging import rust_env, stage as stage_workspace
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out/cross"
 FIXTURES = ROOT / "experiments/limits"
@@ -114,7 +116,7 @@ def verify_direct(out, fresh, api, client):
 
 
 def build_rust(repo, out, cache):
-    env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "cargo"))
+    env = rust_env(CARGO_TARGET_DIR=str(OUT / "cargo"))
     cargo = ("--offline", "--locked", "-p", "svr-limits", "-p", "svr-limit-client")
     # The last change touches only the public proof API.
     if out.name != "contract":
@@ -263,7 +265,7 @@ def logical_only(repo, public, proof):
             top,
             And::intro(first_pair, last_pair)
         )""")
-    cargo = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "cargo"))
+    cargo = rust_env(CARGO_TARGET_DIR=str(OUT / "cargo"))
     run("cargo", "build", "--offline", "--locked", "-p", "svr-limit-client",
         "--features", "proofs", cwd=repo, env=cargo)
     client = OUT / "cargo/debug/limits-client"
@@ -363,10 +365,7 @@ def main():
     run(LINK, "catalog", save=OUT / "profile.json")
     history = {}
     with tempfile.TemporaryDirectory(prefix="svr-m4-", dir=OUT) as scratch:
-        repo = Path(scratch)
-        for n in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
-            shutil.copyfile(ROOT / n, repo / n)
-        shutil.copytree(ROOT / "crates", repo / "crates", copy_function=shutil.copyfile)
+        repo = stage_workspace(Path(scratch))
         cache = repo / "cache"
         public = repo / "interface"
         stale = repo / "previous"

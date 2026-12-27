@@ -1,6 +1,10 @@
 //! Separate a trait's fixed promises from each implementation's ghost definitions.
 //! Only the binding of Rust places to mathematical parameters lives here.
 use super::{Tokens, binding, expression};
+use alaya::{
+    Catalog,
+    math::{Profile, quote_definition},
+};
 use quote::{format_ident, quote};
 use syn::visit_mut::{self, VisitMut};
 use syn::{Attribute, Error, Expr, FnArg, Ident, Item, Result, ReturnType, Signature, parse_quote};
@@ -43,7 +47,6 @@ enum Call<'a> {
 
 impl<'a> Call<'a> {
     fn read(sig: &'a Signature) -> Result<Self> {
-        let id = &sig.ident;
         let params = sig
             .inputs
             .iter()
@@ -59,25 +62,26 @@ impl<'a> Call<'a> {
             ));
         }
         match params.as_slice() {
-            [p] if *sig == parse_quote!(fn #id(#p: &mut (i32, i32)) -> &mut i32) => {
-                Ok(Self::Field(p))
-            }
-            [a, b] if a != b && *sig == parse_quote!(fn #id(#a: i32, #b: i32) -> i32) => {
-                Ok(Self::Words(a, b))
-            }
-            _ => Err(Error::new_spanned(
-                sig,
-                "expected a pair selector or binary i32 operation",
-            )),
+            [p] => Ok(Self::Field(p)),
+            [a, b] if a != b => Ok(Self::Words(a, b)),
+            _ => Err(Error::new_spanned(sig, "expected one pair or two words")),
         }
     }
 
-    fn operands(&self) -> Tokens {
+    // Let rustc check the signature after resolving types and imports.
+    fn signature(&self) -> Tokens {
         match self {
-            Self::Field(p) => quote!(#p),
-            Self::Words(a, b) => quote!(#a, #b),
+            Self::Field(_) => quote!(fn(&mut (i32, i32)) -> &mut i32),
+            Self::Words(_, _) => quote!(fn(i32, i32) -> i32),
         }
     }
+}
+
+struct Clause {
+    footprint: Tokens,
+    signature: Tokens,
+    parameters: Signature,
+    body: Expr,
 }
 
 struct Places<'a> {
@@ -115,7 +119,17 @@ impl VisitMut for Places<'_> {
     }
 }
 
-fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<(Tokens, String)> {
+fn emit(profile: &Profile, key: &str, sig: &Signature, body: &Expr) -> Result<Tokens> {
+    let def = profile
+        .definition_ast(key, sig, body)
+        .map_err(|e| Error::new_spanned(body, e))?;
+    Ok(quote_definition(
+        &parse_quote!(::svr_spec::contract::alaya),
+        &def,
+    ))
+}
+
+fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause> {
     let call = Call::read(sig)?;
     let mut field = false;
     let mut condition = None;
@@ -151,6 +165,7 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<(Tokens
         ),
         Call::Words(a, b) => (quote!(Value), quote!(#a: Int, #b: Int, result: Int)),
     };
+    let signature = call.signature();
     let mut places = Places {
         call,
         owner,
@@ -161,7 +176,12 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<(Tokens
         return Err(err);
     }
     let id = &sig.ident;
-    Ok((footprint, quote!(fn #id(#args) -> Prop { #e }).to_string()))
+    Ok(Clause {
+        footprint,
+        signature,
+        parameters: parse_quote!(fn #id(#args) -> Prop),
+        body: e,
+    })
 }
 
 fn interface(t: syn::ItemTrait) -> Result<Tokens> {
@@ -181,6 +201,8 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
             "expected a plain specification trait",
         ));
     }
+    // Register all member types before elaborating clauses, independent of item order.
+    let mut profile = Profile::new(Catalog::standard());
     let mut members = Vec::new();
     let mut declarations = Vec::new();
     let mut methods = Vec::new();
@@ -203,14 +225,16 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
         let sig = &f.sig;
         let id = &sig.ident;
         if ghost(&f.attrs) {
+            profile
+                .declare_signature(&format!("{name}.{id}"), sig)
+                .map_err(|e| Error::new_spanned(sig, e))?;
             members.push(id.clone());
             let decl = member(sig)?;
             declarations.push(quote!(#(#docs)* #decl;));
         } else {
             let condition = clause(name, sig, &f.attrs)?;
-            let target = format_ident!("__SVR_{}", id.to_string().to_uppercase());
-            declarations.push(quote!(#(#docs)* #sig; #[doc(hidden)] const #target: &'static str;));
-            methods.push((id.clone(), target, condition));
+            declarations.push(quote!(#(#docs)* #sig;));
+            methods.push((id.clone(), condition));
         }
     }
     if methods.is_empty() {
@@ -218,18 +242,29 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
     }
     // A companion captures the trait's clauses outside the overridable impl.
     let companion = format_ident!("{}Spec", name);
-    let builders = methods.iter().map(|(id, target, (footprint, condition))| {
-        let key = format!("{name}.{id}");
-        quote! {
+    let mut builders = Vec::new();
+    for (
+        id,
+        Clause {
+            footprint,
+            signature,
+            parameters,
+            body,
+        },
+    ) in methods
+    {
+        let condition = emit(&profile, &format!("{name}.{id}"), &parameters, &body)?;
+        builders.push(quote! {
             #vis fn #id<T: #name>() -> ::svr_spec::contract::Result<::svr_spec::contract::Method> {
+                let _: #signature = <T as #name>::#id;
                 ::svr_spec::contract::Method::new(
                     ::svr_spec::contract::Footprint::#footprint,
                     concat!(module_path!(), "::", stringify!(#name)),
-                    <T as #name>::__SVR_IMPL, <T as #name>::#target,
-                    vec![#(<T as #name>::#members().definition()?),*], #key, #condition)
+                    <T as #name>::__SVR_IMPL,
+                    ::std::vec![#(<T as #name>::#members().definition()),*], #condition)
             }
-        }
-    });
+        });
+    }
     Ok(quote! {
         #(#docs)*
         #vis trait #name {
@@ -275,42 +310,21 @@ fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
             let key = format!("{owner}.{id}");
             let mut pure = f.clone();
             pure.attrs.clear();
-            expression(&pure)?;
-            let source = quote!(#pure).to_string();
+            let body = expression(&pure)?;
+            let def = emit(&Profile::new(Catalog::standard()), &key, &pure.sig, body)?;
             items.push(quote! {
-                #decl { ::svr_spec::contract::Ghost::new(#key, #source) }
+                #decl { ::svr_spec::contract::Ghost::new(#def) }
             });
         } else {
-            let param = Call::read(&f.sig)?.operands();
-            let body = expression(f)?;
-            let Expr::Call(call) = body else {
+            if !f.attrs.iter().all(|a| a.path().is_ident("doc")) {
                 return Err(Error::new_spanned(
-                    body,
-                    "expected a direct call to the verified method",
-                ));
-            };
-            let Expr::Path(target) = &*call.func else {
-                return Err(Error::new_spanned(
-                    body,
-                    "expected a qualified function path",
-                ));
-            };
-            let names = &target.path.segments;
-            if names.len() != 2
-                || target.path.leading_colon.is_none()
-                || target.qself.is_some()
-                || !target.attrs.is_empty()
-                || names.iter().any(|s| !s.arguments.is_empty())
-                || *body != parse_quote!(#target(#param))
-            {
-                return Err(Error::new_spanned(
-                    body,
-                    "forward the original arguments in order to ::crate_name::function",
+                    f,
+                    "method guarantees belong to the trait",
                 ));
             }
-            let public = format!("{}::{}", names[0].ident, names[1].ident);
-            let slot = format_ident!("__SVR_{}", id.to_string().to_uppercase());
-            items.push(quote!(#f const #slot: &'static str = #public;));
+            // Keep ordinary Rust intact. Only the compiler adapter can
+            // resolve the selected function and verify actual MIR operands.
+            items.push(quote!(#f));
         }
     }
     Ok(quote! {
@@ -337,6 +351,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn check_clauses_against_member_types_before_erasing_the_syntax() {
+        let valid = parse_quote! {
+            trait Order {
+                #[ensures(Self::holds(x, result))]
+                fn bound(x: i32, y: i32) -> i32;
+                #[ghost] fn holds(x: Int, result: Int) -> Prop;
+            }
+        };
+        expand(valid).unwrap();
+        let wrong_sort = parse_quote! {
+            trait Order {
+                #[ensures(Self::holds(x, result))]
+                fn bound(x: i32, y: i32) -> i32;
+                #[ghost] fn holds(x: Nat, result: Int) -> Prop;
+            }
+        };
+        let wrong_body = parse_quote! {
+            impl Order for Max {
+                #[ghost] fn holds(x: Int, result: Int) -> Prop { x }
+                fn bound(x: i32, y: i32) -> i32 { ::ops::max(x, y) }
+            }
+        };
+        assert!(expand(wrong_sort).is_err());
+        assert!(expand(wrong_body).is_err());
+    }
+
+    #[test]
     fn methods_cannot_drop_resources_or_change_the_promise_in_an_impl() {
         let missing_field = parse_quote! {
             trait Pick {
@@ -350,12 +391,7 @@ mod tests {
                 fn pick(p: &mut (i32, i32)) -> &mut i32 { ::ops::left(p) }
             }
         };
-        let swapped = parse_quote! {
-            impl Choose for Larger {
-                fn choose(x: i32, y: i32) -> i32 { ::ops::choose(y, x) }
-            }
-        };
-        for input in [missing_field, weaker, swapped] {
+        for input in [missing_field, weaker] {
             assert!(expand(input).is_err());
         }
     }

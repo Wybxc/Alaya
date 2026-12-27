@@ -6,15 +6,17 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from staging import rust_env
+
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = ROOT / ".lake/build/bin/svr-proof"
-ELAB = ROOT / "target/debug/alaya-elab"
-SOLVE = ROOT / "target/debug/alaya-solve"
+ELAB = ROOT.parent / "target/debug/alaya-elab"
+SOLVE = ROOT.parent / "target/debug/alaya-solve"
 SOURCE = ROOT / "crates/examples/src"
 
 
-def run(*args, reject=None):
-    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=300)
+def run(*args, reject=None, env=None):
+    result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     message = result.stdout + result.stderr
     if reject is not None:
         if result.returncode != 1 or reject not in message:
@@ -48,12 +50,13 @@ PROFILES = (
 COMPARISON = Book("typing", "stlc", "proofs/typing/program.json")
 
 
-def build(book, work):
+def build(book, work, compiled):
     profile = work / (book.profile + ".json")
     flags = ("--profile", book.profile)
     if not profile.exists():
         profile.write_text(run(CHECK, *flags, "catalog"))
-    src = SOURCE / (book.name + ".rs")
+    src = work / (book.name + ".rs")
+    src.write_text(compiled[book.name])
     program = work / (book.name + ".program.json")
     program.write_text(run(ELAB, profile, src))
     artifacts = {book.program: program.read_text()}
@@ -105,9 +108,23 @@ def main():
     with tempfile.TemporaryDirectory(prefix="books-") as folder:
         work = Path(folder)
         books = (COMPARISON,) if args.comparison else RUNTIME + PROFILES
+        options = ["--features", "comparison"] if args.comparison else []
+        report = json.loads(run("cargo", "alaya", "inspect", "-p", "svr-examples",
+                                "--lib", *options, env=rust_env()))
+        compiled = {}
+        for src in report["books"]:
+            file = (ROOT.parent / src["file"]).resolve()
+            if file.parent != SOURCE or file.stem in compiled:
+                raise ValueError(f"unexpected or ambiguous module {file}")
+            compiled[file.stem] = src["text"]
+        expected = {b.name for b in RUNTIME + PROFILES}
+        if args.comparison:
+            expected.add(COMPARISON.name)
+        if compiled.keys() != expected:
+            raise ValueError(f"compiled proof coverage differs by {compiled.keys() ^ expected}")
         artifacts = {}
         for book in books:
-            artifacts.update(build(book, work))
+            artifacts.update(build(book, work, compiled))
         for path, data in artifacts.items():
             target = ROOT / path
             if target.is_file():

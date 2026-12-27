@@ -1,0 +1,11 @@
+[package]
+name = "cargo-alaya"
+edition.workspace = true
+version.workspace = true
+publish = false
+description = "Compile Rust proof modules and bind SVR contracts to the selected implementations"
+
+[dependencies]
+alaya = { workspace = true, features = ["language"] }
+serde.workspace = true
+serde_json.workspace = true

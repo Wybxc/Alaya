@@ -1,23 +1,25 @@
 # Acceptance and test cleanup
 
-Start with the smallest check that can catch the change. Run both ordinary
-jobs before landing changes across the execution and public API boundary.
+Start with the smallest check that can catch the change. Run the full suite
+for changes across the execution and public API boundary.
 
 | Change | First local check | Failure to investigate |
 | --- | --- | --- |
-| [Models or trait methods](models.md) | `bash scripts/extract.sh`, then `lake build Svr.Model.Visitors BorrowExperiment LimitProvider` | Unsupported projection, wrong instance or missing resource |
-| Rust type or trait binding | [`bash scripts/verify.sh compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
-| Runtime, MIR or visitor | `bash scripts/extract.sh`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
+| [Models or trait methods](models.md) | `cargo alaya extract`, then `lake build Svr.Model.Visitors BorrowExperiment LimitProvider` | Unsupported projection, wrong instance or missing resource |
+| Rust type or trait binding | [`cargo alaya verify compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
+| Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
 | Borrowing | `python3 scripts/m3.py` | The client changed across providers, or an execution or resource law failed |
-| Cross-crate dependency | `bash scripts/verify.sh links` | Stale evidence, public dependency, or return operand |
-| Shared proof language | [Alaya's focused tests](https://github.com/Wybxc/Alaya/blob/main/docs/testing.md) | A pure inference, permission, replay or source-reading error |
+| Cross-crate dependency | `cargo alaya verify links` | Stale evidence, public dependency, or return operand |
+| Shared proof language | [Alaya's focused tests](../../docs/testing.md) | A pure inference, permission, replay or source-reading error |
 
 ## Default checks
 
-The [workflow](../.github/workflows/ci.yml) runs two jobs in parallel.
-`bash scripts/verify.sh` runs the same pair locally in sequence.
+The [workflow](../../.github/workflows/ci.yml) runs four independent jobs.
+`cargo alaya verify` runs the same groups locally in sequence.
 
+* `proofs` checks the Alaya library and language, including exact source
+  recovery and the independent proof checker.
 * `core` builds the Rust tools, checks the source and model projections, installs the
   runtime and borrowing theorems and checks fresh author input. It audits
   proof dependencies and axioms, tests missing and wrong providers and
@@ -28,10 +30,9 @@ The [workflow](../.github/workflows/ci.yml) runs two jobs in parallel.
   import path. The final kernel proof connects both to the actual Rust
   provider and checks its selected by-value method. See the [link checks](cross-crate.md).
 
-The [compiler workflow](../.github/workflows/compiler.yml) runs independently
-on changes to the compiler adapter or its inputs. The [pinned nightly](compiler.md)
-is only needed for that check. Its isolated negative case swaps two Rust
-types with the same mathematical model.
+* `compiler` checks the [driver boundary](compiler.md) with real, isolated
+  Rust mutations. These include a width swap invisible to the ghost model
+  and a change of the runtime target behind an unchanged import alias.
 
 On a new checkout the focused commands use binaries from `core`. To prepare
 just the proof tools, run `cargo build --locked -p alaya -p svr-examples` and
@@ -58,8 +59,8 @@ them, so changing a visitor fixture leaves borrowing proofs cached.
 
 The [comparison group](../corpus) covers alternate presentations, the
 tree schema and additional logical witness controls. Run it for changes
-to those mechanisms with `bash scripts/verify.sh comparison` or dispatch
-the workflow with `comparison` selected. Use [replay measurements](replay.md)
+to those mechanisms with `cargo alaya verify comparison` or dispatch
+the workflow with `extended` selected. Use [replay measurements](replay.md)
 to study costs separately. Machine timings and historical reports do not
 decide correctness.
 

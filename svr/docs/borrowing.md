@@ -1,12 +1,15 @@
 # Escaping mutable references
 
-Run `python3 scripts/m3.py` at the workspace root. It builds the shared proof once,
-runs both Cargo configurations of `svr-borrow`, and emits MIR with overflow checks.
-The two selectors must differ. The MIR of both `increase_max` and `bump_twice` must match exactly.
-Each provider proof is then checked in isolation. The script checks both bytes and
-modification times for the client source, interface, proof and compiled client
-theorems throughout the experiment. [One run](../measurements/m3.json) records
-the hashes. Compare within a run since compiler outputs can depend on paths.
+Run `cargo alaya extract` to compare typed client MIR under both configurations.
+[The compiler hook](../compiler/borrow.rs) checks the selected provider,
+the arithmetic, the guard and the control flow of `increase_max` and
+`bump_twice`. The providers must differ. Both clients must retain the
+same projected operations.
+
+From `svr/`, `python3 scripts/m3.py` runs the Rust clients under both
+providers and checks the corresponding Lean proofs in isolation. It
+checks both bytes and modification times for the client source, interface,
+proof and compiled client theorems throughout the experiment.
 
 ## What the client knows
 
@@ -75,10 +78,9 @@ unchanged. Both results stay in range, including at i32::MAX.
 `nested_frame` gives its Noel entailment. On input (4,4) with limit 6,
 `distinct_finals` checks the returned 5, child final 5, parent final 6 and
 the distinct final pairs (4,6) and (6,4). The two compiled clients retain
-identical Rust, MIR and proof artifacts during replacement. The pinned
-compiler's MIR uses one local for both references. The logical scope
-boundary comes from the exact source projection. The MIR checks confirm
-the call and guarded additions.
+identical Rust, projected client operations and proof artifacts during
+replacement. The logical scope boundary comes from the exact source
+projection. The MIR checks confirm the call and guarded additions.
 
 ## Scope
 

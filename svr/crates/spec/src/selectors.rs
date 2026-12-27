@@ -6,6 +6,11 @@ use crate::{
     spec,
 };
 
+use svr_borrow::{first, larger_mut as select_larger};
+use svr_limits::maximum;
+
+type Pair = (i32, i32);
+
 #[spec]
 pub trait Select {
     #[ghost]
@@ -13,7 +18,7 @@ pub trait Select {
 
     #[ensures(field_of(result, p))]
     #[ensures(Self::accepts(p.entry.0, p.entry.1, result.entry))]
-    fn select(p: &mut (i32, i32)) -> &mut i32;
+    fn select(p: &mut Pair) -> &mut i32;
 }
 
 pub struct First;
@@ -27,7 +32,7 @@ impl Select for First {
     }
 
     fn select(p: &mut (i32, i32)) -> &mut i32 {
-        ::svr_borrow::first(p)
+        first(p)
     }
 }
 
@@ -39,7 +44,7 @@ impl Select for Larger {
     }
 
     fn select(p: &mut (i32, i32)) -> &mut i32 {
-        ::svr_borrow::larger_mut(p)
+        select_larger(p)
     }
 }
 
@@ -62,6 +67,6 @@ impl Combine for Larger {
     }
 
     fn combine(a: i32, b: i32) -> i32 {
-        ::svr_limits::maximum(a, b)
+        maximum(a, b)
     }
 }
