@@ -6,6 +6,7 @@ jobs before landing changes across the execution and public API boundary.
 | Change | First local check | Failure to investigate |
 | --- | --- | --- |
 | [Models or trait methods](models.md) | `bash scripts/extract.sh`, then `lake build Svr.Model.Visitors BorrowExperiment LimitProvider` | Unsupported projection, wrong instance or missing resource |
+| Rust type or trait binding | [`bash scripts/verify.sh compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
 | Runtime, MIR or visitor | `bash scripts/extract.sh`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
 | Borrowing | `python3 scripts/m3.py` | The client changed across providers, or an execution or resource law failed |
@@ -26,6 +27,11 @@ The [workflow](../.github/workflows/ci.yml) runs two jobs in parallel.
   Cargo snapshots, and checks both clients with no provider in their
   import path. The final kernel proof connects both to the actual Rust
   provider and checks its selected by-value method. See the [link checks](cross-crate.md).
+
+The [compiler workflow](../.github/workflows/compiler.yml) runs independently
+on changes to the compiler adapter or its inputs. The [pinned nightly](compiler.md)
+is only needed for that check. Its isolated negative case swaps two Rust
+types with the same mathematical model.
 
 On a new checkout the focused commands use binaries from `core`. To prepare
 just the proof tools, run `cargo build --locked -p alaya -p svr-examples` and

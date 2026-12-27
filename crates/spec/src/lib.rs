@@ -9,6 +9,8 @@ mod instances;
 pub mod selectors;
 
 use serde::Serialize;
+use std::marker::PhantomData;
+use svr_runtime::simplifier::Expr;
 pub use svr_spec_macros::{model, predicate, spec};
 
 /// The mathematical values visible in contracts, selected by Rust.
@@ -108,24 +110,56 @@ pub enum Ownership {
 }
 
 #[derive(Debug, Serialize)]
-pub struct Declaration {
+#[serde(bound(serialize = ""))]
+pub struct Declaration<T: Model> {
+    #[serde(skip)]
+    source: PhantomData<fn(T)>,
     model: Shape,
     projection: Projection,
     ownership: Ownership,
 }
 
-pub fn value<T: Model>() -> Declaration {
+pub fn value<T: Model>() -> Declaration<T> {
     use math::Sort;
     Declaration {
+        source: PhantomData,
         model: T::Value::shape(),
         projection: T::VIEW,
         ownership: Ownership::Value,
     }
 }
 
-pub fn owned<T: Ownable>() -> Declaration {
+pub fn owned<T: Ownable>() -> Declaration<T> {
     Declaration {
         ownership: T::OWN,
         ..value::<T>()
+    }
+}
+
+/// Keep the Rust input type for each registry field even when distinct
+/// types have the same mathematical sort. No executable input is stored.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Registry<'a> {
+    integer: Declaration<i64>,
+    index: Declaration<usize>,
+    boxed: Declaration<Box<Expr>>,
+    tree: Declaration<Expr>,
+    word: Declaration<i32>,
+    pair: Declaration<(i32, i32)>,
+    field_loan: Declaration<&'a mut i32>,
+    pair_loan: Declaration<&'a mut (i32, i32)>,
+}
+
+pub fn models<'a>() -> Registry<'a> {
+    Registry {
+        integer: value(),
+        index: value(),
+        boxed: owned(),
+        tree: value(),
+        word: value(),
+        pair: value(),
+        field_loan: owned(),
+        pair_loan: owned(),
     }
 }

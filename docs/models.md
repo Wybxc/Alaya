@@ -116,6 +116,8 @@ The extraction check compares fresh declarations against the reviewed
 [models](../fixtures/models.json) and [methods](../fixtures/selectors.json).
 After a deliberate change, redirect the two individual commands into those
 files, inspect the changes and rerun the checks. Lake tracks each input.
+The [compiler adapter](compiler.md) resolves each field's original Rust type,
+associated sort and actual forwarders under both configurations.
 The [generic Rust client](../crates/spec/tests/trait_client.rs) runs under
 both borrow providers during `core`. The `links` group also checks the
 by-value contract across the three library snapshots.

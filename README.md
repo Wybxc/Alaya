@@ -7,7 +7,8 @@ mathematical claims and permissions.
 
 [Alaya](https://github.com/Wybxc/Alaya) supplies the proof language.
 Cargo and Lake pin the same revision. See the [module map](docs/migration.md)
-for the interface between the two repositories.
+for the interface and the [repository layout evaluation](docs/repositories.md)
+for the tested local dependency layout.
 
 ## Start here
 
@@ -39,7 +40,8 @@ A [`#[spec]` trait](crates/spec/src/selectors.rs) declares ghost members and
 method guarantees. Each implementation supplies the member definitions and
 names the existing Rust function. The same type can implement multiple
 contracts. See the [model and trait guide](docs/models.md) for the syntax,
-the checked fragments and the connection to Alaya.
+the checked fragments and the connection to Alaya. The separate
+[rustc adapter](docs/compiler.md) checks resolved types and runtime calls.
 
 ## Try a proof without search
 

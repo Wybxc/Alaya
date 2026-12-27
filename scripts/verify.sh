@@ -40,6 +40,7 @@ case "${1:-all}" in
     core) core ;;
     links) links ;;
     comparison) comparison ;;
+    compiler) python3 scripts/compiler.py ;;
     all) core; links ;;
-    *) echo 'usage: bash scripts/verify.sh [core|links|comparison|all]' >&2; exit 2 ;;
+    *) echo 'usage: bash scripts/verify.sh [core|links|compiler|comparison|all]' >&2; exit 2 ;;
 esac
