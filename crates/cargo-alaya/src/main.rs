@@ -1,5 +1,5 @@
 //! Cargo subcommand and rustc workspace wrapper. Only the selected rustc
-//! invocation writes a report. Other workspace crates use Cargo normally.
+//! invocations write reports. Cargo manages workspace and dependency builds.
 #![feature(rustc_private)]
 #![forbid(unsafe_code)]
 
@@ -13,20 +13,15 @@ extern crate rustc_span;
 mod command;
 mod definitions;
 mod programs;
+mod session;
+mod targets;
 mod verify;
 
 use rustc_ast::LitKind;
-use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::{ExprKind, def::DefKind, def_id::DefId};
-use rustc_interface::interface::Compiler;
 use rustc_middle::ty::{self, TyCtxt};
 use serde_json::{Value, json};
-use std::{
-    env, fs,
-    path::PathBuf,
-    process::{Command, ExitCode},
-};
-
+use std::{env, process::ExitCode};
 type Check<T> = Result<T, String>;
 
 fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
@@ -123,47 +118,9 @@ fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
     Ok((books, math))
 }
 
-struct Collect(PathBuf);
-impl Callbacks for Collect {
-    fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        let result = (|| -> Check<()> {
-            let krate = tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE).to_string();
-            let (books, math) = sources(tcx)?;
-            let mut report = json!({"crate":krate,"books":books,"math":math});
-            programs::collect(tcx, &krate, &mut report)?;
-            fs::write(
-                &self.0,
-                serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| e.to_string())
-        })();
-        if let Err(msg) = result {
-            tcx.dcx().err(format!("Alaya: {msg}"));
-            return Compilation::Stop;
-        }
-        Compilation::Continue
-    }
-}
-
 fn dispatch() -> Check<ExitCode> {
-    if let Some(out) = env::var_os("ALAYA_RUSTC_REPORT") {
-        // Cargo's workspace wrapper receives the actual rustc path first.
-        let args: Vec<_> = env::args().skip(1).collect();
-        let report = PathBuf::from(out);
-        let probe = format!(
-            "--emit=metadata={}",
-            report.with_extension("rmeta").display()
-        );
-        if !args.contains(&probe) {
-            let status = Command::new(&args[0])
-                .args(&args[1..])
-                .status()
-                .map_err(|e| e.to_string())?;
-            return Ok(ExitCode::from(status.code().unwrap_or(1) as u8));
-        }
-        return Ok(rustc_driver::catch_with_exit_code(|| {
-            rustc_driver::compiler_entrypoint(&args, &mut Collect(report))
-        }));
+    if let Some(status) = targets::wrapper() {
+        return status;
     }
     let mut args = env::args().skip(1).collect::<Vec<_>>();
     if args.first().is_some_and(|a| a == "alaya") {
@@ -177,8 +134,8 @@ fn main() -> ExitCode {
     match dispatch() {
         Ok(code) => code,
         Err(msg) => {
-            eprintln!("cargo alaya: {msg}");
-            ExitCode::FAILURE
+            eprintln!("error: {msg}");
+            ExitCode::from(101)
         }
     }
 }

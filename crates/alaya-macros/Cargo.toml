@@ -14,6 +14,7 @@ syn.workspace = true
 quote.workspace = true
 proc-macro2.workspace = true
 alaya-core = { workspace = true, features = ["syntax"], optional = true }
+serde_json = { workspace = true, optional = true }
 
 [features]
-spec = ["dep:alaya-core", "syn/visit-mut"]
+spec = ["dep:alaya-core", "dep:serde_json", "syn/visit-mut"]

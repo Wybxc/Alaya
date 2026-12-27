@@ -227,6 +227,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) -> Check<Value> {
                 .try_normalize_erasing_regions(env, tcx.impl_trait_ref(imp).instantiate_identity())
                 .map_err(|_| format!("unresolved impl of {owner}"))?;
             let ty = name(tcx, tr.self_ty())?;
+            let dictionary = super::dictionary::Dictionary::read(tcx, trait_id, imp.to_def_id())?;
             for item in tcx.associated_items(imp).in_definition_order() {
                 if !item.is_fn() {
                     continue;
@@ -263,6 +264,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) -> Check<Value> {
                     .collect::<Check<Vec<_>>>()?;
                 calls.push(json!({
                     "traitId":owner, "implId":ty, "method":item.name().as_str(),
+                    "contract":dictionary.method(&owner, &ty, item.name().as_str())?,
                     "inputs":inputs, "result":name(tcx,body.return_ty())?,
                     "target":public, "definition":path(tcx,callee),
                 }));

@@ -1,7 +1,9 @@
 //! Rust execution and trait hooks used by the joint Cargo command.
 mod borrow;
 mod check;
+mod dictionary;
 mod links;
+mod registry;
 pub(crate) use check::{check_target, contracts, extract};
 pub(crate) use links::links;
 mod selection;
@@ -11,7 +13,6 @@ use crate::{Check, path};
 use rustc_hir::{def::DefKind, def_id::DefId};
 use rustc_middle::ty::TyCtxt;
 use serde_json::Value;
-use std::{env, path::PathBuf};
 
 fn local(tcx: TyCtxt<'_>, kind: DefKind, key: &str) -> Check<DefId> {
     tcx.iter_local_def_id()
@@ -20,27 +21,18 @@ fn local(tcx: TyCtxt<'_>, kind: DefKind, key: &str) -> Check<DefId> {
         .ok_or_else(|| format!("missing {key}"))
 }
 
-pub(crate) fn collect(tcx: TyCtxt<'_>, krate: &str, report: &mut Value) -> Check<()> {
+pub(crate) fn collect(tcx: TyCtxt<'_>, adapter: Option<&str>, report: &mut Value) -> Check<()> {
     report["declarations"] = Value::Array(selection::declarations(tcx));
-    // Examples have ordinary crate names. Never use them alone to select
-    // a verification project in a downstream workspace.
-    let Some(examples) = env::var_os("ALAYA_EXAMPLES") else {
-        return Ok(());
-    };
-    let expected = PathBuf::from(examples).join(krate);
-    if env::var_os("CARGO_MANIFEST_DIR").as_deref() != Some(expected.as_os_str())
-        || env::var_os("CARGO_BIN_NAME").is_some()
-    {
-        return Ok(());
-    }
-    if krate == "contracts" {
-        report["bindings"] = selection::inspect(tcx)?;
-    }
-    if krate == "borrowing" {
-        report["borrow"] = borrow::inspect(tcx)?;
-    }
-    if matches!(krate, "expressions" | "substitution") {
-        report["program"] = trees::lower(tcx, krate == "substitution")?;
+    match adapter {
+        Some("contracts") => {
+            report["bindings"] = selection::inspect(tcx)?;
+            report["models"] = registry::models(tcx)?;
+        }
+        Some("borrowing") => report["borrow"] = borrow::inspect(tcx)?,
+        Some(name @ ("expressions" | "substitution")) => {
+            report["program"] = trees::lower(tcx, name == "substitution")?;
+        }
+        _ => {}
     }
     Ok(())
 }

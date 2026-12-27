@@ -26,6 +26,8 @@ following commands from this directory or the repository root.
 
 ```sh
 cargo alaya
+cargo alaya -p limits -p limit-client -F proofs
+cargo alaya inspect -p contracts --lib
 cargo alaya extract
 cargo alaya verify core
 cargo alaya verify links

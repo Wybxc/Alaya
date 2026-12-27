@@ -21,15 +21,14 @@ pub struct Registry<'a> {
     pair_loan: Declaration<&'a mut (i32, i32)>,
 }
 
-pub fn models<'a>() -> Registry<'a> {
-    Registry {
-        integer: value(),
-        index: value(),
-        boxed: owned(),
-        tree: value(),
-        word: value(),
-        pair: value(),
-        field_loan: owned(),
-        pair_loan: owned(),
-    }
-}
+/// Both the compiler and the independent serializer consume this value.
+pub const MODELS: Registry<'static> = Registry {
+    integer: value(),
+    index: value(),
+    boxed: owned(),
+    tree: value(),
+    word: value(),
+    pair: value(),
+    field_loan: owned(),
+    pair_loan: owned(),
+};

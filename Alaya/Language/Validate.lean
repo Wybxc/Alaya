@@ -81,7 +81,7 @@ def Plan.checkExpanded (p : Plan) (env : Proof.Environment) (answers : List Answ
 def Refine.Work.fixedAnswer : Refine.Work → Except String Answer
   | .fixed o d => .ok ⟨o.path, d⟩
   | .search job | .refine _ (⟨_,job⟩ :: _) =>
-    .error s!"{job.site.line}:{job.site.column}: {job.path}: unfilled hole (search disabled)"
+    .error s!"{job.site.line}:{job.site.column}: {job.path}: unfilled hole (search disabled). Supply explicit evidence or allow solver '{job.solver}'."
   | .refine _ [] => .error "evidence: refinement lacks a request"
 
 /-- A complete author program needs no external answer files at all.

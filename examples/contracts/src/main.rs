@@ -15,7 +15,7 @@ fn main() -> alaya::Result<()> {
     if args != ["models"] {
         return Err("usage: contracts models|selectors".into());
     }
-    let models = serde_json::to_value(contracts::models()).unwrap();
+    let models = serde_json::to_value(contracts::MODELS).unwrap();
     println!("{}", serde_json::to_string_pretty(&models).unwrap());
     Ok(())
 }

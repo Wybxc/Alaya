@@ -1,7 +1,9 @@
 #![cfg(feature = "language")]
-#[path = "../../../examples/proofs/src/values.rs"]
-mod values;
 use alaya::language::{Profile, elaborate};
+
+// The complete example has its own restricted proof profile. Here it
+// supplies input to the elaborator, not a second installed theorem.
+const VALUES: &str = include_str!("../../../examples/proofs/src/values.rs");
 
 #[alaya::module]
 mod local {
@@ -43,7 +45,7 @@ fn profile() -> Profile {
 #[test]
 fn opaque_packages_and_disjunctions_do_not_require_a_choice() {
     let p = profile();
-    let values = values::compare::BOOK.lower(&p, &[]).unwrap();
+    let values = elaborate(VALUES, &p, &[]).unwrap();
     let law = |id: &str| &values.programs.iter().find(|p| p.1.id == id).unwrap().1;
     let unpack = law("compare::unpack");
     assert_eq!(unpack.goal(), unpack.requires[0].1);
@@ -87,7 +89,7 @@ fn reject_implicit_contracts_and_unknown_methods() {
             .contains("return evidence")
     );
     for bad in ["ab.trans()", "ab.trans::<A>(bc)", "ab.unknown(bc)"] {
-        let src = values::compare::BOOK.text.replace("ab.trans(bc)", bad);
+        let src = VALUES.replace("ab.trans(bc)", bad);
         assert!(elaborate(&src, &profile(), &[]).is_err());
     }
 }
@@ -101,16 +103,16 @@ mod bounds {
     }
     #[goal(definitions(inside))]
     pub fn range(n: Int) -> Prop {
-        inside(n)
+        Imp(-3 <= n && n < 4, inside(n))
     }
 
     #[alaya::module(definitions(self::inside))]
     pub mod check {
-        pub fn range(n: Int) -> proof!(bounds::inside(n)) {
-            auto()
+        pub fn range(n: Int, h: proof!(-3 <= n && n < 4)) -> proof!(bounds::inside(n)) {
+            unfold(inside, h)
         }
-        pub fn body(n: Int) -> proof!(-3 <= n && n < 4) {
-            auto()
+        pub fn body(n: Int, h: proof!(-3 <= n && n < 4)) -> proof!(-3 <= n && n < 4) {
+            h
         }
     }
 }
@@ -134,7 +136,7 @@ fn descriptors_and_proofs_resolve_the_same_mathematics() {
     );
     assert_eq!(
         book.programs[1].1.statement(),
-        Term::all(Ty::int(), predicate)
+        Term::all(Ty::int(), Term::imp(predicate.clone(), predicate))
     );
 
     // Loading the book did not make its private vocabulary ambient.

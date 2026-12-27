@@ -6,6 +6,7 @@ The compiler and Lean are separate processes. A successful compilation
 alone does not establish any contract.
 
 ```sh
+cargo alaya -p contracts --lib
 cargo alaya inspect -p contracts --lib
 cargo alaya inspect -p contracts --lib --features borrowing/raw
 cargo alaya extract
@@ -17,13 +18,22 @@ cargo alaya verify compiler
 * [Specification macros](../../crates/alaya-macros/src/spec) handle the resource
   predicates and bind Rust observations to mathematical parameters. They
   pass the parsed member and clause trees to [Alaya math](../../crates/alaya-core/src/math.rs).
-  The macro host emits typed definitions. The selected dictionary checks
-  those definitions together again. It contains no runtime target.
+  The macro uses one typed definition for the Rust constructor and
+  compiler descriptor. The [dictionary reader](../../crates/cargo-alaya/src/programs/dictionary.rs)
+  gets promises from the trait and ghost definitions from the selected
+  implementation. It checks the definitions in declaration order. A
+  dictionary cannot choose the executable target.
 * [Type selection](../../crates/cargo-alaya/src/programs/selection.rs) resolves the original `T`
   of each `Declaration<T>` in the [registry](../../examples/contracts/src/lib.rs).
   Rustc normalizes `<T as Model>::Value`, including for generic pairs,
   boxes and loans. The [comparison](../../crates/cargo-alaya/src/programs/check.rs) checks both the
   machine width and the mathematical sort.
+* The [registry reader](../../crates/cargo-alaya/src/programs/registry.rs)
+  uses rustc constant evaluation for `MODELS`. `Sort::SHAPE`, `Model::VIEW`
+  and `Ownable::OWN` are constants. The active Cargo target supplies every
+  projection and resource. Checking a library compiles no sibling exporter.
+  `cargo alaya extract` additionally compares the Rust serializer with
+  the reviewed inputs under both configurations.
 * For each contracted method the driver uses `Instance::try_resolve`
   and checks the selected `DefId`. It follows only copies, moves and
   reborrows around a direct call in MIR. Arguments must occur in the
@@ -39,7 +49,10 @@ cargo alaya verify compiler
   resolves patterns, local bindings, recursive calls, `Box::new` and
   `Clone::clone`. [The borrowing check](../../crates/cargo-alaya/src/programs/borrow.rs) compares
   client operands and control flow across both providers. Neither
-  depends on rustc's text dump of MIR.
+  depends on rustc's text dump of MIR. The two MIR readers use optimization
+  level zero for MIR. The [Cargo release profile](../../Cargo.toml) keeps
+  overflow checks enabled for the borrowing client, matching the
+  explicit overflow edges in its checked semantics.
 
 ## Independent checks
 

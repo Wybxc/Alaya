@@ -30,9 +30,16 @@ programs and proof modules. The first command checks the
 
 ```sh
 cargo alaya
-cargo alaya -p proofs
+cargo alaya -p proofs -p laws --lib
+cargo alaya -p laws --module addition --no-search
 cargo alaya inspect -p contracts --lib
 ```
+
+Cargo selects the workspace members, targets and features. Use
+`cargo alaya --workspace --all-targets --all-features` to check all
+configurations selected by those flags. `inspect` prints one JSON
+report per target in a `targets` array. `--no-search` requires explicit
+proof steps and still runs the independent checker.
 
 For the full acceptance suite use `cargo alaya verify`. The
 [test guide](docs/testing.md) lists smaller groups.

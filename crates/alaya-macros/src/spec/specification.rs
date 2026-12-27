@@ -2,10 +2,11 @@
 //! Only the binding of Rust places to mathematical parameters lives here.
 use super::{Tokens, binding, expression};
 use alaya_core::{
-    Catalog,
+    Catalog, Definition,
     math::{Profile, quote_definition},
 };
 use quote::{format_ident, quote};
+use serde_json::json;
 use syn::visit_mut::{self, VisitMut};
 use syn::{Attribute, Error, Expr, FnArg, Ident, Item, Result, ReturnType, Signature, parse_quote};
 
@@ -78,7 +79,7 @@ impl<'a> Call<'a> {
 }
 
 struct Clause {
-    footprint: Tokens,
+    field: bool,
     signature: Tokens,
     parameters: Signature,
     body: Expr,
@@ -119,11 +120,18 @@ impl VisitMut for Places<'_> {
     }
 }
 
-fn emit(profile: &Profile, key: &str, sig: &Signature, body: &Expr) -> Result<Tokens> {
+// One elaboration supplies the compiler descriptor and the public Rust
+// constructor. Neither needs to parse the original mathematical expression.
+fn emit(
+    profile: &Profile,
+    key: &str,
+    sig: &Signature,
+    body: &Expr,
+) -> Result<(Tokens, Definition)> {
     let def = profile
         .definition_ast(key, sig, body)
         .map_err(|e| Error::new_spanned(body, e))?;
-    Ok(quote_definition(&parse_quote!(::alaya), &def))
+    Ok((quote_definition(&parse_quote!(::alaya), &def), def))
 }
 
 fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause> {
@@ -149,18 +157,15 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause>
     let Some(mut e) = condition else {
         return Err(Error::new_spanned(sig, "expected a pure postcondition"));
     };
-    let (footprint, args) = match call {
+    let args = match call {
         Call::Field(_) if !field => {
             return Err(Error::new_spanned(
                 sig,
                 "a selector must guarantee field_of(result, input)",
             ));
         }
-        Call::Field(_) => (
-            quote!(FieldOf),
-            quote!(__left: Int, __right: Int, __chosen: Int),
-        ),
-        Call::Words(a, b) => (quote!(Value), quote!(#a: Int, #b: Int, result: Int)),
+        Call::Field(_) => quote!(__left: Int, __right: Int, __chosen: Int),
+        Call::Words(a, b) => quote!(#a: Int, #b: Int, result: Int),
     };
     let signature = call.signature();
     let mut places = Places {
@@ -174,7 +179,7 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause>
     }
     let id = &sig.ident;
     Ok(Clause {
-        footprint,
+        field,
         signature,
         parameters: parse_quote!(fn #id(#args) -> Prop),
         body: e,
@@ -240,17 +245,25 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
     // A companion captures the trait's clauses outside the overridable impl.
     let companion = format_ident!("{}Spec", name);
     let mut builders = Vec::new();
+    let order: Vec<_> = members.iter().map(ToString::to_string).collect();
+    let mut schema = json!({"members":order, "methods":{}});
     for (
         id,
         Clause {
-            footprint,
+            field,
             signature,
             parameters,
             body,
         },
     ) in methods
     {
-        let condition = emit(&profile, &format!("{name}.{id}"), &parameters, &body)?;
+        let (condition, ensures) = emit(&profile, &format!("{name}.{id}"), &parameters, &body)?;
+        let (footprint, resource) = if field {
+            (quote!(FieldOf), "fieldOf")
+        } else {
+            (quote!(Value), "value")
+        };
+        schema["methods"][id.to_string()] = json!({"footprint":resource, "ensures":ensures});
         builders.push(quote! {
             #vis fn #id<T: #name>() -> ::alaya::spec::contract::Result<::alaya::spec::contract::Method> {
                 let _: #signature = <T as #name>::#id;
@@ -262,9 +275,12 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
             }
         });
     }
+    let schema = schema.to_string();
     Ok(quote! {
         #(#docs)*
         #vis trait #name {
+            #[doc(hidden)] const __ALAYA_TRAIT: &'static str = #schema;
+            #[doc(hidden)] const __ALAYA_MEMBERS: &'static str;
             #[doc(hidden)] const __ALAYA_IMPL: &'static str;
             #(#declarations)*
         }
@@ -294,6 +310,7 @@ fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
         ));
     }
     let mut items = Vec::new();
+    let mut dictionary = json!({});
     for item in &i.items {
         let syn::ImplItem::Fn(f) = item else {
             return Err(Error::new_spanned(
@@ -308,7 +325,9 @@ fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
             let mut pure = f.clone();
             pure.attrs.clear();
             let body = expression(&pure)?;
-            let def = emit(&Profile::new(Catalog::standard()), &key, &pure.sig, body)?;
+            let (def, definition) =
+                emit(&Profile::new(Catalog::standard()), &key, &pure.sig, body)?;
+            dictionary[id.to_string()] = json!(definition);
             items.push(quote! {
                 #decl { ::alaya::spec::contract::Ghost::new(#def) }
             });
@@ -324,8 +343,10 @@ fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
             items.push(quote!(#f));
         }
     }
+    let dictionary = dictionary.to_string();
     Ok(quote! {
         impl #owner for #ty {
+            const __ALAYA_MEMBERS: &'static str = #dictionary;
             const __ALAYA_IMPL: &'static str = concat!(module_path!(), "::", stringify!(#ty));
             #(#items)*
         }

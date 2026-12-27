@@ -58,8 +58,8 @@ alaya = {{ path = {json.dumps(str(ROOT / "crates/alaya"))} }}
     env["CARGO_TARGET_DIR"] = str(ROOT / "target")
     run("cargo", "metadata", "--offline", "--manifest-path", manifest,
         "--format-version=1", env=env)
-    report = json.loads(run("cargo", "alaya", "inspect", "--offline",
-                            "--manifest-path", manifest, "--lib", env=env))
+    [report] = json.loads(run("cargo", "alaya", "inspect", "--offline",
+                            "--manifest-path", manifest, "--lib", env=env))["targets"]
     captured = {Path(book["file"]).resolve(): book["text"] for book in report["books"]}
     expected = {path.resolve(): path.read_text() for path in files}
     require(len(report["books"]) == len(files) and captured == expected,

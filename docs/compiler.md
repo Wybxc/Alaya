@@ -7,60 +7,92 @@ crate in the selected build must agree on rustc's metadata format.
 
 ```sh
 cargo alaya
-cargo alaya -p proofs
+cargo alaya -p proofs -p laws --lib --locked
 cargo alaya -p proofs --example definitions --no-search
-cargo alaya -p laws
 cargo alaya -p laws --module addition --no-search
-cargo alaya -p contracts
-cargo alaya -p limits
-cargo alaya -p limit-client
-cargo alaya inspect -p contracts --lib
-cargo alaya extract
-cargo alaya verify
+cargo alaya inspect -p contracts --lib -F borrowing/raw
+cargo alaya --workspace --all-targets --all-features
 ```
 
-The [Cargo alias](../.cargo/config.toml) runs the same binary from the
-root and from `svr/`. No global subcommand installation is required.
-The first run builds the driver, the Lean checker and any missing dependencies.
+The [local alias](../.cargo/config.toml) builds the command from this
+checkout. It works at the root, under `svr/` and in a workspace package.
+Use `cargo alaya --help` for an overview, `cargo alaya help check` for
+Cargo options and `cargo alaya -vV` for the toolchain versions.
 
-| Command | Scope |
+## Choose what to check
+
+`cargo alaya` is shorthand for `cargo alaya check`.
+[Cargo check](https://doc.rust-lang.org/cargo/commands/cargo-check.html)
+selects packages, targets, features and the build profile. At the root,
+[default-members](../Cargo.toml) includes the pure and program proof
+examples, visitors, contracts and borrowing. In a member directory
+Cargo selects that package by default. Adding `--locked`, changing the
+order of flags or spelling `-p` as `--package` keeps the same checks.
+
+| Goal | Command |
 | --- | --- |
-| `cargo alaya` | Replay the core Alaya examples without search, check the default SVR proof modules, compare executable inputs and build the provider theorems. |
-| `cargo alaya -p proofs` | Check pure proofs against independent statements, without search. |
-| `cargo alaya -p laws` | Check the five default [program proof modules](../examples/laws/src), including typing and tree laws. |
-| `cargo alaya -p laws --module addition --no-search` | Directly replay just the [smart addition proof](../examples/laws/src/smart_add.rs) under its restricted profile. |
-| `cargo alaya -p contracts` | Compare typed models and both provider configurations, then build the model and provider proofs. |
-| `cargo alaya -p limits` | Reconstruct the public predicate and library proofs, check the interface and verify the provider. |
-| `cargo alaya -p limit-client` | Also check both clients against the public interface and link the result to execution. |
-| `cargo alaya check -p NAME --lib` | Check the selected Cargo target. Use `--example NAME`, `--bin NAME` or `--test NAME` to choose another target. Ordinary proof targets need an active `#[alaya::module]`. |
-| `cargo alaya inspect …` | Print the compiler report as JSON. This step performs no Lean replay. |
-| `cargo alaya extract` | Check both visitors, typed models, trait targets and borrowing clients against the reviewed SVR inputs. Inspect the results in `svr/out/driver/`. |
-| `cargo alaya verify GROUP` | Run one group in the [acceptance suite](../scripts/verify.sh). Omitting the group runs the four default groups in sequence. |
+| Check the pure examples against independent Lean statements without search | `cargo alaya -p proofs` |
+| Check the five default SVR modules, or add the cast-based typing proof | `cargo alaya -p laws` or `cargo alaya -p laws -F comparison` |
+| Replay just the [addition proof](../examples/laws/src/smart_add.rs) | `cargo alaya -p laws --module addition --no-search` |
+| Check the selected models, trait calls and provider theorems | `cargo alaya -p contracts --lib` |
+| Check the provider and both client targets | `cargo alaya -p limits -p limit-client -F proofs` |
+| Check only the fully explicit client | `cargo alaya -p limit-client --bin limits-client -F proofs --no-search` |
+| Inspect active Rust inputs without invoking Lean | `cargo alaya inspect -p laws --lib` |
+| Compare the safe and raw configurations and the independent Rust serializer | `cargo alaya extract` |
+| Run [acceptance groups](testing.md) | `cargo alaya verify` or `cargo alaya verify compiler` |
 
-The workspace command and the five package shortcuts recompile the
-selected Rust targets and elaborate the active modules on every run.
-Lake tracks the resulting programs and their independent Lean statements.
-For SVR the command also checks that the current programs equal the
-[review inputs](programs/acceptance.md) that Lean reads. A source change
-cannot silently refresh those files. Use an explicit Cargo target such
-as `-p laws --lib` or `-p proofs --lib` to
-replay directly, including when exploring a new proof. For an explicit
-program target like `-p contracts --lib`, only the selected Rust inputs
-are checked. Omit `--lib` to build the corresponding provider theorems.
+Repeat `-p` or combine `--workspace` with `--exclude`. Use `--lib`,
+`--bin NAME`, `--example NAME` or `--test NAME` to narrow the selection.
+A dependency can compile without becoming a verification target.
+The [limits crates](programs/cross-crate.md) have an optional `proofs`
+feature. Without it, Cargo checks the runtime code alone. The command
+reports when no proof or interpreted contract is active. Use `--module`
+when a particular module must be present.
 
-Use `--module` for a quick check while editing. Cargo still compiles the
-target. Only the selected proof module is replayed. Give a unique suffix
+Each reviewed example identifies the library or binary that needs a
+specific verifier in [package metadata](../examples/limit-client/Cargo.toml).
+These mappings belong to the Alaya workspace. Ordinary downstream
+packages need no metadata. For an entire reviewed target, Alaya checks
+the active modules against the independent statements and permissions
+in Lean. It compares SVR sources with the [reviewed programs](programs/acceptance.md).
+An edit cannot silently replace a reviewed program.
+
+## Work on one proof
+
+Use `--module` to replay one active proof while editing. The compiler
+still checks all selected Rust targets. The path can be a unique suffix
 such as `addition`, a local path such as `crate::transport::lambda` or
-the full path `laws::transport::lambda`. Enabling `--features comparison`
-activates two modules called `lambda`. An ambiguous name lists the matching
-paths. Run the package shortcut without `--module` to check all reviewed
-statements and installed proofs.
+the full path `laws::transport::lambda`. With `-F comparison` two modules
+are called `lambda`. Ambiguous or inactive selections fail. Use the
+full name or narrow the Cargo targets. Omit `--module` to check
+the complete set of reviewed statements.
 
-`--no-search` asks Lean to check a fully explicit book. A book with
-`auto()` calls that need evidence, such as [the tree proofs](../examples/laws/src/trees.rs),
-can fail in this mode. The standard mode plans obligations in Lean, runs
-Alaya's Rust solver and sends the evidence to the independent checker.
-The [proof guide](language.md) covers exact replay of authored steps.
+`--no-search` requires explicit evidence for every step. Type inference,
+method resolution, definition expansion and Lean checking still run.
+For example, `ab.trans(bc)` can be replayed directly. An `auto()` that
+requests evidence fails at the unresolved step, even if a cached
+answer exists. [The tree example](../examples/laws/src/trees.rs) contains
+such a step. With search enabled, Lean plans the obligations and checks
+the solver's answers. See [the proof guide](language.md).
+
+## Read a compiler report
+
+`inspect` writes one JSON object to stdout. Its `targets` array has the
+same shape for one or many targets. Each entry records the Cargo
+`package_id`, `target`, `platform`, `profile` and `features`, the rustc
+`crate` name and whether it is a `test` build. The same library can
+have different modules under `cfg(test)`. `inspect` shows both builds.
+`check` replays identical inputs once.
+
+```sh
+cargo alaya inspect -p proofs --all-targets -q |
+  jq '.targets[] | [.target.name, .test, [.books[].item]]'
+```
+
+For `check`, progress goes to stderr. `-q` silences progress.
+`--message-format=json` streams Cargo messages with a single
+`build-finished` after the verification result. Treat a nonzero exit
+as failure, including when compilation succeeded.
 
 ## A separate Cargo target
 
@@ -94,8 +126,8 @@ built it. It sets the toolchain for its subprocesses only. Reinstall the
 command after changing the pin. Set `ALAYA_HOME` to the Alaya checkout
 if its location changes.
 
-The target must build with the pinned compiler. Its own Cargo lockfile
-is honored when present. The driver reads the source descriptor embedded
+The target must build with the pinned compiler. Pass `--locked` to forbid
+lockfile changes or `--frozen` for a locked, offline Cargo build. The driver reads the source descriptor embedded
 in the compiled module. Ordinary targets use the standard Alaya profile.
 Use `inspect` with the same target to see its resolved model types,
 ownership implementations and trait members. Checking a proof module in
@@ -105,13 +137,19 @@ are specific to the supported examples.
 
 ## Compiler boundary
 
-The [subcommand](../crates/cargo-alaya/src/command.rs) uses Cargo's
+The [subcommand](../crates/cargo-alaya/src/command.rs) requests a
+[Cargo unit graph](https://doc.rust-lang.org/cargo/reference/unstable.html#unit-graph)
+to identify root units. This plan does no compilation. The pinned
+nightly distinguishes library and test roots in the build graph.
+The [driver](../crates/cargo-alaya/src/targets.rs) runs as Cargo's
 [workspace wrapper](https://doc.rust-lang.org/cargo/reference/environment-variables.html)
-with a fresh output for the selected target. The default check profile
-avoids linking target executables. Dependencies stay cached.
-The [driver](../crates/cargo-alaya/src/main.rs) runs inside rustc with the actual
-edition, feature flags, module graph and external crates. It reads the
-expanded proof and mathematical source descriptors from HIR in
+during `cargo check`. It records each target's report request in rustc's
+dependency information. A fresh request rechecks that unit, including
+when it was previously a dependency. Cargo retains its normal caches.
+
+The [HIR reader](../crates/cargo-alaya/src/main.rs) sees the actual
+edition, features, module graph and external crates. It collects expanded
+descriptors in
 [`after_analysis`](https://doc.rust-lang.org/nightly/nightly-rustc/rustc_driver_impl/trait.Callbacks.html).
 The report separates proof modules (`books`), mathematical definitions
 and goal descriptors (`math`), and model or trait implementations

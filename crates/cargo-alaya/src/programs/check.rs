@@ -1,7 +1,7 @@
 //! Compare compiler-selected inputs with the artifacts consumed by Lean.
 use crate::{
     Check,
-    command::{Session, cargo, output, read, write},
+    session::{Session, cargo, output, read, write},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -77,11 +77,26 @@ fn compare(root: &Path, name: &str, actual: &Value) -> Check<()> {
     Ok(())
 }
 
-fn spec(root: &Path, bindings: &Value, decl: &Value) -> Check<Targets> {
-    models(decl, &bindings["models"])?;
+fn spec(root: &Path, report: &Value) -> Check<Targets> {
+    let bindings = &report["bindings"];
+    models(&report["models"], &bindings["models"])?;
+    compare(root, "models", &report["models"])?;
     let mut targets = Targets::new();
+    let mut selectors = json!({});
     let mut calls = bindings["calls"].clone();
     for call in calls.as_array_mut().ok_or("expected compiler dispatch")? {
+        // These are the fields of the reviewed Lean record. Key them by
+        // the resolved method and type, independently of iteration order.
+        let key = match (call["method"].as_str(), call["implId"].as_str()) {
+            (Some("select"), Some("contracts::selectors::First")) => "first",
+            (Some("select"), Some("contracts::selectors::Larger")) => "larger",
+            (Some("combine"), Some("contracts::selectors::Larger")) => "combine",
+            _ => return Err("unexpected method and instance in dispatch".into()),
+        };
+        selectors[key] = call
+            .as_object_mut()
+            .and_then(|c| c.remove("contract"))
+            .ok_or("missing typed method contract")?;
         let public = call["target"]
             .as_str()
             .ok_or("missing public name")?
@@ -99,6 +114,7 @@ fn spec(root: &Path, bindings: &Value, decl: &Value) -> Check<Targets> {
         }
     }
     compare(root, "dispatch", &calls)?;
+    compare(root, "selectors", &selectors)?;
     Ok(targets)
 }
 
@@ -116,22 +132,15 @@ fn declarations(session: &Session, key: &str, raw: bool) -> Check<Value> {
 pub(crate) fn check_target(session: &Session, report: &Value) -> Check<bool> {
     let root = session.root.join("svr");
     let krate = report["crate"].as_str().ok_or("missing crate name")?;
-    match krate {
-        "contracts" if report["bindings"].is_object() => {
-            let bindings = &report["bindings"];
-            let targets = spec(&root, bindings, &read(&root.join("fixtures/models.json"))?)?;
-            let raw = targets
-                .get("borrowing::larger_mut")
-                .is_some_and(|target| target == "borrowing::raw::larger_mut");
-            for key in ["models", "selectors"] {
-                compare(&root, key, &declarations(session, key, raw)?)?;
-            }
+    match report["adapter"].as_str().unwrap_or_default() {
+        "contracts" => {
+            spec(&root, report)?;
         }
         "borrowing" if report["borrow"]["clients"].is_object() => {
-            println!(
+            session.status(format_args!(
                 "Checked both clients under {}",
                 report["borrow"]["provider"]["definition"]
-            );
+            ));
             return Ok(true);
         }
         "expressions" if report["program"].is_object() => {
@@ -142,7 +151,9 @@ pub(crate) fn check_target(session: &Session, report: &Value) -> Check<bool> {
         }
         _ => return Ok(false),
     }
-    println!("Checked {krate} against the reviewed Rust inputs");
+    session.status(format_args!(
+        "Checked {krate} against the reviewed Rust inputs"
+    ));
     Ok(true)
 }
 
@@ -183,9 +194,11 @@ pub(crate) fn extract(session: &Session) -> Check<()> {
             compare(&root, key, &value)?;
             Ok(value)
         };
-        let models = declarations("models")?;
+        // Cross-check the Rust serializer only in this workspace experiment.
+        // An ordinary library check never needs to run the exporter.
+        declarations("models")?;
         declarations("selectors")?;
-        let targets = spec(&root, bindings, &models)?;
+        let targets = spec(&root, &report)?;
         let provider = targets
             .get("borrowing::larger_mut")
             .ok_or("missing borrow provider")?;
@@ -217,13 +230,12 @@ pub(crate) fn extract(session: &Session) -> Check<()> {
 }
 
 pub(crate) fn contracts(session: &Session) -> Check<()> {
-    extract(session)?;
     output(crate::verify::lake(&session.root.join("svr")).args([
         "build",
         "Svr.Model.Visitors",
         "BorrowExperiment",
         "LimitProvider",
     ]))?;
-    println!("Verified model, trait and borrow provider theorems");
+    session.status("Verified model, trait and borrow provider theorems");
     Ok(())
 }

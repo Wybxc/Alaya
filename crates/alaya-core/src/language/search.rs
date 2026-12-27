@@ -109,14 +109,15 @@ impl Requests {
         Ok(requests)
     }
 
-    /// No tactics, cache or fallback. Report the first unresolved obligation.
+    /// Collect only evidence already assigned by elaboration. This is the
+    /// `--no-search` boundary. Even a cached answer cannot fill a hole.
     pub fn close(&self) -> Result<Evidence> {
         let mut out = Evidence::default();
         for job in self.plans.iter().flat_map(|p| &p.jobs) {
             let cert = job.assigned.clone().ok_or_else(|| {
                 format!(
-                    "{}:{}: {}: unfilled hole (search disabled)",
-                    job.site.0, job.site.1, job.claim.name
+                    "{}:{}: {}: unfilled hole (search disabled). Supply explicit evidence or allow solver '{}'.",
+                    job.site.0, job.site.1, job.claim.name, job.solver
                 )
             })?;
             out.answers.push((job.claim.name.clone(), cert));

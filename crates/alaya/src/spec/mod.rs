@@ -24,11 +24,11 @@ pub enum Shape {
     Int,
     Nat,
     Pair {
-        left: Box<Shape>,
-        right: Box<Shape>,
+        left: &'static Shape,
+        right: &'static Shape,
     },
     Loan {
-        value: Box<Shape>,
+        value: &'static Shape,
     },
     /// A sort interpreted by the verification project's own catalog.
     #[serde(untagged)]
@@ -40,7 +40,8 @@ pub mod math {
     use std::marker::PhantomData;
 
     pub trait Sort {
-        fn shape() -> Shape;
+        /// A fixed sort for this type, available to rustc without executing user code.
+        const SHAPE: Shape;
     }
 
     // Ghost sorts have no public values or executable projections.
@@ -50,29 +51,19 @@ pub mod math {
     pub struct Loan<T>(PhantomData<T>);
 
     impl Sort for Int {
-        fn shape() -> Shape {
-            Shape::Int
-        }
+        const SHAPE: Shape = Shape::Int;
     }
     impl Sort for Nat {
-        fn shape() -> Shape {
-            Shape::Nat
-        }
+        const SHAPE: Shape = Shape::Nat;
     }
     impl<A: Sort, B: Sort> Sort for (A, B) {
-        fn shape() -> Shape {
-            Shape::Pair {
-                left: Box::new(A::shape()),
-                right: Box::new(B::shape()),
-            }
-        }
+        const SHAPE: Shape = Shape::Pair {
+            left: &A::SHAPE,
+            right: &B::SHAPE,
+        };
     }
     impl<T: Sort> Sort for Loan<T> {
-        fn shape() -> Shape {
-            Shape::Loan {
-                value: Box::new(T::shape()),
-            }
-        }
+        const SHAPE: Shape = Shape::Loan { value: &T::SHAPE };
     }
 }
 
@@ -113,17 +104,17 @@ pub struct Declaration<T: Model> {
     ownership: Ownership,
 }
 
-pub fn value<T: Model>() -> Declaration<T> {
+pub const fn value<T: Model>() -> Declaration<T> {
     use math::Sort;
     Declaration {
         source: PhantomData,
-        model: T::Value::shape(),
+        model: T::Value::SHAPE,
         projection: T::VIEW,
         ownership: Ownership::Value,
     }
 }
 
-pub fn owned<T: Ownable>() -> Declaration<T> {
+pub const fn owned<T: Ownable>() -> Declaration<T> {
     Declaration {
         ownership: T::OWN,
         ..value::<T>()

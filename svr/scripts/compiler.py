@@ -33,6 +33,7 @@ def downstream(root, env):
     src.mkdir(parents=True)
     manifest = root / "Cargo.toml"
     manifest.write_text(f"""[workspace]
+members = ["reader"]
 [package]
 name = "contracts"
 edition = "2024"
@@ -51,7 +52,7 @@ pub fn reflexive(n: Int) -> Prop { same(n, n) }
 pub enum Sample { At(i32) }
 pub enum Point {}
 impl Sort for Point {
-    fn shape() -> Shape { Shape::Named("point") }
+    const SHAPE: Shape = Shape::Named("point");
 }
 impl Model for Sample {
     type Value = Point;
@@ -68,16 +69,40 @@ pub mod first { pub fn keep(n: Int) -> proof!(same(n, n)) { unfold(same, Eq::ref
 #[cfg(feature = "alternate")]
 #[alaya::module]
 pub mod second { pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) { h } }
+#[cfg(test)]
+#[alaya::module]
+mod harness { pub fn keep(p: Prop, h: proof!(p)) -> proof!(p) { h } }
 """)
+    # Same crate name as the library, different target. Its ordinary library
+    # dependency must not turn into another selected verification target.
+    (src / "main.rs").write_text("""
+#[alaya::module]
+mod cli { pub fn keep(p: Prop, h: proof!(p)) -> proof!(p) { h } }
+fn main() {}
+""")
+    reader = root / "reader"
+    (reader / "src").mkdir(parents=True)
+    (reader / "Cargo.toml").write_text("""[package]
+name = "reader"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+contracts = { path = ".." }
+""")
+    (reader / "src/lib.rs").write_text("pub use contracts::Sample;\n")
     # Keep dependency resolution identical to the workspace even with a
     # populated registry and no network access.
     shutil.copyfile(WORKSPACE / "Cargo.lock", root / "Cargo.lock")
     shutil.copyfile(WORKSPACE / "rust-toolchain.toml", root / "rust-toolchain.toml")
     subprocess.check_call(["cargo", "metadata", "--offline", "--format-version=1"],
                           cwd=root, env=env, stdout=subprocess.DEVNULL)
+    def inspect(*flags):
+        result = subprocess.check_output(
+            [CARGO_ALAYA, "inspect", "--frozen", "-q", *flags], cwd=root, env=env)
+        return json.loads(result)["targets"]
+
     for name, flags in [("first", []), ("second", ["--features", "alternate"])]:
-        report = json.loads(subprocess.check_output(
-            [CARGO_ALAYA, "inspect", "--lib", "--offline", *flags], cwd=root, env=env))
+        [report] = inspect("--lib", *flags)
         [module] = report["books"]
         [view] = report["declarations"]
         math = {(d["kind"], d["id"]) for d in report["math"]}
@@ -87,7 +112,28 @@ pub mod second { pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) { h } }
                 or module["definitions"] != (["contracts::same"] if name == "first" else [])
                 or view["kind"] != "model" or view["value"] != "Point"):
             raise AssertionError(report)
-    print("Checked independent model resolution and cfg selection", flush=True)
+    def selected(*flags):
+        return sorted((t["target"]["kind"][0], t["crate"], t["test"],
+                       sorted(b["module"] for b in t["books"])) for t in inspect(*flags))
+
+    lib = ("lib", "contracts", False, ["first"])
+    binary = ("bin", "contracts", False, ["cli"])
+    dependency = ("lib", "reader", False, [])
+    if selected() != [binary, lib] or selected("--bin", "contracts") != [binary]:
+        raise AssertionError("default members or same-name binary selection changed")
+    # Interleave a normal Cargo check, a warm run and a change of root set.
+    subprocess.check_call(["cargo", "check", "-q", "--frozen", "--workspace"], cwd=root, env=env)
+    if selected("--workspace", "--exclude", "contracts") != [dependency]:
+        raise AssertionError("an excluded dependency was verified as a root")
+    if selected("-p", "reader", "--package=contracts", "--lib") != [lib, dependency]:
+        raise AssertionError("a warm dependency did not become a selected root")
+    if selected("-m", str(manifest), "--all-targets", "-Falternate") != [
+        binary, ("bin", "contracts", True, ["cli"]),
+        ("lib", "contracts", False, ["second"]),
+        ("lib", "contracts", True, ["harness", "second"]),
+    ]:
+        raise AssertionError("library, binary and cfg(test) targets were merged")
+    print("Checked independent models, Cargo roots, active features and test harnesses", flush=True)
 
 
 def main():
@@ -113,10 +159,17 @@ def main():
                 raise AssertionError(f"mutation changed the erased {key} descriptor")
 
         def reject(package, reason, *options):
-            result = subprocess.run([CARGO_ALAYA, "check", "--offline", "-p", package, "--lib", *options],
+            result = subprocess.run([CARGO_ALAYA, "check", "--offline", "-p", package, "--lib",
+                                     "--message-format=json", *options],
                                     cwd=repo, env=env, capture_output=True, text=True, timeout=240)
-            if result.returncode != 1 or reason not in result.stderr:
-                raise AssertionError((reason, result.returncode, result.stderr[-1200:]))
+            events = list(map(json.loads, result.stdout.splitlines()))
+            diagnostics = [m["message"]["message"] for m in events
+                           if m["reason"] == "compiler-message"]
+            if result.returncode != 101 or reason not in "\n".join([*diagnostics, result.stderr]):
+                raise AssertionError((reason, result.returncode, diagnostics, result.stderr[-1200:]))
+            markers = [m for m in events if m["reason"] == "build-finished"]
+            if markers != [{"reason": "build-finished", "success": False}]:
+                raise AssertionError(("incorrect Cargo completion", markers))
             print("Rejected", reason, flush=True)
 
         # Two active modules share a short name only with the comparison
@@ -124,14 +177,24 @@ def main():
         reject("laws", "ambiguous proof module lambda", "--features", "comparison", "--module", "lambda")
         reject("laws", "no active proof module casts::lambda", "--module", "casts::lambda")
 
+        # Neither a Cargo dependency nor a serializer is a selected target.
+        # This library must remain checkable even with a broken sibling bin.
+        with change(spec / "main.rs", ("fn main()", 'compile_error!("unselected exporter"); fn main()')):
+            subprocess.check_call([CARGO_ALAYA, "check", "--frozen", "--package=contracts", "--lib"],
+                                  cwd=repo, env=env)
+
         with change(library, ("integer: Declaration<i64>", "integer: Declaration<i32>"),
                     ("word: Declaration<i32>", "word: Declaration<i64>")):
             unchanged("models")
             reject("contracts", "Rust model mismatch for integer")
+        with change(library, ("field_loan: owned()", "field_loan: value()")):
+            reject("contracts", "models.json differs")
         with change(selectors, ("larger_mut as select_larger", "first as select_larger")):
             unchanged("selectors")
             reject("contracts", "dispatch.json differs")
         with change(selectors, ("input <= chosen", "chosen <= input")):
+            reject("contracts", "selectors.json differs")
+        with change(selectors, ("Self::accepts(b, result)", "Self::accepts(a, result)")):
             reject("contracts", "selectors.json differs")
         with change(selectors, ("maximum(a, b)", "maximum(b, a)")):
             reject("contracts", "changed argument or order")

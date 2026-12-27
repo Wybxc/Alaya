@@ -7,7 +7,7 @@ work there or at the repository root.
 
 | Change | First local check | Failure to investigate |
 | --- | --- | --- |
-| [Models or trait methods](models.md) | `cargo alaya extract`, then `lake build Svr.Model.Visitors BorrowExperiment LimitProvider` | Unsupported projection, wrong instance or missing resource |
+| [Models or trait methods](models.md) | `cargo alaya -p contracts --lib`, then `cargo alaya extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
 | Rust type or trait binding | [`cargo alaya verify compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
 | Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
@@ -37,6 +37,10 @@ The [workflow](../../.github/workflows/ci.yml) runs four independent jobs.
 * `compiler` checks the [driver boundary](compiler.md) with real, isolated
   Rust mutations. These include a width swap invisible to the ghost model
   and a change of the runtime target behind an unchanged import alias.
+  Independent changes to a resource, trait promise and ghost implementation
+  must each fail. Selecting the library must work with a broken sibling
+  exporter. A downstream workspace exercises Cargo selection and warm
+  builds without Lean.
 
 On a new checkout the focused commands use binaries from `core`. To prepare
 just the proof tools, run `cargo build --locked -p alaya -p laws` and

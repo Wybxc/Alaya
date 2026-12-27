@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[package.metadata.alaya]
+lib = "client"
+bin.limits-client = "direct"
+
 [features]
 proofs = ["limits/proofs", "dep:alaya", "dep:serde_json"]
 

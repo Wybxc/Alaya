@@ -1,188 +1,77 @@
-//! Run the compiler on a selected Cargo target. Language input is obtained
-//! from the compiled HIR, never by enumerating .rs files.
-use crate::{Check, programs, verify};
-use serde_json::Value;
-use std::{
-    env, fs, io,
-    path::{Path, PathBuf},
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
+//! Cargo subcommand surface. Cargo owns package, target and feature selection.
+use crate::{
+    Check, programs,
+    session::{Session, cargo, nightly, output},
+    verify,
 };
+use serde_json::Value;
+use std::path::Path;
 
-const HELP: &str =
-    "cargo alaya [check] [--no-search] [--module PATH] [-p PACKAGE] [CARGO TARGET OPTIONS]
-cargo alaya inspect [-p PACKAGE] [--lib | --example NAME | --bin NAME | --test NAME]
-cargo alaya extract
-cargo alaya verify [proofs | core | links | compiler | comparison | extended]
+const PROOF_OPTIONS: &str = "Proof options:
+      --module <PATH>    Replay one active proof module by Rust path
+      --no-search        Require explicit evidence for every proof step";
 
-In this checkout use -p proofs, -p laws, -p contracts, -p limits or
--p limit-client for one set of examples. With no arguments check them all.
-Specify a Cargo target or --module for direct checking. A module name must
-select a unique active Rust path. Use inspect to see the compiler
-report, extract for the program inputs, and verify for the acceptance suite.";
+fn help(verb: Option<&str>) -> Check<()> {
+    match verb {
+        None | Some("help") => println!(
+            "Check Rust proof modules and program contracts with Cargo and Lean
 
-pub(crate) fn output(command: &mut Command) -> Check<String> {
-    let out = command.output().map_err(|e| format!("{command:?}: {e}"))?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let panic = command.get_program() == "lake"
-        && (stdout.contains("PANIC at ") || stderr.contains("PANIC at "));
-    if !out.status.success() || panic {
-        if !panic
-            && stderr.is_empty()
-            && let Ok(value) = serde_json::from_str::<Value>(&stdout)
-            && let Some(diagnostic) = value["diagnostic"].as_str()
-        {
-            return Err(diagnostic.to_owned());
-        }
-        if command.get_program() == "lake" && !panic {
-            // Preserve the first Lean diagnostic and its continuation. Downstream
-            // missing constants often just mean a book was never installed.
-            let mut lines = stdout
-                .lines()
-                .chain(stderr.lines())
-                .skip_while(|s| !s.starts_with("error: "));
-            if let Some(first) = lines.next() {
-                let detail = lines
-                    .take_while(|s| !s.starts_with("error: ") && !s.starts_with("info: "))
-                    .take(16)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                return Err(format!("{first}\n{detail}").trim_end().to_owned());
+Usage: cargo alaya [check] [OPTIONS]
+       cargo alaya <COMMAND> [OPTIONS]
+
+Commands:
+  check      Check selected Cargo targets and replay their proofs (default)
+  inspect    Print compiler reports as JSON without running Lean
+  extract    Compare the Alaya workspace's program inputs across providers
+  verify     Run the workspace acceptance suite or one of its groups
+  help       Show help for a command
+
+{PROOF_OPTIONS}
+
+Cargo options:
+  -p, --package <SPEC>   Select a package (can be repeated)
+      --workspace        Select all workspace members
+      --exclude <SPEC>   Exclude a package from the workspace selection
+      --lib              Check only library targets
+      --bin <NAME>       Check a named binary
+      --example <NAME>   Check a named example
+      --test <NAME>      Check a named integration test
+      --all-targets      Check all Cargo targets
+  -F, --features <LIST>  Enable features
+  -m, --manifest-path <PATH>  Path to Cargo.toml
+  -q, --quiet            Suppress progress
+  -v, --verbose...       Show Cargo details
+  -h, --help             Print help
+  -V, --version          Print version
+
+Run 'cargo alaya help check' for the full Cargo options."
+        ),
+        Some(command @ ("check" | "inspect")) => {
+            println!("Usage: cargo alaya {command} [OPTIONS]\n");
+            if command == "check" {
+                println!("{PROOF_OPTIONS}\n");
+            } else {
+                println!("Print a JSON object with a targets array of compiler reports.\n");
+            }
+            // Keep Cargo's option help in sync with the pinned toolchain.
+            let text = output(cargo().args(["check", "--help"]))?;
+            for line in text.lines().skip_while(|s| *s != "Options:") {
+                if !line.contains("--unit-graph") {
+                    println!("{line}");
+                }
             }
         }
-        return Err(format!("{command:?} failed\n{}{}", stdout, stderr));
-    }
-    String::from_utf8(out.stdout).map_err(|e| e.to_string())
-}
-
-// The compiler embedded in the wrapper and the compiler building its
-// dependencies must agree on the rustc metadata format. An installed
-// subcommand may have been launched by a different Cargo.
-fn nightly(tool: impl AsRef<std::ffi::OsStr>) -> Command {
-    let root = Path::new(env!("ALAYA_SYSROOT"));
-    let mut cmd = Command::new(tool);
-    cmd.env("RUSTUP_TOOLCHAIN", root)
-        .env("RUSTC", root.join("bin/rustc"))
-        .env("RUSTDOC", root.join("bin/rustdoc"));
-    cmd
-}
-
-pub(crate) fn cargo() -> Command {
-    nightly(Path::new(env!("ALAYA_SYSROOT")).join("bin/cargo"))
-}
-
-pub(crate) fn read(path: &Path) -> Check<Value> {
-    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-pub(crate) fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
-    let mut json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
-    json.push(b'\n');
-    fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-pub(crate) struct Session {
-    pub root: PathBuf,
-    pub scratch: PathBuf,
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.scratch);
-    }
-}
-
-impl Session {
-    fn new(args: &[String]) -> Check<Self> {
-        let mut metadata = cargo();
-        metadata.args(["metadata", "--format-version=1", "--no-deps"]);
-        for (i, option) in args.iter().enumerate() {
-            if option == "--manifest-path" {
-                metadata
-                    .arg(option)
-                    .arg(args.get(i + 1).ok_or("missing Cargo manifest")?);
-            } else if option.starts_with("--manifest-path=") {
-                metadata.arg(option);
-            }
+        Some("verify") => {
+            println!("Usage: cargo alaya verify [proofs|core|links|compiler|comparison|extended]")
         }
-        let meta: Value =
-            serde_json::from_str(&output(&mut metadata)?).map_err(|e| e.to_string())?;
-        let root = PathBuf::from(
-            meta["workspace_root"]
-                .as_str()
-                .ok_or("missing workspace root")?,
-        );
-        let target = PathBuf::from(
-            meta["target_directory"]
-                .as_str()
-                .ok_or("missing target directory")?,
-        );
-        let out = target.join("alaya");
-        fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| e.to_string())?;
-        let scratch = out.join(format!("run-{}-{}", std::process::id(), now.as_nanos()));
-        fs::create_dir(&scratch).map_err(|e| e.to_string())?;
-        Ok(Self { root, scratch })
+        Some("extract") => println!("Usage: cargo alaya extract"),
+        Some(name) => {
+            return Err(format!(
+                "unknown command {name:?}. See `cargo alaya --help`"
+            ));
+        }
     }
-
-    pub fn joint(&self) -> bool {
-        self.root.join("Alaya.lean").is_file() && self.root.join("svr/Svr.lean").is_file()
-    }
-
-    fn has_examples(&self) -> bool {
-        self.root.join("crates/cargo-alaya/Cargo.toml").is_file()
-            && self.root.join("svr/fixtures").is_dir()
-    }
-
-    pub fn inspect(&self, args: &[impl AsRef<str>]) -> Check<Value> {
-        let mut rust = cargo();
-        rust.args(["rustc", "--quiet"]);
-        // Type checking and local MIR queries need no object files or
-        // executable. Respect a profile explicitly selected by the user.
-        if !args.iter().any(|s| {
-            let s = s.as_ref();
-            matches!(s, "--release" | "-r" | "--profile") || s.starts_with("--profile=")
-        }) {
-            rust.args(["--profile", "check"]);
-        }
-        rust.env_remove("ALAYA_EXAMPLES");
-        if self.has_examples() {
-            rust.env("ALAYA_EXAMPLES", self.root.join("examples"));
-        }
-        if self.root.join("Cargo.lock").exists() {
-            rust.arg("--locked");
-        }
-        rust.args(args.iter().map(|s| s.as_ref()));
-        // Each run has a new extra output. Cargo must invoke rustc even
-        // when its dependencies are fresh. Never reuse a stale report.
-        let report = self.scratch.join("analysis.json");
-        if let Err(e) = fs::remove_file(&report)
-            && e.kind() != io::ErrorKind::NotFound
-        {
-            return Err(e.to_string());
-        }
-        let status = rust
-            .args(["--", "-Zmir-opt-level=0", "-Coverflow-checks=yes"])
-            .arg(format!(
-                "--emit=metadata={}",
-                report.with_extension("rmeta").display()
-            ))
-            .env(
-                "RUSTC_WORKSPACE_WRAPPER",
-                env::current_exe().map_err(|e| e.to_string())?,
-            )
-            .env("ALAYA_RUSTC_REPORT", &report)
-            .status()
-            .map_err(|e| e.to_string())?;
-        if !status.success() {
-            return Err("Rust compilation or compiler binding failed".into());
-        }
-        read(&report)
-    }
+    Ok(())
 }
 
 fn module_arg(args: &mut Vec<String>) -> Check<Option<String>> {
@@ -210,12 +99,31 @@ fn module_arg(args: &mut Vec<String>) -> Check<Option<String>> {
 }
 
 pub fn run(mut args: Vec<String>) -> Check<()> {
-    if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
-        println!("{HELP}");
-        return Ok(());
+    if args.first().is_some_and(|s| s == "help") {
+        return help(args.get(1).map(String::as_str));
     }
-    if matches!(args.first().map(String::as_str), Some("-V" | "--version")) {
+    if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
+        return help(
+            args.first()
+                .filter(|s| !s.starts_with('-'))
+                .map(String::as_str),
+        );
+    }
+    if args
+        .iter()
+        .any(|a| matches!(a.as_str(), "-V" | "--version" | "-vV"))
+    {
         println!("cargo-alaya {}", env!("CARGO_PKG_VERSION"));
+        if args
+            .iter()
+            .any(|a| matches!(a.as_str(), "-v" | "--verbose" | "-vV"))
+        {
+            print!("{}", output(cargo().arg("-vV"))?);
+            print!(
+                "{}",
+                output(nightly(Path::new(env!("ALAYA_SYSROOT")).join("bin/rustc")).arg("-vV"))?
+            );
+        }
         return Ok(());
     }
     let verb = if args.first().is_some_and(|s| !s.starts_with('-')) {
@@ -223,25 +131,42 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
     } else {
         "check".into()
     };
+    if !matches!(verb.as_str(), "check" | "inspect" | "verify" | "extract") {
+        return Err(format!(
+            "unknown command {verb:?}. See `cargo alaya --help`"
+        ));
+    }
     let no_search = args.iter().any(|s| s == "--no-search");
     args.retain(|s| s != "--no-search");
     let module = module_arg(&mut args)?;
-    if module.is_some() && verb != "check" {
-        return Err("--module selects a proof module for check".into());
+    if (module.is_some() || no_search) && verb != "check" {
+        return Err("--module and --no-search are options for check".into());
     }
     let session = Session::new(&args)?;
     match verb.as_str() {
-        "inspect" if !no_search => {
-            let report = session.inspect(&args)?;
+        "inspect" => {
+            let reports = session.reports(&args, true)?;
+            let data = serde_json::json!({"targets":reports});
             println!(
                 "{}",
-                serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+                serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?
             );
         }
-        "extract" if args.is_empty() && !no_search && session.joint() => {
-            programs::extract(&session)?
+        "check" => {
+            let result = check(&session, &args, module.as_deref(), no_search);
+            if session.json {
+                println!(
+                    "{}",
+                    serde_json::json!({"reason":"build-finished","success":result.is_ok()})
+                );
+            }
+            result?;
         }
-        "verify" if args.len() <= 1 && !no_search && session.joint() => {
+        "verify" | "extract" if !session.joint() => {
+            return Err(format!("{verb} runs in the Alaya workspace"));
+        }
+        "extract" if args.is_empty() => programs::extract(&session)?,
+        "verify" if args.len() <= 1 => {
             let status = nightly("bash")
                 .current_dir(&session.root)
                 .arg("scripts/verify.sh")
@@ -252,60 +177,109 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
                 return Err("acceptance suite failed".into());
             }
         }
-        "check" => {
-            if module.is_none() && session.joint() && workspace(&session, &args, no_search)? {
-                return Ok(());
-            }
-            if session.has_examples()
-                && args.iter().any(|s| s == "contracts")
-                && !args
-                    .iter()
-                    .any(|s| matches!(s.as_str(), "--lib" | "--bin" | "--test" | "--example"))
-            {
-                args.push("--lib".into());
-            }
-            let report = session.inspect(&args)?;
-            let bound = programs::check_target(&session, &report)?;
-            if !bound
-                && report["declarations"]
-                    .as_array()
-                    .is_some_and(|a| !a.is_empty())
-            {
-                eprintln!(
-                    "cargo alaya: found Rust model or trait declarations. Only proof modules have a Lean interpretation for this target."
-                );
-            }
-            if module.is_some()
-                || !bound
-                || report["books"].as_array().is_some_and(|b| !b.is_empty())
-            {
-                verify::books(&session, &report, module.as_deref(), no_search)?;
-            }
+        _ => {
+            return Err(format!(
+                "unexpected arguments. See `cargo alaya help {verb}`"
+            ));
         }
-        _ => return Err(HELP.into()),
     }
     Ok(())
 }
 
-/// Package shortcuts select complete checked examples. Supplying explicit
-/// Cargo target flags always goes through the direct target path.
-fn workspace(session: &Session, args: &[String], no_search: bool) -> Check<bool> {
-    match args {
-        [] => {
-            verify::pure_examples(session)?;
-            verify::program_examples(session, no_search)?;
-            programs::contracts(session)?;
-            programs::links(session, true, no_search)?;
+fn check(session: &Session, args: &[String], module: Option<&str>, no_search: bool) -> Check<()> {
+    let mut reports = session.reports(args, false)?;
+    // Keep the configurations apart in inspect. A test harness
+    // with identical proof, definition and MIR inputs needs only
+    // one replay. A cfg(test) difference must survive this step.
+    reports.sort_by_key(|r| r["test"] == true);
+    let mut targets: Vec<&Value> = Vec::new();
+    for report in &reports {
+        if report["test"] == true
+            && targets.iter().any(|other| {
+                other["test"] == false
+                    && report
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .all(|(k, v)| k == "test" || other.get(k) == Some(v))
+            })
+        {
+            continue;
         }
-        [flag, name] if matches!(flag.as_str(), "-p" | "--package") => match name.as_str() {
-            "proofs" => verify::pure_examples(session)?,
-            "laws" => verify::program_examples(session, no_search)?,
-            "contracts" => programs::contracts(session)?,
-            "limits" => programs::links(session, false, no_search)?,
-            "limit-client" => programs::links(session, true, no_search)?,
-            _ => return Ok(false),
-        },
-        _ => return Ok(false),
+        targets.push(report);
     }
-    Ok(true)
+    if let Some(path) = module {
+        let (report, src) = verify::select(session, &targets, path)?;
+        if session.joint()
+            && matches!(
+                report["adapter"].as_str(),
+                Some("provider" | "client" | "direct")
+            )
+        {
+            return programs::links(session, report, no_search);
+        }
+        return verify::books(session, report, &[src], no_search);
+    }
+    let mut checked = 0;
+    for report in targets {
+        if check_target(session, report, no_search)? {
+            checked += 1;
+        }
+    }
+    if checked == 0 {
+        session.status(
+            "No active Alaya proofs or interpreted contracts in the selected Cargo targets",
+        );
+    }
+    Ok(())
+}
+
+fn check_target(session: &Session, report: &Value, no_search: bool) -> Check<bool> {
+    let adapter = report["adapter"].as_str();
+    let bound = programs::check_target(session, report)?;
+    if !bound
+        && report["declarations"]
+            .as_array()
+            .is_some_and(|d| !d.is_empty())
+    {
+        session.status(format_args!(
+            "Found model or trait declarations in {}. They require a separate Lean interpretation.",
+            report["crate"].as_str().unwrap_or_default()
+        ));
+    }
+    let active = report["books"].as_array().is_some_and(|b| !b.is_empty());
+    if session.joint() {
+        match adapter {
+            Some("pure") => verify::pure_examples(session, report)?,
+            Some("laws") => verify::program_examples(session, report, no_search)?,
+            Some("provider" | "client" | "direct") => {
+                if report["features"]
+                    .as_array()
+                    .is_some_and(|fs| fs.iter().any(|f| f == "proofs"))
+                {
+                    programs::links(session, report, no_search)?;
+                    return Ok(true);
+                }
+                session.status(format_args!(
+                    "{} has no active proof module. Enable it with -F proofs",
+                    report["crate"]
+                ));
+            }
+            Some("contracts") => programs::contracts(session)?,
+            Some("borrowing" | "expressions" | "substitution") | None => {}
+            Some(other) => return Err(format!("unknown Alaya adapter {other:?}")),
+        }
+        if matches!(adapter, Some("pure" | "laws")) {
+            return Ok(true);
+        }
+    }
+    if active {
+        verify::books(
+            session,
+            report,
+            &verify::sources(session, report)?,
+            no_search,
+        )?;
+    }
+    Ok(active || bound)
 }

@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECK = ROOT / ".lake/build/bin/svr-proof"
 ELAB = ROOT.parent / "target/debug/alaya-elab"
 SOLVE = ROOT.parent / "target/debug/alaya-solve"
-SOURCE = ROOT.parent / "examples/laws/src"
 
 
 def run(*args, reject=None, env=None):
@@ -71,9 +70,9 @@ def build(book, work, compiled):
     return artifacts
 
 
-def controls(work):
+def controls(work, compiled):
     def mutate(profile, name, old, new, error=None):
-        text = (SOURCE / (name + ".rs")).read_text()
+        text = compiled[name]
         if old not in text:
             raise AssertionError(f"missing control in {name} for {old}")
         bad = work / "bad.rs"
@@ -108,16 +107,18 @@ def main():
         work = Path(folder)
         books = (COMPARISON,) if args.comparison else DEFAULT
         options = ["--features", "comparison"] if args.comparison else []
-        report = json.loads(run("cargo", "alaya", "inspect", "-p", "laws",
-                                "--lib", *options, env=rust_env()))
+        [report] = json.loads(run("cargo", "alaya", "inspect", "-p", "laws",
+                                "--lib", *options, env=rust_env()))["targets"]
+        # File names and layout can change. The active rustc identities and
+        # their interpreted profiles must still match the installed targets.
         compiled = {}
         for src in report["books"]:
-            file = (ROOT.parent / src["file"]).resolve()
             entry = BOOKS.get(src["item"])
-            if (not entry or entry.name != file.stem or file.parent != SOURCE
-                    or file.stem in compiled):
-                raise ValueError(f"unexpected or ambiguous module {file}")
-            compiled[file.stem] = src["text"]
+            if not entry or entry.name in compiled:
+                raise ValueError(f"unexpected or ambiguous module {src['item']}")
+            if src["definitions"]:
+                raise ValueError(f"{src['item']} imports definitions outside its installed profile")
+            compiled[entry.name] = src["text"]
         expected = {b.name for b in DEFAULT}
         if args.comparison:
             expected.add(COMPARISON.name)
@@ -141,7 +142,7 @@ def main():
                 run(CHECK, "--profile", "stlc", "--without", cast, "plan",
                     ROOT / COMPARISON.program, reject=f"rule {cast} is not allowed")
         else:
-            controls(work)
+            controls(work, compiled)
     print("Checked authored programs and review inputs for", ", ".join(b.name for b in books))
 
 

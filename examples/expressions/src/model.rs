@@ -5,9 +5,7 @@ use alaya::spec::{Model, Shape, math::Sort, model};
 pub enum ExprValue {}
 
 impl Sort for ExprValue {
-    fn shape() -> Shape {
-        Shape::Named("expr")
-    }
+    const SHAPE: Shape = Shape::Named("expr");
 }
 
 impl Model for Expr {

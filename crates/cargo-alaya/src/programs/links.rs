@@ -1,8 +1,8 @@
-//! Check the actual Cargo provider and both clients against the programs
+//! Check a selected Cargo provider or client against the program
 //! installed by Lean. A client gets only the public mathematical interface.
 use crate::{
     Check,
-    command::{Session, output, read},
+    session::{Session, output, read},
     verify::{lake, sources},
 };
 use alaya::language::{Interface, Profile, Requests};
@@ -30,7 +30,7 @@ fn reviewed(dir: &Path, file: &str, actual: &impl serde::Serialize) -> Check<()>
     Ok(())
 }
 
-pub(crate) fn links(session: &Session, clients: bool, no_search: bool) -> Check<()> {
+pub(crate) fn links(session: &Session, report: &Value, no_search: bool) -> Check<()> {
     let root = session.root.join("svr");
     let dir = root.join("proofs/limits");
     output(lake(&root).args(["build", "svr-link"]))?;
@@ -43,14 +43,6 @@ pub(crate) fn links(session: &Session, clients: bool, no_search: bool) -> Check<
     };
     let basis: Profile =
         serde_json::from_str(&output(&mut verifier("catalog"))?).map_err(|e| e.to_string())?;
-    let provider = session.inspect(&["-p", "limits", "--lib", "--features", "proofs"])?;
-    let src = source(session, &provider, "limits::verification::limits::BOOK")?;
-    let definitions = src.definitions(&provider)?;
-    let book = src.lower(&basis, &[], &definitions)?;
-    let api = Interface::from_book(&basis, &book, definitions, &["limits::enclose"])?;
-    reviewed(&dir, "public/api.json", &api)?;
-    reviewed(&dir, "public/program.json", &book)?;
-
     let explicit = |role: &str, file: &str| -> Check<()> {
         if no_search {
             let jobs = Requests::decode(&output(
@@ -62,34 +54,39 @@ pub(crate) fn links(session: &Session, clients: bool, no_search: bool) -> Check<
         }
         Ok(())
     };
-    explicit("library", "public/program.json")?;
-    if clients {
-        let mut client = basis;
-        let imports = api.import(&mut client)?;
-        for (flags, item, file) in [
-            (
-                &["--lib"][..],
-                "limit_client::consumer_laws::BOOK",
-                "client/program.json",
-            ),
-            (
-                &["--bin", "limits-client"][..],
+    let role = report["adapter"].as_str().ok_or("missing limits adapter")?;
+    if role == "provider" {
+        let src = source(session, report, "limits::verification::limits::BOOK")?;
+        let definitions = src.definitions(report)?;
+        let book = src.lower(&basis, &[], &definitions)?;
+        let api = Interface::from_book(&basis, &book, definitions, &["limits::enclose"])?;
+        reviewed(&dir, "public/api.json", &api)?;
+        reviewed(&dir, "public/program.json", &book)?;
+        explicit("library", "public/program.json")?;
+        output(lake(&root).args(["build", "LimitExports", "LimitProvider"]))?;
+        session.status("Verified the limits interface and provider");
+    } else {
+        // Only the installed public API is in scope. Checking a client does
+        // not reselect the provider, a sibling binary, or other features.
+        let (item, file) = match role {
+            "client" => ("limit_client::consumer_laws::BOOK", "client/program.json"),
+            "direct" => (
                 "limits_client::direct::consumer_laws::BOOK",
                 "direct/program.json",
             ),
-        ] {
-            let mut args = vec!["-p", "limit-client", "--features", "proofs"];
-            args.extend(flags);
-            let report = session.inspect(&args)?;
-            let book = source(session, &report, item)?.lower(&client, &imports, &[])?;
-            reviewed(&dir, file, &book)?;
-            explicit("client", file)?;
-        }
+            _ => return Err(format!("unexpected limits adapter {role}")),
+        };
+        let mut client = basis;
+        let api: Interface = serde_json::from_value(read(&dir.join("public/api.json"))?)
+            .map_err(|e| e.to_string())?;
+        let imports = api.import(&mut client)?;
+        let book = source(session, report, item)?.lower(&client, &imports, &[])?;
+        reviewed(&dir, file, &book)?;
+        explicit("client", file)?;
         output(lake(&root).args(["build", "LimitLink"]))?;
-        println!("Verified the limits provider and both clients against the public contract");
-    } else {
-        output(lake(&root).args(["build", "LimitExports", "LimitProvider"]))?;
-        println!("Verified the limits interface and provider");
+        session.status(format_args!(
+            "Verified {item} against the public limits contract"
+        ));
     }
     Ok(())
 }

@@ -1,0 +1,201 @@
+//! One Cargo workspace and its temporary files for the duration of a command.
+use crate::Check;
+use serde_json::Value;
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub(crate) fn output(command: &mut Command) -> Check<String> {
+    let out = command.output().map_err(|e| format!("{command:?}: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let panic = command.get_program() == "lake"
+        && (stdout.contains("PANIC at ") || stderr.contains("PANIC at "));
+    if !out.status.success() || panic {
+        if !panic
+            && stderr.is_empty()
+            && let Ok(value) = serde_json::from_str::<Value>(&stdout)
+            && let Some(diagnostic) = value["diagnostic"].as_str()
+        {
+            return Err(diagnostic.to_owned());
+        }
+        if command.get_program() == "lake" && !panic {
+            // Preserve the first Lean diagnostic and its continuation. Downstream
+            // missing constants often just mean a book was never installed.
+            let mut lines = stdout
+                .lines()
+                .chain(stderr.lines())
+                .skip_while(|s| !s.starts_with("error: "));
+            if let Some(first) = lines.next() {
+                let detail = lines
+                    .take_while(|s| !s.starts_with("error: ") && !s.starts_with("info: "))
+                    .take(16)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return Err(format!("{first}\n{detail}").trim_end().to_owned());
+            }
+        }
+        if command.get_program() == Path::new(env!("ALAYA_SYSROOT")).join("bin/cargo")
+            && !stderr.is_empty()
+        {
+            return Err(stderr
+                .trim_end()
+                .trim_start_matches("error: ")
+                .replace("Usage: cargo build", "Usage: cargo alaya"));
+        }
+        return Err(format!("{command:?} failed\n{}{}", stdout, stderr));
+    }
+    String::from_utf8(out.stdout).map_err(|e| e.to_string())
+}
+
+// The compiler embedded in the wrapper and the compiler building its
+// dependencies must agree on the rustc metadata format. An installed
+// subcommand may have been launched by a different Cargo.
+pub(crate) fn nightly(tool: impl AsRef<std::ffi::OsStr>) -> Command {
+    let root = Path::new(env!("ALAYA_SYSROOT"));
+    let mut cmd = Command::new(tool);
+    cmd.env("RUSTUP_TOOLCHAIN", root)
+        .env("RUSTC", root.join("bin/rustc"))
+        .env("RUSTDOC", root.join("bin/rustdoc"));
+    cmd
+}
+
+pub(crate) fn cargo() -> Command {
+    nightly(Path::new(env!("ALAYA_SYSROOT")).join("bin/cargo"))
+}
+
+pub(crate) fn read(path: &Path) -> Check<Value> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub(crate) fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
+    let mut json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+    json.push(b'\n');
+    fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub(crate) struct Session {
+    pub root: PathBuf,
+    pub scratch: PathBuf,
+    pub invocation: Cell<usize>,
+    pub quiet: bool,
+    pub json: bool,
+    pub adapters: HashMap<String, Value>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.scratch);
+    }
+}
+
+impl Session {
+    pub fn new(args: &[String]) -> Check<Self> {
+        let mut metadata = cargo();
+        metadata.args(["metadata", "--format-version=1", "--no-deps"]);
+        let mut target_dir = None;
+        let mut json = false;
+        let mut it = args.iter();
+        while let Some(option) = it.next() {
+            match option.as_str() {
+                "--message-format" => {
+                    json |= it
+                        .next()
+                        .ok_or("missing message format")?
+                        .split(',')
+                        .any(|s| s.starts_with("json"));
+                }
+                s if s.starts_with("--message-format=") => {
+                    json |= s["--message-format=".len()..]
+                        .split(',')
+                        .any(|s| s.starts_with("json"));
+                }
+                "-m" | "--manifest-path" | "--config" | "-Z" => {
+                    metadata.arg(option).arg(
+                        it.next()
+                            .ok_or_else(|| format!("missing value for {option}"))?,
+                    );
+                }
+                "--target-dir" => {
+                    target_dir = Some(it.next().ok_or("missing target directory")?.as_str());
+                }
+                s if s.starts_with("--target-dir=") => target_dir = s.strip_prefix("--target-dir="),
+                "--locked" | "--offline" | "--frozen" => {
+                    metadata.arg(option);
+                }
+                s if s.starts_with("--manifest-path=")
+                    || s.starts_with("--config=")
+                    || s.starts_with("-m")
+                    || s.starts_with("-Z") =>
+                {
+                    metadata.arg(option);
+                }
+                _ => {}
+            }
+        }
+        let meta: Value =
+            serde_json::from_str(&output(&mut metadata)?).map_err(|e| e.to_string())?;
+        let root = PathBuf::from(
+            meta["workspace_root"]
+                .as_str()
+                .ok_or("missing workspace root")?,
+        );
+        let target = target_dir
+            .or_else(|| meta["target_directory"].as_str())
+            .ok_or("missing target directory")?;
+        let out = std::path::absolute(target)
+            .map_err(|e| e.to_string())?
+            .join("alaya");
+        // These adapters interpret the reviewed examples in this project.
+        // Downstream packages cannot opt into them by sharing a crate name.
+        let mut adapters = HashMap::new();
+        if root.join("crates/cargo-alaya/Cargo.toml").is_file()
+            && root.join("svr/fixtures").is_dir()
+        {
+            for package in meta["packages"]
+                .as_array()
+                .ok_or("missing Cargo packages")?
+            {
+                if let Some(config) = package["metadata"].get("alaya") {
+                    adapters.insert(
+                        package["id"]
+                            .as_str()
+                            .ok_or("missing Cargo package id")?
+                            .to_owned(),
+                        config.clone(),
+                    );
+                }
+            }
+        }
+        fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?;
+        let scratch = out.join(format!("run-{}-{}", std::process::id(), now.as_nanos()));
+        fs::create_dir(&scratch).map_err(|e| e.to_string())?;
+        Ok(Self {
+            root,
+            scratch,
+            invocation: Cell::new(0),
+            json,
+            adapters,
+            quiet: args.iter().any(|a| matches!(a.as_str(), "-q" | "--quiet")),
+        })
+    }
+
+    pub fn joint(&self) -> bool {
+        self.root.join("Alaya.lean").is_file() && self.root.join("svr/Svr.lean").is_file()
+    }
+
+    pub fn status(&self, message: impl std::fmt::Display) {
+        if !self.quiet {
+            eprintln!("{message}");
+        }
+    }
+}

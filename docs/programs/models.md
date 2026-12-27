@@ -34,6 +34,22 @@ impl Model for i64 {
 }
 ```
 
+A program can also introduce a sort interpreted by its Lean catalog.
+[Expressions](../../examples/expressions/src/model.rs) supplies a constant
+descriptor for its type. This keeps the type name and its mathematical
+interpretation explicit.
+
+```rust
+use alaya::spec::{Shape, math::Sort};
+
+pub enum ExprValue {}
+
+impl Sort for ExprValue {
+    const SHAPE: Shape = Shape::Named("expr");
+}
+```
+
+An `impl Model for Expr` then chooses `type Value = ExprValue;`.
 The associated type is resolved by rustc. The macro consumes the ghost
 function and emits a projection description. There is no runtime function
 that returns a mathematical integer. Structural enum projections use
@@ -114,10 +130,22 @@ under the maximum contract is rejected.
 ## Check a change
 
 ```sh
+cargo alaya -p contracts --lib
+cargo alaya inspect -p contracts --lib -F borrowing/raw
+cargo alaya extract
+```
+
+The first two commands read the [model registry](../../examples/contracts/src/lib.rs)
+and the trait declarations without running a target executable. The
+`models` field contains the constant projections and resource descriptors.
+`bindings.models` also records the original type and resolved `Value`.
+`bindings.calls` pairs each method contract with its actual implementation.
+`extract` compares these results under both provider choices with a
+separate Rust serialization of the same definitions.
+
+```sh
 cargo run --locked -p contracts -- models
 cargo run --locked -p contracts -- selectors
-cargo alaya extract
-(cd svr && lake build Svr.Model.Visitors BorrowExperiment LimitProvider)
 ```
 
 The extraction check compares fresh declarations against the reviewed
