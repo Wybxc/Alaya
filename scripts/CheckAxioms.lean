@@ -26,7 +26,20 @@ run_meta do
     ``Svr.Owned.Checked.eval_simplify, ``Svr.Owned.Checked.eval_simplify.accounted,
     ``Svr.Owned.Checked.eval_simplify.complete, ``Svr.Owned.model_sound,
     ``Svr.Owned.correct, ``Svr.Replay.polynomial_by_execution, ``Svr.Compose.inline_and_simplify,
+    ``Svr.Model.valid_iff, ``Svr.Model.simplify_owned, ``Svr.Model.substitute_owned,
+    ``Svr.Model.pair_iff, ``Svr.Model.exclusive_loan, ``Svr.Model.release_sound,
+    ``Svr.Model.release_actual, ``Svr.Model.release_unique, ``Svr.Model.no_fixed_final,
+    ``Svr.Model.Selection.first_meaning, ``Svr.Model.Selection.larger_meaning,
+    ``Svr.Model.Selection.first_verified, ``Svr.Model.Selection.wrong_target,
+    ``Svr.Model.Selection.wrong_instance, ``Svr.Model.Selection.wrong_trait, ``BorrowExperiment.owned_result,
     ``BorrowExperiment.first, ``BorrowExperiment.replace_in_block, ``BorrowExperiment.nested_frame]
+  for (visitor, implementation) in [(``Svr.Model.simplify_owned, ``Svr.Owned.correct),
+      (``Svr.Model.substitute_owned, ``Svr.Substitution.correct)] do
+    Svr.DependencyAudit.check [visitor]
+      [implementation, ``Svr.Model.interpreted, ``Svr.Model.representable, ``Svr.Model.selected] []
+  Svr.DependencyAudit.check [``BorrowExperiment.owned_result]
+    [``SafeProvider.verified, ``RawProvider.verified, ``Svr.Model.pair_iff, ``Svr.Model.selected,
+     ``Svr.Model.Selection.larger_meaning, ``Alaya.Library.interpret] []
   Svr.DependencyAudit.check [``Svr.Compose.inline_and_simplify]
     [``Svr.Substitution.correct, ``Svr.Substitution.runs_iff, ``Svr.Substitution.linked,
      ``Svr.Substitution.Checked.eval_subst.judgment, ``Svr.Substitution.Checked.eval_with.judgment,

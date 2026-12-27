@@ -1,7 +1,7 @@
 # One proof language across two repositories
 
 Cargo and Lake use the same revision of
-[Alaya](https://github.com/Wybxc/Alaya/tree/1216f21f4116056f0e4c63872d512fe82f3fde79).
+[Alaya](https://github.com/Wybxc/Alaya/tree/dd024b4b725f8b2d96759e71686995bbd68614c5).
 [The pin check](../scripts/check_pins.py) compares the manifest, the Lake
 checkout, the Cargo declarations and both resolved Rust packages. Update
 both manifests and lockfiles in one change.
@@ -13,6 +13,7 @@ both manifests and lockfiles in one change.
 | Generic tactics, solver requests, cache keys, certificates and quotation | [Alaya Rust API](https://github.com/Wybxc/Alaya/blob/main/docs/rust.md) |
 | Permissions, obligation generation, independent review and exact source recovery | [`Alaya.Language`](https://github.com/Wybxc/Alaya/tree/main/Alaya/Language) |
 | Choice of interpreted profile | [SVR entry point](../ProofMain.lean), [STLC](../Svr/Stlc/Profile.lean), [trees](../Svr/Tree/Registry.lean) and implementation laws |
+| Trait selection, value projections and ownership | [SVR specifications](models.md), the [Rust declarations](../crates/spec) and [Lean interpretations](../Svr/Model) |
 | Rust source correspondence, execution, ownership and resources | [Runtime](../Svr/Runtime), [transform](../Svr/Transform), [borrowing](../Svr/Borrow) and [effects](../Svr/Proof) |
 | Cargo public contracts, return operands and verified clients | [Link verifier](../Svr/Link) and [limits crates](../crates/limits) |
 
@@ -38,6 +39,13 @@ Use `#[alaya::module]` and the `proof!` and `exists!` types throughout.
 Use `#[logic]` to define predicates, as in [the public API](../crates/limits/src/verification.rs).
 The verifier chooses what those predicates mean. The Rust strategy
 `Bounds` may propose certificates. It cannot change the chosen library.
+
+A Rust method contract binds a return value or field to a particular
+execution. The [trait front end](../crates/spec-macros/src/specification.rs)
+selects the ghost member definitions and translates place observations into
+mathematical arguments. Alaya elaborates those arguments and definitions
+with the same resolver used by proofs. The method contract adds no second
+calling convention for proof functions.
 
 ## Reproducing the boundary
 

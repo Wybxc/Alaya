@@ -1,0 +1,13 @@
+[package]
+name = "svr-spec-macros"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { workspace = true, features = ["visit-mut"] }
+quote.workspace = true
+proc-macro2 = "1"

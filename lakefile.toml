@@ -5,7 +5,7 @@ defaultTargets = ["Svr", "svr-check", "svr-proof", "svr-link", "BorrowExperiment
 [[require]]
 name = "alaya"
 git = "https://github.com/Wybxc/Alaya.git"
-rev = "1216f21f4116056f0e4c63872d512fe82f3fde79"
+rev = "dd024b4b725f8b2d96759e71686995bbd68614c5"
 
 [[lean_lib]]
 name = "Svr"
@@ -27,6 +27,26 @@ text = true
 
 # Scope each external input to the module that actually reads it.
 # Other Svr modules inherit changes only along ordinary Lean imports.
+[[input_file]]
+name = "modelInput"
+path = "fixtures/models.json"
+text = true
+
+[[lean_lib]]
+name = "ModelRegistry"
+roots = ["Svr.Model.Registry"]
+needs = ["modelInput"]
+
+[[input_file]]
+name = "selectorInput"
+path = "fixtures/selectors.json"
+text = true
+
+[[lean_lib]]
+name = "ModelSelection"
+roots = ["Svr.Model.Selection"]
+needs = ["selectorInput"]
+
 [[input_file]]
 name = "ownedProgram"
 path = "fixtures/m2/owned.json"

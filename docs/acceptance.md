@@ -5,6 +5,7 @@ jobs before landing changes across the execution and public API boundary.
 
 | Change | First local check | Failure to investigate |
 | --- | --- | --- |
+| [Models or trait methods](models.md) | `bash scripts/extract.sh`, then `lake build Svr.Model.Visitors BorrowExperiment LimitProvider` | Unsupported projection, wrong instance or missing resource |
 | Runtime, MIR or visitor | `bash scripts/extract.sh`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
 | Borrowing | `python3 scripts/m3.py` | The client changed across providers, or an execution or resource law failed |
@@ -16,14 +17,15 @@ jobs before landing changes across the execution and public API boundary.
 The [workflow](../.github/workflows/ci.yml) runs two jobs in parallel.
 `bash scripts/verify.sh` runs the same pair locally in sequence.
 
-* `core` builds the Rust tools, checks both source projections, installs the
+* `core` builds the Rust tools, checks the source and model projections, installs the
   runtime and borrowing theorems and checks fresh author input. It audits
   proof dependencies and axioms, tests missing and wrong providers and
   replays the simplifier, visitor composition and provider replacement.
+  The same generic trait client runs under both borrowing configurations.
 * `links` builds the linker, tests private and public changes in separate
   Cargo snapshots, and checks both clients with no provider in their
   import path. The final kernel proof connects both to the actual Rust
-  provider. See the [link checks](cross-crate.md).
+  provider and checks its selected by-value method. See the [link checks](cross-crate.md).
 
 On a new checkout the focused commands use binaries from `core`. To prepare
 just the proof tools, run `cargo build --locked -p alaya -p svr-examples` and

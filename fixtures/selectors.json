@@ -1,0 +1,365 @@
+{
+  "combine": {
+    "ensures": {
+      "args": [
+        [
+          "con",
+          "Int",
+          []
+        ],
+        [
+          "con",
+          "Int",
+          []
+        ],
+        [
+          "con",
+          "Int",
+          []
+        ]
+      ],
+      "body": [
+        "app",
+        [
+          "app",
+          [
+            "const",
+            "And",
+            []
+          ],
+          [
+            "app",
+            [
+              "app",
+              [
+                "const",
+                "Combine.accepts",
+                []
+              ],
+              [
+                "var",
+                2
+              ]
+            ],
+            [
+              "var",
+              0
+            ]
+          ]
+        ],
+        [
+          "app",
+          [
+            "app",
+            [
+              "const",
+              "Combine.accepts",
+              []
+            ],
+            [
+              "var",
+              1
+            ]
+          ],
+          [
+            "var",
+            0
+          ]
+        ]
+      ],
+      "id": "Combine.combine",
+      "params": 0,
+      "result": [
+        "prop"
+      ],
+      "transparency": "transparent"
+    },
+    "footprint": "value",
+    "implId": "svr_spec::selectors::Larger",
+    "members": [
+      {
+        "args": [
+          [
+            "con",
+            "Int",
+            []
+          ],
+          [
+            "con",
+            "Int",
+            []
+          ]
+        ],
+        "body": [
+          "app",
+          [
+            "app",
+            [
+              "const",
+              "Int.le",
+              []
+            ],
+            [
+              "var",
+              1
+            ]
+          ],
+          [
+            "var",
+            0
+          ]
+        ],
+        "id": "Combine.accepts",
+        "params": 0,
+        "result": [
+          "prop"
+        ],
+        "transparency": "transparent"
+      }
+    ],
+    "target": "svr_limits::maximum",
+    "traitId": "svr_spec::selectors::Combine"
+  },
+  "first": {
+    "ensures": {
+      "args": [
+        [
+          "con",
+          "Int",
+          []
+        ],
+        [
+          "con",
+          "Int",
+          []
+        ],
+        [
+          "con",
+          "Int",
+          []
+        ]
+      ],
+      "body": [
+        "app",
+        [
+          "app",
+          [
+            "app",
+            [
+              "const",
+              "Select.accepts",
+              []
+            ],
+            [
+              "var",
+              2
+            ]
+          ],
+          [
+            "var",
+            1
+          ]
+        ],
+        [
+          "var",
+          0
+        ]
+      ],
+      "id": "Select.select",
+      "params": 0,
+      "result": [
+        "prop"
+      ],
+      "transparency": "transparent"
+    },
+    "footprint": "fieldOf",
+    "implId": "svr_spec::selectors::First",
+    "members": [
+      {
+        "args": [
+          [
+            "con",
+            "Int",
+            []
+          ],
+          [
+            "con",
+            "Int",
+            []
+          ],
+          [
+            "con",
+            "Int",
+            []
+          ]
+        ],
+        "body": [
+          "app",
+          [
+            "app",
+            [
+              "const",
+              "Eq",
+              [
+                [
+                  "con",
+                  "Int",
+                  []
+                ]
+              ]
+            ],
+            [
+              "var",
+              0
+            ]
+          ],
+          [
+            "var",
+            2
+          ]
+        ],
+        "id": "Select.accepts",
+        "params": 0,
+        "result": [
+          "prop"
+        ],
+        "transparency": "transparent"
+      }
+    ],
+    "target": "svr_borrow::first",
+    "traitId": "svr_spec::selectors::Select"
+  },
+  "larger": {
+    "ensures": {
+      "args": [
+        [
+          "con",
+          "Int",
+          []
+        ],
+        [
+          "con",
+          "Int",
+          []
+        ],
+        [
+          "con",
+          "Int",
+          []
+        ]
+      ],
+      "body": [
+        "app",
+        [
+          "app",
+          [
+            "app",
+            [
+              "const",
+              "Select.accepts",
+              []
+            ],
+            [
+              "var",
+              2
+            ]
+          ],
+          [
+            "var",
+            1
+          ]
+        ],
+        [
+          "var",
+          0
+        ]
+      ],
+      "id": "Select.select",
+      "params": 0,
+      "result": [
+        "prop"
+      ],
+      "transparency": "transparent"
+    },
+    "footprint": "fieldOf",
+    "implId": "svr_spec::selectors::Larger",
+    "members": [
+      {
+        "args": [
+          [
+            "con",
+            "Int",
+            []
+          ],
+          [
+            "con",
+            "Int",
+            []
+          ],
+          [
+            "con",
+            "Int",
+            []
+          ]
+        ],
+        "body": [
+          "app",
+          [
+            "app",
+            [
+              "const",
+              "And",
+              []
+            ],
+            [
+              "app",
+              [
+                "app",
+                [
+                  "const",
+                  "Int.le",
+                  []
+                ],
+                [
+                  "var",
+                  2
+                ]
+              ],
+              [
+                "var",
+                0
+              ]
+            ]
+          ],
+          [
+            "app",
+            [
+              "app",
+              [
+                "const",
+                "Int.le",
+                []
+              ],
+              [
+                "var",
+                1
+              ]
+            ],
+            [
+              "var",
+              0
+            ]
+          ]
+        ],
+        "id": "Select.accepts",
+        "params": 0,
+        "result": [
+          "prop"
+        ],
+        "transparency": "transparent"
+      }
+    ],
+    "target": "svr_borrow::larger_mut",
+    "traitId": "svr_spec::selectors::Select"
+  }
+}

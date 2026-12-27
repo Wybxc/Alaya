@@ -17,6 +17,10 @@ There is no machine arithmetic on the payload. `Valid` checks signed 64-bit
 constants and 64-bit indices. The logic evaluates with mathematical integers
 in arbitrary total environments.
 
+The [type model](models.md) connects these checks to Rust trait selection.
+`Svr.Model.valid_iff` identifies exactly the expressions representable by
+an owned tree. Both visitors preserve that representation on actual runs.
+
 The checked chain is
 
 * `computes` characterizes every call-depth budget. Below tree height execution

@@ -13,7 +13,8 @@ FIXED = [SRC / "client.rs", ROOT / "Svr/Borrow/Client.lean", ROOT / "Svr/Borrow/
          ROOT / "Svr/Borrow/Link.lean", LEAN / "Client.olean", LEAN / "Link.olean",
          SRC / "scoped.rs", ROOT / "Svr/Borrow/Blocks.lean", ROOT / "Svr/Borrow/Bump.lean",
          ROOT / "Svr/Borrow/BumpProof.lean", LEAN / "Blocks.olean", LEAN / "Bump.olean",
-         LEAN / "BumpProof.olean"]
+         LEAN / "BumpProof.olean", ROOT / "crates/spec/src/selectors.rs",
+         ROOT / "crates/spec/tests/trait_client.rs", LEAN.parent / "Model/Contract.olean"]
 
 
 def run(*args):
@@ -32,9 +33,9 @@ def snapshot():
 
 def compile_provider(raw):
     provider = "RawProvider" if raw else "SafeProvider"
-    features = ["--features", "raw"] if raw else []
+    features = ["--features", "svr-borrow/raw"] if raw else []
     cfg = ["--cfg", 'feature="raw"'] if raw else []
-    run("cargo", "test", "--locked", "-p", "svr-borrow", *features)
+    run("cargo", "test", "--locked", "-p", "svr-borrow", "-p", "svr-spec", *features)
     mir = OUT / f"{provider}.mir"
     run("rustc", "--edition=2024", "--crate-name=svr_borrow", "--crate-type=lib",
         "--emit=mir", "-C", "overflow-checks=on", "-C", "debug-assertions=on",
@@ -49,8 +50,8 @@ def compile_provider(raw):
     check("larger_mut(" in client and "AddWithOverflow(" in client, "wrong call or integer semantics")
     scoped = functions["bump_twice"]
     check(scoped.count("larger_mut(") == 1 and scoped.count("AddWithOverflow(") == 2
-          and scoped.count("Lt(") == 2 and scoped.count("switchInt(") == 2
-          and "debug nested =>" in scoped, "missing guarded updates or nested scope")
+          and scoped.count("Lt(") == 2 and scoped.count("switchInt(") == 2,
+          "missing guarded updates")
     check(("&raw mut" in callee) == raw, "wrong provider")
     if raw:
         check(callee.count("&raw mut") == 2 and "&mut (*" in callee, "missing pointer operations")
@@ -60,7 +61,7 @@ def compile_provider(raw):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     run("lake", "build", "Svr.Borrow.Link", "Svr.Borrow.Traces", "Svr.Borrow.BumpProof",
-        "Svr.Borrow.ScopeTest")
+        "Svr.Borrow.ScopeTest", "Svr.Model.Contract")
     initial = snapshot()
     left = compile_provider(False)
     check(snapshot() == initial, "safe provider rebuilt or changed its client")

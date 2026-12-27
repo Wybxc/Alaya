@@ -31,6 +31,16 @@ proof, start with its own Lean target.
 | Does the client return the result it proved bounds for? | [Public laws](crates/limits/src/laws.rs), [client](crates/limit-client/src/proofs.rs) and [closed client](crates/limit-client/src/direct.rs) | [LimitLink](LimitLink.lean) |
 | Does substitution work under a lambda? | [Typed proof](crates/examples/src/transport.rs) | [TransportBook](TransportBook.lean) |
 
+## Specify a Rust type or operation
+
+Use [`Model::Value`](crates/spec/src/instances.rs) for the value a contract
+sees. `Ownable` adds a resource predicate for boxes and exclusive loans.
+A [`#[spec]` trait](crates/spec/src/selectors.rs) declares ghost members and
+method guarantees. Each implementation supplies the member definitions and
+names the existing Rust function. The same type can implement multiple
+contracts. See the [model and trait guide](docs/models.md) for the syntax,
+the checked fragments and the connection to Alaya.
+
 ## Try a proof without search
 
 The author writes functions returning proof values under `#[alaya::module]`.

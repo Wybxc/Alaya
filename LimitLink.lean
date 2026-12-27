@@ -16,17 +16,16 @@ run_meta do
 #print axioms LimitLink.actual
 #print axioms LimitLink.direct
 
-def provider : Implementation.Program :=
-  (Implementation.parse LimitProvider.source).toOption.get (by rfl)
-
 /-- The returned word is above all three actual inputs. -/
 theorem three (a b c : Int) (ha : Client.word a) (hb : Client.word b) (hc : Client.word c) :
-    let top := Client.code.execute (Implementation.run provider) a b c
+    let top := Client.code.execute (Implementation.run LimitProvider.program) a b c
     Client.word top ∧ a ≤ top ∧ b ≤ top ∧ c ≤ top := by
   obtain ⟨safe, left, right⟩ := actual.2.2 a b c ha hb hc
   exact ⟨safe, left.1, left.2, right.2⟩
 
 run_meta do
+  Svr.DependencyAudit.check [``LimitProvider.combined]
+    [``VerifiedProvider, ``Svr.Model.Selection.combine_meaning, ``Alaya.Library.interpret] []
   Svr.DependencyAudit.check [``direct]
     [``Explicit.ClientWP, ``VerifiedProvider, ``LimitExports.Checked.through]
     [``actual, ``ClientWP, ``LimitExports.Checked.maximum]

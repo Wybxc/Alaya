@@ -16,3 +16,6 @@ import Svr.Borrow.Pointer
 import Svr.Borrow.Link
 import Svr.Proof.Replacing
 import Svr.Proof.Boundary
+import Svr.Model.Visitors
+import Svr.Model.Borrow
+import Svr.Model.Contract

@@ -1,5 +1,6 @@
 import SafeProvider
 import RawProvider
+import Svr.Model.Borrow
 import Svr.Borrow.Traces
 import Svr.Borrow.BumpProof
 import Svr.Proof.Replacing
@@ -47,6 +48,12 @@ theorem selector_contract (raw : Bool) : Provides (Selector.run (implementation 
   · exact SafeProvider.provides
   · exact RawProvider.provides
 
+open scoped Noel.Logic in
+theorem owned_result (raw : Bool) (l : Layout) (k : Region) (p : Pair) (hp : valid p) :
+    Authority.Triple (init k p) (Selector.run (implementation raw) l (init k p)) fun s =>
+      ∃ i, s = loan k p i ∧ (Authority.own s ⊢ₙ Svr.Model.OwnLoan Svr.Model.selected k p i (maximum p)) :=
+  Svr.Model.larger_owned (selector_contract raw) l k p hp
+
 theorem nested (raw : Bool) :
     wrapper = expected ∧ Selector.render (implementation raw) = selectedFile raw ∧
       Bump.Correct (Selector.run (implementation raw)) :=
@@ -83,7 +90,7 @@ theorem first : Selector.render Selector.firstCode = Selector.firstSource ∧
     Provides (Selector.run Selector.firstCode) Svr.Borrow.first :=
   ⟨Selector.first_linked, Selector.first_correct⟩
 
-run_meta Alaya.Language.audit [``replacement, ``framed, ``different, ``first, ``nested, ``nested_frame,
+run_meta Alaya.Language.audit [``replacement, ``owned_result, ``framed, ``different, ``first, ``nested, ``nested_frame,
   ``replace_in_block, ``distinct_finals]
 #print axioms replace_in_block
 #print axioms nested_frame

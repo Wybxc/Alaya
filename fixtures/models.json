@@ -1,0 +1,85 @@
+{
+  "boxed": {
+    "model": "expr",
+    "ownership": "boxed",
+    "projection": "deref"
+  },
+  "fieldLoan": {
+    "model": {
+      "loan": {
+        "value": "int"
+      }
+    },
+    "ownership": "exclusive",
+    "projection": "loan"
+  },
+  "index": {
+    "model": "nat",
+    "ownership": "value",
+    "projection": "natural"
+  },
+  "integer": {
+    "model": "int",
+    "ownership": "value",
+    "projection": "signed"
+  },
+  "pair": {
+    "model": {
+      "pair": {
+        "left": "int",
+        "right": "int"
+      }
+    },
+    "ownership": "value",
+    "projection": "product"
+  },
+  "pairLoan": {
+    "model": {
+      "loan": {
+        "value": {
+          "pair": {
+            "left": "int",
+            "right": "int"
+          }
+        }
+      }
+    },
+    "ownership": "exclusive",
+    "projection": "loan"
+  },
+  "tree": {
+    "model": "expr",
+    "ownership": "value",
+    "projection": {
+      "cases": {
+        "rows": [
+          {
+            "concrete": "Const",
+            "fields": 1,
+            "logical": "Const"
+          },
+          {
+            "concrete": "Var",
+            "fields": 1,
+            "logical": "Var"
+          },
+          {
+            "concrete": "Add",
+            "fields": 2,
+            "logical": "Add"
+          },
+          {
+            "concrete": "Mul",
+            "fields": 2,
+            "logical": "Mul"
+          }
+        ]
+      }
+    }
+  },
+  "word": {
+    "model": "int",
+    "ownership": "value",
+    "projection": "signed"
+  }
+}

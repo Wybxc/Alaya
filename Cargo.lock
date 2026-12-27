@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "alaya"
 version = "0.1.0"
-source = "git+https://github.com/Wybxc/Alaya.git?rev=1216f21f4116056f0e4c63872d512fe82f3fde79#1216f21f4116056f0e4c63872d512fe82f3fde79"
+source = "git+https://github.com/Wybxc/Alaya.git?rev=dd024b4b725f8b2d96759e71686995bbd68614c5#dd024b4b725f8b2d96759e71686995bbd68614c5"
 dependencies = [
  "alaya-macros",
  "proc-macro2",
@@ -17,7 +17,7 @@ dependencies = [
 [[package]]
 name = "alaya-macros"
 version = "0.1.0"
-source = "git+https://github.com/Wybxc/Alaya.git?rev=1216f21f4116056f0e4c63872d512fe82f3fde79#1216f21f4116056f0e4c63872d512fe82f3fde79"
+source = "git+https://github.com/Wybxc/Alaya.git?rev=dd024b4b725f8b2d96759e71686995bbd68614c5#dd024b4b725f8b2d96759e71686995bbd68614c5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -146,6 +146,28 @@ dependencies = [
  "serde_json",
  "svr-runtime",
  "svr-transform",
+]
+
+[[package]]
+name = "svr-spec"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "serde",
+ "serde_json",
+ "svr-borrow",
+ "svr-limits",
+ "svr-runtime",
+ "svr-spec-macros",
+]
+
+[[package]]
+name = "svr-spec-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
