@@ -31,12 +31,13 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 
 | Goal | Command |
 | --- | --- |
-| Check the pure examples against independent Lean statements without search | `cargo alaya -p proofs` |
+| Check the current pure examples without a solver | `cargo alaya -p proofs --no-search` |
+| Publish proof interfaces | `cargo alaya build -p proofs --lib` |
 | Check the five default SVR modules, or add the cast-based typing proof | `cargo alaya -p laws` or `cargo alaya -p laws -F comparison` |
 | Replay just the [addition proof](../examples/laws/src/smart_add.rs) | `cargo alaya -p laws --module addition --no-search` |
-| Check the selected models, trait calls and provider theorems | `cargo alaya -p contracts --lib` |
+| Compare the selected models and trait calls with their reviewed inputs | `cargo alaya extract -p contracts --lib` |
 | Check the provider and both client targets | `cargo alaya -p limits -p limit-client -F proofs` |
-| Check only the fully explicit client | `cargo alaya -p limit-client --bin limits-client -F proofs --no-search` |
+| Check only the fully explicit client after `cargo alaya build -p limits --lib -F proofs` | `cargo alaya -p limit-client --bin limits-client -F proofs --no-search` |
 | Inspect active Rust inputs without invoking Lean | `cargo alaya inspect -p laws --lib` |
 | Compare the safe and raw configurations and the independent Rust serializer | `cargo alaya extract` |
 | Run [acceptance groups](testing.md) | `cargo alaya verify` or `cargo alaya verify compiler` |
@@ -52,13 +53,19 @@ feature. Without it, Cargo checks the runtime code alone. The command
 reports when no proof or interpreted contract is active. Use `--module`
 when a particular module must be present.
 
-Each reviewed example identifies the library or binary that needs a
-specific verifier in [package metadata](../examples/limit-client/Cargo.toml).
-These mappings belong to the Alaya workspace. Ordinary downstream
-packages need no metadata. For an entire reviewed target, Alaya checks
-the active modules against the independent statements and permissions
-in Lean. It compares SVR sources with the [reviewed programs](programs/acceptance.md).
-An edit cannot silently replace a reviewed program.
+## Check, publish and review
+
+Both `check` and `build` replay the edited modules selected by rustc.
+`build` also publishes [replayable interfaces](modules.md) for dependents
+and rejects unverified model or trait declarations. Use `--deny-unverified`
+on `check` to apply the same strictness. It also rejects an empty selection.
+`--module` explicitly limits verification to one proof module.
+
+The [acceptance suite](testing.md) separately compares the experiments
+against frozen inputs, checks independent native statements and exercises
+counterexamples. `cargo alaya extract` runs the program extraction comparisons
+without the Lean suite. With Cargo selectors it compares the requested
+reviewed target. These checks are specific to the Alaya repository.
 
 ## Work on one proof
 
@@ -68,7 +75,7 @@ such as `addition`, a local path such as `crate::transport::lambda` or
 the full path `laws::transport::lambda`. With `-F comparison` two modules
 are called `lambda`. Ambiguous or inactive selections fail. Use the
 full name or narrow the Cargo targets. Omit `--module` to check
-the complete set of reviewed statements.
+all active modules in the selected targets.
 
 `--no-search` requires explicit evidence for every step. Type inference,
 method resolution, definition expansion and Lean checking still run.
@@ -139,7 +146,8 @@ if its location changes.
 The target must build with the pinned compiler. Pass `--locked` to forbid
 lockfile changes or `--frozen` for a locked, offline Cargo build. The driver
 reads the source descriptor embedded in the compiled module. Ordinary
-targets use the standard Alaya profile.
+targets use the standard Alaya profile. See the [module guide](modules.md)
+to select a project-owned interpretation or import an interface.
 Use `inspect` with the same target to see its resolved model types,
 ownership implementations and trait members. Checking a proof module in
 a downstream crate does not certify adjacent Rust functions. A program

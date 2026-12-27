@@ -4,8 +4,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[package.metadata.alaya]
-lib = "provider"
+[package.metadata.alaya.logic]
+lake = "../../svr"
+checker = "svr-proof"
+profile = "limits"
+solver = "limits-export"
 
 [features]
 proofs = ["dep:alaya", "dep:serde_json"]

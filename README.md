@@ -12,6 +12,7 @@ and checks a proof of the original claim.
 | I want to | Start here |
 | --- | --- |
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
+| Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
 | Give a type a model | [An expression datatype](examples/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
 | Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |
 | Verify a program | [Borrowing](docs/programs/borrowing.md) and [cross-crate contracts](docs/programs/cross-crate.md) |
@@ -25,8 +26,8 @@ are shared and what each check establishes.
 Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
 Run these commands from the checkout. The [Cargo command](docs/compiler.md)
 uses the [same pinned nightly](rust-toolchain.toml) for the driver, libraries,
-programs and proof modules. The first command checks the
-[worked examples](examples) including the supported program proofs.
+programs and proof modules. The first command checks the active proof
+modules in the [worked examples](examples).
 
 ```sh
 cargo alaya
@@ -41,6 +42,9 @@ configurations selected by those flags. `inspect` prints one JSON
 report per target in a `targets` array. `--no-search` requires explicit
 proof steps and still runs the independent checker.
 
+`cargo alaya build` publishes [replayable interfaces](docs/modules.md).
+`--deny-unverified` rejects model and trait declarations without an
+interpretation, and selections with no active verification work.
 For the full acceptance suite use `cargo alaya verify`. The
 [test guide](docs/testing.md) lists smaller groups.
 

@@ -1,0 +1,347 @@
+//! A host interpretation comes from the selected Cargo package. Its Lean
+//! executable implements the same catalog, plan, and replay protocol as
+//! the standard library, with no case registry in the driver.
+use crate::{
+    Check,
+    archive::{Archive, Import, Outputs, destination},
+    session::{Session, cargo, output, write},
+    verify::{Source, lake},
+};
+use alaya::language::{DefaultSolver, Evidence, Interface, Profile, Requests};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Module {
+    profile: Option<String>,
+    without: Vec<String>,
+    imports: BTreeMap<String, Import>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Logic {
+    lake: Option<PathBuf>,
+    checker: Option<String>,
+    profile: Option<String>,
+    solver: Option<String>,
+    imports: BTreeMap<String, Import>,
+    modules: BTreeMap<String, Module>,
+}
+
+pub(crate) fn home(session: &Session) -> PathBuf {
+    if session.joint() {
+        return session.root.clone();
+    }
+    env::var_os("ALAYA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .ancestors()
+                .nth(2)
+                .unwrap()
+                .into()
+        })
+}
+
+#[derive(PartialOrd, Ord, PartialEq, Eq, Clone)]
+struct Host {
+    root: PathBuf,
+    tool: String,
+}
+
+impl Host {
+    fn command(&self, flags: &[String]) -> Command {
+        let mut cmd = lake(&self.root);
+        cmd.arg("env")
+            .arg(self.root.join(".lake/build/bin").join(&self.tool))
+            .args(flags);
+        cmd
+    }
+}
+
+struct Settings {
+    host: Host,
+    flags: Vec<String>,
+    without: Vec<String>,
+    imports: BTreeMap<String, PathBuf>,
+    solver: Option<String>,
+    dest: PathBuf,
+}
+
+impl Settings {
+    fn resolve(session: &Session, report: &Value, src: &Source) -> Check<Self> {
+        let id = report["package_id"].as_str().ok_or("missing package ID")?;
+        let package = &session.packages[id];
+        let dir = package.manifest.parent().unwrap();
+        let mut config = if package.logic.is_null() {
+            Logic::default()
+        } else {
+            serde_json::from_value::<Logic>(package.logic.clone()).map_err(|e| {
+                format!(
+                    "{}: invalid Alaya logic configuration: {e}",
+                    package.manifest.display()
+                )
+            })?
+        };
+        let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
+        let module = config.modules.remove(path).unwrap_or_default();
+        let host = match (config.lake, config.checker) {
+            (None, None) => Host {
+                root: home(session),
+                tool: "alaya-proof".into(),
+            },
+            (root, Some(tool))
+                if !tool.is_empty()
+                    && !tool.starts_with('-')
+                    && tool
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) =>
+            {
+                Host {
+                    root: dir
+                        .join(root.unwrap_or_default())
+                        .canonicalize()
+                        .map_err(|e| {
+                            format!("{}: Lake project: {e}", package.manifest.display())
+                        })?,
+                    tool,
+                }
+            }
+            _ => {
+                return Err(
+                    "expected a Lake executable name in package.metadata.alaya.logic.checker"
+                        .into(),
+                );
+            }
+        };
+        let mut flags = Vec::new();
+        if let Some(profile) = module.profile.or(config.profile) {
+            flags.extend(["--profile".into(), profile]);
+        }
+        for name in &module.without {
+            flags.extend(["--without".into(), name.clone()]);
+        }
+        let mut imports = BTreeMap::new();
+        for (name, spec) in config.imports.into_iter().chain(module.imports) {
+            let file = spec.path(session, dir, &name)?;
+            if imports.insert(name.clone(), file).is_some() {
+                return Err(format!("duplicate import {name}"));
+            }
+        }
+        Ok(Self {
+            host,
+            flags,
+            imports,
+            solver: config.solver,
+            without: module.without,
+            dest: destination(&session.artifacts(), krate, path)?,
+        })
+    }
+}
+
+/// An opt-in Cargo binary may propose evidence. Archive inputs cannot
+/// select it, and even a custom solver's entire result is checked again.
+fn solve(session: &Session, report: &Value, solver: Option<&str>, data: &str) -> Check<Evidence> {
+    let jobs = Requests::decode(data)?;
+    let Some(bin) = solver else {
+        return jobs.solve(&DefaultSolver);
+    };
+    let file = session.scratch.join("requests.json");
+    std::fs::write(&file, data).map_err(|e| e.to_string())?;
+    let mut cmd = cargo();
+    cmd.current_dir(&session.root)
+        .args(["run", "--quiet", "--offline", "--manifest-path"])
+        .arg(report["manifest_path"].as_str().unwrap())
+        .args(["--bin", bin, "--no-default-features"]);
+    let features: Vec<String> =
+        serde_json::from_value(report["features"].clone()).map_err(|e| e.to_string())?;
+    if !features.is_empty() {
+        cmd.args(["--features", &features.join(",")]);
+    }
+    let text = output(cmd.args(["--", "solve"]).arg(file))?;
+    serde_json::from_str(&text).map_err(|e| format!("invalid evidence from {bin}: {e}"))
+}
+
+pub(crate) struct Libraries {
+    built: BTreeSet<Host>,
+    catalogs: BTreeMap<(Host, Vec<String>), Profile>,
+    pub outputs: Outputs,
+    pub build: bool,
+    no_search: bool,
+}
+
+impl Libraries {
+    pub fn new(build: bool, no_search: bool) -> Self {
+        Self {
+            built: BTreeSet::new(),
+            catalogs: BTreeMap::new(),
+            outputs: Outputs::default(),
+            build,
+            no_search,
+        }
+    }
+
+    fn profile(&mut self, settings: &Settings) -> Check<Profile> {
+        let host = &settings.host;
+        if !self.built.contains(host) {
+            output(lake(&host.root).args(["build", &host.tool]))?;
+            self.built.insert(host.clone());
+        }
+        let key = (host.clone(), settings.flags.clone());
+        if let Some(p) = self.catalogs.get(&key) {
+            return Ok(p.clone());
+        }
+        let data = output(host.command(&settings.flags).arg("catalog"))?;
+        let profile: Profile =
+            serde_json::from_str(&data).map_err(|e| format!("invalid catalog: {e}"))?;
+        self.catalogs.insert(key, profile.clone());
+        Ok(profile)
+    }
+
+    /// Resolve selected modules before reading any on-disk interfaces. A
+    /// freshly edited provider always precedes its client, even during
+    /// check, regardless of Cargo's root order. Never fall back to an old
+    /// artifact when the selected provider fails.
+    pub fn check_all(
+        &mut self,
+        session: &Session,
+        selected: Vec<(&Value, Source)>,
+        keep: bool,
+    ) -> Check<usize> {
+        let mut pending = Vec::new();
+        let mut needed = BTreeSet::new();
+        for (report, src) in selected {
+            let settings = Settings::resolve(session, report, &src)
+                .inspect_err(|e| session.diagnostic(report, e))?;
+            needed.extend(settings.imports.values().cloned());
+            pending.push((report, src, settings));
+        }
+        let mut local = BTreeSet::new();
+        for (_, _, settings) in &pending {
+            if (self.build || needed.contains(&settings.dest))
+                && !local.insert(settings.dest.clone())
+            {
+                return Err(format!(
+                    "ambiguous proof interface {}. Select one Cargo configuration",
+                    settings.dest.display()
+                ));
+            }
+        }
+        let mut failed = BTreeSet::new();
+        let mut errors = 0;
+        while !pending.is_empty() {
+            let Some(index) = pending
+                .iter()
+                .position(|(_, _, s)| s.imports.values().all(|p| !local.contains(p)))
+            else {
+                let names = pending
+                    .iter()
+                    .map(|(_, src, _)| src.path())
+                    .collect::<Vec<_>>();
+                let error = format!("cyclic proof imports among {}", names.join(", "));
+                session.diagnostic(pending[0].0, &error);
+                return Err(error);
+            };
+            let (report, src, settings) = pending.remove(index);
+            let dest = settings.dest.clone();
+            let export = local.remove(&dest);
+            let result = if let Some(path) = settings.imports.values().find(|p| failed.contains(*p))
+            {
+                Err(format!(
+                    "{} depends on failed interface {}",
+                    src.path(),
+                    path.display()
+                ))
+            } else {
+                self.check(session, report, &src, settings, export)
+            };
+            if let Err(error) = result {
+                session.diagnostic(report, &error);
+                if !keep {
+                    return Err(error);
+                }
+                eprintln!("error: {error}");
+                failed.insert(dest);
+                errors += 1;
+            }
+        }
+        Ok(errors)
+    }
+
+    fn check(
+        &mut self,
+        session: &Session,
+        report: &Value,
+        src: &Source,
+        settings: Settings,
+        export: bool,
+    ) -> Check<()> {
+        let mut profile = self.profile(&settings)?;
+        let (mut archive, imports) = Archive::open(&settings.imports, &self.outputs, &mut profile)?;
+        let definitions = src.definitions(report, &profile)?;
+        let book = src.lower(&profile, &imports, &definitions)?;
+        let api = export
+            .then(|| Interface::from_book(&profile, &book, definitions.clone(), &[]))
+            .transpose()?;
+        archive.append(
+            settings.imports.into_keys().collect(),
+            settings.without,
+            api,
+            definitions,
+            &book,
+        )?;
+        let file = session.scratch.join("archive.json");
+        let run = |action: &str| {
+            output(
+                settings
+                    .host
+                    .command(&settings.flags)
+                    .arg(action)
+                    .arg(&file),
+            )
+        };
+        let mut replay = || -> Check<()> {
+            write(&file, &archive)?;
+            if !self.no_search {
+                let jobs = run("plan-archive")?;
+                archive.submit(solve(session, report, settings.solver.as_deref(), &jobs)?);
+                write(&file, &archive)?;
+            }
+            let result: Value = serde_json::from_str(&run("check-archive")?)
+                .map_err(|e| format!("invalid Lean response: {e}"))?;
+            if result["ok"] != true
+                || result["module"] != book.module
+                || result["theorems"].as_array().is_none_or(|proofs| {
+                    proofs.len() != book.programs.len()
+                        || proofs
+                            .iter()
+                            .zip(&book.programs)
+                            .any(|(r, p)| r["theorem"] != p.1.id)
+                })
+            {
+                return Err("Lean response does not cover this module".into());
+            }
+            Ok(())
+        };
+        replay().map_err(|e| src.proof_diagnostic(&book, &e))?;
+        if export {
+            self.outputs.stage(session, settings.dest, &archive)?;
+        }
+        let n = book.programs.len();
+        let unit = if n == 1 { "proof" } else { "proofs" };
+        session.status(format_args!(
+            "Verified {} in {} ({n} {unit})",
+            src.path(),
+            src.file
+        ));
+        Ok(())
+    }
+}

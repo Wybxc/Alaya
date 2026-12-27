@@ -10,10 +10,13 @@ extern crate rustc_interface;
 extern crate rustc_middle;
 extern crate rustc_span;
 
+mod archive;
 mod command;
+mod declarations;
 mod definitions;
 mod diagnostics;
-mod programs;
+mod library;
+mod review;
 mod session;
 mod targets;
 mod verify;

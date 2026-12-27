@@ -7,7 +7,7 @@ work there or at the repository root.
 
 | Change | First local check | Failure to investigate |
 | --- | --- | --- |
-| [Models or trait methods](models.md) | `cargo alaya -p contracts --lib`, then `cargo alaya extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
+| [Models or trait methods](models.md) | `cargo alaya extract -p contracts --lib`, then `cargo alaya extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
 | Rust type or trait binding | [`cargo alaya verify compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
 | Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |

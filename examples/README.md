@@ -21,6 +21,16 @@ For larger examples, [laws](laws/src) proves facts about expression
 visitors, trees and typing. [Strategies](strategies/src) builds proof
 certificates directly in Rust.
 
+## Publish a logic library
+
+[Search tree](search-tree) has its own Cargo workspace and Lean interpretation.
+One crate proves that insertion preserves order. A second imports that theorem.
+Read the [module guide](../docs/modules.md) for the interface format.
+
+```sh
+cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --no-search
+```
+
 ## Describe an implementation
 
 [Expressions](expressions/src) puts the executable and its type model
@@ -31,7 +41,7 @@ one trait and two different traits implemented by the same Rust type.
 ```sh
 cargo alaya inspect -p expressions --lib --features spec
 cargo alaya inspect -p contracts --lib
-cargo alaya -p contracts
+cargo alaya extract -p contracts --lib
 ```
 
 ## Verify a program
@@ -44,7 +54,7 @@ a [separately checked client](limit-client/src). The
 
 ```sh
 cargo alaya
-cargo alaya -p limits -p limit-client -F proofs
+cargo alaya build -p limits --lib -F proofs
 cargo alaya -p limit-client --bin limits-client -F proofs --no-search
 cargo alaya verify links
 ```

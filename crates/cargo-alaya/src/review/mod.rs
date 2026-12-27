@@ -1,11 +1,9 @@
-//! Rust execution and trait hooks used by the joint Cargo command.
+//! Repository-specific correspondence checks, isolated from everyday verification.
 mod borrow;
 mod check;
 mod dictionary;
-mod links;
 mod registry;
-pub(crate) use check::{check_target, contracts, extract};
-pub(crate) use links::links;
+pub(crate) use check::{check_target, extract};
 mod selection;
 mod trees;
 
@@ -22,7 +20,6 @@ fn local(tcx: TyCtxt<'_>, kind: DefKind, key: &str) -> Check<DefId> {
 }
 
 pub(crate) fn collect(tcx: TyCtxt<'_>, adapter: Option<&str>, report: &mut Value) -> Check<()> {
-    report["declarations"] = Value::Array(selection::declarations(tcx));
     match adapter {
         Some("contracts") => {
             report["bindings"] = selection::inspect(tcx)?;

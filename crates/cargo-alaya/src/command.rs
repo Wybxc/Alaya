@@ -1,7 +1,10 @@
 //! Cargo subcommand surface. Cargo owns package, target and feature selection.
 use crate::{
-    Check, programs,
+    Check,
+    library::Libraries,
+    review,
     session::{Session, cargo, nightly, output},
+    targets::Mode,
     verify,
 };
 use serde_json::Value;
@@ -9,7 +12,8 @@ use std::path::Path;
 
 const PROOF_OPTIONS: &str = "Proof options:
       --module <PATH>    Replay one active proof module by Rust path
-      --no-search        Require explicit evidence for every proof step";
+      --no-search        Require explicit evidence for every proof step
+      --deny-unverified  Reject uninterpreted declarations or an empty check";
 
 fn help(verb: Option<&str>) -> Check<()> {
     match verb {
@@ -21,6 +25,7 @@ Usage: cargo alaya [check] [OPTIONS]
 
 Commands:
   check      Check selected Cargo targets and replay their proofs (default)
+  build      Check and publish replayable interfaces under target/alaya
   inspect    Print compiler reports as JSON without running Lean
   extract    Compare the Alaya workspace's program inputs across providers
   verify     Run the workspace acceptance suite or one of its groups
@@ -47,9 +52,9 @@ Cargo options:
 
 Run 'cargo alaya help check' for the full Cargo options."
         ),
-        Some(command @ ("check" | "inspect")) => {
+        Some(command @ ("check" | "build" | "inspect")) => {
             println!("Usage: cargo alaya {command} [OPTIONS]\n");
-            if command == "check" {
+            if command != "inspect" {
                 println!("{PROOF_OPTIONS}\n");
             } else {
                 println!("Print a JSON object with a targets array of compiler reports.\n");
@@ -65,7 +70,7 @@ Run 'cargo alaya help check' for the full Cargo options."
         Some("verify") => {
             println!("Usage: cargo alaya verify [proofs|core|links|compiler|comparison|extended]")
         }
-        Some("extract") => println!("Usage: cargo alaya extract"),
+        Some("extract") => println!("Usage: cargo alaya extract [CARGO OPTIONS]"),
         Some(name) => {
             return Err(format!(
                 "unknown command {name:?}. See `cargo alaya --help`"
@@ -132,29 +137,53 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
     } else {
         "check".into()
     };
-    if !matches!(verb.as_str(), "check" | "inspect" | "verify" | "extract") {
+    if !matches!(
+        verb.as_str(),
+        "check" | "build" | "inspect" | "verify" | "extract"
+    ) {
         return Err(format!(
             "unknown command {verb:?}. See `cargo alaya --help`"
         ));
     }
     let no_search = args.iter().any(|s| s == "--no-search");
-    args.retain(|s| s != "--no-search");
+    let deny = args.iter().any(|s| s == "--deny-unverified");
+    args.retain(|s| s != "--no-search" && s != "--deny-unverified");
     let module = module_arg(&mut args)?;
-    if (module.is_some() || no_search) && verb != "check" {
-        return Err("--module and --no-search are options for check".into());
+    if (module.is_some() || no_search || deny) && !matches!(verb.as_str(), "check" | "build") {
+        return Err("--module, --deny-unverified and --no-search require check or build".into());
     }
     let session = Session::new(&args)?;
     match verb.as_str() {
         "inspect" => {
-            let reports = session.reports(&args, true)?;
+            let reports = session.reports(&args, Mode::Inspect)?;
             let data = serde_json::json!({"targets":reports});
             println!(
                 "{}",
                 serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?
             );
         }
-        "check" => {
-            let result = check(&session, &args, module.as_deref(), no_search);
+        "check" | "build" | "extract" if verb != "extract" || !args.is_empty() => {
+            let mut libraries = Libraries::new(verb == "build", no_search);
+            let mode = if verb == "extract" {
+                Mode::Extract
+            } else {
+                Mode::Check
+            };
+            let result = check(
+                &session,
+                &args,
+                module.as_deref(),
+                mode,
+                &mut libraries,
+                deny,
+            )
+            .and_then(|()| {
+                if libraries.build {
+                    libraries.outputs.publish(&session)
+                } else {
+                    Ok(())
+                }
+            });
             if session.json {
                 println!(
                     "{}",
@@ -166,7 +195,7 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
         "verify" | "extract" if !session.joint() => {
             return Err(format!("{verb} runs in the Alaya workspace"));
         }
-        "extract" if args.is_empty() => programs::extract(&session)?,
+        "extract" if args.is_empty() => review::extract(&session)?,
         "verify" if args.len() <= 1 => {
             let status = nightly("bash")
                 .current_dir(&session.root)
@@ -187,8 +216,15 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
     Ok(())
 }
 
-fn check(session: &Session, args: &[String], module: Option<&str>, no_search: bool) -> Check<()> {
-    let mut reports = session.reports(args, false)?;
+fn check(
+    session: &Session,
+    args: &[String],
+    module: Option<&str>,
+    mode: Mode,
+    libraries: &mut Libraries,
+    deny: bool,
+) -> Check<()> {
+    let mut reports = session.reports(args, mode)?;
     // Keep the configurations apart in inspect. A test harness
     // with identical proof, definition and MIR inputs needs only
     // one replay. A cfg(test) difference must survive this step.
@@ -215,23 +251,20 @@ fn check(session: &Session, args: &[String], module: Option<&str>, no_search: bo
                 session.diagnostic(target, e);
             }
         })?;
-        if session.joint()
-            && matches!(
-                report["adapter"].as_str(),
-                Some("provider" | "client" | "direct")
-            )
-        {
-            return programs::links(session, report, no_search)
-                .inspect_err(|e| session.diagnostic(report, e));
-        }
-        return verify::books(session, report, &[src], no_search)
-            .inspect_err(|e| session.diagnostic(report, e));
+        libraries.check_all(session, vec![(report, src)], false)?;
+        return Ok(());
     }
     let keep_going = args.iter().any(|s| s == "--keep-going");
     let mut checked = 0;
     let mut failed = 0;
+    let mut proofs = Vec::new();
     for report in targets {
-        match check_target(session, report, no_search) {
+        let result = if mode == Mode::Extract {
+            review::check_target(session, report)
+        } else {
+            check_target(session, report, deny || libraries.build, &mut proofs)
+        };
+        match result {
             Ok(active) => checked += usize::from(active),
             Err(error) => {
                 session.diagnostic(report, &error);
@@ -243,64 +276,48 @@ fn check(session: &Session, args: &[String], module: Option<&str>, no_search: bo
             }
         }
     }
+    failed += libraries.check_all(session, proofs, keep_going)?;
     if failed != 0 {
-        let noun = if failed == 1 { "target" } else { "targets" };
-        return Err(format!("verification failed for {failed} Cargo {noun}"));
+        return Err(format!("verification failed with {failed} error(s)"));
     }
     if checked == 0 {
-        session.status(
-            "No active Alaya proofs or interpreted contracts in the selected Cargo targets",
-        );
+        if mode == Mode::Extract {
+            return Err("no reviewed program inputs for the selected targets".into());
+        }
+        let message =
+            "No active Alaya proofs or interpreted contracts in the selected Cargo targets";
+        if deny || libraries.build {
+            return Err(message.into());
+        }
+        session.status(message);
     }
     Ok(())
 }
 
-fn check_target(session: &Session, report: &Value, no_search: bool) -> Check<bool> {
-    let adapter = report["adapter"].as_str();
-    let bound = programs::check_target(session, report)?;
-    if !bound
-        && report["declarations"]
-            .as_array()
-            .is_some_and(|d| !d.is_empty())
+fn check_target<'a>(
+    session: &Session,
+    report: &'a Value,
+    deny: bool,
+    proofs: &mut Vec<(&'a Value, verify::Source)>,
+) -> Check<bool> {
+    if report["declarations"]
+        .as_array()
+        .is_some_and(|d| !d.is_empty())
     {
-        session.status(format_args!(
+        let message = format!(
             "Found model or trait declarations in {}. They require a separate Lean interpretation.",
             report["crate"].as_str().unwrap_or_default()
-        ));
+        );
+        if deny {
+            return Err(message);
+        }
+        session.status(message);
     }
     let active = report["books"].as_array().is_some_and(|b| !b.is_empty());
-    if session.joint() {
-        match adapter {
-            Some("pure") => verify::pure_examples(session, report)?,
-            Some("laws") => verify::program_examples(session, report, no_search)?,
-            Some("provider" | "client" | "direct") => {
-                if report["features"]
-                    .as_array()
-                    .is_some_and(|fs| fs.iter().any(|f| f == "proofs"))
-                {
-                    programs::links(session, report, no_search)?;
-                    return Ok(true);
-                }
-                session.status(format_args!(
-                    "{} has no active proof module. Enable it with -F proofs",
-                    report["crate"]
-                ));
-            }
-            Some("contracts") => programs::contracts(session)?,
-            Some("borrowing" | "expressions" | "substitution") | None => {}
-            Some(other) => return Err(format!("unknown Alaya adapter {other:?}")),
-        }
-        if matches!(adapter, Some("pure" | "laws")) {
-            return Ok(true);
-        }
-    }
     if active {
-        verify::books(
-            session,
-            report,
-            &verify::sources(session, report)?,
-            no_search,
-        )?;
+        for src in verify::sources(session, report)? {
+            proofs.push((report, src));
+        }
     }
-    Ok(active || bound)
+    Ok(active)
 }

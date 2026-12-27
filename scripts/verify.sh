@@ -11,7 +11,7 @@ proofs() (
     cargo check --locked -p alaya --no-default-features --features syntax
     lake build alaya-proof
     cargo build --locked -p alaya -p cargo-alaya
-    cargo alaya -p proofs
+    python3 scripts/books.py
     cargo alaya -p proofs --example definitions --module bounds --no-search
     for suite in controls derivations placement; do
         lake env python3 "scripts/$suite.py"
@@ -41,6 +41,8 @@ core() (
 
 links() (
     cargo fetch --locked
+    cargo build --locked -p cargo-alaya
+    python3 scripts/modules.py
     cd svr
     lake build svr-link Alaya.Language.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f scripts/lean-output.awk
     lake env python3 scripts/links.py

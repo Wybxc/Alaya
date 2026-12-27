@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "examples/*"]
+exclude = ["examples/search-tree"]
 default-members = [
     "crates/alaya", "crates/alaya-core", "crates/alaya-macros",
     "examples/strategies", "examples/proofs", "examples/laws",

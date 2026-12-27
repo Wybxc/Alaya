@@ -1,7 +1,7 @@
 //! Cargo chooses the root units. rustc identifies the invocations that
 //! correspond to those units, including ordinary and test builds of a library.
 use crate::{
-    Check, programs,
+    Check, review,
     session::{Session, cargo, output, read},
     sources,
 };
@@ -54,8 +54,15 @@ fn marker(path: &Path, name: &str, test: bool, platform: Option<&str>) -> String
     format!("ALAYA_UNIT_{:016X}", hash.finish())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Inspect,
+    Extract,
+    Check,
+}
+
 impl Session {
-    pub fn reports(&self, args: &[String], inspect: bool) -> Check<Vec<Value>> {
+    pub fn reports(&self, args: &[String], mode: Mode) -> Check<Vec<Value>> {
         if args
             .iter()
             .any(|s| matches!(s.as_str(), "--unit-graph" | "--"))
@@ -121,7 +128,12 @@ impl Session {
                 .packages
                 .get(&unit.pkg_id)
                 .ok_or_else(|| format!("unknown Cargo package {}", unit.pkg_id))?;
+            // Reviewed program extractors run only when explicitly requested.
+            // Daily proof checks never depend on frozen workspace inputs.
             let adapter = (|| {
+                if mode == Mode::Check {
+                    return None;
+                }
                 let config = &package.adapters;
                 match unit.target["kind"][0].as_str()? {
                     "lib" => config["lib"].as_str(),
@@ -134,7 +146,7 @@ impl Session {
         }
         // Reserve inspect's stdout for its own JSON. For check, preserve
         // Cargo messages, but only finish the build after Lean has run.
-        if inspect {
+        if mode == Mode::Inspect {
             let out = check
                 .stderr(Stdio::inherit())
                 .output()
@@ -176,7 +188,7 @@ impl Session {
     pub fn inspect(&self, args: &[&str]) -> Check<Value> {
         let mut args: Vec<_> = args.iter().map(|s| s.to_string()).collect();
         args.extend(["--quiet".into(), "--locked".into()]);
-        let reports = self.reports(&args, true)?;
+        let reports = self.reports(&args, Mode::Inspect)?;
         let [report] = reports
             .try_into()
             .map_err(|_| "expected one Cargo target")?;
@@ -262,7 +274,10 @@ impl Callbacks for Collect {
             if let Some(adapter) = &self.adapter {
                 report["adapter"] = json!(adapter);
             }
-            programs::collect(tcx, self.adapter.as_deref(), &mut report)?;
+            report["declarations"] = Value::Array(crate::declarations::collect(tcx));
+            if self.adapter.is_some() {
+                review::collect(tcx, self.adapter.as_deref(), &mut report)?;
+            }
             crate::session::write(file, &report)
         })();
         if let Err(msg) = result {

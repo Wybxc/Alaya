@@ -130,7 +130,7 @@ under the maximum contract is rejected.
 ## Check a change
 
 ```sh
-cargo alaya -p contracts --lib
+cargo alaya extract -p contracts --lib
 cargo alaya inspect -p contracts --lib -F borrowing/raw
 cargo alaya extract
 ```

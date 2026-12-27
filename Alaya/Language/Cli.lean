@@ -1,5 +1,5 @@
 import Alaya.Language.Runner
-import Alaya.Language.Exclusions
+import Alaya.Language.Archive
 import Alaya.Language.Surface.Driver
 import Alaya.Language.Surface.ModuleClosed
 
@@ -21,6 +21,12 @@ private def checkFile (kernel : KernelCheck)
 
 def execute (kernel : KernelCheck) (defaultInput : Input) : List String → IO (Except String Json)
   | ["catalog"] => return .ok (Codec.basis defaultInput.basis)
+  | ["check-archive", file] => do
+    let data ← IO.FS.readFile file
+    kernel file (Archive.replay defaultInput.basis data)
+  | ["plan-archive", file] => do
+    let data ← IO.FS.readFile file
+    return Archive.prepare defaultInput.basis data
   | ["check-derivation", spec, certificate] => do
     let declaration ← IO.FS.readFile spec
     let data ← IO.FS.readFile certificate
@@ -78,7 +84,7 @@ def execute (kernel : KernelCheck) (defaultInput : Input) : List String → IO (
     let data ← IO.FS.readFile evidence
     kernel file do
       return (← fromWire defaultInput ir data `Alaya.Verified).report
-  | _ => return .error ("usage: alaya-proof [--without RULE]... [--definitions FILE] catalog | plan IR | (quote|source) EVIDENCE | " ++
+  | _ => return .error ("usage: alaya-proof [--without RULE]... [--definitions FILE] catalog | (plan-archive|check-archive) FILE | plan IR | (quote|source) EVIDENCE | " ++
       "closed-source [--module] IR | read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
       "check-closed [--module] IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
@@ -116,5 +122,19 @@ def run (profile : Basis) (importsForReplay : Input → Array Import)
   match ← execute (inKernel (importsForReplay input)) input args with
   | .ok (.str source) => IO.print source; return 0
   | result => report result
+
+/-- A project supplies its own type and theorem interpretation. Each
+entry has a fixed set of imports, selected before reading proof data. -/
+def library (basis : Basis) (modules : Array Name) : List String → IO UInt32 :=
+  run basis (fun _ => #[{module := `Alaya.Language.Module}] ++
+    modules.map fun name => {module := name})
+
+/-- Optional registry for projects with several independent proof libraries. -/
+def libraries (entries : List (String × Basis × Array Name)) : List String → IO UInt32
+  | "--profile" :: key :: args =>
+    match entries.filter (·.1 == key) with
+    | [(_, basis, modules)] => library basis modules args
+    | _ => report (.error s!"unknown or ambiguous logic profile: {key}")
+  | args => library Standard.profile #[] args
 
 end Alaya.Language.Cli

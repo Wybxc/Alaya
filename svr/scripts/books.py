@@ -37,9 +37,9 @@ class Book:
     target: str = ""
 
 
-# Use the same compiler identities, profiles and exclusions as cargo alaya.
+# This registry belongs to the fixed acceptance cases, never to the Cargo driver.
 BOOKS = {item: Book(**info) for item, info in
-         json.loads((ROOT.parent / "crates/cargo-alaya/src/programs/books.json").read_text()).items()}
+         json.loads((ROOT / "proofs/books.json").read_text()).items()}
 DEFAULT = tuple(b for b in BOOKS.values() if not b.comparison)
 [COMPARISON] = [b for b in BOOKS.values() if b.comparison]
 RUNTIME = {b.name: b for b in DEFAULT if b.quoted}

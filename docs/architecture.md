@@ -48,7 +48,9 @@ lets a client use a law without reading a provider's private code.
 - [`cargo-alaya`](../crates/cargo-alaya) is the only Rust crate linked
   to rustc internals. The driver sees the target selected by Cargo,
   including its feature flags, expanded modules and resolved types.
-  [Program adapters](../crates/cargo-alaya/src/programs) connect the
+  [Proof archives](modules.md) separate public signatures from the evidence
+  a client must replay. Cargo package metadata selects the Lean interpretation.
+  [Program adapters](../crates/cargo-alaya/src/review) connect the
   supported examples to typed operations and concrete callees.
 
 ## What has been proved?
@@ -62,6 +64,12 @@ See [source recovery and its scope](programs/completeness.md).
 runtime fragments, borrows and links. This is a separate Lean package
 that imports Alaya. Pure proofs need neither Noel nor the Rust compiler.
 The two packages share the same evidence and checking machinery.
+
+The [module interface](../Alaya/Language/Interface.lean) and
+[archive verifier](../Alaya/Language/Archive.lean) are independent of
+the program package. A new logic library can define its own native types
+and rules, publish Rust proofs and verify a client in another crate.
+See [the search-tree example](../examples/search-tree).
 
 Inside the program package, [`Svr.Execution`](../svr/Svr/Execution)
 connects logical blocks to operational effects. [Checkers](../svr/Checker)

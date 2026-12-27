@@ -112,6 +112,12 @@ contracts = { path = ".." }
                 or module["definitions"] != (["contracts::same"] if name == "first" else [])
                 or view["kind"] != "model" or view["value"] != "Point"):
             raise AssertionError(report)
+    # A successfully compiled proof cannot hide an uninterpreted model.
+    strict = subprocess.run([CARGO_ALAYA, "check", "--lib", "--deny-unverified", "--frozen"],
+                            capture_output=True, text=True, env=env, cwd=root)
+    if strict.returncode != 101 or "separate Lean interpretation" not in strict.stderr:
+        raise AssertionError(("expected unverified declarations", strict.stderr[-700:]))
+
     def selected(*flags):
         return sorted((t["target"]["kind"][0], t["crate"], t["test"],
                        sorted(b["module"] for b in t["books"])) for t in inspect(*flags))
@@ -159,7 +165,8 @@ def main():
                 raise AssertionError(f"mutation changed the erased {key} descriptor")
 
         def reject(package, reason, *options):
-            result = subprocess.run([CARGO_ALAYA, "check", "--offline", "-p", package, "--lib",
+            command = "check" if "--module" in options else "extract"
+            result = subprocess.run([CARGO_ALAYA, command, "--offline", "-p", package, "--lib",
                                      "--message-format=json", *options],
                                     cwd=repo, env=env, capture_output=True, text=True, timeout=240)
             events = list(map(json.loads, result.stdout.splitlines()))
@@ -180,7 +187,7 @@ def main():
         # Neither a Cargo dependency nor a serializer is a selected target.
         # This library must remain checkable even with a broken sibling bin.
         with change(spec / "main.rs", ("fn main()", 'compile_error!("unselected exporter"); fn main()')):
-            subprocess.check_call([CARGO_ALAYA, "check", "--frozen", "--package=contracts", "--lib"],
+            subprocess.check_call([CARGO_ALAYA, "extract", "--frozen", "--package=contracts", "--lib"],
                                   cwd=repo, env=env)
 
         with change(library, ("integer: Declaration<i64>", "integer: Declaration<i32>"),

@@ -18,7 +18,7 @@ two sets of dependency pins visible.
 | --- | --- |
 | Rust workspace | One [manifest](../../Cargo.toml), lockfile, toolchain and [Cargo command](../compiler.md). Runtime crates can build without the proof frontend. |
 | Alaya | [Rust syntax and proof programs](../../crates/alaya-core/src) and [pure Lean checking](../../Alaya/Language) have no SVR or Noel dependency. |
-| SVR | [Compiler hooks](../../crates/cargo-alaya/src/programs) and [execution and resource semantics](../../svr/Svr) use Alaya. The [SVR Lake project](../../svr/lakefile.toml) requires the parent directory. |
+| SVR | [Compiler hooks](../../crates/cargo-alaya/src/review) and [execution and resource semantics](../../svr/Svr) use Alaya. The [SVR Lake project](../../svr/lakefile.toml) requires the parent directory. |
 | CI | [Independent groups](acceptance.md) run proof replay, SVR semantics, compiler controls and staged links. |
 
 The two Lake roots share a [Lean pin](../../lean-toolchain) and keep the extra resource dependencies out of pure

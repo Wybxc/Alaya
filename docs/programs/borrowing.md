@@ -1,7 +1,7 @@
 # Escaping mutable references
 
 Run `cargo alaya extract` to compare typed client MIR under both configurations.
-[The compiler hook](../../crates/cargo-alaya/src/programs/borrow.rs) checks the selected provider,
+[The compiler hook](../../crates/cargo-alaya/src/review/borrow.rs) checks the selected provider,
 the arithmetic, the guard and the control flow of `increase_max` and
 `bump_twice`. The providers must differ. Both clients must retain the
 same projected operations.

@@ -1,24 +1,18 @@
 import Alaya.Language.Cli
-import Svr.Runtime.SmartProof
+import Svr.Runtime.Smart
 import Svr.Transform.Law
 import Svr.Stlc.Profile
 import Svr.Tree.Registry
+import Svr.Link.Public
 
-open Lean Alaya.Language
+open Alaya.Language
 
-private def importsForReplay (i : Input) : Array Import :=
-  let base : Array Import := #[{module := `Alaya.Language.Module}, {module := `Svr.Stlc.Profile},
-    {module := `Svr.Tree.Registry}, {module := `Svr.Runtime.Smart}]
-  if i.basis.env.rules.any (·.theoremName == ``Svr.Owned.Smart.value_sum) then
-    base.push {module := `Svr.Runtime.SmartProof}
-  else base
-
-def main (args : List String) : IO UInt32 := do
-  let (profile, args) := match args with
-    | "--profile" :: "stlc" :: xs => (Svr.Stlc.Registry.profile, xs)
-    | "--profile" :: "substitution" :: xs => (Svr.Substitution.lawBasis, xs)
-    | "--profile" :: "zero" :: xs => (Svr.Owned.Smart.profile, xs)
-    | "--profile" :: "simplify" :: xs => (Svr.Owned.Smart.client, xs)
-    | "--profile" :: "trees" :: xs => (Svr.TreeRegistry.profile, xs)
-    | xs => (Standard.profile, xs)
-  Cli.run profile importsForReplay args
+-- Development profiles have no dependency on frozen Rust proof inputs.
+-- The acceptance build installs the actual Rust provider in Runtime.Correct.
+def main := Cli.libraries [
+  ("stlc", Svr.Stlc.Registry.profile, #[`Svr.Stlc.Profile]),
+  ("substitution", Svr.Substitution.lawBasis, #[`Svr.Transform.Law]),
+  ("zero", Svr.Owned.Smart.profile, #[`Svr.Runtime.Smart]),
+  ("simplify", Svr.Owned.lawBasis, #[`Svr.Runtime.Law]),
+  ("trees", Svr.TreeRegistry.profile, #[`Svr.Tree.Registry]),
+  ("limits", Svr.Limits.profile, #[`Svr.Link.Public])]

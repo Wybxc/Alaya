@@ -1,0 +1,10 @@
+name = "searchTree"
+defaultTargets = ["tree-proof"]
+
+[[require]]
+name = "alaya"
+path = "../.."
+
+[[lean_exe]]
+name = "tree-proof"
+root = "TreeOrder"

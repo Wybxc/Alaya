@@ -10,7 +10,8 @@ def stage(root):
     for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
         shutil.copyfile(WORKSPACE / name, root / name)
     for path in ("crates", "examples"):
-        shutil.copytree(WORKSPACE / path, root / path, copy_function=shutil.copyfile)
+        shutil.copytree(WORKSPACE / path, root / path, copy_function=shutil.copyfile,
+                        ignore=shutil.ignore_patterns(".lake", "target"))
     (root / "svr").mkdir()
     return root / "svr"
 

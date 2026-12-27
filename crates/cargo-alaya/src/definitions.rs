@@ -1,7 +1,7 @@
 //! Resolve mathematical imports by rustc identity and rebuild definitions
 //! without executing code from the selected target.
 use crate::Check;
-use alaya::{Catalog, Definition, math::Profile};
+use alaya::{Definition, math::Profile};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -19,7 +19,12 @@ struct Decl {
 
 /// Mirror the descriptor factories. A declaration sees just its listed
 /// dependencies. A module receives the resulting definitions in source order.
-pub(crate) fn resolve(report: &Value, imports: &[String]) -> Check<Vec<Definition>> {
+pub(crate) fn resolve(
+    report: &Value,
+    imports: &[String],
+    profile: &Profile,
+    owner: &str,
+) -> Check<Vec<Definition>> {
     if imports.is_empty() {
         return Ok(Vec::new());
     }
@@ -40,15 +45,24 @@ pub(crate) fn resolve(report: &Value, imports: &[String]) -> Check<Vec<Definitio
                 "{path} must be a #[logic] definition using the standard catalog"
             ));
         }
-        let mut db = Catalog::standard();
+        // Reuse the trusted interpretation selected by the client, including
+        // its mathematical types and the imported public definitions.
+        let mut db = profile.catalog.clone();
         for dependency in &item.definitions {
             let d = defined.get(dependency).ok_or_else(|| {
                 format!("{path} requires {dependency} earlier in definitions(...)")
             })?;
             db.declare(d)?;
         }
+        // Unqualified declarations belong to the importing module. Keep
+        // explicitly qualified IDs stable across packages.
+        let id = if item.id.contains('.') {
+            item.id.clone()
+        } else {
+            format!("{owner}.{}", item.id)
+        };
         let def = Profile::new(db)
-            .definition(&item.id, &item.text)
+            .definition(&id, &item.text)
             .map_err(|e| format!("{} ({path}): {e}", item.file))?;
         defined.insert(path.clone(), def.clone());
         result.push(def);

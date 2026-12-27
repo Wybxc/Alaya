@@ -3,18 +3,17 @@
 Both packages keep proofs behind the Cargo feature `proofs`.
 
 ```sh
-cargo alaya -p limits --lib -F proofs
+cargo alaya build -p limits --lib -F proofs
 cargo alaya -p limit-client --bin limits-client -F proofs --no-search
 cargo alaya -p limits -p limit-client -F proofs
 ```
 
-The first command checks the provider's predicate, public header and
-program. The second checks just the explicit client against the
-reviewed public interface. The third selects the provider and both clients.
-The [driver](../../crates/cargo-alaya/src/programs/links.rs) compares each
-selected program with the inputs consumed by Lean. Each client receives
-only the public signatures. Use `cargo alaya verify links` for
-the isolated builds, interface mutations and replay of stale inputs.
+The first command publishes a [replayable archive](../modules.md) with
+the provider's predicate and public laws. The second checks just the explicit
+client and replays that archive. The third checks the current provider and
+both clients in one invocation. Each client sees just the public signatures.
+Use `cargo alaya verify links` for the execution theorems, isolated builds,
+interface mutations and replay of stale inputs.
 
 The [library](../../examples/limits/src/verification.rs) declares `cap(a, b, top)`
 using Alaya's `#[logic]`. It means that both inputs are at most `top`.

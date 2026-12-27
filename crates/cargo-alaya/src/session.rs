@@ -83,6 +83,7 @@ pub(crate) fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
 pub(crate) struct Package {
     pub manifest: PathBuf,
     pub adapters: Value,
+    pub logic: Value,
 }
 
 pub(crate) struct Session {
@@ -174,6 +175,7 @@ impl Session {
                 id.to_owned(),
                 Package {
                     manifest: manifest.into(),
+                    logic: package["metadata"]["alaya"]["logic"].clone(),
                     adapters: if reviewed {
                         package["metadata"]["alaya"].clone()
                     } else {
@@ -196,6 +198,10 @@ impl Session {
             packages,
             quiet: args.iter().any(|a| matches!(a.as_str(), "-q" | "--quiet")),
         })
+    }
+
+    pub fn artifacts(&self) -> PathBuf {
+        self.scratch.parent().unwrap().join("interfaces")
     }
 
     pub fn joint(&self) -> bool {

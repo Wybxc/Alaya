@@ -4,8 +4,18 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[package.metadata.alaya]
-lib = "laws"
+[package.metadata.alaya.logic]
+lake = "../../svr"
+checker = "svr-proof"
+
+[package.metadata.alaya.logic.modules]
+addition.profile = "zero"
+simplification.profile = "simplify"
+substitution.profile = "substitution"
+trees.profile = "trees"
+"transport::lambda".profile = "stlc"
+"transport::lambda".without = ["Typing.cast_term", "Typing.cast_type", "Eq.trans"]
+"casts::lambda".profile = "stlc"
 
 [dependencies]
 alaya = { workspace = true, features = ["language"] }

@@ -7,7 +7,7 @@ Use [`cargo alaya`](compiler.md) for an ordinary verification run. The
 | --- | --- |
 | `cargo alaya verify proofs` | Alaya kernel, proof language, exact source recovery and solver boundary |
 | `cargo alaya verify core` | SVR extraction, Rust and Lean integration, executable proofs, borrowing and replay |
-| `cargo alaya verify links` | Offline Cargo snapshots, public contracts, stale and substituted providers |
+| `cargo alaya verify links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
 | `cargo alaya verify compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
 | `cargo alaya verify comparison` | Alternate SVR presentations and logical witness cases |
 | `cargo alaya verify extended` | Additional Alaya language experiments |
@@ -41,7 +41,7 @@ cargo alaya -p proofs
 | Lowering, scopes, permissions, holes | `controls.py` | Counterexamples reach the expected phase. A valid last line cannot hide a bad step. A solver cannot silently replace assigned evidence. |
 | Source writer or independent reader | `derivations.py` | Six standalone derivations generate Rust modules. Cargo accepts them. The reader recovers the fixed claim, ordered allowlist and original certificate without search. |
 | Congruence inference | `placement.py` | Rust agrees with exhaustive Lean enumeration on success, ambiguity and failure. The script compares assigned operands and actual hole targets. |
-| Proof expressions and induction | `cargo alaya -p proofs` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
+| Proof expressions and induction | `python3 scripts/books.py` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
 | Definitions and goals | `cargo test --locked -p alaya --test math --test language` | Descriptors, syntax trees and module signatures resolve to the same logical terms. Abstract members still require actual definitions. |
 | Local mathematical imports | `cargo alaya -p proofs --example definitions --no-search` | The compiler resolves the Rust paths and Lean checks both uses of the imported bodies without a solver. |
 | Lightweight API | `cargo check --locked -p alaya --no-default-features` | The library can be used without the module front end. |

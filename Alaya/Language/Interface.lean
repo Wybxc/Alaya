@@ -29,7 +29,8 @@ def decode (text : String) := (Json.parse text).bind parse
 
 /-- Check declarations in dependency order in the current interpretation.
 The native proof of each rule will still have to match this interpretation. -/
-def validate (h : Interface) (basis : Basis) : Except String Unit := do
+def validate (h : Interface) (basis : Basis) (imported : List SpecFn := []) :
+    Except String Unit := do
   unless !h.profile.isEmpty && h.profile == basis.interpretation do
     throw "link: incompatible interpretation"
   unless !h.moduleId.isEmpty && !(h.moduleId.contains "::") do
@@ -42,7 +43,7 @@ def validate (h : Interface) (basis : Basis) : Except String Unit := do
   for f in h.definitions do
     unless f.id.startsWith (h.moduleId ++ ".") && f.id.length > h.moduleId.length + 1 do
       throw s!"link: foreign definition {f.id}"
-  let probe : Claim := {name := h.moduleId, definitions := h.definitions, target := .const "True"}
+  let probe : Claim := {name := h.moduleId, definitions := imported ++ h.definitions, target := .const "True"}
   let .ok registry := basis.env.registry probe | throw "link: ill-typed declarations or cyclic imports"
   for law in h.laws do
     if basis.env.rules.any (·.id == law.id) then throw s!"link: conflicting {law.id}"

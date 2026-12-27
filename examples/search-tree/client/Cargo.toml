@@ -1,0 +1,14 @@
+[package]
+name = "tree-client"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+alaya = { path = "../../../crates/alaya", default-features = false, features = ["language"] }
+search-tree = { path = ".." }
+
+[package.metadata.alaya.logic]
+lake = ".."
+checker = "tree-proof"
+imports.order = { crate = "search_tree" }

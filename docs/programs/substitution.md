@@ -14,7 +14,7 @@ lake build TransformProof
 
 [The compiler driver](compiler.md) uses Cargo's selected dependencies,
 checks the typed entry and resolves each recursive call, slot, shared
-argument and clone method in HIR. The [projector](../../crates/cargo-alaya/src/programs/trees.rs)
+argument and clone method in HIR. The [projector](../../crates/cargo-alaya/src/review/trees.rs)
 emits a program containing the guard, actions, constructors and operands.
 Each branch takes its effect from that program. The source renderer and
 evaluator share the same data. The [source theorem](../../svr/Svr/Transform/Source.lean)

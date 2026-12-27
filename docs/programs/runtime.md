@@ -60,7 +60,7 @@ semantic preservation.
 ## Driver
 
 [The driver](compiler.md) checks the target width and the entry signature
-of the actual compiled crate. The [HIR projector](../../crates/cargo-alaya/src/programs/trees.rs)
+of the actual compiled crate. The [HIR projector](../../crates/cargo-alaya/src/review/trees.rs)
 uses resolved local bindings, variants and calls to build the program.
 Lean decodes the saved JSON as a typed `Program`,
 uses that value directly in `run` and checks the renderer and crate root.
