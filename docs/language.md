@@ -19,8 +19,10 @@ The macro captures the source in `compare::BOOK`. Call
 profile, linked declarations and a fixed expected law to the reviewer.
 The host can implement `Solver::propose`. A cache hit is another proposal.
 The Lean planner still checks each obligation, including unused assertions.
-The existing `alaya` crate provides `#[logic]`, low-level strategies and
-certificates without requiring this front end.
+The [mathematical front end](../rust/alaya/src/math.rs) also serves
+`#[logic]` and `#[goal]`. All three forms share types, operators, name
+resolution, binders and term elaboration. The [feature list](rust.md#what-the-attributes-generate)
+explains how to use only descriptors or only the typed Rust API.
 
 ## One calling convention
 

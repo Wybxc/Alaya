@@ -5,12 +5,7 @@ use alaya::language::{Book, Code, Interface, Law, Profile, elaborate};
 use alaya::{Catalog, Theorem};
 
 fn profile() -> Profile {
-    Profile {
-        catalog: Catalog::standard(),
-        families: vec![],
-        covers: vec![],
-        composition: vec![],
-    }
+    Profile::new(Catalog::standard())
 }
 
 fn library(p: &mut Profile, module: &str) -> Law {

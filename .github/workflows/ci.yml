@@ -35,6 +35,7 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
           cargo check --locked -p alaya --no-default-features
+          cargo check --locked -p alaya --no-default-features --features syntax
       - name: Check authored steps, scopes, permissions and exact source recovery
         run: |
           lake build alaya-proof

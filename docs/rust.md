@@ -26,7 +26,7 @@ fn even(n: Int) -> Prop {
     exists(|k: Int| n == 2 * k)
 }
 
-#[goal]
+#[goal(definitions(even))]
 fn statement(n: Int) -> Prop {
     even(2 * n)
 }
@@ -70,12 +70,20 @@ It takes no callback from Rust.
 
 The generated functions take **no arguments**. The parameters in source
 become symbolic binders. The signature uses `Int` and `Nat` for mathematical
-numbers, `Bool` for data and `Prop` for propositions. A named `#[logic]`
-function used by a proof must appear in the claim's definitions, in
-dependency order. The default ID is the function name. Use
-`#[logic(id = "my_module.even")]` for a stable qualified ID. Ordinary Rust
-paths such as `self::even` resolve to descriptor factories. A qualified
-library symbol such as `List::map` refers to an entry in the catalog.
+numbers, `Bool` for data and `Prop` for propositions. A `#[logic]` factory returns a checked descriptor
+when called. List the definitions it uses in dependency order, as in
+`#[goal(definitions(even))]`. The attribute takes Rust paths to factories.
+Expressions refer to the catalog names of those definitions. The claim
+still needs their bodies so the independent checker can interpret them.
+The default ID is the function name. For `#[logic(id = "my_module.even")]`
+use `my_module::even` in a formula, or `even` if unambiguous.
+
+These attributes capture syntax. Calling a factory parses its arguments,
+result and body against the actual catalog. A missing name, an invalid
+machine integer type or a mismatch such as `Int == Nat` returns an error.
+A [proof module](language.md) uses the same resolver for every formula.
+A scoped variable takes precedence over a registered symbol. Qualify
+ambiguous names explicitly, for example `List::map`.
 
 The macros also support simple function types, generics, typed closures
 and explicit type arguments on library constants. The examples use
@@ -84,7 +92,13 @@ The macro accepts a fragment of Rust syntax. Use an annotated binder
 such as `|x: A|`, a literal suffix such as `1i64` when needed to select
 `Int`, or a qualified operation when a numeric type is unclear. Literal
 suffixes select how to encode constants. Arithmetic in the resulting
-formula is mathematical.
+formula is mathematical. Negative integer literals and reversed comparisons
+such as `n >= -1` use the same encoding in goals and proof parameters.
+
+The default `language` feature includes `syntax`. Enable only `syntax`
+for mathematical descriptors without the module parser and proof search.
+Set `default-features = false` to use just the typed builders, tactics and
+certificate API without a runtime Rust source parser.
 
 ## Check the steps of an authored proof
 

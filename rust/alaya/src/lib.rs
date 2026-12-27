@@ -1,18 +1,17 @@
 //! Build untrusted Alaya claims and proof proposals. Lean checks the proposals.
 //!
-//! ## Compile-time diagnostics for unsupported input. These examples are expected
-//! to fail at the indicated parameter, expression or recursive use.
+//! The optional syntax layer resolves expressions in definitions, goals and
+//! proofs against the same catalog. Descriptor factories return errors for
+//! ill-typed mathematics even when the enclosing Rust parses successfully.
 //!
-//! ```compile_fail
-//! use alaya::logic;
-//! #[logic]
-//! fn accidental_machine_integer(n: i64) -> Int { n }
 //! ```
-//!
-//! ```compile_fail
+//! # #[cfg(feature = "syntax")]
+//! # {
 //! use alaya::goal;
 //! #[goal]
 //! fn mixed(x: Int, y: Nat) -> Prop { x == y }
+//! assert!(mixed().is_err());
+//! # }
 //! ```
 #![forbid(unsafe_code)]
 
@@ -21,7 +20,11 @@ mod codec;
 mod catalog;
 #[cfg(feature = "language")]
 pub mod language;
+#[cfg(feature = "syntax")]
+mod logic;
 mod matching;
+#[cfg(feature = "syntax")]
+pub mod math;
 #[cfg(feature = "language")]
 pub use alaya_macros::module;
 mod proof;
@@ -29,6 +32,7 @@ mod simplify;
 mod syntax;
 mod tactic;
 
+#[cfg(feature = "syntax")]
 pub use alaya_macros::{goal, logic};
 pub use catalog::*;
 pub use proof::*;

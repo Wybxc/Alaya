@@ -132,7 +132,7 @@ fn replay_from_data_files() {
         let data = proof(name);
         let decoded = Certificate::decode(&data.to_string()).unwrap();
         assert_eq!(serde_json::to_value(&decoded).unwrap(), data);
-        let result = check(&claim(name), &data, &verifier);
+        let result = check(&request, &data, &verifier);
         assert_eq!(result["ok"], true, "{name}: {result}");
         assert_eq!(
             result["dependencies"],
@@ -168,22 +168,32 @@ fn replay_from_data_files() {
         let expected = alaya_examples::simplifier::equivalent(&input, &expected);
         let original = serde_json::to_value(expected).unwrap();
         assert_eq!(original, claim(name));
-        let mut flipped = proof(name);
-        assert_eq!(flipped["steps"][2][1][0], "rewrite");
-        flipped["steps"][2][1][2] = json!("backward");
-        let err = check(&original, &flipped, &verifier);
-        assert_eq!(err["step"], 2, "{err}");
-        assert!(err["message"].as_str().unwrap().contains("direction"));
-        let mut forged = proof(name);
-        forged["steps"][2][1][5] = json!(Term::int(0));
-        let err = check(&original, &forged, &verifier);
-        assert_eq!(err["step"], 2, "{err}");
-        assert!(err["message"].as_str().unwrap().contains("wrong output"));
-        let mut missing = proof(name);
-        missing["steps"][2][1][1] = json!(99999);
-        let err = check(&original, &missing, &verifier);
-        assert_eq!(err["step"], 2, "{err}");
-        assert!(err["message"].as_str().unwrap().contains("reference"));
+    }
+
+    // One representative rewrite exercises each independent rejection.
+    // Locate the instruction by kind so earlier legal steps can change.
+    let original = claim("addition");
+    let rewrite = proof("addition");
+    let steps = rewrite["steps"].as_array().unwrap();
+    let index = steps
+        .iter()
+        .position(|step| step[1][0] == "rewrite")
+        .unwrap();
+    let reverse = match steps[index][1][2].as_str().unwrap() {
+        "forward" => "backward",
+        "backward" => "forward",
+        d => panic!("unknown direction {d}"),
+    };
+    for (field, replacement, reason) in [
+        (2, json!(reverse), "direction"),
+        (5, json!(Term::int(0)), "wrong output"),
+        (1, json!(steps.len()), "reference"),
+    ] {
+        let mut changed = rewrite.clone();
+        changed["steps"][index][1][field] = replacement;
+        let err = check(&original, &changed, &verifier);
+        assert_eq!(err["step"], index, "{err}");
+        assert!(err["message"].as_str().unwrap().contains(reason), "{err}");
     }
 
     // A correct proof of x + 0 = x cannot be reused for x + 0 = 0.
@@ -251,6 +261,8 @@ fn replay_from_data_files() {
         check(&claim("list-nat"), &changed, &verifier)["phase"],
         "protocol"
     );
+    // A second error would mask a missing version check.
+    let mut changed = proof("list-nat");
     changed["format"] = json!("alaya/certificate/42");
     assert_eq!(
         check(&claim("list-nat"), &changed, &verifier)["phase"],

@@ -187,12 +187,7 @@ pub fn parse_proofs(requests: &Requests, text: &str) -> Result<String> {
         }
         let j = job(requests, &id)?;
         let names = Names::root(j);
-        let mut profile = Profile {
-            catalog: requests.catalog.clone(),
-            families: vec![],
-            covers: vec![],
-            composition: vec![],
-        };
+        let mut profile = Profile::new(requests.catalog.clone());
         for def in &j.claim.definitions {
             profile.catalog.declare(def)?;
         }

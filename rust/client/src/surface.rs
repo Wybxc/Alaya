@@ -23,15 +23,15 @@ pub mod naturals {
         exists(|k: Nat| n == 2 * k)
     }
 
-    #[goal]
+    #[goal(definitions(even))]
     pub fn double_is_even(n: Nat) -> Prop {
-        self::even(2 * n)
+        even(2 * n)
     }
 }
 
 #[logic]
 pub fn mapped() -> List<Bool> {
-    List::map::<Nat, Bool>(Nat::evenB, cons(0, cons(1, cons(2, Nil))))
+    List::map::<Nat, Bool>(Nat::evenB, cons(0, cons(1, cons(2, List::nil))))
 }
 
 #[goal]

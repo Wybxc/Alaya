@@ -2,17 +2,11 @@ use crate::Result;
 use crate::language::{
     Book, Hint, Law, Profile, Program, Source,
     calls::Context,
-    logic::{Scope, error, plain, site},
+    logic::{Scope, argument, error, site},
 };
-use syn::{
-    Attribute, FnArg, GenericParam, Item, ItemFn, Path, ReturnType, Token, Visibility,
-    punctuated::Punctuated,
-};
+use syn::{Attribute, Item, ItemFn, Path, ReturnType, Token, Visibility, punctuated::Punctuated};
 
-pub fn message(err: syn::Error) -> String {
-    let p = err.span().start();
-    format!("{}:{}: {err}", p.line, p.column + 1)
-}
+pub(crate) use crate::logic::message;
 
 // The canonical writer can refer to a single registered identity even
 // when its spelling is not a Rust path. A string never adds an import.
@@ -72,15 +66,6 @@ impl Context<'_> {
     pub fn declaration(&self, f: &ItemFn, id: String, local: bool) -> Result<Program> {
         let mut body = self.clone();
         let sig = &f.sig;
-        if sig.asyncness.is_some()
-            || sig.abi.is_some()
-            || sig.unsafety.is_some()
-            || sig.variadic.is_some()
-            || sig.constness.is_some()
-            || sig.generics.where_clause.is_some()
-        {
-            return Err(error(sig, "unsupported theorem signature"));
-        }
         if self.linked().any(|d| d.id == id) {
             return Err(error(sig, "duplicate theorem"));
         }
@@ -99,19 +84,7 @@ impl Context<'_> {
                 "a local lemma inherits the enclosing type parameters",
             ));
         }
-        for g in &sig.generics.params {
-            let GenericParam::Type(t) = g else {
-                return Err(error(g, "expected a type variable"));
-            };
-            if !t.attrs.is_empty()
-                || !t.bounds.is_empty()
-                || t.default.is_some()
-                || body.scope.params.contains(&t.ident.to_string())
-            {
-                return Err(error(t, "expected a fresh type variable without bounds"));
-            }
-            body.scope.params.push(t.ident.to_string());
-        }
+        body.scope.signature(sig)?;
         let ReturnType::Type(_, output) = &sig.output else {
             return Err(error(
                 sig,
@@ -121,23 +94,17 @@ impl Context<'_> {
         let mut args = vec![];
         let mut requires = vec![];
         for input in &sig.inputs {
-            let FnArg::Typed(p) = input else {
-                return Err(error(input, "unexpected self parameter"));
-            };
-            if !p.attrs.is_empty() {
-                return Err(error(p, "parameter attributes are unsupported"));
-            }
-            let n = plain(&p.pat)?;
-            if let Some(input) = body.scope.evidence_type(&p.ty)? {
+            let (n, ty) = argument(input)?;
+            if let Some(input) = body.scope.evidence_type(ty)? {
                 let prop = input.proposition();
                 body.note(&n, prop.clone())?;
                 requires.push((n, prop));
                 continue;
             }
             if !requires.is_empty() {
-                return Err(error(p, "put mathematical inputs before evidence"));
+                return Err(error(ty, "put mathematical inputs before evidence"));
             }
-            let ty = body.scope.ty(&p.ty)?;
+            let ty = body.scope.ty(ty)?;
             args.push((n.clone(), ty.clone()));
             body.push_value(n, ty)?;
         }

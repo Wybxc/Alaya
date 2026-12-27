@@ -64,16 +64,23 @@ impl Declaration {
 
     #[track_caller]
     pub fn theorem(self, db: &Catalog, body: impl Into<Expr>) -> Result<Theorem> {
-        let d = self.define(db, Ty::Prop, body)?;
-        let statement = d
-            .args
-            .into_iter()
-            .rev()
-            .fold(d.body, |body, a| Term::all(a, body));
+        self.define(db, Ty::Prop, body)?.into_theorem()
+    }
+}
+
+impl Definition {
+    pub(crate) fn into_theorem(self) -> Result<Theorem> {
+        if self.result != Ty::Prop {
+            return Err(format!("{}: a goal must return Prop", self.id));
+        }
         Ok(Theorem {
-            id: d.id,
-            params: d.params,
-            statement,
+            id: self.id,
+            params: self.params,
+            statement: self
+                .args
+                .into_iter()
+                .rev()
+                .fold(self.body, |p, t| Term::all(t, p)),
         })
     }
 }

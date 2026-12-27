@@ -1,46 +1,6 @@
-use crate::{Catalog, Term, Ty};
+use crate::math::Site;
+use crate::{Term, Ty};
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Profile {
-    pub catalog: Catalog,
-    pub families: Vec<Family>,
-    pub covers: Vec<Cover>,
-    pub composition: Vec<CompositionRule>,
-}
-
-/// Relation heads guide elaboration. The checker grants access independently.
-#[derive(Debug, Clone, Deserialize)]
-pub struct CompositionRule {
-    pub left: String,
-    pub right: String,
-    pub result: String,
-    pub rule: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Cover {
-    pub id: String,
-    pub premises: usize,
-    pub cases: Vec<(String, usize)>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Family {
-    pub id: String,
-    pub cases: Vec<Constructor>,
-    pub principle: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Constructor {
-    pub id: String,
-    pub label: String,
-    pub fields: usize,
-    pub recursive: Vec<usize>,
-}
-
-pub type Site = (usize, usize);
 
 /// Linked means the verifier's own catalog, independently of which
 /// names occur in the proof. Lists narrow the available context.

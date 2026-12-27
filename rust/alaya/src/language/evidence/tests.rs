@@ -2,12 +2,7 @@ use super::*;
 use crate::{Catalog, Claim, Constant, Constructor};
 
 fn profile() -> Profile {
-    Profile {
-        catalog: Catalog::standard(),
-        families: vec![],
-        covers: vec![],
-        composition: vec![],
-    }
+    Profile::new(Catalog::standard())
 }
 
 fn parse(profile: &Profile, source: &str) -> Result<ProofExpr> {

@@ -12,12 +12,7 @@ fn profile() -> Profile {
         params: 0,
         ty: Prop.arrow(Prop.arrow(Prop)),
     });
-    Profile {
-        catalog,
-        families: vec![],
-        covers: vec![],
-        composition: vec![],
-    }
+    Profile::new(catalog)
 }
 
 #[test]
@@ -69,5 +64,72 @@ fn reject_implicit_contracts_and_unknown_methods() {
     for bad in ["ab.trans()", "ab.trans::<A>(bc)", "ab.unknown(bc)"] {
         let src = values::compare::BOOK.text.replace("ab.trans(bc)", bad);
         assert!(elaborate(&src, &profile(), &[]).is_err());
+    }
+}
+
+#[test]
+fn descriptors_and_proofs_resolve_the_same_mathematics() {
+    use alaya::{Term, Ty, goal, logic};
+
+    #[logic(id = "bounds.inside")]
+    fn inside(n: Int) -> Prop {
+        n >= -3 && 4i64 > n
+    }
+    #[goal(definitions(inside))]
+    fn range(n: Int) -> Prop {
+        inside(n)
+    }
+    let def = inside().unwrap();
+    let predicate = Term::and(
+        Term::binary("Int.le", Term::int(-3), Term::Var(0)),
+        Term::binary("Int.lt", Term::Var(0), Term::int(4)),
+    );
+    assert_eq!(def.body, predicate);
+    let mut p = profile();
+    p.catalog.declare(&def).unwrap();
+    let source = "#[alaya::module] mod check {
+        pub fn range(n: Int) -> proof!(bounds::inside(n)) { auto() }
+        pub fn body(n: Int) -> proof!(-3 <= n && n < 4) { auto() }
+    }";
+    let book = elaborate(source, &p, &[]).unwrap();
+    assert_eq!(book.programs[0].1.statement(), range().unwrap().statement);
+    assert_eq!(
+        book.programs[1].1.statement(),
+        Term::all(Ty::int(), predicate)
+    );
+
+    let missing = Profile::new(alaya::Catalog::standard());
+    assert!(
+        missing
+            .goal("range", "fn range(n: Int) -> Prop { inside(n) }")
+            .is_err()
+    );
+    assert!(elaborate(source, &missing, &[]).is_err());
+}
+
+#[test]
+fn declaration_binders_do_not_capture_locals_or_admit_machine_types() {
+    use alaya::{Term, Ty, goal, logic};
+
+    #[goal]
+    fn shadow(n: Int) -> Prop {
+        exists(|n: Nat| n == 1u64)
+    }
+    #[logic]
+    fn machine(n: i64) -> Int {
+        n
+    }
+    assert_eq!(
+        shadow().unwrap().statement,
+        Term::all(
+            Ty::int(),
+            Term::exists(Ty::nat(), Term::eq(Ty::nat(), Term::Var(0), Term::nat(1)))
+        )
+    );
+    assert!(machine().unwrap_err().contains("unknown type i64"));
+    let p = profile();
+    for bad in ["-1u64", "-9223372036854775809", "9u32", "p != 0"] {
+        let src = format!("fn invalid(p: Int) -> Int {{ {bad} }}");
+        assert!(p.definition("invalid", &src).is_err(), "{bad}");
     }
 }

@@ -1,14 +1,20 @@
 //! Lower mathematical Rust expressions through Alaya's own term elaborator.
 //! Source names are resolved only against lexical binders and the given profile.
-use crate::language::{Profile, Site};
+use crate::math::{Profile, Site};
 use crate::{Declaration, Expr, Local, Result, Term, Ty, constant, eq, int, lambda, nat, typed};
 use syn::{
     BinOp, Expr as E, GenericArgument, Lit, Pat, Path, PathArguments, ReturnType, Type,
     spanned::Spanned, visit::Visit,
 };
 
+pub fn message(err: syn::Error) -> String {
+    let p = err.span().start();
+    format!("{}:{}: {err}", p.line, p.column + 1)
+}
+
 /// Change only slots outside the fixed prefix. A term binder always
 /// extends that prefix. Used in both directions across a lexical scope.
+#[cfg(feature = "language")]
 pub(crate) fn reindex(
     t: &Term,
     keep: usize,
@@ -63,6 +69,7 @@ impl Attributes {
     }
 }
 
+#[cfg(feature = "language")]
 pub fn evidence_attributes(expr: &E) -> Result<()> {
     let mut check = Attributes(None, true);
     check.visit_expr(expr);
@@ -75,6 +82,7 @@ pub fn unannotated(expr: &E) -> Result<()> {
     check.finish()
 }
 
+#[cfg(feature = "language")]
 pub fn unannotated_type(ty: &Type) -> Result<()> {
     let mut check = Attributes::default();
     check.visit_type(ty);
@@ -158,11 +166,47 @@ impl syn::parse::Parse for Symbol {
     }
 }
 
+pub fn argument(input: &syn::FnArg) -> Result<(String, &Type)> {
+    let syn::FnArg::Typed(p) = input else {
+        return Err(error(input, "unexpected self parameter"));
+    };
+    if !p.attrs.is_empty() {
+        return Err(error(p, "parameter attributes are unsupported"));
+    }
+    Ok((plain(&p.pat)?, &p.ty))
+}
+
 type Vars = [(String, Ty, Local)];
 
 impl Scope<'_> {
+    pub fn signature(&mut self, sig: &syn::Signature) -> Result<()> {
+        if sig.constness.is_some()
+            || sig.asyncness.is_some()
+            || sig.unsafety.is_some()
+            || sig.abi.is_some()
+            || sig.generics.where_clause.is_some()
+            || sig.variadic.is_some()
+        {
+            return Err(error(sig, "expected a pure mathematical signature"));
+        }
+        for g in &sig.generics.params {
+            let syn::GenericParam::Type(t) = g else {
+                return Err(error(g, "expected a type variable"));
+            };
+            if !t.attrs.is_empty()
+                || !t.bounds.is_empty()
+                || t.default.is_some()
+                || self.params.contains(&t.ident.to_string())
+            {
+                return Err(error(t, "expected a fresh type variable without bounds"));
+            }
+            self.params.push(t.ident.to_string());
+        }
+        Ok(())
+    }
+
     fn symbol(&self, m: &syn::Macro) -> Result<(String, Vec<Ty>)> {
-        let symbol: Symbol = m.parse_body().map_err(crate::language::lower::message)?;
+        let symbol: Symbol = m.parse_body().map_err(message)?;
         Ok((
             symbol.id.value(),
             symbol
@@ -242,6 +286,12 @@ impl Scope<'_> {
 
     fn constant_id(&self, p: &Path) -> Result<String> {
         let id = path(p)?;
+        let id = match id.as_str() {
+            "exists" => "Exists".into(),
+            "forall" => "Forall".into(),
+            "implies" => "Imp".into(),
+            _ => id,
+        };
         let constants = &self.profile.catalog.constants;
         let mut found = unique(&id, constants.iter().map(|v| v.id.as_str()))?;
         // Use the same constructor in patterns and terms. A label only
@@ -302,7 +352,13 @@ impl Scope<'_> {
                 .hint(&b.left, vars)
                 .or_else(|| self.hint(&b.right, vars)),
             E::Binary(_) => Some(Ty::Prop),
-            E::Lit(x) if matches!(x.lit, Lit::Bool(_)) => Some(Ty::bool()),
+            E::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => Some(Ty::int()),
+            E::Lit(x) => match &x.lit {
+                Lit::Int(n) if n.suffix() == "i64" => Some(Ty::int()),
+                Lit::Int(n) if n.suffix() == "u64" => Some(Ty::nat()),
+                Lit::Bool(_) => Some(Ty::bool()),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -377,24 +433,43 @@ impl Scope<'_> {
                     Ok(value)
                 }
             }
+            E::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => {
+                if let E::Lit(lit) = u.expr.as_ref()
+                    && let Lit::Int(n) = &lit.lit
+                    && matches!(n.suffix(), "" | "i64")
+                {
+                    let value = format!("-{}", n.base10_digits())
+                        .parse()
+                        .map_err(|_| error(n, "integer literal is out of range"))?;
+                    return Ok(int(value));
+                }
+                Err(error(u, "expected a negative integer literal"))
+            }
             E::Lit(x) => match &x.lit {
                 Lit::Bool(b) => Ok(constant(format!("Bool.{}", b.value))),
-                Lit::Int(n) if n.suffix().is_empty() => {
-                    if expected == Some(&Ty::int()) {
+                Lit::Int(n) if matches!(n.suffix(), "" | "i64" | "u64") => {
+                    if n.suffix() == "i64" || n.suffix().is_empty() && expected == Some(&Ty::int())
+                    {
                         Ok(int(n.base10_parse().map_err(|e| error(n, e))?))
                     } else {
                         Ok(nat(n.base10_parse().map_err(|e| error(n, e))?))
                     }
                 }
-                _ => Err(error(x, "expected an unsuffixed mathematical literal")),
+                _ => Err(error(
+                    x,
+                    "expected a mathematical integer or boolean literal",
+                )),
             },
             E::Binary(b) => {
                 let ty = self
                     .hint(&b.left, vars)
                     .or_else(|| self.hint(&b.right, vars))
                     .or_else(|| expected.cloned());
-                let lhs = self.expr(&b.left, ty.as_ref(), vars)?;
-                let rhs = self.expr(&b.right, ty.as_ref(), vars)?;
+                let mut lhs = self.expr(&b.left, ty.as_ref(), vars)?;
+                let mut rhs = self.expr(&b.right, ty.as_ref(), vars)?;
+                if matches!(b.op, BinOp::Gt(_) | BinOp::Ge(_)) {
+                    std::mem::swap(&mut lhs, &mut rhs);
+                }
                 let id = match b.op {
                     BinOp::Eq(_) => return Ok(eq(lhs, rhs)),
                     BinOp::And(_) => "And".to_owned(),
@@ -406,8 +481,8 @@ impl Scope<'_> {
                         let op = match b.op {
                             BinOp::Add(_) => "add",
                             BinOp::Mul(_) => "mul",
-                            BinOp::Le(_) => "le",
-                            BinOp::Lt(_) => "lt",
+                            BinOp::Le(_) | BinOp::Ge(_) => "le",
+                            BinOp::Lt(_) | BinOp::Gt(_) => "lt",
                             _ => return Err(error(b, "unsupported operator")),
                         };
                         format!("{t}.{op}")
@@ -444,6 +519,7 @@ impl Scope<'_> {
         }
     }
 
+    #[cfg(feature = "language")]
     pub fn prop(&self, e: &E) -> Result<Term> {
         self.value(e, Some(&Ty::Prop)).map(|(_, v)| v)
     }

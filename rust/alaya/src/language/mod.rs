@@ -13,7 +13,8 @@ pub struct Source {
 mod branches;
 mod calls;
 mod functions;
-mod logic;
+use crate::logic;
+pub use crate::math::{CompositionRule, Constructor, Cover, Family, Profile, Site};
 mod lower;
 mod signature;
 mod statements;
