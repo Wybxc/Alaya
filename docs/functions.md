@@ -41,6 +41,25 @@ expect, and the proof checks that expectation.
 `"double"`. The original `base` still has no such entry. Trying to define
 another function called `"Nat.add"` in that library fails the freshness check.
 
+## Interpret a declaration against chosen dependencies
+
+Use `Library.interpret` when a consumer supplies the expected type and
+an implementation supplies a list of mathematical definitions. For
+example, the same checked postcondition can call a different observation
+for each implementation of a trait.
+
+```lean
+def readDouble : Alaya.Result (Nat → Nat) :=
+  base.interpret [] doubleSpec (Arithmetic.nat ⇒ᵀ Arithmetic.nat)
+```
+
+The library checks dependencies in order, adds the final declaration,
+and checks its name at the requested monomorphic type. A missing member,
+duplicate binding or wrong result type is an error. The [focused
+test](../AlayaTest/Spec.lean) gives one caller two different definitions
+of the same observation. This operation computes a mathematical meaning.
+Connecting it to a runtime method still requires a separate proof.
+
 ## Define a function once and call it at different types
 
 This identity function takes one type parameter and one value. The expression

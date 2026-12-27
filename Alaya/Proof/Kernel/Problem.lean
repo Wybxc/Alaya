@@ -54,19 +54,10 @@ def Environment.authorize (env : Environment) (ids : List Id) :
     table := table.insert id rule
   return table
 
-/-- The kernel reduces this small list specification instead of an implementation
-of a persistent tree. The compiler also checks the claim using the indexed path. -/
-private def meaningOf (lib : Library M) : List SpecFn → Result (Library M)
-  | [] => .ok lib
-  | f :: fs =>
-    match f.check lib.sig with
-    | .error err => .error err
-    | .ok d => meaningOf (lib.define d) fs
-
 /-- The final theorem refers to the original claim, never an output supplied
 by the certificate. An ill-typed input has no evidence. -/
 def Claim.holds (lib : Library M) (c : Claim) : Prop :=
-  match meaningOf lib c.definitions with
+  match lib.defineAll c.definitions with
   | .error _ => False
   | .ok linked =>
     match checkAs linked.sig c.params [] (c.context.close c.target) .prop with

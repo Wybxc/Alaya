@@ -30,6 +30,29 @@ example : closed library.interp checked = (0 : Nat) := rfl
 #guard matchesError (idDef.expand (.const "id")) (.arity "id" 1 0)
 #guard matchesError (idDef.expand (.const "Nat.zero")) (.expectedCall "id")
 
+-- A fixed caller obtains its meaning from the chosen dependency.
+private def observe : SpecFn where
+  id := "observe"
+  args := [.con "Nat"]
+  result := .con "Nat"
+  body := .var 0
+
+private def getZero : SpecFn where
+  id := "getZero"
+  result := .con "Nat"
+  body := .app (.const "observe") (.const "Nat.zero")
+
+private def next := {observe with body := Raw.app (.const "Nat.succ") (.var 0)}
+
+private def observed (d : SpecFn) : Option Nat :=
+  (Arithmetic.lib.interpret [d] getZero Arithmetic.nat).toOption
+
+#guard observed observe == some 0
+#guard observed next == some 1
+#guard matchesError (Arithmetic.lib.interpret [] getZero Arithmetic.nat) (.unknownConst "observe")
+#guard (Arithmetic.lib.interpret [observe] getZero .prop).toOption.isNone
+#guard matchesError (Arithmetic.lib.interpret [observe, next] getZero Arithmetic.nat) (.conflict "observe")
+
 def hidden := { identitySpec with transparency := .opaque }
 def hiddenDef := hidden.read HOL.lib.sig
 #guard matchesError (hiddenDef.expand call) (.opaqueDefinition "id")

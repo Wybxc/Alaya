@@ -88,6 +88,28 @@ def Library.define {S : TypeSig} {I : TypeInterp S} (L : Library I)
     (d : Definition L.sig f) : Library I :=
   ⟨d.entry L.interp :: L.entries⟩
 
+/-- Check dependencies in declaration order. The kernel can reduce this
+list directly, independently of elaboration and the indexed registry. -/
+def Library.defineAll {S : TypeSig} {I : TypeInterp S} (lib : Library I) :
+    List SpecFn → Result (Library I)
+  | [] => .ok lib
+  | d :: ds =>
+    match d.check lib.sig with
+    | .error err => .error err
+    | .ok checked => (lib.define checked).defineAll ds
+
+/-- Interpret a monomorphic declaration at a type chosen by the consumer.
+The last declaration is checked with its dependencies, then called by ID.
+No implementation of the new symbol is supplied by the caller. -/
+def Library.interpret {S : TypeSig} {I : TypeInterp S} (lib : Library I)
+    (deps : List SpecFn) (decl : SpecFn) (expected : Ty S 0) :
+    Result (expected.interp I Fin.elim0) :=
+  match lib.defineAll (deps ++ [decl]) with
+  | .error e => .error e
+  | .ok linked => do
+    let term ← checkAs linked.sig 0 [] (.const decl.id) expected
+    return closed linked.interp term.val
+
 /-- Register a checked function under this snapshot's interpretation. -/
 def ValidRegistry.define {S : TypeSig} {I : TypeInterp S} (r : ValidRegistry I)
     (d : Definition r.sig f) : Result (ValidRegistry I) :=
