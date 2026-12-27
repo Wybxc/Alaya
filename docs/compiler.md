@@ -82,11 +82,12 @@ are called `lambda`. Ambiguous or inactive selections fail. Use the
 full name or narrow the Cargo targets. Omit `--module` to check
 all active modules in the selected targets.
 
-`--no-search` requires explicit evidence for every step. Type inference,
+`--no-search` disables solver calls for proof holes. Type inference,
 method resolution, definition expansion and Lean checking still run.
 For example, `ab.trans(bc)` can be replayed directly. An `auto()` that
-requests evidence fails at the unresolved step, even if a cached
-answer exists. [The tree example](../examples/laws/src/trees.rs) contains
+requests evidence in a selected proof fails at the unresolved step, even if
+a cached answer exists. [Imported proofs](modules.md#what-survives-the-boundary)
+can supply existing solver answers for Lean to check. [The tree example](../examples/laws/src/trees.rs) contains
 such a step. With search enabled, Lean plans the obligations and checks
 the solver's answers. See [the proof guide](language.md). The flag controls
 proof-language search. Verification of pure MIR always checks its arithmetic
@@ -192,7 +193,8 @@ A crate name identifies candidate Cargo units. A definition must match
 the complete rustc identity in the final pass before its body can be
 linked. The driver ignores previously published program files and
 replaces the identities with checked dependency slots for Lean replay.
-`inspect` and `--module` keep the original target selection.
+`inspect` reports only the original selection. `--module` follows proof
+imports from the chosen module and skips lowering unrelated MIR.
 
 A proof descriptor captures the module body. It preserves the
 source text when it matches rustc's tokens, including line positions

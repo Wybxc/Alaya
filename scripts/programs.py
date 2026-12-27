@@ -1,4 +1,5 @@
 """Test public program verification in an unrelated, unregistered Cargo project."""
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -131,7 +132,12 @@ def use_proofs(root, out, check):
     # alone cannot justify the shortcut when y is one.
     check(client.replace("if y == 0", "if y == 1"), "-p", "downstream", reject=name)
     source.write_text(library.replace("pub fn drop_zero", "fn drop_zero"))
-    check(client, "--workspace", "--no-search", reject="does not export drop_zero")
+    check(client, "-p", "downstream", "--no-search", reject="does not export drop_zero")
+    # Even an unused private obligation has to be replayed from current
+    # source. An earlier accepted public signature cannot discharge it.
+    source.write_text(library.replace("pub mod algebra {", """pub mod algebra {
+    fn hidden(x: Int) -> proof!(x == x + 1) { auto() }"""))
+    check(client, "-p", "downstream", "--no-search", reject="algebra::hidden")
     # --keep-going must not let the program fall back to a stale interface.
     source.write_text(library.replace("by zero;", "by Int::add_zero();"))
     res = check(client, "build", "--workspace", "--keep-going", "--no-search",
@@ -151,6 +157,29 @@ def use_proofs(root, out, check):
             ["lemmas::scaled", "downstream::scaled"], "missing provider body")
     require(reached["functions"][0]["using"][0][1] == "drop_zero_now" and
             proof.read_bytes() == published, "stale or unexpectedly published dependency proof")
+
+    # A module hidden by cfg cannot be supplied by a stale target file.
+    # An explicitly selected archive remains usable independently. The
+    # focused command must not lower an unrelated annotated Rust loop.
+    source.write_text(library.replace("#[alaya::module]", "#[cfg(any())] #[alaya::module]"))
+    with manifest.open("a") as f:
+        f.write('[package.metadata.alaya.logic.modules.reuse.imports]\n'
+                'algebra = { crate = "lemmas" }\n')
+    reuse = """#[alaya::module]
+pub mod reuse {
+    pub fn reverse(x: Int, y: Int, scale: Int, zero: proof!(y == 0))
+        -> proof!(x * scale == (x + y) * scale) {
+        algebra::drop_zero(x, y, scale, zero).symm()
+    }
+}
+#[alaya::spec] #[ensures(result == 1)]
+fn unrelated() -> i32 { loop {} }
+"""
+    focus = ("-p", "downstream", "--module", "reuse", "--no-search")
+    check(reuse, *focus, reject="missing active workspace proof")
+    (root / "snapshot.json").write_bytes(published)
+    manifest.write_text(manifest.read_text().replace('{ crate = "lemmas" }', '"snapshot.json"'))
+    check(reuse, *focus)
 
 
 def associated_laws(root, out, check):
@@ -176,25 +205,31 @@ def associated_laws(root, out, check):
     owner, law, _, required = data["functions"][0]["using"][0]
     require(owner == "provider::Descending::Ordered" and law == required["id"] == "transitive",
             "lost rustc trait identity")
-    # An equally valid proof for the opposite order cannot satisfy this instance.
+    # A focused check follows the new order in Cargo but does not replace
+    # the provider's published interface. Its old valid proof cannot be
+    # substituted for the newly selected implementation on replay.
+    published = out / "alaya/interfaces/provider/Descending/Ordered.json"
+    original = published.read_bytes()
     ascending = provider.replace("b <= a", "a <= b").replace("yz, xy", "xy, yz")
     source.write_text(ascending)
-    check(client, "-p", "downstream", "--no-search",
-          reject="does not match the selected trait implementation")
-    check(client, "build", "--workspace", "--no-search")
+    check(client, "build", "-p", "downstream", "--no-search")
+    current = json.loads((out / "alaya/contracts/downstream/lib.json").read_text())
+    require(published.read_bytes() == original, "implicit proof provider was published")
+    path = root / "changed.json"
+    path.write_text(json.dumps(dict(current, libraries=data["libraries"])))
+    run("lake", "env", CHECK, "check-program", path,
+        reject="does not match the selected trait implementation")
 
     # Ascending transitivity is a direct application of a standard rule.
     # Granting the independent goal its own alias, or altering the trait's
     # actual premise list, must fail even with a valid proof in the book.
-    published = out / "alaya/interfaces/provider/Descending/Ordered.json"
     for required, reason in [(None, "direct goal alias"), ([], "wrong type for associated law")]:
-        archive = json.loads(published.read_text())
+        archive = deepcopy(current["libraries"][0][1])
         entry = archive["modules"][-1]
         if required is None:
             entry["implements"] = None
         else:
             entry["implements"][0]["requires"] = required
-        path = root / "changed.json"
         path.write_text(json.dumps(archive))
         run("lake", "env", CHECK, "plan-archive", path, reject=reason)
 

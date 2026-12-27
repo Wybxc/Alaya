@@ -4,11 +4,13 @@ The [search tree](../examples/search-tree) is a separate Cargo workspace
 and a separate Lake project. Start in the Alaya checkout.
 
 ```sh
+(cd examples/search-tree/client && cargo alaya --no-search)
 cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --no-search
-cargo alaya check --manifest-path examples/search-tree/client/Cargo.toml --no-search
 ```
 
-The first command compiles two packages. The [provider](../examples/search-tree/src/lib.rs)
+The first command checks the client from an empty target directory, including
+its proof dependencies. The second checks and publishes both packages.
+The [provider](../examples/search-tree/src/lib.rs)
 uses structural induction to show that inserting an integer keeps a tree
 ordered within inclusive lower and upper bounds. It allows duplicates and
 inserts an equal key on the left. Its helper `singleton` is private.
@@ -20,8 +22,6 @@ the new bounds. From this fact and the preconditions, the program
 checker proves all three products fit in an `i32`. The integer lemma lives
 in `keys`. A program importing just this module has no dependency on
 the larger tree induction certificate in `order`.
-The second command selects just the client. It replays the published provider
-without invoking a solver or recompiling its proof from source.
 
 ## Choose an interpretation
 
@@ -114,12 +114,16 @@ path instead, for example `imports.order = "../artifacts/order.json"`.
 Use `[package.metadata.alaya.logic.modules.client.imports]` to limit an
 import to one Rust module.
 
-When both targets are selected, `check` and `build` order them by their
-logical dependencies and use the current provider. A failing provider
-blocks its clients. Selecting just the client uses the previously built
-archive. Rebuild the provider to pick up source changes. `check` leaves no
-published files. `build` installs its outputs only after all checks pass.
-A failed verification leaves the last successful artifacts in place.
+A named import uses the active Cargo workspace graph. Selecting just the
+client follows the current provider sources, including transitive imports.
+A proof disabled by `cfg` or broken by an edit fails even if an old archive
+exists. A file import selects that snapshot explicitly. Both forms undergo
+the same checks in Lean.
+
+`check` publishes nothing. `build` publishes just the selected roots after
+all checks pass. To publish a provider as well, select its package or use
+`--workspace`. A failed verification leaves the last successful artifacts
+in place.
 
 ## What survives the boundary?
 
@@ -135,8 +139,10 @@ interpretation. It replays every theorem, including private and unused ones,
 then installs the verified exports under fresh kernel names. A matching
 interpretation label alone proves nothing. No theorem name, successful
 check flag or executable from the archive is trusted. `--no-search` requires
-the current source to be explicit. Published dependencies can carry solver
-evidence, which is checked again without running a solver.
+explicit evidence for the selected proofs. An implicit workspace dependency
+can reuse solver answers from a prior build only when the entire reconstructed
+archive matches after removing those answers. Lean rechecks that evidence
+just as it does for a file import.
 
 ## Apply an exported theorem to a Rust function
 

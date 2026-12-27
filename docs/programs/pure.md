@@ -127,9 +127,10 @@ The published contract has exactly the author's preconditions.
 
 The module path follows Rust resolution, including `use` aliases and
 renamed Cargo dependencies. Enable `language` and `spec` for a local proof.
-For another crate select both packages together, or first run
-`cargo alaya build -p <provider>` in the same workspace. Only public
-monomorphic theorems with `Int` parameters are supported at this boundary.
+A workspace dependency is read from the current Cargo build. Selecting
+the client alone brings in its proof dependencies and checks their evidence.
+Only public monomorphic theorems with `Int` parameters are supported at
+this boundary.
 
 ## Apply an associated law
 
@@ -156,8 +157,8 @@ automation here. The application also checks that the selected instance
 actually provides the required theorem.
 
 Run `cargo alaya build -p pure --example ordered --no-search`.
-To use separate crates, select them together with `--workspace` or
-build the implementation before checking the client. As with module
+For separate crates in a workspace, `-p <client>` follows the selected
+implementation. Use `--workspace` to publish every package. As with module
 proofs, the current program interface expects `Int` arguments.
 
 ## What is supported?

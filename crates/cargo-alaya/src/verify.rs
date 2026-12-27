@@ -27,9 +27,6 @@ pub(crate) fn lake(root: &Path) -> Command {
 pub(crate) fn sources(session: &Session, report: &Value) -> Check<Vec<Source>> {
     let mut sources: Vec<Source> =
         serde_json::from_value(report["books"].clone()).map_err(|e| e.to_string())?;
-    if sources.is_empty() {
-        return Err("no #[alaya::module] in the compiled target".into());
-    }
     for src in &mut sources {
         if let Ok(file) = session.root.join(&src.file).canonicalize()
             && let Ok(short) = file.strip_prefix(&session.root)
@@ -77,22 +74,21 @@ impl Source {
     }
 }
 
-pub fn select<'a>(
-    session: &Session,
-    targets: &[&'a Value],
-    path: &str,
-) -> Check<(&'a Value, Source)> {
-    let mut candidates = Vec::new();
-    for &report in targets {
-        if report["books"].as_array().is_some_and(|b| !b.is_empty()) {
-            candidates.extend(
-                sources(session, report)?
-                    .into_iter()
-                    .map(|src| (report, src)),
-            );
-        }
+/// While collecting Cargo reports, keep every possible match. Exact
+/// preference and ambiguity reporting belong to the final target set.
+pub fn candidate(module: &str, path: &str) -> bool {
+    if let Some(local) = path.strip_prefix("crate::") {
+        module.split_once("::").is_some_and(|(_, p)| p == local)
+    } else {
+        module == path || module.strip_suffix(path).is_some_and(|p| p.ends_with("::"))
     }
-    let suffix = format!("::{path}");
+}
+
+pub fn select(books: &[(&Value, Source)], path: &str) -> Check<String> {
+    let candidates = books
+        .iter()
+        .filter(|(report, _)| report["dependency"] != true)
+        .collect::<Vec<_>>();
     let exact = candidates.iter().any(|(_, s)| s.path() == path);
     let mut matches = candidates
         .iter()
@@ -100,16 +96,14 @@ pub fn select<'a>(
         .filter_map(|(i, (_, s))| {
             let selected = if exact {
                 s.path() == path
-            } else if let Some(local) = path.strip_prefix("crate::") {
-                s.path().split_once("::").is_some_and(|(_, p)| p == local)
             } else {
-                s.path().ends_with(&suffix)
+                candidate(s.path(), path)
             };
             selected.then_some(i)
         })
         .collect::<Vec<_>>();
     let reason = match matches.as_slice() {
-        [i] => return Ok(candidates.swap_remove(*i)),
+        [i] => return Ok(candidates[*i].1.path().to_owned()),
         [] if candidates.is_empty() => {
             return Err(format!(
                 "no active proof module {path} in the selected Cargo targets"

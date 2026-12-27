@@ -30,7 +30,7 @@ struct Entry {
     evidence: Option<Evidence>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Archive {
     format: String,
@@ -63,15 +63,23 @@ pub(crate) fn destination(root: &Path, krate: &str, path: &str) -> Check<PathBuf
     Ok(file.with_extension("json"))
 }
 
+/// A Cargo name depends on the current compilation. A file is an
+/// explicit request for an independently replayable snapshot.
+pub(crate) enum Origin {
+    File(PathBuf),
+    Workspace(PathBuf),
+}
+
 impl Import {
-    pub fn path(&self, session: &Session, dir: &Path, name: &str) -> Check<PathBuf> {
+    pub fn resolve(&self, session: &Session, dir: &Path, name: &str) -> Check<Origin> {
         match self {
-            Self::File(file) => Ok(dir.join(file)),
+            Self::File(file) => Ok(Origin::File(dir.join(file))),
             Self::Target { krate, module } => destination(
                 &session.artifacts(),
                 krate,
                 module.as_deref().unwrap_or(name),
-            ),
+            )
+            .map(Origin::Workspace),
         }
     }
 }
@@ -81,15 +89,21 @@ impl Import {
 /// against the client's basis again before any theorem can be used.
 impl Archive {
     pub fn open(
-        paths: &BTreeMap<String, PathBuf>,
+        paths: &BTreeMap<String, Origin>,
         outputs: &Outputs,
         profile: &mut Profile,
     ) -> Check<(Self, Vec<Law>)> {
         let mut modules = Vec::new();
         let mut seen = BTreeMap::new();
         let mut laws = Vec::new();
-        for (expected, path) in paths {
-            let data = outputs.read(path)?;
+        for (expected, origin) in paths {
+            let (path, data) = match origin {
+                Origin::File(path) => (
+                    path,
+                    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
+                ),
+                Origin::Workspace(path) => (path, outputs.read(path)?),
+            };
             let dependency: Self =
                 serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", path.display()))?;
             if dependency.format != FORMAT
@@ -166,10 +180,26 @@ impl Archive {
     pub fn submit(&mut self, evidence: Evidence) {
         self.modules.last_mut().unwrap().evidence = Some(evidence);
     }
+
+    /// A previously solved dependency may carry a complete proposal for
+    /// this exact input. Never reuse its declarations or verification result.
+    pub fn recover_answers(&mut self, file: &Path) {
+        let Some(mut old) = fs::read(file)
+            .ok()
+            .and_then(|data| serde_json::from_slice::<Self>(&data).ok())
+        else {
+            return;
+        };
+        if let Some(answers) = old.modules.last_mut().and_then(|m| m.evidence.take())
+            && old == *self
+        {
+            self.submit(answers);
+        }
+    }
 }
 
-/// Stage artifacts privately. A failed target cannot publish an incomplete
-/// build or overwrite the last successful interface.
+/// Stage artifacts privately. Provisional dependencies can only be read
+/// back as inputs to another replay. Only checked roots may be published.
 #[derive(Default)]
 pub(crate) struct Outputs {
     staged: BTreeMap<PathBuf, (PathBuf, bool)>,
@@ -206,12 +236,11 @@ impl Outputs {
         if self.failed.contains(path) {
             return Err(format!("depends on failed interface {}", path.display()));
         }
-        fs::read(self.staged.get(path).map_or(path, |(tmp, _)| tmp.as_path())).map_err(|e| {
-            format!(
-                "{}: {e}. Build the proof dependency with `cargo alaya build`",
-                path.display()
-            )
-        })
+        let (tmp, _) = self.staged.get(path).ok_or_else(|| format!(
+            "missing active workspace proof for {}. Check the Cargo dependency, module name and features, or import an archive by path",
+            path.display()
+        ))?;
+        fs::read(tmp).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn publish(self, session: &Session) -> Check<()> {

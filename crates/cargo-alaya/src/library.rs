@@ -3,9 +3,9 @@
 //! the standard library, with no case registry in the driver.
 use crate::{
     Check,
-    archive::{Archive, Import, Outputs, destination},
+    archive::{Archive, Import, Origin, Outputs, destination},
     session::{Session, cargo, output, write},
-    verify::{Source, lake},
+    verify::{Source, candidate, lake},
 };
 use alaya::language::{DefaultSolver, Evidence, Interface, Profile, Requests};
 use serde::Deserialize;
@@ -68,10 +68,11 @@ impl Host {
 }
 
 struct Settings {
+    dependency: bool,
     host: Host,
     flags: Vec<String>,
     without: Vec<String>,
-    imports: BTreeMap<String, PathBuf>,
+    imports: BTreeMap<String, Origin>,
     solver: Option<String>,
     dest: PathBuf,
 }
@@ -132,7 +133,7 @@ impl Logic {
 }
 
 impl Settings {
-    fn resolve(session: &Session, report: &Value, src: &Source) -> Check<Self> {
+    fn resolve(session: &Session, report: &Value, src: &Source, dependency: bool) -> Check<Self> {
         let (dir, host, mut config) = Logic::package(session, report)?;
         let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
         let module = config.modules.remove(path).unwrap_or_default();
@@ -142,12 +143,13 @@ impl Settings {
         }
         let mut imports = BTreeMap::new();
         for (name, spec) in config.imports.into_iter().chain(module.imports) {
-            let file = spec.path(session, dir, &name)?;
+            let file = spec.resolve(session, dir, &name)?;
             if imports.insert(name.clone(), file).is_some() {
                 return Err(format!("duplicate import {name}"));
             }
         }
         Ok(Self {
+            dependency,
             host,
             flags,
             imports,
@@ -156,6 +158,69 @@ impl Settings {
             dest: destination(&session.artifacts(), krate, path)?,
         })
     }
+
+    fn dependencies(&self) -> impl Iterator<Item = &PathBuf> {
+        self.imports.values().filter_map(|i| match i {
+            Origin::Workspace(path) => Some(path),
+            Origin::File(_) => None,
+        })
+    }
+}
+
+/// Follow only named imports reachable from a root proof or a typed
+/// application. Each Cargo pass can reveal more books and their imports.
+/// A Rust path identifies a candidate. Actual linking still requires the
+/// exact active module and an unambiguous Cargo configuration.
+pub(crate) fn proof_crates(
+    session: &Session,
+    reports: &[Value],
+    focus: Option<&str>,
+) -> Check<BTreeSet<String>> {
+    let mut available = BTreeMap::<&str, Vec<&Value>>::new();
+    let mut pending = BTreeSet::new();
+    for report in reports {
+        for book in report["books"].as_array().into_iter().flatten() {
+            let path = book["item"]
+                .as_str()
+                .and_then(|n| n.strip_suffix("::BOOK"))
+                .ok_or("invalid proof module path")?;
+            if report["dependency"] != true && focus.is_none_or(|p| candidate(path, p)) {
+                pending.insert(path.to_owned());
+            }
+            available.entry(path).or_default().push(report);
+        }
+        for function in report["functions"].as_array().into_iter().flatten() {
+            for item in function["using"].as_array().into_iter().flatten() {
+                pending.insert(item[0].as_str().ok_or("invalid proof module")?.to_owned());
+            }
+        }
+    }
+    let mut missing = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    while let Some(path) = pending.pop_first() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let (owner, module) = path.split_once("::").ok_or("missing module owner")?;
+        let Some(units) = available.get(path.as_str()) else {
+            missing.insert(owner.to_owned());
+            continue;
+        };
+        for report in units {
+            let (_, _, config) = Logic::package(session, report)?;
+            let extra = config
+                .modules
+                .get(module)
+                .into_iter()
+                .flat_map(|m| &m.imports);
+            for (name, spec) in config.imports.iter().chain(extra) {
+                if let Import::Target { krate, module } = spec {
+                    pending.insert(format!("{krate}::{}", module.as_ref().unwrap_or(name)));
+                }
+            }
+        }
+    }
+    Ok(missing)
 }
 
 /// An opt-in Cargo binary may propose evidence. Archive inputs cannot
@@ -251,28 +316,34 @@ impl Libraries {
         selected: Vec<(&Value, Source)>,
         mut needed: BTreeSet<PathBuf>,
         keep: bool,
+        focus: Option<&str>,
     ) -> Check<usize> {
         let mut pending = Vec::new();
         let mut dependencies = Vec::new();
+        let resolve = |report, src: &Source, dependency| {
+            Settings::resolve(session, report, src, dependency)
+                .inspect_err(|e| session.diagnostic(report, e))
+        };
         for (report, src) in selected {
-            let settings = Settings::resolve(session, report, &src)
-                .inspect_err(|e| session.diagnostic(report, e))?;
-            if report["dependency"] == true {
-                dependencies.push((report, src, settings));
+            if report["dependency"] == true || focus.is_some_and(|id| src.path() != id) {
+                let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
+                let dest = destination(&session.artifacts(), krate, path)?;
+                dependencies.push((report, src, dest));
             } else {
-                needed.extend(settings.imports.values().cloned());
+                let settings = resolve(report, &src, false)?;
+                needed.extend(settings.dependencies().cloned());
                 pending.push((report, src, settings));
             }
         }
-        // Automatically discovered workspace libraries contribute only
-        // proofs reachable from a selected program or another needed book.
+        // Resolve module-specific settings only for reachable imports.
         while let Some(i) = dependencies
             .iter()
-            .position(|(_, _, s)| needed.contains(&s.dest))
+            .position(|(_, _, dest)| needed.contains(dest))
         {
-            let unit = dependencies.remove(i);
-            needed.extend(unit.2.imports.values().cloned());
-            pending.push(unit);
+            let (report, src, _) = dependencies.remove(i);
+            let settings = resolve(report, &src, true)?;
+            needed.extend(settings.dependencies().cloned());
+            pending.push((report, src, settings));
         }
         let mut local = BTreeSet::new();
         for (_, _, settings) in &pending {
@@ -289,7 +360,7 @@ impl Libraries {
         while !pending.is_empty() {
             let Some(index) = pending
                 .iter()
-                .position(|(_, _, s)| s.imports.values().all(|p| !local.contains(p)))
+                .position(|(_, _, s)| s.dependencies().all(|p| !local.contains(p)))
             else {
                 let names = pending
                     .iter()
@@ -339,6 +410,9 @@ impl Libraries {
             required,
             &book,
         )?;
+        if settings.dependency && self.no_search {
+            archive.recover_answers(&settings.dest);
+        }
         let file = session.scratch.join("archive.json");
         let run = |action: &str| {
             output(
@@ -350,12 +424,19 @@ impl Libraries {
             )
         };
         let mut replay = || -> Check<()> {
-            write(&file, &archive)?;
             if !self.no_search {
+                write(&file, &archive)?;
                 let jobs = run("plan-archive")?;
                 archive.submit(solve(session, report, settings.solver.as_deref(), &jobs)?);
-                write(&file, &archive)?;
             }
+            // An implicit dependency is only an input proposal. The
+            // selected client's check-archive or check-program verifies
+            // all of its ancestors, including their private definitions.
+            // Never report or publish an implicit unit on its own.
+            if settings.dependency {
+                return Ok(());
+            }
+            write(&file, &archive)?;
             let result: Value = serde_json::from_str(&run("check-archive")?)
                 .map_err(|e| format!("invalid Lean response: {e}"))?;
             if result["ok"] != true
@@ -374,12 +455,11 @@ impl Libraries {
         };
         replay().map_err(|e| src.proof_diagnostic(&book, &e))?;
         if export {
-            self.outputs.stage(
-                session,
-                settings.dest,
-                &archive,
-                report["dependency"] != true,
-            )?;
+            self.outputs
+                .stage(session, settings.dest, &archive, !settings.dependency)?;
+        }
+        if settings.dependency {
+            return Ok(());
         }
         let n = book.programs.len();
         let unit = if n == 1 { "proof" } else { "proofs" };

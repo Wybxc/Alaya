@@ -55,15 +55,15 @@ fn marker(path: &Path, name: &str, test: bool, platform: Option<&str>) -> String
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub(crate) enum Mode<'a> {
     Inspect,
     Extract,
     Check,
-    Module,
+    Module(&'a str),
 }
 
 impl Session {
-    pub fn reports(&self, args: &[String], mode: Mode) -> Check<Vec<Value>> {
+    pub fn reports(&self, args: &[String], mode: Mode<'_>) -> Check<Vec<Value>> {
         if args
             .iter()
             .any(|s| matches!(s.as_str(), "--unit-graph" | "--"))
@@ -83,17 +83,20 @@ impl Session {
             return Err(format!("unsupported Cargo unit graph {}", graph.version));
         }
 
-        // Re-run the same Cargo selection only when a compiled function
-        // actually called a workspace library outside the initial roots.
+        // Re-run the same Cargo selection only for additional workspace
+        // functions or proof modules referenced outside the initial roots.
         // Keep feature resolution, target and profile fixed. Each pass
         // replaces every report, so linking never mixes compilations.
         let mut requested = BTreeMap::<usize, BTreeSet<String>>::new();
         loop {
             let reports = self.collect_units(args, mode, &graph, &requested)?;
-            if mode != Mode::Check {
-                return Ok(reports);
-            }
+            let focus = match mode {
+                Mode::Check => None,
+                Mode::Module(path) => Some(path),
+                _ => return Ok(reports),
+            };
             let missing = crate::pure::missing_crates(&reports);
+            let proofs = crate::library::proof_crates(self, &reports, focus)?;
             let mut changed = false;
             for (i, unit) in graph.units.iter().enumerate() {
                 if unit.mode != "build"
@@ -107,6 +110,10 @@ impl Session {
                     .as_str()
                     .unwrap_or_default()
                     .replace('-', "_");
+                if proofs.contains(&name) && !requested.contains_key(&i) {
+                    requested.insert(i, BTreeSet::new());
+                    changed = true;
+                }
                 if let Some(ids) = missing.get(name.as_str()) {
                     let set = requested.entry(i).or_default();
                     for id in ids {
@@ -123,7 +130,7 @@ impl Session {
     fn collect_units(
         &self,
         args: &[String],
-        mode: Mode,
+        mode: Mode<'_>,
         graph: &Graph,
         requested: &BTreeMap<usize, BTreeSet<String>>,
     ) -> Check<Vec<Value>> {
@@ -178,7 +185,7 @@ impl Session {
             // Reviewed program extractors run only when explicitly requested.
             // Daily proof checks never depend on frozen workspace inputs.
             let adapter = (|| {
-                if matches!(mode, Mode::Check | Mode::Module) {
+                if matches!(mode, Mode::Check | Mode::Module(_)) {
                     return None;
                 }
                 let config = &package.adapters;
@@ -188,6 +195,12 @@ impl Session {
                     _ => None,
                 }
             })();
+            let none = BTreeSet::new();
+            let functions = if matches!(mode, Mode::Module(_)) {
+                Some(&none)
+            } else {
+                functions
+            };
             check.env(
                 &key,
                 json!({"dir":dir,"adapter":adapter,"functions":functions}).to_string(),

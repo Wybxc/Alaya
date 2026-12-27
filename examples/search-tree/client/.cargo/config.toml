@@ -1,0 +1,2 @@
+[alias]
+alaya = "run --quiet --locked --manifest-path ../../../crates/cargo-alaya/Cargo.toml --"

@@ -47,8 +47,9 @@ cargo alaya inspect -p contracts --lib
 Cargo selects the workspace members, targets and features. Use
 `cargo alaya --workspace --all-targets --all-features` to check all
 configurations selected by those flags. `inspect` prints one JSON
-report per target in a `targets` array. `--no-search` requires explicit
-proof steps and still runs the independent checker.
+report per target in a `targets` array. `--no-search` skips solver calls for proof
+holes. The independent checker still verifies every proof and the arithmetic
+obligations of pure programs.
 
 `cargo alaya build` publishes [replayable interfaces](docs/modules.md).
 `--deny-unverified` rejects model and trait declarations without an

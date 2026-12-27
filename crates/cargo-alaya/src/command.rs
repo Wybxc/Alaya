@@ -13,7 +13,7 @@ use std::path::Path;
 
 const PROOF_OPTIONS: &str = "Proof options:
       --module <PATH>    Replay one active proof module by Rust path
-      --no-search        Require explicit evidence for every proof step
+      --no-search        Disable solver calls for proof holes
       --deny-unverified  Reject uninterpreted declarations or an empty check";
 
 fn help(verb: Option<&str>) -> Check<()> {
@@ -167,20 +167,12 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
             let mut libraries = Libraries::new(verb == "build", no_search);
             let mode = if verb == "extract" {
                 Mode::Extract
-            } else if module.is_some() {
-                Mode::Module
+            } else if let Some(path) = module.as_deref() {
+                Mode::Module(path)
             } else {
                 Mode::Check
             };
-            let result = check(
-                &session,
-                &args,
-                module.as_deref(),
-                mode,
-                &mut libraries,
-                deny,
-            )
-            .and_then(|()| {
+            let result = check(&session, &args, mode, &mut libraries, deny).and_then(|()| {
                 if libraries.build {
                     libraries.outputs.publish(&session)
                 } else {
@@ -222,8 +214,7 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
 fn check(
     session: &Session,
     args: &[String],
-    module: Option<&str>,
-    mode: Mode,
+    mode: Mode<'_>,
     libraries: &mut Libraries,
     deny: bool,
 ) -> Check<()> {
@@ -246,13 +237,20 @@ fn check(
         }
         targets.push(report);
     }
-    if let Some(path) = module {
-        let (report, src) = verify::select(session, &targets, path).inspect_err(|e| {
-            if let [target] = targets.as_slice() {
+    if let Mode::Module(path) = mode {
+        let mut books = Vec::new();
+        for &report in &targets {
+            for source in verify::sources(session, report)? {
+                books.push((report, source));
+            }
+        }
+        let focus = verify::select(&books, path).inspect_err(|e| {
+            let mut roots = targets.iter().filter(|r| r["dependency"] != true);
+            if let (Some(&target), None) = (roots.next(), roots.next()) {
                 session.diagnostic(target, e);
             }
         })?;
-        libraries.check_all(session, vec![(report, src)], Default::default(), false)?;
+        libraries.check_all(session, books, Default::default(), false, Some(&focus))?;
         return Ok(());
     }
     let keep_going = args.iter().any(|s| s == "--keep-going");
@@ -291,7 +289,7 @@ fn check(
     // Check current providers before clients. During an ordinary check only
     // interfaces needed by a selected proof or program have to be staged.
     let needed = programs.iter().flat_map(Program::dependencies).collect();
-    let proof_errors = libraries.check_all(session, proofs, needed, keep_going)?;
+    let proof_errors = libraries.check_all(session, proofs, needed, keep_going, None)?;
     for mut program in programs {
         if let Err(e) = program.check(session, libraries) {
             record_error(program.diagnostic_target(&e), e)?;
@@ -323,14 +321,11 @@ fn check_target<'a>(
     proofs: &mut Vec<(&'a Value, verify::Source)>,
     programs: &mut Vec<Program<'a>>,
 ) -> Check<bool> {
+    let sources = verify::sources(session, report)?;
+    let active = !sources.is_empty();
+    proofs.extend(sources.into_iter().map(|src| (report, src)));
     if report["dependency"] == true {
-        // Only the reachable functions and their proof dependencies are
-        // part of the selected client's artifact.
-        if report["books"].as_array().is_some_and(|b| !b.is_empty()) {
-            for src in verify::sources(session, report)? {
-                proofs.push((report, src));
-            }
-        }
+        // Only the reachable functions and proof modules enter the client.
         return Ok(false);
     }
     if report["declarations"]
@@ -345,12 +340,6 @@ fn check_target<'a>(
             return Err(message);
         }
         session.status(message);
-    }
-    let active = report["books"].as_array().is_some_and(|b| !b.is_empty());
-    if active {
-        for src in verify::sources(session, report)? {
-            proofs.push((report, src));
-        }
     }
     if let Some(program) = Program::read(session, registry, report)? {
         programs.push(program);
