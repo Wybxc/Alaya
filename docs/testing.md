@@ -18,7 +18,7 @@ lake env python3 scripts/language.py
 | Source writer or independent reader | `derivations.py` | Six standalone derivations generate Rust modules. Cargo accepts them. The reader recovers the fixed claim, ordered allowlist and original certificate without search. |
 | Congruence inference | `placement.py` | Rust agrees with exhaustive Lean enumeration on success, ambiguity and failure. The script compares assigned operands and actual hole targets. |
 | Proof expressions and induction | `language.py` | Rust examples elaborate afresh and Lean installs their exact independently typed theorems. All ordinary proofs in this group are closed. |
-| Definitions and goals | `cargo test --locked -p alaya --test language` | Descriptors and module signatures resolve to the same logical terms. |
+| Definitions and goals | `cargo test --locked -p alaya --test math --test language` | Descriptors, syntax trees and module signatures resolve to the same logical terms. Abstract members still require actual definitions. |
 | Lightweight API | `cargo check --locked -p alaya --no-default-features` | The library can be used without the module front end. |
 
 Pull requests and pushes to main also run `lake build`, `lake test`,

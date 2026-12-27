@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "alaya-macros",
  "proc-macro2",
+ "quote",
  "serde",
  "serde_json",
  "syn 2.0.119",

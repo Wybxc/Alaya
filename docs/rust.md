@@ -100,6 +100,24 @@ for mathematical descriptors without the module parser and proof search.
 Set `default-features = false` to use just the typed builders, tactics and
 certificate API without a runtime Rust source parser.
 
+### Embed mathematical expressions in another Rust macro
+
+An attribute macro that already has a `syn::Signature` and `syn::Expr`
+can call [`Profile::definition_ast`](../rust/alaya/src/math.rs). Pass a
+profile with the same catalog as the consumer. Use `declare_signature`
+to typecheck a clause against a member whose definition will be selected
+later. Registering a signature adds no theorem. The consumer must supply
+each selected definition and check the clause against those definitions.
+The [member test](../rust/alaya/tests/math.rs) exercises both stages.
+
+When the catalog is known during expansion,
+[`quote_definition`](../rust/alaya/src/math/emit.rs) emits Rust constructors
+for the typed definition. Only the macro host needs the `syntax` feature.
+The generated application can use the core data types. A dynamic catalog
+such as the one in `#[goal(catalog = catalog)]` becomes available when the
+descriptor is requested. Its macro captures the header and leaves the
+mathematical arguments and body for the same reader at that point.
+
 ## Check the steps of an authored proof
 
 A Rust procedure can compute any certificate it likes. To check intermediate

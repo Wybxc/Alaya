@@ -127,11 +127,19 @@ impl Catalog {
             }
         }
     }
-    pub fn declare(&mut self, f: &Definition) -> Result<()> {
-        if self.constants.iter().any(|d| d.id == f.id) {
-            return Err(format!("duplicate constant {}", f.id));
+    pub(crate) fn check_signature(&self, c: &Constant) -> Result<()> {
+        if self.constants.iter().any(|d| d.id == c.id) {
+            return Err(format!("duplicate constant {}", c.id));
         }
-        self.check_type(f.params, &f.ty())?;
+        self.check_type(c.params, &c.ty)
+    }
+    pub fn declare(&mut self, f: &Definition) -> Result<()> {
+        let signature = Constant {
+            id: f.id.clone(),
+            params: f.params,
+            ty: f.ty(),
+        };
+        self.check_signature(&signature)?;
         let vars: Vec<_> = f.args.iter().rev().cloned().collect();
         let result = self
             .infer(f.params, &vars, &f.body)
@@ -139,11 +147,7 @@ impl Catalog {
         if result != f.result {
             return Err(format!("{}: expected {:?}, got {result:?}", f.id, f.result));
         }
-        self.constants.push(Constant {
-            id: f.id.clone(),
-            params: f.params,
-            ty: f.ty(),
-        });
+        self.constants.push(signature);
         Ok(())
     }
 }

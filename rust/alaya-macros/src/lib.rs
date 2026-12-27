@@ -4,7 +4,10 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;
 use quote::quote;
-use syn::{ItemFn, Result};
+use syn::{
+    Attribute, Ident, Result, Token, Visibility,
+    parse::{ParseStream, Parser},
+};
 
 /// Declare a mathematical definition. The function becomes a descriptor factory.
 #[proc_macro_attribute]
@@ -19,14 +22,20 @@ pub fn goal(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 fn expand(attr: TokenStream, item: TokenStream, is_theorem: bool) -> TokenStream {
-    match syn::parse::<ItemFn>(item).and_then(|f| declaration(attr.into(), f, is_theorem)) {
+    match (|input: ParseStream| declaration(attr.into(), input, is_theorem)).parse(item) {
         Ok(tokens) => tokens.into(),
         Err(e) => e.into_compile_error().into(),
     }
 }
 
-fn declaration(attr: Tokens, mut f: ItemFn, theorem: bool) -> Result<Tokens> {
-    let name = &f.sig.ident;
+fn declaration(attr: Tokens, input: ParseStream, theorem: bool) -> Result<Tokens> {
+    // Capture the header only. Mathematical binders and the body are
+    // parsed together once the requested catalog is available.
+    let attrs = input.call(Attribute::parse_outer)?;
+    let vis: Visibility = input.parse()?;
+    let _: Token![fn] = input.parse()?;
+    let name: Ident = input.parse()?;
+    let tail: Tokens = input.parse()?;
     let mut id = None;
     let mut catalog = None;
     let mut definitions = None;
@@ -49,17 +58,12 @@ fn declaration(attr: Tokens, mut f: ItemFn, theorem: bool) -> Result<Tokens> {
     let id = id.unwrap_or_else(|| syn::LitStr::new(&name.to_string(), name.span()));
     let definitions = definitions.unwrap_or_default();
     let definitions = definitions.iter();
-    let vis = &f.vis;
-    let attrs = std::mem::take(&mut f.attrs);
     let (ty, method) = if theorem {
         (quote!(::alaya::Theorem), quote!(goal))
     } else {
         (quote!(::alaya::Definition), quote!(definition))
     };
-    // The catalog is only available when the descriptor is requested.
-    // Parse the entire original signature and expression with the same
-    // resolver used by proof modules, including custom definitions.
-    let input = quote!(#f).to_string();
+    let input = quote!(fn #name #tail).to_string();
     Ok(quote! {
         #(#attrs)*
         #vis fn #name() -> ::alaya::Result<#ty> {
@@ -73,11 +77,17 @@ fn declaration(attr: Tokens, mut f: ItemFn, theorem: bool) -> Result<Tokens> {
 /// Capture a complete proof book. Parsing and checking use the original file.
 #[proc_macro_attribute]
 pub fn module(args: TokenStream, input: TokenStream) -> TokenStream {
-    use syn::{ItemMod, parse_macro_input};
-    let item = parse_macro_input!(input as ItemMod);
-    let name = item.ident;
-    let vis = item.vis;
-    if item.content.is_none() || !args.is_empty() {
+    // The shared reader checks the original file, including the module
+    // marker. Avoid building another syntax tree for every proof here.
+    let header = |input: ParseStream| -> Result<_> {
+        let vis: Visibility = input.parse()?;
+        let _: Token![mod] = input.parse()?;
+        let name: Ident = input.parse()?;
+        let group: proc_macro2::Group = input.parse()?;
+        Ok((vis, name, group.delimiter()))
+    };
+    let (vis, name, delimiter) = syn::parse_macro_input!(input with header);
+    if delimiter != proc_macro2::Delimiter::Brace || !args.is_empty() {
         return syn::Error::new_spanned(name, "expected an inline proof module without options")
             .into_compile_error()
             .into();

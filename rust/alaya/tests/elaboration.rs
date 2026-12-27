@@ -24,8 +24,11 @@ fn an_old_variable_keeps_its_identity() {
     ctx.refl().unwrap();
     let proof = ctx.finish().unwrap();
     assert!(matches!(
-        proof.steps[1].1,
-        Inference::Witness(_, Term::Var(1), _)
+        proof.steps.iter().find_map(|(_, step)| match step {
+            Inference::Witness(_, witness, _) => Some(witness),
+            _ => None,
+        }),
+        Some(Term::Var(1))
     ));
 }
 
@@ -101,8 +104,12 @@ fn failed_blocks_restore_the_parent_and_erase_partial_steps() {
     ctx.exists(x).unwrap();
     ctx.refl().unwrap();
     let proof = ctx.finish().unwrap();
-    assert_eq!(proof.scopes.len(), 2);
-    assert_eq!(proof.steps.len(), 4);
+    let mut direct = Tactic::new(&witness_goal()).unwrap();
+    let x = direct.intro_named("x").unwrap();
+    direct.intro().unwrap();
+    direct.exists(x).unwrap();
+    direct.refl().unwrap();
+    assert_eq!(proof, direct.finish().unwrap());
 }
 
 #[test]

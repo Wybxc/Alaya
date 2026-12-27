@@ -2,9 +2,12 @@
 //! Only the supplied catalog, its registered constructors and lexical
 //! binders participate in mathematical name resolution.
 use crate::logic::{Scope, argument, error, message};
-use crate::{Catalog, Definition, Result, Theorem};
+mod emit;
+pub use emit::quote_definition;
+
+use crate::{Catalog, Constant, Definition, Result, Theorem, Ty};
 use serde::Deserialize;
-use syn::{ItemFn, ReturnType, Stmt};
+use syn::{Expr, ItemFn, ReturnType, Signature, Stmt};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Profile {
@@ -64,10 +67,16 @@ impl Profile {
     /// Read one pure declaration in the same scope as a proof signature.
     pub fn definition(&self, id: &str, source: &str) -> Result<Definition> {
         let f: ItemFn = syn::parse_str(source).map_err(message)?;
-        let sig = &f.sig;
         if !f.attrs.is_empty() {
             return Err(error(&f, "unexpected declaration attributes"));
         }
+        let [Stmt::Expr(expr, None)] = f.block.stmts.as_slice() else {
+            return Err(error(&f.block, "expected one mathematical expression"));
+        };
+        self.definition_ast(id, &f.sig, expr)
+    }
+
+    fn signature_scope(&self, sig: &Signature) -> Result<(Scope<'_>, Ty)> {
         let mut scope = Scope {
             profile: self,
             params: vec![],
@@ -81,10 +90,32 @@ impl Profile {
         let ReturnType::Type(_, ty) = &sig.output else {
             return Err(error(sig, "missing mathematical return type"));
         };
-        let [Stmt::Expr(expr, None)] = f.block.stmts.as_slice() else {
-            return Err(error(&f.block, "expected one mathematical expression"));
-        };
         let result = scope.ty(ty)?;
+        Ok((scope, result))
+    }
+
+    /// Add an abstract symbol to this elaboration profile. The signature
+    /// supplies a type only. A verifier must still interpret each symbol.
+    pub fn declare_signature(&mut self, id: &str, sig: &Signature) -> Result<()> {
+        let (scope, result) = self.signature_scope(sig)?;
+        let constant = Constant {
+            id: id.into(),
+            params: scope.params.len(),
+            ty: scope
+                .vars
+                .into_iter()
+                .rev()
+                .fold(result, |b, (_, a)| a.arrow(b)),
+        };
+        self.catalog.check_signature(&constant)?;
+        self.catalog.constants.push(constant);
+        Ok(())
+    }
+
+    /// Elaborate an existing Rust syntax tree, preserving the original
+    /// expression spans for clients such as attribute macros.
+    pub fn definition_ast(&self, id: &str, sig: &Signature, expr: &Expr) -> Result<Definition> {
+        let (scope, result) = self.signature_scope(sig)?;
         let (_, body) = scope.value(expr, Some(&result))?;
         Ok(Definition::new(
             id,

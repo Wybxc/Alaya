@@ -11,11 +11,12 @@ alaya-macros = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 proc-macro2 = { workspace = true, optional = true }
+quote = { version = "1", optional = true }
 syn = { workspace = true, features = ["visit"], optional = true }
 
 [features]
 default = ["language"]
-syntax = ["dep:alaya-macros", "dep:proc-macro2", "dep:syn"]
+syntax = ["dep:alaya-macros", "dep:proc-macro2", "dep:syn", "dep:quote"]
 language = ["syntax"]
 
 [[bin]]
