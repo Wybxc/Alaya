@@ -10,7 +10,7 @@ Use [`cargo alaya`](compiler.md) for an ordinary verification run. The
 | `cargo alaya verify links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
 | `cargo alaya verify compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
 | `cargo alaya verify comparison` | Alternate SVR presentations and logical witness cases |
-| `cargo alaya verify extended` | Additional Alaya language experiments |
+| `cargo alaya verify extended` | Release binary comparison and additional Alaya language experiments |
 
 The first four run in parallel in CI. A bare `cargo alaya verify` runs
 the same four locally in sequence. The last two are available on demand.
@@ -76,10 +76,19 @@ cargo alaya verify extended
 lake exe proofBench 0 100
 ```
 
-The extended suite checks replacement, placement under binders, captured
+The extended suite compiles a [Rust program](../tests/programs/dispatch.rs)
+in release mode and verifies its annotated function without search.
+An [independent runner](../tests/programs/Dispatch.lean) executes the
+exported IR for all 393,216 inputs (two `i8` values, a boolean and a
+three-way enum). It compares both outputs with the release binary.
+This exercises the translation of signed match values, branches and
+tuple fields. It tests this compiler boundary on one complete finite
+domain and leaves the general correctness of MIR extraction open.
+
+The language experiments check replacement, placement under binders, captured
 induction hypotheses, mixed solver and authored work, and agreement of
-explicit and inferred arguments. It shares no theorem fixtures with the
-default group. Run it when changing those mechanisms. Benchmarks and counts
+explicit and inferred arguments. They share no theorem fixtures with the
+default group. Run them when changing those mechanisms. Benchmarks and counts
 of certificate nodes are measurements and have no pass threshold.
 
 ## Incremental Lean tests

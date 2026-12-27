@@ -60,7 +60,9 @@ are available. A new instruction in the [pure fragment](programs/pure.md)
 needs a decoder case, a symbolic denotation and a corresponding interpreter
 case. The proof of `Code.exec_of_wp` must cover the new case. Only then
 extend the compiler reader to accept the corresponding MIR. Test the
-unmodified Rust source and a mutation that violates the contract.
+unmodified Rust source and a mutation that violates the contract. Use
+[the release comparison](testing.md) to exercise lowering against actual
+Rust results across the input domain of a small example.
 
 The [SVR execution library](../svr/Svr/Execution) is the place for
 resources and borrow effects. The [review adapters](../crates/cargo-alaya/src/review)

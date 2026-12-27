@@ -1,4 +1,5 @@
 """Test public program verification in an unrelated, unregistered Cargo project."""
+import argparse
 from copy import deepcopy
 import json
 import os
@@ -64,6 +65,14 @@ def diagnostic(proc, reason, source, ident):
             source.read_bytes()[site["byte_start"]:site["byte_end"]] == ident, site)
 
 
+def published_program(output, out, kind):
+    artifacts = [Path(e["filename"]) for e in map(json.loads, output.splitlines())
+                 if e["reason"] == "alaya-artifact"]
+    path = out / f"alaya/contracts/downstream/{kind}.json"
+    require(artifacts == [path], artifacts)
+    return path
+
+
 def workspace_calls(root, out, check):
     # A Cargo rename, a Rust alias and a shared leaf in a diamond. A loop
     # elsewhere in the dependency must not block this client's migration.
@@ -78,10 +87,7 @@ pub fn spin(x:i32)->i32 { let mut n=x; while n<0 {n+=1;} n }
         f.write('pure = { package = "extrema", path = "numbers" }\n')
     args = ("build", "-p", "downstream", "--message-format=json", "--no-search")
     res = check(client, *args)
-    artifacts = [Path(e["filename"]) for e in map(json.loads, res.stdout.splitlines())
-                 if e["reason"] == "alaya-artifact"]
-    path = out / "alaya/contracts/downstream/lib.json"
-    require(artifacts == [path], artifacts)
+    path = published_program(res.stdout, out, "lib")
     published = path.read_bytes()
     names = [item["name"] for item in json.loads(published)["functions"]]
     require(names == ["extrema::maximum", "extrema::three", "downstream::peak"], names)
@@ -323,7 +329,7 @@ pub fn classify(a: i32, b: i32) -> ((bool, i32), bool) {
     diagnostic(res, why, source, b"transitive")
 
 
-def exercise(root):
+def project(root):
     # Use the actual Cargo plugin lookup. A user project needs no Lake files.
     out = ROOT / "target/pure-controls"
     env = dict(os.environ, PATH=str(ROOT / "target/debug") + os.pathsep + os.environ["PATH"],
@@ -341,6 +347,23 @@ alaya = {{path = {json.dumps(str(ROOT / 'crates/alaya'))}}}
 """)
     for name in ("Cargo.lock", "rust-toolchain.toml"):
         shutil.copyfile(ROOT / name, root / name)
+    return out, env
+
+
+def differential(root, out, env):
+    tests = ROOT / "tests/programs"
+    shutil.copyfile(tests / "dispatch.rs", root / "src/main.rs")
+    output = run("cargo", "alaya", "build", "--release", "--no-search", "--message-format=json",
+                 cwd=root, env=env)
+    program = published_program(output, out, "bin")
+    expected = root / "rust.bin"
+    with expected.open("wb") as f:
+        subprocess.run(["cargo", "run", "--locked", "--release", "--quiet"],
+                       cwd=root, env=env, stdout=f, check=True, timeout=300)
+    print(run("lake", "env", "lean", "--run", tests / "Dispatch.lean", program, expected).strip())
+
+
+def exercise(root, out, env):
     source = root / "src/lib.rs"
 
     def check(text, *args, reject=None):
@@ -409,8 +432,14 @@ pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
         (root / "Cargo.toml").write_text(base)
         scenario(root, out, check)
 
+    print("Verified pure Rust contracts, modular calls and rejecting cases")
+
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--differential", action="store_true",
+                        help="compare a release binary with Lean for its full input domain")
+    test = differential if parser.parse_args().differential else exercise
     with tempfile.TemporaryDirectory(prefix="alaya-programs-") as folder:
-        exercise(Path(folder))
-    print("Verified pure Rust contracts, modular calls and rejecting cases")
+        root = Path(folder)
+        test(root, *project(root))
