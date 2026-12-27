@@ -39,24 +39,31 @@ fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
     text
 }
 
-/// Read the constructor expanded by #[alaya::module]. Using its HIR
-/// includes external modules, cfg selection and include! expansions.
-fn sources(tcx: TyCtxt<'_>) -> Check<Vec<Value>> {
+/// Read the typed constructors expanded by the module and math attributes.
+/// HIR includes external modules, cfg selection and include! expansions.
+fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
     let mut books = Vec::new();
+    let mut math = Vec::new();
     for id in tcx.iter_local_def_id() {
-        if tcx.def_kind(id) != DefKind::Const || tcx.item_name(id.to_def_id()).as_str() != "BOOK" {
+        if tcx.def_kind(id) != DefKind::Const {
             continue;
         }
+        let key = tcx.item_name(id.to_def_id());
+        let (ty_name, items) = match key.as_str() {
+            "BOOK" => ("alaya_core::language::Source", &mut books),
+            "__ALAYA_MATH" => ("alaya_core::math::Source", &mut math),
+            _ => continue,
+        };
         let ty = tcx.type_of(id).instantiate_identity().skip_norm_wip();
         let ty::Adt(adt, _) = ty.kind() else { continue };
-        if path(tcx, adt.did()) != "alaya_core::language::Source" {
+        if path(tcx, adt.did()) != ty_name {
             continue;
         }
         let body = tcx.hir_body_owned_by(id);
         let ExprKind::Struct(_, fields, _) = body.value.kind else {
             return Err("expected a literal Alaya source descriptor".into());
         };
-        let mut book = json!({"item": path(tcx, id.to_def_id())});
+        let mut descriptor = json!({"item": path(tcx, id.to_def_id())});
         for field in fields {
             let ExprKind::Lit(lit) = field.expr.kind else {
                 return Err("non-literal source field".into());
@@ -64,11 +71,11 @@ fn sources(tcx: TyCtxt<'_>) -> Check<Vec<Value>> {
             let LitKind::Str(text, _) = lit.node else {
                 return Err("non-string source field".into());
             };
-            book[field.ident.name.as_str()] = Value::String(text.to_string());
+            descriptor[field.ident.name.as_str()] = Value::String(text.to_string());
         }
-        books.push(book);
+        items.push(descriptor);
     }
-    Ok(books)
+    Ok((books, math))
 }
 
 struct Collect(PathBuf);
@@ -76,7 +83,8 @@ impl Callbacks for Collect {
     fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let result = (|| -> Check<()> {
             let krate = tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE).to_string();
-            let mut report = json!({"crate":krate,"books":sources(tcx)?});
+            let (books, math) = sources(tcx)?;
+            let mut report = json!({"crate":krate,"books":books,"math":math});
             programs::collect(tcx, &krate, &mut report)?;
             fs::write(
                 &self.0,

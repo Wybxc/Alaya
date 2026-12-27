@@ -1,5 +1,13 @@
 # Proving a Rust call across a crate boundary
 
+Use `cargo alaya -p limits` for the provider. Run
+`cargo alaya -p limit-client` for both sides. The
+[driver](../../crates/cargo-alaya/src/programs/links.rs) collects the active
+predicate and proof modules from Cargo. It checks the public header and
+both client programs against the inputs consumed by Lean. Each client
+receives only the public signatures. Use `cargo alaya verify links` for
+the isolated builds, interface mutations and replay of stale inputs.
+
 The [library](../../examples/limits/src/verification.rs) declares `cap(a, b, top)`
 using Alaya's `#[logic]`. It means that both inputs are at most `top`.
 [The public proofs](../../examples/limits/src/laws.rs) establish two laws.

@@ -14,10 +14,10 @@ cargo alaya inspect [-p PACKAGE] [--lib | --example NAME | --bin NAME | --test N
 cargo alaya extract
 cargo alaya verify [proofs | core | links | compiler | comparison | extended]
 
-With no arguments check the Alaya and SVR proof examples and SVR bindings in this
-workspace. A selected Cargo target is checked on its own. Use inspect for the
-compiler report without replay, extract for the SVR inputs, and verify for the
-full repository acceptance suite.";
+In this checkout use -p proofs, -p laws, -p contracts, -p limits or
+-p limit-client for one set of examples. With no arguments check them all.
+Specify a Cargo target for direct checking. Use inspect to see the compiler
+report, extract for the program inputs, and verify for the acceptance suite.";
 
 pub(crate) fn output(command: &mut Command) -> Check<String> {
     let out = command.output().map_err(|e| format!("{command:?}: {e}"))?;
@@ -127,6 +127,14 @@ impl Session {
     pub fn inspect(&self, args: &[impl AsRef<str>]) -> Check<Value> {
         let mut rust = cargo();
         rust.args(["rustc", "--quiet"]);
+        // Type checking and local MIR queries need no object files or
+        // executable. Respect a profile explicitly selected by the user.
+        if !args.iter().any(|s| {
+            let s = s.as_ref();
+            matches!(s, "--release" | "-r" | "--profile") || s.starts_with("--profile=")
+        }) {
+            rust.args(["--profile", "check"]);
+        }
         rust.env_remove("ALAYA_EXAMPLES");
         if self.has_examples() {
             rust.env("ALAYA_EXAMPLES", self.root.join("examples"));
@@ -202,30 +210,10 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
                 return Err("acceptance suite failed".into());
             }
         }
-        "check"
-            if session.joint()
-                && matches!(&args[..], [flag, pkg] if matches!(flag.as_str(), "-p" | "--package") && pkg == "proofs") =>
-        {
-            verify::pure_examples(&session)?;
-        }
-        "check" if args.is_empty() && session.joint() => {
-            verify::pure_examples(&session)?;
-            if no_search {
-                let examples = session.inspect(&["-p", "laws", "--lib"])?;
-                verify::books(&session, &examples, true)?;
-            } else {
-                verify::program_examples(&session)?;
-            }
-            programs::extract(&session)?;
-            output(verify::lake(&session.root.join("svr")).args([
-                "build",
-                "Svr.Model.Visitors",
-                "BorrowExperiment",
-                "LimitLink",
-            ]))?;
-            println!("Verified the SVR model, borrow and cross-crate provider theorems");
-        }
         "check" => {
+            if session.joint() && workspace(&session, &args, no_search)? {
+                return Ok(());
+            }
             if session.has_examples()
                 && args.iter().any(|s| s == "contracts")
                 && !args
@@ -252,4 +240,27 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
         _ => return Err(HELP.into()),
     }
     Ok(())
+}
+
+/// Package shortcuts select complete checked examples. Supplying explicit
+/// Cargo target flags always goes through the direct target path.
+fn workspace(session: &Session, args: &[String], no_search: bool) -> Check<bool> {
+    match args {
+        [] => {
+            verify::pure_examples(session)?;
+            verify::program_examples(session, no_search)?;
+            programs::contracts(session)?;
+            programs::links(session, true, no_search)?;
+        }
+        [flag, name] if matches!(flag.as_str(), "-p" | "--package") => match name.as_str() {
+            "proofs" => verify::pure_examples(session)?,
+            "laws" => verify::program_examples(session, no_search)?,
+            "contracts" => programs::contracts(session)?,
+            "limits" => programs::links(session, false, no_search)?,
+            "limit-client" => programs::links(session, true, no_search)?,
+            _ => return Ok(false),
+        },
+        _ => return Ok(false),
+    }
+    Ok(true)
 }

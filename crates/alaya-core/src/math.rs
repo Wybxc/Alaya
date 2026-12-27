@@ -9,6 +9,16 @@ use crate::{Catalog, Constant, Definition, Result, Theorem, Ty};
 use serde::Deserialize;
 use syn::{Expr, ItemFn, ReturnType, Signature, Stmt};
 
+/// The same mathematical input is available to the descriptor factory
+/// and to the compiler driver. No rule or proof is introduced by a source.
+#[doc(hidden)]
+pub struct Source {
+    pub id: &'static str,
+    pub kind: &'static str,
+    pub file: &'static str,
+    pub text: &'static str,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Profile {
     /// Authority for this name and its denotation stays with the verifier.

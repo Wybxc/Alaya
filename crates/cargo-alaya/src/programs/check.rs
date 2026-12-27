@@ -215,3 +215,15 @@ pub(crate) fn extract(session: &Session) -> Check<()> {
     }
     Ok(())
 }
+
+pub(crate) fn contracts(session: &Session) -> Check<()> {
+    extract(session)?;
+    output(crate::verify::lake(&session.root.join("svr")).args([
+        "build",
+        "Svr.Model.Visitors",
+        "BorrowExperiment",
+        "LimitProvider",
+    ]))?;
+    println!("Verified model, trait and borrow provider theorems");
+    Ok(())
+}

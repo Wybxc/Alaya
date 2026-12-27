@@ -67,9 +67,12 @@ fn declaration(attr: Tokens, input: ParseStream, theorem: bool) -> Result<Tokens
     Ok(quote! {
         #(#attrs)*
         #vis fn #name() -> ::alaya::Result<#ty> {
+            const __ALAYA_MATH: ::alaya::math::Source = ::alaya::math::Source {
+                id: #id, kind: stringify!(#method), file: file!(), text: #input
+            };
             let mut __alaya_db = #catalog();
             #(__alaya_db.declare(&#definitions()?)?;)*
-            ::alaya::math::Profile::new(__alaya_db).#method(#id, #input)
+            ::alaya::math::Profile::new(__alaya_db).#method(__ALAYA_MATH.id, __ALAYA_MATH.text)
         }
     })
 }

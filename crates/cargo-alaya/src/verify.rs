@@ -5,7 +5,7 @@ use crate::{
     Check,
     command::{Session, output, read, write},
 };
-use alaya::language::{Book, DefaultSolver, Profile, Requests, elaborate};
+use alaya::language::{Book, DefaultSolver, Law, Profile, Requests, elaborate};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -16,9 +16,9 @@ use std::{
 };
 
 #[derive(Deserialize)]
-struct Source {
+pub(crate) struct Source {
     file: String,
-    item: String,
+    pub item: String,
     module: String,
     text: String,
 }
@@ -51,7 +51,7 @@ pub(crate) fn lake(root: &Path) -> Command {
     cmd
 }
 
-fn sources(session: &Session, report: &Value) -> Check<Vec<Source>> {
+pub(crate) fn sources(session: &Session, report: &Value) -> Check<Vec<Source>> {
     let mut sources: Vec<Source> =
         serde_json::from_value(report["books"].clone()).map_err(|e| e.to_string())?;
     if sources.is_empty() {
@@ -150,10 +150,16 @@ impl Checker {
                 serde_json::from_str(&data).map_err(|e| e.to_string())?,
             );
         }
-        let book = elaborate(&src.text, &self.catalogs[flags], &[])
-            .map_err(|e| format!("{}:{e}", src.file))?;
-        if book.module != src.module {
-            return Err(format!("source module does not match {}", src.item));
+        src.lower(&self.catalogs[flags], &[])
+    }
+}
+
+impl Source {
+    pub fn lower(&self, profile: &Profile, imports: &[Law]) -> Check<Book> {
+        let book =
+            elaborate(&self.text, profile, imports).map_err(|e| format!("{}:{e}", self.file))?;
+        if book.module != self.module {
+            return Err(format!("source module does not match {}", self.item));
         }
         Ok(book)
     }
@@ -235,8 +241,11 @@ pub fn pure_examples(session: &Session) -> Check<()> {
     Ok(())
 }
 
-pub fn program_examples(session: &Session) -> Check<()> {
+pub fn program_examples(session: &Session, no_search: bool) -> Check<()> {
     let report = session.inspect(&["-p", "laws", "--lib"])?;
+    if no_search {
+        return books(session, &report, true);
+    }
     let sources = sources(session, &report)?;
     let mut checker = Checker::build(session, true)?;
     coverage(

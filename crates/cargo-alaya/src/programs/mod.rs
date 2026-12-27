@@ -1,7 +1,9 @@
 //! Rust execution and trait hooks used by the joint Cargo command.
 mod borrow;
 mod check;
-pub(crate) use check::{check_target, extract};
+mod links;
+pub(crate) use check::{check_target, contracts, extract};
+pub(crate) use links::links;
 mod selection;
 mod trees;
 

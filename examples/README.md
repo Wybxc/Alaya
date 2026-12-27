@@ -41,6 +41,7 @@ a [separately checked client](limit-client/src). The
 
 ```sh
 cargo alaya
+cargo alaya -p limit-client
 cargo alaya verify links
 ```
 

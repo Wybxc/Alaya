@@ -44,6 +44,10 @@ alaya = {{ path = {json.dumps(str(WORKSPACE / "crates/alaya"))} }}
 """)
     (src / "lib.rs").write_text("""
 use alaya::spec::{Model, Shape, math::Sort, model};
+#[alaya::logic(id = "demo.same")]
+pub fn same(a: Int, b: Int) -> Prop { a == b }
+#[alaya::goal]
+pub fn reflexive(n: Int) -> Prop { n == n }
 pub enum Sample { At(i32) }
 pub enum Point {}
 impl Sort for Point {
@@ -73,6 +77,9 @@ pub mod second { pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) { h } }
             [CARGO_ALAYA, "inspect", "--lib", "--offline", *flags], cwd=root, env=env))
         [module] = report["books"]
         [view] = report["declarations"]
+        math = {(d["kind"], d["id"]) for d in report["math"]}
+        if math != {("definition", "demo.same"), ("goal", "reflexive")}:
+            raise AssertionError(report)
         if (module["item"] != f"contracts::{name}::BOOK" or "bindings" in report
                 or view["kind"] != "model" or view["value"] != "Point"):
             raise AssertionError(report)

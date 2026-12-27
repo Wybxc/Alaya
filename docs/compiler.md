@@ -8,8 +8,10 @@ the pure [Rust library](../crates/alaya) can still build on stable Rust.
 ```sh
 cargo alaya
 cargo alaya -p proofs
-cargo alaya -p proofs --lib --no-search
-cargo alaya -p laws --lib
+cargo alaya -p laws
+cargo alaya -p contracts
+cargo alaya -p limits
+cargo alaya -p limit-client
 cargo alaya inspect -p contracts --lib
 cargo alaya extract
 cargo alaya verify
@@ -22,19 +24,26 @@ The first run builds the driver, the Lean checker and any missing dependencies.
 | Command | Scope |
 | --- | --- |
 | `cargo alaya` | Replay the core Alaya examples without search, check the default SVR proof modules, compare executable inputs and build the provider theorems. |
+| `cargo alaya -p proofs` | Check pure proofs against independent statements, without search. |
+| `cargo alaya -p laws` | Check the five default [program proof modules](../examples/laws/src), including typing and tree laws. |
+| `cargo alaya -p contracts` | Compare typed models and both provider configurations, then build the model and provider proofs. |
+| `cargo alaya -p limits` | Reconstruct the public predicate and library proofs, check the interface and verify the provider. |
+| `cargo alaya -p limit-client` | Also check both clients against the public interface and link the result to execution. |
 | `cargo alaya check -p NAME --lib` | Check the selected Cargo target. Use `--example NAME`, `--bin NAME` or `--test NAME` to choose another target. Ordinary proof targets need an active `#[alaya::module]`. |
 | `cargo alaya inspect …` | Print the compiler report as JSON. This step performs no Lean replay. |
 | `cargo alaya extract` | Check both visitors, typed models, trait targets and borrowing clients against the reviewed SVR inputs. Inspect the results in `svr/out/driver/`. |
 | `cargo alaya verify GROUP` | Run one group in the [acceptance suite](../scripts/verify.sh). Omitting the group runs the four default groups in sequence. |
 
-The workspace command and `cargo alaya -p proofs` recompile the
+The workspace command and the five package shortcuts recompile the
 selected Rust targets and elaborate the active modules on every run.
 Lake tracks the resulting programs and their independent Lean statements.
 For SVR the command also checks that the current programs equal the
 [review inputs](programs/acceptance.md) that Lean reads. A source change
 cannot silently refresh those files. Use an explicit Cargo target such
 as `-p laws --lib` or `-p proofs --lib` to
-replay directly, including when exploring a new proof.
+replay directly, including when exploring a new proof. For an explicit
+program target like `-p contracts --lib`, only the selected Rust inputs
+are checked. Omit `--lib` to build the corresponding provider theorems.
 
 `--no-search` asks Lean to check a fully explicit book. A book with
 `auto()` calls that need evidence, such as [the tree proofs](../examples/laws/src/trees.rs),
@@ -72,12 +81,15 @@ are specific to the supported examples.
 
 The [subcommand](../crates/cargo-alaya/src/command.rs) uses Cargo's
 [workspace wrapper](https://doc.rust-lang.org/cargo/reference/environment-variables.html)
-with a fresh output for the selected target. Dependencies stay cached.
+with a fresh output for the selected target. The default check profile
+avoids linking target executables. Dependencies stay cached.
 The [driver](../crates/cargo-alaya/src/main.rs) runs inside rustc with the actual
 edition, feature flags, module graph and external crates. It reads the
-expanded `alaya::language::Source` constant from HIR in
+expanded proof and mathematical source descriptors from HIR in
 [`after_analysis`](https://doc.rust-lang.org/nightly/nightly-rustc/rustc_driver_impl/trait.Callbacks.html).
-The descriptor captures the selected module body. It preserves the
+The report separates proof modules (`books`), mathematical definitions
+and goal descriptors (`math`), and model or trait implementations
+(`declarations`). A proof descriptor captures the module body. It preserves the
 source text when it matches rustc's tokens, including line positions
 used by the checker. Macro-generated bodies can use the expanded tokens
 instead. Surrounding Rust items stay out of the proof parser. Only modules present in
