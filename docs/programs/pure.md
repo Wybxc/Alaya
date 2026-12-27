@@ -139,15 +139,30 @@ for its own comparison. Use a qualified path to fix the implementation.
 
 ```rust
 #[spec]
-#[requires(keys.0 >= keys.1 && keys.1 >= keys.2)]
+#[requires(<Descending as Ordered>::le(keys.0, keys.1))]
+#[requires(<Descending as Ordered>::le(keys.1, keys.2))]
 #[using(<Descending as Ordered>::transitive(keys.0, keys.1, keys.2))]
 #[ensures(result + keys.2 == keys.0)]
+#[ensures(<Descending as Ordered>::le(keys.0, result))]
 pub fn span(keys: (u32, u32, u32)) -> u32 {
     keys.0 - keys.2
 }
 ```
 
-Rust selects the implementation. The driver reconstructs the expected
+Rust selects the implementation for each qualified path. The model defines
+`le(a, b)` as `b <= a`. The first two clauses therefore imply that the
+unsigned subtraction is safe. The last says the difference is at most the
+first key. Changing the model to ascending order invalidates this contract.
+
+A `#[ghost]` call contributes a proposition. Its arguments are integer
+expressions and its result can occur under `!`, `&&`, `||`, `==` or `==>`.
+The driver records the [definition](../../Alaya/Spec/Definition.lean)
+and the actual arguments. Lean checks its type and [requires the kernel
+to identify](../../Alaya/Program/Predicate.lean) the predicate with its
+denotation in the project's library. Executable MIR cannot call a ghost.
+
+A `#[using]` application contributes an independently proved fact.
+The driver reconstructs the expected
 statement from the current trait declaration and its ghost definitions.
 Lean compares it with the replayed export before applying the theorem.
 A previously built proof of ascending transitivity cannot be substituted
@@ -222,6 +237,29 @@ selected target configuration. Use distinct target directories to keep
 several configurations. Private functions needed for replay are visible
 in the artifact.
 
+To use an interpreted condition in a further proof, build the `ordered`
+example above. This client derives the arithmetic result on every admissible
+triple, using only the public `.implements` theorem.
+
+```lean
+import Alaya.Program.Check
+set_option maxHeartbeats 10000000
+set_option maxRecDepth 8192
+#alaya_program "target/alaya/contracts/ordered/example.json"
+
+open Alaya.Program.Pure
+
+example (a b c : Int) (ha : a ≤ 4294967295) (hab : b ≤ a) (hbc : c ≤ b) (hc : 0 ≤ c) :
+    ∃ r, checked.«ordered::span».run (fun | 0 => a | 1 => b | _ => c) = some r ∧ r 0 + c = a := by
+  obtain ⟨r, actual, post⟩ := checked.«ordered::span».implements
+    (fun | 0 => a | 1 => b | _ => c) (by
+      simp [Signature.contract, fits, Expr.eval, Op.apply, bit]
+      <;> repeat' first | apply And.intro | assumption | omega)
+  refine ⟨r, actual, ?_⟩
+  simp [Signature.contract, fits, Expr.eval, Op.apply, bit] at post
+  omega
+```
+
 ## What does the theorem establish?
 
 1. The [attribute](../../crates/alaya-macros/src/spec/function.rs) emits a
@@ -233,7 +271,8 @@ in the artifact.
    and the diagnostic source map.
 2. [The decoder](../../Alaya/Program/Check.lean) checks scopes, instruction
    shapes, destinations and the dependency order. The JSON supplies data.
-   Lean constructs the statement for each function from its contract and body.
+   Lean interprets each predicate in the selected basis and constructs
+   the statement for each function from its contract and body.
 3. [The symbolic semantics](../../Alaya/Program/Pure.lean) gives each body
    an Alaya block. `Function.Correct` is a weakest-precondition check with no
    fallthrough. `.valid` gives existence of a permitted result for every legal

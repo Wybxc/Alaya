@@ -54,6 +54,83 @@ struct Clauses<'tcx> {
 }
 
 impl<'tcx> Clauses<'tcx> {
+    fn instance(&self, entry: &Expr<'tcx>, slot: DefId) -> Check<(DefId, DefId)> {
+        let tcx = self.tcx;
+        let trait_id = tcx.parent(slot);
+        if tcx.def_kind(trait_id) != DefKind::Trait {
+            return Err("expected an associated trait item".into());
+        }
+        let actual = ty::Instance::try_resolve(
+            tcx,
+            ty::TypingEnv::fully_monomorphized(),
+            slot,
+            self.types.node_args(entry.hir_id),
+        )
+        .map_err(|_| "failed to select trait implementation")?
+        .ok_or("unresolved trait implementation")?;
+        if actual.def_id() == slot {
+            return Err("associated item has no concrete implementation".into());
+        }
+        Ok((tcx.parent(actual.def_id()), trait_id))
+    }
+
+    fn integers(&self, args: &'tcx [Expr<'tcx>]) -> Check<Vec<Value>> {
+        args.iter()
+            .map(|arg| {
+                if !self.types.expr_ty(arg).is_integral() {
+                    return Err("expected integer arguments in a mathematical application".into());
+                }
+                scalar(self.expr(arg)?)
+            })
+            .collect()
+    }
+
+    fn predicate(&self, callee: &Expr<'tcx>, inputs: &'tcx [Expr<'tcx>]) -> Check<Value> {
+        let tcx = self.tcx;
+        let [entry, tuple] = inputs else {
+            return Err("expected a ghost predicate".into());
+        };
+        let ty::FnDef(id, _) = self.types.expr_ty(callee).kind() else {
+            return Err("unsupported contract call".into());
+        };
+        if path(tcx, id) != "alaya::spec::contract::predicate" {
+            return Err("unsupported contract call".into());
+        }
+        let (E::Path(ref q), E::Tup(args)) = (entry.kind, tuple.kind) else {
+            return Err("expected a qualified ghost function and its arguments".into());
+        };
+        let Res::Def(DefKind::AssocFn, slot) = self.types.qpath_res(q, entry.hir_id) else {
+            return Err("expected a qualified ghost function".into());
+        };
+        let (implementation, trait_id) = self.instance(entry, slot)?;
+        let selected: alaya::language::Associated =
+            serde_json::from_value(crate::declarations::binding(tcx, implementation, trait_id)?)
+                .map_err(|e| format!("invalid ghost definition: {e}"))?;
+        let name = format!("Self.{}", tcx.item_name(slot));
+        let definition = selected
+            .members
+            .iter()
+            .find(|d| d.id == name)
+            .ok_or_else(|| format!("missing ghost member {name}"))?;
+        if selected.value != "Int"
+            || definition.result != alaya::Ty::Prop
+            || definition.params != 0
+            || !definition.args.iter().all(|a| a == &alaya::Ty::int())
+        {
+            return Err(format!(
+                "{name} must be a predicate on mathematical integers"
+            ));
+        }
+        if definition.args.len() != args.len() {
+            return Err(format!(
+                "{name} expects {} arguments, got {}",
+                definition.args.len(),
+                args.len()
+            ));
+        }
+        Ok(json!(["predicate", definition, self.integers(args)?]))
+    }
+
     fn application(&self, item: &'tcx Expr<'tcx>) -> Check<Value> {
         let E::Tup([owner, law, args]) = item.kind else {
             return Err("expected a proof application".into());
@@ -83,19 +160,7 @@ impl<'tcx> Clauses<'tcx> {
                 if tcx.item_name(slot).as_str() == format!("__ALAYA_LAW_{name}")
                     && tcx.def_kind(tcx.parent(slot)) == DefKind::Trait =>
             {
-                let actual = ty::Instance::try_resolve(
-                    tcx,
-                    ty::TypingEnv::fully_monomorphized(),
-                    slot,
-                    self.types.node_args(entry.hir_id),
-                )
-                .map_err(|_| "failed to select associated law")?
-                .ok_or("unresolved associated law")?;
-                if actual.def_id() == slot {
-                    return Err("associated law has no concrete implementation".into());
-                }
-                let implementation = tcx.parent(actual.def_id());
-                let trait_id = tcx.parent(slot);
+                let (implementation, trait_id) = self.instance(entry, slot)?;
                 (
                     crate::declarations::owner(tcx, implementation, trait_id)?,
                     crate::declarations::binding(tcx, implementation, trait_id)?,
@@ -103,15 +168,7 @@ impl<'tcx> Clauses<'tcx> {
             }
             _ => return Err("#[using] needs a proof module or an associated law".into()),
         };
-        let args = args
-            .iter()
-            .map(|arg| {
-                if !self.types.expr_ty(arg).is_integral() {
-                    return Err("#[using] currently accepts integer expressions".into());
-                }
-                scalar(self.expr(arg)?)
-            })
-            .collect::<Check<Vec<_>>>()?;
+        let args = self.integers(args)?;
         Ok(json!([module, name.as_str(), args, expectation]))
     }
 
@@ -175,6 +232,7 @@ impl<'tcx> Clauses<'tcx> {
                 }
                 _ => return Err("expected a parameter, enum variant or scalar constant".into()),
             },
+            E::Call(callee, inputs) if ty.is_bool() => self.predicate(callee, inputs)?,
             E::Tup(fields) => {
                 let mut items = Vec::new();
                 for field in fields {
@@ -206,7 +264,7 @@ impl<'tcx> Clauses<'tcx> {
                 }
             }
             E::Unary(UnOp::Not, x) if shape == Shape::Bool && self.types.expr_ty(x).is_bool() => {
-                bin("eq", one(x)?, number(0))
+                json!(["not", one(x)?])
             }
             E::Binary(op, a, b) => {
                 use B::*;
@@ -216,22 +274,8 @@ impl<'tcx> Clauses<'tcx> {
                     return Err("contracts require matching types and structural operators".into());
                 }
                 if matches!(kind, Eq | Ne) {
-                    let l = self.expr(a)?;
-                    let r = self.expr(b)?;
-                    if l.len() != r.len() {
-                        return Err("incompatible equality operands".into());
-                    }
-                    let eq = l
-                        .into_iter()
-                        .zip(r)
-                        .map(|(x, y)| bin("eq", x, y))
-                        .reduce(|x, y| bin("and", x, y))
-                        .unwrap_or_else(|| number(1));
-                    if kind == Eq {
-                        eq
-                    } else {
-                        bin("eq", eq, number(0))
-                    }
+                    let eq = Shape::of(self.tcx, lhs)?.equality(self.expr(a)?, self.expr(b)?)?;
+                    if kind == Eq { eq } else { json!(["not", eq]) }
                 } else {
                     let code = match kind {
                         And => "and",

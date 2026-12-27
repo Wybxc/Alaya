@@ -80,8 +80,13 @@ specializes to an existing rule of the same type, a direct explicit
 application of that rule may fill the member. Search cannot choose this
 shortcut. Independent proof goals retain their check against aliases.
 
-Use a [qualified application](pure.md#apply-an-associated-law) in a
-program. A mathematical trait can currently contain `type Value`, ghost
+Use the same qualified paths in a [pure program](pure.md#apply-an-associated-law).
+For example, `#[requires(<Descending as Ordered>::le(a, b))]` inserts
+the selected proposition into the precondition. To use its transitivity
+proof, write `#[using(<Descending as Ordered>::transitive(a, b, c))]`.
+The program boundary currently supports `Int` predicates and laws.
+
+A mathematical trait can currently contain `type Value`, ghost
 functions and required laws. Implement it for a concrete named local type
 with `Value` set to `Int` or `Nat`. Generic implementations, default law
 bodies and mixed executable methods are outside this fragment.

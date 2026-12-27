@@ -1,8 +1,29 @@
 import Alaya.Program
+import Alaya.Program.Predicate
 import Alaya.Language.Audit
 
 namespace AlayaTest.Program
 open Alaya.Program
+
+-- A native constant with the right type can still implement the wrong
+-- order. The model in the library must determine the contract's meaning.
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+run_meta do
+  let basis := Alaya.Language.Standard.profile
+  let d : Alaya.SpecFn := {
+    id := "Self.le", args := [.con "Int", .con "Int"], result := .prop
+    body := .app (.app (.const "Int.le") (.var 1)) (.var 0) }
+  let p := Pure.Clause.predicate d [.slot 0, .slot 1]
+  let _ ← Pure.Clause.bind basis `AlayaTest.Program.right [p]
+  let entries := basis.env.base.entries.map fun e =>
+    if e.decl.id == "Int.le" then ⟨{e.decl with native := some "Int.lt"}, e.value⟩ else e
+  let wrong := {basis with env := {basis.env with base := ⟨entries⟩}}
+  let accepted ← try
+    let _ ← Pure.Clause.bind wrong `AlayaTest.Program.wrong [p]
+    pure true
+  catch _ => pure false
+  if accepted then throwError "accepted a different native order in a contract"
 
 -- One mandatory sibling may itself be unprovable. Changing the
 -- selected subtree can never erase the sibling from the package.

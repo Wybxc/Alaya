@@ -56,6 +56,30 @@ impl Shape {
         }
     }
 
+    /// A boolean field can be an interpreted proposition. Compare it
+    /// logically even when nested inside a product of integers and booleans.
+    pub fn equality(&self, left: Vec<Value>, right: Vec<Value>) -> Check<Value> {
+        fn operations(shape: &Shape, out: &mut Vec<&'static str>) {
+            match shape {
+                Shape::Tuple(fields) => fields.iter().for_each(|s| operations(s, out)),
+                Shape::Bool => out.push("iff"),
+                _ => out.push("eq"),
+            }
+        }
+        let mut ops = Vec::new();
+        operations(self, &mut ops);
+        if ops.len() != left.len() || ops.len() != right.len() {
+            return Err("incompatible equality operands".into());
+        }
+        Ok(ops
+            .into_iter()
+            .zip(left)
+            .zip(right)
+            .map(|((op, x), y)| bin(op, x, y))
+            .reduce(|x, y| bin("and", x, y))
+            .unwrap_or_else(|| number(1)))
+    }
+
     pub fn field(&self, index: usize) -> Check<(usize, &Self)> {
         let Self::Tuple(fields) = self else {
             return Err("expected a tuple field".into());

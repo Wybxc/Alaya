@@ -53,14 +53,19 @@ def term (tr : Translation) (depth : Nat) (slots : List Nat) : Raw → Except St
     let value ← tr.term (depth + 1) (0 :: slots.map Nat.succ) body
     return mkLambda `x .default (← tr.type depth dom) value
 
-/-- No expression from a proof file is evaluated as Lean code. -/
-def build (env : Alaya.Proof.Environment) (claim : Claim) : MetaM Translation := do
+/-- Only the interpreter provides native constant and type names. -/
+def ofEnvironment (env : Alaya.Proof.Environment) : MetaM Translation := do
   let mut tr : Translation := {}
   for d in env.types do
     tr := {tr with constructors := tr.constructors.insert d.id (← native d.native.toName)}
   for e in env.base.entries do
     if let some name := e.decl.native then
       tr := {tr with constants := tr.constants.insert e.decl.id (← native name.toName)}
+  return tr
+
+/-- No expression from a proof file is evaluated as Lean code. -/
+def build (env : Alaya.Proof.Environment) (claim : Claim) : MetaM Translation := do
+  let mut tr ← ofEnvironment env
   for f in claim.definitions do
     let params := (Array.range f.typeParams).map fun i => mkBVar (f.typeParams - 1 - i)
     let bound := {tr with params}

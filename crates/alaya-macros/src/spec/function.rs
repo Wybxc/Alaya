@@ -3,7 +3,34 @@
 use super::{Tokens, binding};
 use alaya_core::math::formula::predicate;
 use quote::quote;
+use syn::visit_mut::{self, VisitMut};
 use syn::{Error, Expr, ExprCall, FnArg, ItemFn, LitStr, Result, ReturnType, parse_quote};
+
+/// Keep the actual associated item for rustc to resolve. Its operands
+/// are machine integers in Rust and mathematical integers in the model.
+struct GhostCalls;
+
+impl VisitMut for GhostCalls {
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        visit_mut::visit_expr_mut(self, e);
+        if let Expr::Call(call) = e
+            && let Expr::Path(member) = &*call.func
+            && member.qself.as_ref().is_some_and(|q| q.as_token.is_some())
+        {
+            let args = call.args.iter();
+            let attrs = &call.attrs;
+            *e = parse_quote! {
+                #(#attrs)* ::alaya::spec::contract::predicate(#member, (#(#args,)*))
+            };
+        }
+    }
+}
+
+fn clause(attr: &syn::Attribute) -> Result<Expr> {
+    let mut e = attr.parse_args_with(predicate)?;
+    GhostCalls.visit_expr_mut(&mut e);
+    Ok(e)
+}
 
 /// Keep both the target and operands in HIR. Rust resolves a proof book
 /// or the associated marker selected by a qualified trait application.
@@ -66,9 +93,9 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let mut uses = Vec::new();
     for attr in std::mem::take(&mut f.attrs) {
         if attr.path().is_ident("requires") {
-            requires.push(attr.parse_args_with(predicate)?);
+            requires.push(clause(&attr)?);
         } else if attr.path().is_ident("ensures") {
-            ensures.push(attr.parse_args_with(predicate)?);
+            ensures.push(clause(&attr)?);
         } else if attr.path().is_ident("using") {
             uses.push(application(attr.parse_args()?)?);
         } else {

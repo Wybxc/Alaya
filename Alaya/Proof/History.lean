@@ -362,7 +362,6 @@ theorem translation_size (ok : Runs session (Translation.build env claim) w tr w
   unfold Translation.build at ok
   obtain ⟨_, _, _, more⟩ := bind_ok ok
   obtain ⟨_, _, _, more⟩ := bind_ok more
-  obtain ⟨_, _, _, more⟩ := bind_ok more
   obtain ⟨params, _, steps, done⟩ := bind_ok more
   rw [Std.Legacy.Range.forIn_eq_forIn_range'] at steps
   have size := pushCount steps (fun i a => ⟨_, rfl⟩)

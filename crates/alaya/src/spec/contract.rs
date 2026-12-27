@@ -24,6 +24,13 @@ impl<F> Ghost<F> {
     }
 }
 
+/// Keep a qualified ghost function item and its typed arguments in the
+/// uncalled contract helper. No implementation is executed to read a model.
+#[doc(hidden)]
+pub fn predicate<F, Args>(_member: fn() -> Ghost<F>, _args: Args) -> bool {
+    unreachable!("ghost predicates are only available in specifications")
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Footprint {

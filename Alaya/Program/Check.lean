@@ -1,5 +1,6 @@
 import Alaya.Program.Run
 import Alaya.Program.Evidence
+import Alaya.Program.Predicate
 
 /-! Closed MIR programs are data, never Lean source. The only generated
 declarations are proofs of the fixed denotation from Program.Pure. -/
@@ -44,10 +45,29 @@ private def expression (limit : Nat) : Nat → Json → Except String Expr
       return .bin (← op key) (← expression limit fuel a) (← expression limit fuel b)
     | _ => throw "invalid scalar expression"
 
+/-- Only clauses may contain ghost calls. MIR and theorem arguments use
+the scalar expression decoder, which has no predicate or proof instruction. -/
+private def clause (limit : Nat) : Nat → Json → Except String Clause
+  | 0, _ => throw "contract clause too deep"
+  | fuel+1, j => do
+    let sub := clause limit fuel
+    match ← arr j with
+    | [.str "predicate", defn, args] =>
+      return .predicate (← Proof.Protocol.decodeDefinition defn) (← many (expression limit fuel) args)
+    | [.str "not", p] => return .neg (← sub p)
+    | [.str "and", p, q] => return .both (← sub p) (← sub q)
+    | [.str "or", p, q] => return .either (← sub p) (← sub q)
+    | [.str "iff", p, q] => return .equiv (← sub p) (← sub q)
+    | _ => return .scalar (← expression limit (fuel+1) j)
+
+structure Layout where
+  inputs : List Range
+  outputs : List Range
+
 private structure Frame where
   result : Nat
   slots : List Range
-  library : List Signature
+  library : List Layout
 
 private def code (ctx : Frame) : Nat → Json → Except String Code
   | 0, _ => throw "program too deep"
@@ -75,10 +95,16 @@ private def code (ctx : Frame) : Nat → Json → Except String Code
       return .call target args base sig.outputs.length (← next tail)
     | _ => throw "invalid program instruction"
 
-structure Item where
+structure Item extends Layout where
   label : String
-  program : Function
+  requires : List Clause
+  ensures : List Clause
+  body : Code
   uses : List Application
+
+def Item.signature (f : Item) (bindings : Clause.Bindings) : MetaM Lean.Expr := do
+  return mkApp4 (mkConst ``Signature.mk) (toExpr f.inputs) (toExpr f.outputs)
+    (← Clause.conjunction bindings f.requires) (← Clause.conjunction bindings f.ensures)
 
 structure Bundle where
   libraries : List (String × Json)
@@ -110,13 +136,13 @@ def decode (data : String) : Except String Bundle := do
     let inputs ← many bounds (← f.getObjVal? "inputs")
     let outputs ← many bounds (← f.getObjVal? "outputs")
     let locals ← many bounds (← f.getObjVal? "locals")
-    let pre ← many (expression inputs.length 128) (← f.getObjVal? "requires")
-    let post ← many (expression (inputs.length + outputs.length) 128) (← f.getObjVal? "ensures")
+    let pre ← many (clause inputs.length 128) (← f.getObjVal? "requires")
+    let post ← many (clause (inputs.length + outputs.length) 128) (← f.getObjVal? "ensures")
     if post.isEmpty then throw s!"{name} needs a postcondition"
     let uses ← many (application inputs.length) (← f.getObjVal? "using")
-    let frame : Frame := ⟨inputs.length, inputs ++ outputs ++ locals, seen.map (·.program.signature)⟩
+    let frame : Frame := ⟨inputs.length, inputs ++ outputs ++ locals, seen.map Item.toLayout⟩
     let body ← code frame 1024 (← f.getObjVal? "body")
-    seen := seen ++ [⟨name, ⟨⟨inputs, outputs, pre, post⟩, body⟩, uses⟩]
+    seen := seen ++ [⟨⟨inputs, outputs⟩, name, pre, post, body, uses⟩]
   if seen.isEmpty then throw "empty program"
   let used := (seen.flatMap Item.uses).map Application.owner
   unless owners.all used.contains do throw "unused proof module"
@@ -139,12 +165,16 @@ Each previous declaration must pass both the kernel and axiom audit before
 its contract can be used in this environment. -/
 def verify (basis : Language.Basis) (bundle : Input.Bundle) : Term.TermElabM Json := do
   let imports ← checkImports basis ((← getCurrNamespace) ++ `AlayaProof) bundle.libraries
+  let bindings ← Clause.bind basis ((← getCurrNamespace) ++ `AlayaPredicate)
+    (bundle.functions.flatMap fun f => f.requires ++ f.ensures)
   let mut providers := []
   let mut linked := mkConst ``Linked.empty
   let mut results := #[]
-  for ⟨label, f, uses⟩ in bundle.functions do
+  for f in bundle.functions do
+    let label := f.label
     let lib ← Meta.mkListLit (mkConst ``Provider) providers
-    let body := toExpr f
+    let signature ← f.signature bindings
+    let body := mkApp2 (mkConst ``Function.mk) signature (toExpr f.body)
     let goal := mkApp2 (mkConst ``Function.Correct) body lib
     -- The label is a single component beneath our namespace. No lookup
     -- of an existing Lean declaration is performed with a supplied name.
@@ -153,11 +183,11 @@ def verify (basis : Language.Basis) (bundle : Input.Bundle) : Term.TermElabM Jso
       unfold Function.Assisted
       intro s facts h
       simp [Alaya.Logic.implies, le_iff, lt_iff, Signature.contract, Code.denote,
-        Expr.eval, Op.apply, holds, fits, bit, update, values, Contract.call, wp_branch, wp_establish,
+        Expr.eval, Op.apply, fits, bit, update, values, Contract.call, wp_branch, wp_establish,
         wp_return, wp_fail, wp_call] at facts h ⊢
       <;> (repeat' first | apply And.intro | intro) <;> omega)
     try
-      let (facts, evidence) ← factsFor imports uses
+      let (facts, evidence) ← factsFor imports f.uses
       let assisted := mkApp3 (mkConst ``Function.Assisted) body lib facts
       let solution ← Term.withoutErrToSorry do
         let p ← Term.elabTermEnsuringType term assisted
@@ -175,7 +205,7 @@ def verify (basis : Language.Basis) (bundle : Input.Bundle) : Term.TermElabM Jso
       -- Later clients receive only the checked contract and its validity.
       let witness := mkApp3 (mkConst ``Function.valid) body lib (mkConst name)
       let publicName := name ++ `valid
-      let promise := mkApp (mkConst ``Signature.contract) (toExpr f.signature)
+      let promise := mkApp (mkConst ``Signature.contract) signature
       let valid ← Meta.mkAppM ``Contract.Valid #[promise]
       Language.addChecked (.thmDecl {name := publicName, levelParams := [], type := valid, value := witness})
       -- Close the same call graph over actual executable bodies. Its
@@ -188,7 +218,7 @@ def verify (basis : Language.Basis) (bundle : Input.Bundle) : Term.TermElabM Jso
       linked ← install (name ++ `linked)
         (mkApp4 (mkConst ``Linked.add) lib linked body (mkConst name))
       Alaya.Language.audit [publicName, meets]
-      providers := providers ++ [mkApp2 (mkConst ``Provider.mk) (toExpr f.signature) (mkConst publicName)]
+      providers := providers ++ [mkApp2 (mkConst ``Provider.mk) signature (mkConst publicName)]
       results := results.push (Json.str label)
     catch e =>
       throwError "contract verification failed for {label}\n{e.toMessageData}"

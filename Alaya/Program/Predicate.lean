@@ -1,0 +1,83 @@
+import Alaya.Program.Pure
+import Alaya.Language.Basis
+
+/-! Contract predicates use the same interpretation as mathematical proofs.
+Translate a ghost definition to a native candidate and require the kernel
+to identify it with the denotation of the checked definition. Only then
+can that predicate enter an executable function's specification. -/
+namespace Alaya.Program.Pure
+open Lean
+
+/-- The declared type and body are checked in the supplied library. HEq
+also checks the candidate's type against the interpreted mathematical type. -/
+def Represents {S : TypeSig} {M : TypeInterp S} (lib : Library M)
+    (d : SpecFn) {α : Type} (candidate : α) : Prop :=
+  if d.typeParams == 0 then
+    match ({ d with typeParams := 0 } : SpecFn).check lib.sig with
+    | .error _ => False
+    | .ok defn => HEq (closed lib.interp defn.term) candidate
+  else False
+
+inductive Clause where
+  | scalar (test : Expr)
+  | predicate (definition : SpecFn) (args : List Expr)
+  | neg (p : Clause)
+  | both (p q : Clause)
+  | either (p q : Clause)
+  | equiv (p q : Clause)
+
+namespace Clause
+
+private def definitions : Clause → List SpecFn
+  | .scalar _ => []
+  | .predicate d _ => [d]
+  | .neg p => p.definitions
+  | .both p q | .either p q | .equiv p q => p.definitions ++ q.definitions
+
+abbrev Bindings := List (SpecFn × Lean.Expr)
+
+/-- Distinct types can give different meanings to the same member name.
+Share a check only when the entire definition is identical. -/
+def bind (basis : Language.Basis) (root : Name) (clauses : List Clause) : MetaM Bindings := do
+  let defs := (clauses.flatMap definitions).eraseDups
+  if defs.isEmpty then return []
+  let tr ← Proof.Translation.ofEnvironment basis.env
+  let mut entries := []
+  for d in defs, i in [:defs.length] do
+    unless d.typeParams == 0 && d.result == .prop && d.args.all (· == .con "Int")
+        && d.transparency == .transparent do
+      throwError "{d.id} must be a transparent predicate on mathematical integers"
+    if let .error e := d.check basis.env.base.sig then
+      throwError "invalid predicate {d.id}: {Wire.diagnostic e}"
+    let .ok body := tr.term 0 [] d.expression | throwError "cannot interpret predicate {d.id}"
+    let type ← Meta.mkAppM ``Represents #[mkConst basis.env.baseName, toExpr d, body]
+    let value ← Meta.mkAppM ``HEq.refl #[body]
+    let name := Name.num root i
+    Language.addChecked (.thmDecl {name, levelParams := [], type, value})
+    Language.audit [name]
+    entries := (d, body) :: entries
+  return entries
+
+private def operand (s : Lean.Expr) (e : Expr) : Lean.Expr :=
+  mkApp2 (mkConst ``Expr.eval) s (toExpr e)
+
+private def proposition (entries : Bindings) (s : Lean.Expr) : Clause → MetaM Lean.Expr
+  | .scalar e => Meta.mkEq (operand s e) (toExpr (1 : Int))
+  | .predicate d args => do
+    let some (_, body) := entries.find? (·.1 == d) | throwError "unknown predicate {d.id}"
+    unless args.length == d.args.length do throwError "wrong argument count for {d.id}"
+    return mkAppN body (args.toArray.map (operand s))
+  | .neg p => do return mkNot (← p.proposition entries s)
+  | .both p q => do return mkAnd (← p.proposition entries s) (← q.proposition entries s)
+  | .either p q => do return mkOr (← p.proposition entries s) (← q.proposition entries s)
+  | .equiv p q => do return mkApp2 (mkConst ``Iff) (← p.proposition entries s) (← q.proposition entries s)
+
+def conjunction (entries : Bindings) (clauses : List Clause) : MetaM Lean.Expr :=
+  Meta.withLocalDeclD `s (mkConst ``Store) fun s => do
+    let mut p := mkConst ``True
+    for c in clauses.reverse do
+      p := mkAnd (← c.proposition entries s) p
+    Meta.mkLambdaFVars #[s] p
+
+end Clause
+end Alaya.Program.Pure

@@ -47,23 +47,19 @@ def Expr.eval (s : Store) : Expr → Int
   | .slot i => s i
   | .bin op a b => op.apply (a.eval s) (b.eval s)
 
-def holds (s : Store) : List Expr → Prop
-  | [] => True
-  | e :: es => e.eval s = 1 ∧ holds s es
-
+/-- Arithmetic conditions and interpreted ghost predicates are both
+propositions about the current store. Executable code cannot inspect them. -/
 structure Signature where
   inputs : List Range
   outputs : List Range
-  requires : List Expr
-  ensures : List Expr
-  deriving ToExpr
+  requires : Store → Prop
+  ensures : Store → Prop
 
 /-- The postcondition always sees the original argument values. -/
 def Signature.contract (sig : Signature) : Contract Store Store where
-  pre s := fits s 0 sig.inputs ∧ holds s sig.requires
-  post s result := fits result 0 sig.outputs ∧ holds
+  pre s := fits s 0 sig.inputs ∧ sig.requires s
+  post s result := fits result 0 sig.outputs ∧ sig.ensures
     (fun i => if i < sig.inputs.length then s i else result (i - sig.inputs.length))
-    sig.ensures
 
 structure Provider where
   signature : Signature
@@ -107,7 +103,6 @@ def Code.denote (lib : List Provider) (s : Store) : Code → Block Store
 structure Function where
   signature : Signature
   body : Code
-  deriving ToExpr
 
 def Function.Correct (f : Function) (lib : List Provider) : Prop :=
   Checks f.signature.contract (fun s => f.body.denote lib s)

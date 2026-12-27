@@ -196,29 +196,63 @@ def associated_laws(root, out, check):
     manifest = root / "Cargo.toml"
     dependency = 'order-api = { path = "../api" }\n'
     package(root, "api", "order-api", api)
-    source = package(root, "provider", "provider", provider, dependency)
+    ascending = provider.replace("b <= a", "a <= b").replace("yz, xy", "xy, yz")
+    both = provider + ascending[ascending.index("pub struct "):].replace("Descending", "Ascending")
+    source = package(root, "provider", "provider", both, dependency)
     with manifest.open("a") as f:
         f.write(dependency.replace("../api", "api"))
         f.write('provider = { path = "provider" }\n')
-    check(client, "build", "--workspace", "--no-search", "--deny-unverified")
+    # Both models expose Self.le. They must remain distinct even inside
+    # one postcondition on a nested pair of boolean and integer fields.
+    classify = """
+#[spec]
+#[ensures(result == ((<Descending as Ordered>::le(a, b), a),
+                     <provider::Ascending as Ordered>::le(a, b)))]
+pub fn classify(a: i32, b: i32) -> ((bool, i32), bool) {
+    ((a >= b, a), a <= b)
+}
+"""
+    check(client + classify, "build", "--workspace", "--no-search", "--deny-unverified")
     data = json.loads((out / "alaya/contracts/downstream/lib.json").read_text())
-    owner, law, _, required = data["functions"][0]["using"][0]
+    [span] = [f for f in data["functions"] if f["name"] == "downstream::span"]
+    owner, law, _, required = span["using"][0]
     require(owner == "provider::Descending::Ordered" and law == required["id"] == "transitive",
             "lost rustc trait identity")
+    # The same rustc-selected definition must govern both preconditions
+    # and postconditions. Its mathematical arity and sorts are checked
+    # even though the Rust operands are machine integers.
+    predicate = "::le(keys.0, keys.1)"
+    check(client.replace(predicate, "::le(keys.0)"), "-p", "downstream",
+          reject="Self.le expects 2 arguments")
+    check(client.replace(predicate, "::le(keys.0, true)"), "-p", "downstream",
+          reject="expected integer arguments")
+    failure = "contract verification failed for downstream::span"
+    check(client.replace("::le(keys.0, result)", "::le(result, keys.0)"),
+          "-p", "downstream", "--no-search", reject=failure)
     # A focused check follows the new order in Cargo but does not replace
     # the provider's published interface. Its old valid proof cannot be
     # substituted for the newly selected implementation on replay.
     published = out / "alaya/interfaces/provider/Descending/Ordered.json"
     original = published.read_bytes()
-    ascending = provider.replace("b <= a", "a <= b").replace("yz, xy", "xy, yz")
     source.write_text(ascending)
-    check(client, "build", "-p", "downstream", "--no-search")
+    check(client, "-p", "downstream", "--no-search", reject=failure)
+    ascending_client = (client.replace(predicate, "::le(keys.1, keys.0)")
+                       .replace("::le(keys.1, keys.2)", "::le(keys.2, keys.1)")
+                       .replace("::le(keys.0, result)", "::le(result, keys.0)")
+                       .replace("keys.0, keys.1, keys.2", "keys.2, keys.1, keys.0"))
+    check(ascending_client, "build", "-p", "downstream", "--no-search")
     current = json.loads((out / "alaya/contracts/downstream/lib.json").read_text())
     require(published.read_bytes() == original, "implicit proof provider was published")
     path = root / "changed.json"
     path.write_text(json.dumps(dict(current, libraries=data["libraries"])))
     run("lake", "env", CHECK, "check-program", path,
         reject="does not match the selected trait implementation")
+    # A malformed predicate must be rejected even when other clauses
+    # alone suffice to verify the Rust function.
+    malformed = deepcopy(current)
+    malformed["functions"][0]["ensures"][-1][1]["body"] = ["var", 42]
+    path.write_text(json.dumps(malformed))
+    run("lake", "env", CHECK, "check-program", path, reject="invalid predicate Self.le")
 
     # Ascending transitivity is a direct application of a standard rule.
     # Granting the independent goal its own alias, or altering the trait's

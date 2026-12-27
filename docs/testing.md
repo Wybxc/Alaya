@@ -37,6 +37,9 @@ The ordering case splits a
 trait, its implementation and its client across three crates. Substituting a
 proof for the opposite order or weakening the implementation's conclusion
 must fail, with the latter diagnostic pointing at the authored law.
+Changing the selected predicate must also change the program obligation.
+[The kernel test](../AlayaTest/Program.lean) replaces non-strict ordering
+with strict ordering of the same type and requires rejection.
 
 For individual language experiments, build the two independent executables once. The Python drivers use only the
 standard library. Run from the checkout with the default Cargo target directory.

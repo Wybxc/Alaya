@@ -43,9 +43,11 @@ impl Ordered for Descending {
 }
 
 #[spec]
-#[requires(keys.0 >= keys.1 && keys.1 >= keys.2)]
+#[requires(<Descending as Ordered>::le(keys.0, keys.1))]
+#[requires(<Descending as Ordered>::le(keys.1, keys.2))]
 #[using(<Descending as Ordered>::transitive(keys.0, keys.1, keys.2))]
 #[ensures(result + keys.2 == keys.0)]
+#[ensures(<Descending as Ordered>::le(keys.0, result))]
 pub fn span(keys: (u32, u32, u32)) -> u32 {
     keys.0 - keys.2
 }
