@@ -70,6 +70,12 @@ wire examples depend on the wire fixtures and the saved theorem depend
 on the proof fixture independently. A directory glob on the parent library
 would build both under the parent's dependencies and miss input changes.
 
+The [shared axiom check](../Alaya/Language/Audit.lean) looks up installed
+declarations and checks their transitive kernel dependencies. A missing
+theorem or an axiom outside `propext`, `Quot.sound` and `Classical.choice`
+fails the build. This also runs in the isolated provider and client
+modules, independent of Lean's log format.
+
 ## Independent replay in one process
 
 [KernelBatch](../scripts/replay.py) sends the scope, permission and

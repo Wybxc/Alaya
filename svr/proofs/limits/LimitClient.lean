@@ -59,7 +59,6 @@ run_meta do
     [``Explicit.Universal, ``LimitExports.Checked.through, ``Client.combined]
     [``ClientWP, ``Consuming.three, ``Explicit.Consuming.three, ``LimitExports.Checked.maximum]
 
-#print axioms Svr.Limits.Explicit.ClientWP
-#print axioms Svr.Limits.ClientWP
+run_meta Alaya.Language.audit [``Explicit.ClientWP, ``ClientWP]
 
 end LimitClient

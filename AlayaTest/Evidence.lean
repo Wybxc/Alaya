@@ -1,6 +1,6 @@
 import Alaya.Evidence
 import Alaya.Library.Proof
-import AlayaTest.Audit
+import Alaya.Language.Audit
 
 namespace AlayaTest.Evidence
 open Alaya Alaya.Proof Alaya.Evidence
@@ -52,9 +52,7 @@ run_meta do
 
 -- The case analysis in roundtrip_head ranges over the entire inference
 -- datatype. Adding an operation requires updating the inverse too.
-run_meta AlayaTest.audit [``checked, ``holeFree, ``roundtrip_head, ``quote_exact, ``relative_complete,
+run_meta Alaya.Language.audit [``checked, ``holeFree, ``roundtrip_head, ``quote_exact, ``relative_complete,
   ``same_validator, ``Ordered.inBounds, ``compile_ordered, ``compiled_complete]
-#print axioms checked
-#print axioms compiled_complete
 
 end AlayaTest.Evidence

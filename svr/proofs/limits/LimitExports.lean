@@ -14,7 +14,6 @@ run_meta do
     (include_str "public/program.json")
     (include_str "public/evidence.json")
 
-#print axioms Checked.maximum
-#print axioms Checked.through
+run_meta Alaya.Language.audit [``Checked.maximum, ``Checked.through]
 
 end LimitExports

@@ -1,6 +1,6 @@
 import Alaya.Evidence.Acceptance
 import Alaya.Library.Proof
-import AlayaTest.Audit
+import Alaya.Language.Audit
 
 namespace AlayaTest.Acceptance
 open Alaya Alaya.Proof Alaya.Proof.Acceptance Alaya.Evidence
@@ -57,14 +57,10 @@ run_meta do
 
 example : Claim.holds Catalog.standard.base goal := discharge
 
-run_meta AlayaTest.audit [
+run_meta Alaya.Language.audit [
   ``pure_ok, ``bind_ok, ``through, ``next, ``candidate_built, ``Built.candidate, ``Built.checked,
   ``candidate_checked, ``validated_trace, ``validated_iff, ``validated_checked, ``validated_compiled,
   ``validated_permitted, ``validated_typed, ``authorized_lookup, ``loaded_lookup, ``compile_checks,
   ``validated_facts, ``compiled_replay, ``validated_complete, ``validated_replay, ``discharge]
-#print axioms validated_iff
-#print axioms validated_facts
-#print axioms validated_replay
-#print axioms discharge
 
 end AlayaTest.Acceptance

@@ -17,11 +17,10 @@ SOLVE = ROOT.parent / "target/debug/alaya-solve"
 def run(*args, reject=None, env=None):
     result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     message = result.stdout + result.stderr
-    if reject is not None:
-        if result.returncode != 1 or reject not in message:
-            raise AssertionError((args, reject, result.returncode, message[:600]))
-    elif result.returncode or "PANIC at" in message:
-        raise RuntimeError((args, message[:900]))
+    if "PANIC at" in message or result.returncode != (1 if reject is not None else 0):
+        raise RuntimeError((args, result.returncode, result.stdout[-900:], result.stderr[-900:]))
+    if reject is not None and reject not in message:
+        raise AssertionError((args, reject, message[:600]))
     return result.stdout
 
 

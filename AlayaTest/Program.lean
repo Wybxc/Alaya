@@ -1,5 +1,5 @@
 import Alaya.Program
-import AlayaTest.Audit
+import Alaya.Language.Audit
 
 namespace AlayaTest.Program
 open Alaya.Program
@@ -63,7 +63,7 @@ theorem changing_argument : sum.Valid := by
 example (x) : ¬ (below sum Nat.lt measure (measure x)).pre x :=
   self_call_rejected sum Nat.lt measure Nat.lt_wfRel.wf x
 
-run_meta AlayaTest.audit [
+run_meta Alaya.Language.audit [
   ``Plan.Context.coverage, ``Plan.Context.replace,
   ``Plan.sound, ``Plan.sound_judgment, ``Block.reconstruct, ``Block.returns, ``Block.establishes,
   ``Block.total, ``Block.weakest, ``Block.safe_of_obligations, ``Block.obligations_of_safe,
@@ -76,10 +76,5 @@ run_meta AlayaTest.audit [
   ``fact_equivalence, ``existential_equivalence, ``wp_bindAt, ``wp_cut, ``mandatory, ``replace,
   ``replace_under, ``implementation, ``byExistence, ``wp_mono, ``Alaya.Program.inline, ``no_choice_leak,
   ``recursive, ``wp_rec, ``self_call_rejected, ``abstractResult, ``client, ``changing_argument]
-#print axioms Plan.Context.replace
-#print axioms replace_under
-#print axioms byExistence
-#print axioms insufficient_for_existence
-#print axioms changing_argument
 
 end AlayaTest.Program

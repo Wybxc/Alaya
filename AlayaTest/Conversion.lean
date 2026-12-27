@@ -1,5 +1,5 @@
 import Alaya.Proof.Conversion
-import AlayaTest.Audit
+import Alaya.Language.Audit
 
 namespace AlayaTest.Conversion
 open Alaya Alaya.Proof
@@ -14,7 +14,7 @@ example : (term 3 == term 4) = false := by decide +kernel
 
 example (x y : Raw) : (x == y) = true ↔ x = y := beq_iff_eq
 
-run_meta AlayaTest.audit [
+run_meta Alaya.Language.audit [
   ``AtStep.normal_faithful, ``AtStep.beta_sound, ``AtStep.convert_iff, ``AtStep.convert_sound]
 
 end AlayaTest.Conversion

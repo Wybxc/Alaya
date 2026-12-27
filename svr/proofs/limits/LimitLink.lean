@@ -13,9 +13,6 @@ run_meta do
   finish v p LimitProvider.source LimitProvider.dispatch LimitClient.source LimitClient.dispatch
     ``Explicit.ClientWP ``VerifiedProvider `LimitLink.direct
 
-#print axioms LimitLink.actual
-#print axioms LimitLink.direct
-
 /-- The returned word is above all three actual inputs. -/
 theorem three (a b c : Int) (ha : Client.word a) (hb : Client.word b) (hc : Client.word c) :
     let top := Client.code.execute (Implementation.run LimitProvider.program) a b c

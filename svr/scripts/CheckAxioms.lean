@@ -56,5 +56,4 @@ run_meta do
   Svr.DependencyAudit.check [``Svr.Replay.polynomial_by_rewrite] []
     [``Svr.Owned.correct, ``Svr.Owned.Smart.value_sum, ``Alaya.Examples.Expressions.evalSmartAdd]
   Alaya.Language.audit names
-  for name in names do
-    logInfo m!"{name}  {← collectAxioms name}"
+  logInfo "Checked the allowed axioms and implementation dependencies"

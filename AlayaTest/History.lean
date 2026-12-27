@@ -1,7 +1,7 @@
 import Alaya.Proof.History
 import Alaya.Proof.Conversion
 import Alaya.Library.Proof
-import AlayaTest.Audit
+import Alaya.Language.Audit
 
 namespace AlayaTest.History
 open Alaya Alaya.Proof Alaya.Proof.Acceptance
@@ -61,13 +61,10 @@ run_meta do
 
 example : Claim.holds Catalog.standard.base goal := installed
 
-run_meta AlayaTest.audit [
+run_meta Alaya.Language.audit [
   ``Frame.push_context, ``Frame.root_context, ``compile_history, ``AtStep.hypothesis,
   ``History.visit, ``History.retrieve, ``History.reference, ``History.root_context,
   ``History.root_variables, ``History.root_hypothesis, ``History.parents, ``History.child,
   ``translation_size, ``Compiled.history, ``validated_history, ``converted, ``no_escape, ``installed]
-#print axioms validated_history
-#print axioms converted
-#print axioms no_escape
 
 end AlayaTest.History

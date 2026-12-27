@@ -35,8 +35,6 @@ private theorem of_provider {v : Revision} {f : Client.Fn} (h : Client.Implement
 theorem combined : Combines instances.combine (Implementation.run program) :=
   of_provider VerifiedProvider.2.2
 
-run_meta Alaya.Language.audit [``combined]
-#print axioms combined
-#print axioms Svr.Limits.VerifiedProvider
+run_meta Alaya.Language.audit [``combined, ``Svr.Limits.VerifiedProvider]
 
 end LimitProvider

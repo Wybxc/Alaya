@@ -1,7 +1,7 @@
 import Alaya
 import Alaya.Examples.Definitions
 import AlayaTest.Support
-import Lean.Util.CollectAxioms
+import Alaya.Language.Audit
 
 namespace AlayaTest.Spec
 open Alaya
@@ -84,10 +84,7 @@ example (η : TyEnv 1) (ρ : Env withFirst.interp η [.param 0]) :
     denote withFirst.interp η ρ expanded = denote withFirst.interp η ρ partialCall :=
   withId.unfoldCall_sound firstDef rfl partialCall expanded true rfl η ρ
 
-run_meta do
-  for ax in ← Lean.collectAxioms ``Alaya.Library.unfoldCall_sound do
-    unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
-      throwError "unexpected axiom in unfoldCall_sound: {ax}"
+run_meta Alaya.Language.audit [``Alaya.Library.unfoldCall_sound]
 
 def toggle : Equations where
   id := "toggle"

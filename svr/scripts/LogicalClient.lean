@@ -21,6 +21,5 @@ theorem exists_upper (a b c : Int) : ∃ z, cap a b z ∧ cap b c z :=
   Checked.three a b c
 
 run_meta Alaya.Language.audit [``exists_upper, ``Checked.three.accounted]
-#print axioms exists_upper
 
 end LogicalClient
