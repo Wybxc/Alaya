@@ -1,5 +1,4 @@
 import Alaya.Language.Surface.Closed
-import Alaya.Language.Publication
 
 /-! Exact evidence for a whole explicit proof file. During printing,
 predict the rule a successful installation would return. This pure pass

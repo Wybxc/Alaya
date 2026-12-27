@@ -1,4 +1,4 @@
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 
 /-! Block arguments, proof functions and abstract packages in one
 staged module. All subprograms must have explicit evidence. -/

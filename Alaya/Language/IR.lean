@@ -10,7 +10,7 @@ open Alaya Alaya.Proof
 structure Site where
   line : Nat
   column : Nat
-  deriving Repr, Inhabited, BEq
+  deriving Repr, Inhabited, BEq, DecidableEq
 
 structure Hint where
   solver : String := "auto"

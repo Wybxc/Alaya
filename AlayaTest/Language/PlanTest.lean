@@ -1,4 +1,4 @@
-import Alaya.Language.Plan
+import Alaya.Language.Planning.Plan
 namespace Alaya.Language.Tests
 open Alaya Alaya.Proof Lean
 

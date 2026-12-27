@@ -1,5 +1,5 @@
 import Alaya.Protocol.Wire
-import Alaya.Language.Frontier
+import Alaya.Language.Metatheory.Elaboration.Frontier
 
 /-! Generate small, typed Rust exercises from the *uncompressed*
 specification. The Python driver uses the same terms and reason order

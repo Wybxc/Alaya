@@ -1,4 +1,4 @@
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 
 /-! Standalone structural derivations with no search or previously
 registered target. The private reverse-append helper is proved here. -/

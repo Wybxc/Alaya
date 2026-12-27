@@ -1,5 +1,5 @@
-import Alaya.Language.BetaHistory
-import Alaya.Language.Review
+import Alaya.Language.Metatheory.Elaboration.BetaHistory
+import Alaya.Language.Metatheory.Review
 
 /-! The change of environment in the variable case of substitution.
 Inspect the actual obligation and require the exact two instructions.

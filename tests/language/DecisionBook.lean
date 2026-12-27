@@ -1,5 +1,5 @@
-import Alaya.Language.Agreement
-import Alaya.Language.Placement
+import Alaya.Language.Metatheory.Agreement
+import Alaya.Language.Metatheory.Elaboration.Placement
 
 /-! Two Rust proof functions differ in seven lists of mathematical
 arguments, including calls under application congruence. -/

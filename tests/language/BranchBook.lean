@@ -1,5 +1,5 @@
 import CalculationBook
-import Alaya.Language.Replacement
+import Alaya.Language.Metatheory.Editing.Replacement
 
 /-! Only the exclusion branch of a structural proof changes. In
 particular, the two calculations for the empty list and the inclusion

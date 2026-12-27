@@ -1,4 +1,4 @@
-import Alaya.Language.Provider
+import Alaya.Language.Linking.Provider
 import Alaya.Language.Surface.Closed
 import Svr.Runtime.Smart
 import Svr.DependencyAudit

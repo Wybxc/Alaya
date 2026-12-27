@@ -1,4 +1,4 @@
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 
 /-! Nested data cases, multiple recursive fields and a changed
 environment. Only explicit evidence is available to this module. -/

@@ -1,4 +1,5 @@
-import Alaya.Language.Completeness
+import Alaya.Language.Surface.Module
+import Alaya.Language.Signature
 
 /-! Rust identifiers and reconciliation of independently parsed evidence with
 the program and source locations proposed by the host. -/

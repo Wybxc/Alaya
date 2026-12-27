@@ -45,7 +45,7 @@ links() (
     cargo build --locked -p cargo-alaya
     python3 scripts/modules.py
     cd svr
-    lake build svr-link Alaya.Language.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f scripts/lean-output.awk
+    lake build svr-link Alaya.Language.Metatheory.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f scripts/lean-output.awk
     lake env python3 scripts/links.py
 )
 
@@ -64,7 +64,7 @@ comparison() (
 )
 
 extended() (
-    lake build alaya-proof
+    lake build alaya-proof Alaya.Language.Metatheory
     cargo build --locked -p alaya -p cargo-alaya
     lake env python3 scripts/language.py
 )

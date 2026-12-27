@@ -1,5 +1,5 @@
 import Svr.Tree.Registry
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 
 namespace TreeBook
 open Alaya.Language Svr.TreeRegistry Alaya.Trees

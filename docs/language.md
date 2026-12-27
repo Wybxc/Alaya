@@ -159,13 +159,13 @@ Its public name travels with the catalog. The name helps detect a stale
 import. Checking the interpretation still requires a verifier-owned
 environment and kernel checking of each native proof.
 
-[Interface](../Alaya/Language/Interface.lean) carries definitions, laws
+[Interface](../Alaya/Language/Linking/Interface.lean) carries definitions, laws
 and available strategies. `BOOK.lower_with_definitions` returns the book
 and the bodies used to elaborate it. Pass both to `Interface::from_book`
 with the original profile, as in the [provider](../examples/limits/src/verification.rs). A failed
 import leaves the caller's catalog unchanged. The Lean verifier compares
 the exported laws to the actual program and checks imported theorems,
-including any the client never calls. [Permission checks](../Alaya/Language/Permissions.lean)
+including any the client never calls. [Permission checks](../Alaya/Language/Metatheory/Permissions.lean)
 also apply to invocations without premises or solver requests.
 
 All exports use the same kind of law. A law may specify the existence of a
@@ -213,7 +213,7 @@ of environment in [substitution](../examples/proofs/src/induction.rs).
 ## What is proved
 
 For a representable, linked pure specification and an accepted derivation,
-[function_complete](../Alaya/Language/Acceptance.lean) relates validation
+[function_complete](../Alaya/Language/Metatheory/Acceptance.lean) relates validation
 to direct review and the remaining publication checks.
 [relative_complete](../Alaya/Language/Surface/Function.lean) constructs
 canonical Rust source, recovers the ordered permissions and quoted proof,

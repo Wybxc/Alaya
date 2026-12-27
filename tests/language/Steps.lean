@@ -1,4 +1,4 @@
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 
 namespace Steps
 open Alaya.Language

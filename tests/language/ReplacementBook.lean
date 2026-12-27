@@ -1,4 +1,4 @@
-import Alaya.Language.Replacement
+import Alaya.Language.Metatheory.Editing.Replacement
 
 /-! A real edit inside a block after opening a logical package. The two
 sources use identical positions outside the block. -/

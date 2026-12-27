@@ -1,4 +1,4 @@
-import Alaya.Language.Account
+import Alaya.Language.Checking.Account
 
 /-! Reach the kernel with proofs for genuinely provable programs.
 The variants in the first group share the same public mathematical statement. -/

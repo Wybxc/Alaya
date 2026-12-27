@@ -20,7 +20,8 @@ and checks a proof of the original claim.
 | Use the logic library independently | [Rust tactics](docs/rust.md) or [Lean terms](#try-the-expression-library-in-lean) |
 
 The [architecture guide](docs/architecture.md) explains which parts
-are shared and what each check establishes.
+are shared and what each check establishes. For changes to a proof
+expression, a library or an execution model, see [Extending Alaya](docs/extending.md).
 
 ## Check Rust proofs
 

@@ -1,4 +1,4 @@
-import Alaya.Language.Acceptance
+import Alaya.Language.Metatheory.Acceptance
 import Svr
 import Polynomial
 import ComposeBook

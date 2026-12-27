@@ -1,4 +1,4 @@
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 
 /-! Native statements checked from staged explicit functions. The
 verification catalog is fixed here, independently of the producer. -/

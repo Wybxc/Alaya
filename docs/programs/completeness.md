@@ -2,11 +2,11 @@
 
 Fix an interpreted library, local context, well-formed representable pure
 signature and ordered permissions. Given a compiled Alaya derivation for
-that specification, the [source theorem](../../Alaya/Language/Surface/Function.lean)
+that specification, the [source theorem](../../Alaya/Language/Metatheory/Surface/Function.lean)
 constructs a canonical Rust function. Its independent reader recovers
 the signature and proof, and checks a proposed lowering against them.
 The direct plan uses the original derivation without search. The
-[acceptance theorem](../../Alaya/Language/Acceptance.lean)
+[acceptance theorem](../../Alaya/Language/Metatheory/Acceptance.lean)
 spells out the remaining conditions for publication. Both public results
 are in the [downstream axiom audit](../../svr/scripts/CheckAxioms.lean).
 

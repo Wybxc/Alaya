@@ -106,7 +106,7 @@ A failed verification leaves the last successful artifacts in place.
 
 ## What survives the boundary?
 
-An [archive](../Alaya/Language/Archive.lean) contains a topological list
+An [archive](../Alaya/Language/Linking/Archive.lean) contains a topological list
 of interfaces, typed proof programs, local restrictions and any submitted
 evidence. Private proofs are replayable data and are visible in the file.
 Only directly imported public laws enter the client's proof scope.

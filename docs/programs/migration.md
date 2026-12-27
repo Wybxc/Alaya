@@ -26,7 +26,7 @@ result. The [explicit client](../../examples/limit-client/src/direct.rs) passes
 proofs directly. Its [search-assisted counterpart](../../examples/limit-client/src/proofs.rs)
 uses `auto()` at specific argument positions under the same convention.
 
-The shared [header](../../Alaya/Language/Interface.lean)
+The shared [header](../../Alaya/Language/Linking/Interface.lean)
 has one list of laws. The producer cannot mark its own proof as an
 executable contract. [The verifier](../../svr/Svr/Link/Public.lean) chooses the
 runtime laws after checking the profile and the exact public declarations.

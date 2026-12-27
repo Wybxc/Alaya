@@ -1,14 +1,7 @@
-import Alaya.Language.Abbreviations
-import Alaya.Language.Acceptance
-import Alaya.Language.Agreement
-import Alaya.Language.Archive
-import Alaya.Language.BetaHistory
-import Alaya.Language.Exclusions
-import Alaya.Language.Forward
-import Alaya.Language.Frontier
-import Alaya.Language.Permissions
-import Alaya.Language.Provider
-import Alaya.Language.Recovery
-import Alaya.Language.Replacement
+import Alaya.Language.Linking.Archive
+import Alaya.Language.Linking.Provider
 import Alaya.Language.Surface.Driver
-import Alaya.Language.Surface.ModuleReview
+import Alaya.Language.Surface.ModuleClosed
+
+/-! Proof language, verification and linking. Import `Alaya.Language.Metatheory`
+separately for results about elaboration, editing and relative completeness. -/

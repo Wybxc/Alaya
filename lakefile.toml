@@ -5,7 +5,7 @@ keywords = ["logic", "reflection", "formal-verification"]
 homepage = "https://github.com/Wybxc/Alaya"
 license = "Apache-2.0"
 
-defaultTargets = ["Alaya", "Alaya.Language"]
+defaultTargets = ["Alaya", "Alaya.Language", "Alaya.Language.Metatheory", "Alaya.Program.Check"]
 testDriver = "AlayaTest"
 
 [[lean_lib]]

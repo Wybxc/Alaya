@@ -57,6 +57,10 @@ lets a client use a law without reading a provider's private code.
   [program adapters](../crates/cargo-alaya/src/review) connect the
   supported examples to typed operations and concrete callees.
 
+The [extension guide](extending.md) maps language changes to the Rust and
+Lean modules involved. `Alaya.Language` exposes verification and linking.
+`Alaya.Language.Metatheory` collects the results about the verifier.
+
 ## What has been proved?
 
 [Alaya.Language](../Alaya/Language) checks proof programs against a fixed
@@ -74,8 +78,8 @@ runtime fragments, borrows and links. This is a separate Lean package
 that imports Alaya. Pure proofs need neither Noel nor the Rust compiler.
 The two packages share the same evidence and checking machinery.
 
-The [module interface](../Alaya/Language/Interface.lean) and
-[archive verifier](../Alaya/Language/Archive.lean) are independent of
+The [module interface](../Alaya/Language/Linking/Interface.lean) and
+[archive verifier](../Alaya/Language/Linking/Archive.lean) are independent of
 the program package. A new logic library can define its own native types
 and rules, publish Rust proofs and verify a client in another crate.
 See [the search-tree example](../examples/search-tree).

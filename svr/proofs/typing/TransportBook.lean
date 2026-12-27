@@ -1,4 +1,4 @@
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 import Svr.Stlc.Profile
 import Svr.DependencyAudit
 

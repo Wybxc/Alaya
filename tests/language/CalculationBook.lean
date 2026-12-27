@@ -1,5 +1,5 @@
-import Alaya.Language.Module
-import Alaya.Language.Recovery
+import Alaya.Language.Checking.Module
+import Alaya.Language.Metatheory.Elaboration.Recovery
 
 /-! The verifier receives neither witnesses for type parameters nor
 inference hints. Applications have fully explicit specializations. -/

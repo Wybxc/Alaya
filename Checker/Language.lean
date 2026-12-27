@@ -2,7 +2,7 @@ import Alaya.Language.Cli
 
 open Lean Alaya.Language
 
-private def imports : Array Import := #[{module := `Alaya.Language.Module}]
+private def imports : Array Import := #[{module := `Alaya.Language.Checking.Module}]
 
 /-- Internal test transport. Requests select the same operations as a single
 invocation. They cannot choose imports, extend the basis or share theorems. -/

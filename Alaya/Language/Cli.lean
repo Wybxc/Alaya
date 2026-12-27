@@ -1,5 +1,5 @@
 import Alaya.Language.Runner
-import Alaya.Language.Archive
+import Alaya.Language.Linking.Archive
 import Alaya.Language.Surface.Driver
 import Alaya.Language.Surface.ModuleClosed
 
@@ -126,7 +126,7 @@ def run (profile : Basis) (importsForReplay : Input → Array Import)
 /-- A project supplies its own type and theorem interpretation. Each
 entry has a fixed set of imports, selected before reading proof data. -/
 def library (basis : Basis) (modules : Array Name) : List String → IO UInt32 :=
-  run basis (fun _ => #[{module := `Alaya.Language.Module}] ++
+  run basis (fun _ => #[{module := `Alaya.Language.Checking.Module}] ++
     modules.map fun name => {module := name})
 
 /-- Optional registry for projects with several independent proof libraries. -/

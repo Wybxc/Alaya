@@ -1,5 +1,5 @@
 import EnvironmentBook
-import Alaya.Language.Mixed
+import Alaya.Language.Metatheory.Mixed
 
 /-! Same substitution theorem, with five local requests. The variable
 equation stays fixed. The first request is under the constant binder. -/

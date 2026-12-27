@@ -1,10 +1,26 @@
-import Alaya.Language.Completeness
+import Alaya.Language.Planning.Plan
 import Alaya.Program.Composition
 
 /-! Pure, staged function signatures. Evidence parameters are proof
 binders, never extra variables in the mathematical term context. -/
 namespace Alaya.Language
 open Alaya Alaya.Proof
+
+namespace Specification
+
+/-- Keep both spans. Replaying a generated source file can therefore
+pin the header as well as the actual proof site. -/
+structure Locations where
+  declaration : Site
+  body : Site
+  deriving Repr, DecidableEq
+
+/-- The evidence expression introduces its own telescope. In the
+result-bearing case it proves the existential, with no term selected. -/
+def program (c : Specification) (s : Locations) (e : Alaya.Evidence.Expression) : Program :=
+  ⟨s.declaration, c.law, .contract s.body ⟨"auto", some c.allowed, [e], false⟩⟩
+
+end Specification
 
 inductive EvidenceType where
   | proves (p : Raw)
@@ -95,14 +111,6 @@ theorem lower_ofLaw (d : Law) : (ofLaw d).lower = d := by
 theorem ofSpecification (c : Specification) :
     (ofLaw c.law).spec c.allowed = c := by simp [spec, lower_ofLaw]
 
-theorem relative_complete (s : ProofSignature) {allowed : List String} {i : Input}
-    (loc : Specification.Locations) {d : Proof.Certificate}
-    (wf : (s.spec allowed).WellFormed i) (ok : (s.spec allowed).Compiled i d) :
-    ∃ p e, (s.spec allowed).Realizes i d loc p e ∧ p.law.statement = s.statement ∧
-      p.law.result = s.result.output.1 := by
-  have done := Specification.construct loc wf ok
-  exact ⟨_, _, done, s.lower_statement, rfl⟩
-
 end ProofSignature
 
 /-- Binding a logical package preserves its existential commitment and
@@ -115,10 +123,9 @@ theorem unpack_wp {A B : Type} (p : A → Prop) (body : A → Alaya.Program.Bloc
 
 run_meta Alaya.Language.audit [``EvidenceType.output_ofOutput, ``EvidenceType.output_proposition,
   ``ProofSignature.lower_goal, ``ProofSignature.lower_statement, ``ProofSignature.fixed,
-  ``ProofSignature.lower_ofLaw, ``ProofSignature.ofSpecification, ``ProofSignature.relative_complete,
+  ``ProofSignature.lower_ofLaw, ``ProofSignature.ofSpecification,
   ``unpack_wp]
 #print axioms ProofSignature.lower_statement
-#print axioms ProofSignature.relative_complete
 #print axioms unpack_wp
 
 end Alaya.Language

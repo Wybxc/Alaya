@@ -1,6 +1,6 @@
 import LimitExports
 import Svr.Link.Consumer
-import Alaya.Language.Permissions
+import Alaya.Language.Metatheory.Permissions
 import Svr.DependencyAudit
 
 /-! This artifact depends on the checked public interface and the local

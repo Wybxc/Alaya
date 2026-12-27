@@ -1,6 +1,6 @@
 import Alaya.Program.Basic
 import Alaya.Language.Audit
-import Alaya.Language.Export
+import Alaya.Language.Checking.Export
 import Alaya.Examples.Expressions
 
 namespace Alaya.Language

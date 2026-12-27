@@ -7,7 +7,7 @@ build() {
     lake build "$@" 2>&1 | awk -f scripts/lean-output.awk
 }
 
-build svr-check svr-proof Alaya.Language.Acceptance
+build svr-check svr-proof Alaya.Language.Metatheory.Acceptance
 build Svr BorrowExperiment ComposeBook Polynomial
 build TreeBook TransportBook
 # The link test compiles the actual LimitLink root in isolated public and

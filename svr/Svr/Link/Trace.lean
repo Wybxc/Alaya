@@ -1,4 +1,4 @@
-import Alaya.Language.Module
+import Alaya.Language.Checking.Module
 
 /-! Derive a universally quantified continuation for an actual sequence
 of runtime calls. An existential witness returned by a logical proof is

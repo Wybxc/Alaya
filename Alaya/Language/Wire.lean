@@ -1,5 +1,5 @@
-import Alaya.Language.Plan
-import Alaya.Language.ExpressionWire
+import Alaya.Language.Planning.Plan
+import Alaya.Language.Evidence.ExpressionWire
 
 namespace Alaya.Language
 open Lean Alaya Alaya.Proof

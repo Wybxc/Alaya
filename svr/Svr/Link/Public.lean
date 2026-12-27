@@ -1,4 +1,4 @@
-import Alaya.Language.Interface
+import Alaya.Language.Linking.Interface
 
 /-! Verifier-side ABI for the bounds library. This module does not import a
 Rust implementation or an implementation theorem. -/

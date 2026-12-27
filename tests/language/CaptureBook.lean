@@ -1,5 +1,5 @@
-import Alaya.Language.Capture
-import Alaya.Language.Module
+import Alaya.Language.Metatheory.Elaboration.Capture
+import Alaya.Language.Checking.Module
 
 /-! Structural proofs with the recursive call at its use, under proof
 binders and inside ordinary local functions and logical packages. -/
