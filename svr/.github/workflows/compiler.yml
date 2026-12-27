@@ -1,0 +1,41 @@
+name: Rust compiler bindings
+
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - '.github/workflows/compiler.yml'
+      - 'compiler/**'
+      - 'scripts/compiler.py'
+      - 'scripts/verify.sh'
+      - 'crates/spec*/**'
+      - 'crates/borrow/**'
+      - 'crates/runtime/**'
+      - 'crates/limits/**'
+      - 'fixtures/models.json'
+      - 'fixtures/selectors.json'
+      - 'Cargo.*'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install pinned compiler libraries
+        run: rustup toolchain install nightly-2026-12-17 --profile minimal --component rustc-dev,llvm-tools,rustfmt
+      - name: Check compiler adapter formatting
+        run: rustfmt +nightly-2026-12-17 --edition 2024 --check compiler/driver.rs
+      - name: Verify resolved models and calls under both providers
+        run: bash scripts/verify.sh compiler

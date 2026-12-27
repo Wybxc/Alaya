@@ -1,0 +1,24 @@
+import Svr.Borrow.Link
+import Svr.Model.Contract
+
+namespace RawProvider
+open Svr.Borrow Svr.Model.Selection
+
+def code := Selector.Program.branch true .ge .left .right
+def source := include_str "crates/borrow/src/raw.rs"
+theorem linked : Selector.render code = source := by decide +kernel
+
+theorem verified : Implements .larger instances.larger (Selector.run code) := by
+  apply check_larger
+  intro p _
+  simp only [code, Selector.select, Selector.Cmp.test, decide_eq_true_eq]
+  split <;> simp only [Svr.Borrow.get] <;> omega
+
+theorem provides : Provides (Selector.run code) larger := as_larger verified
+
+theorem result : Selector.render code = source ∧ Client.Correct (Selector.run code) :=
+  ⟨linked, Client.correct provides⟩
+
+run_meta Alaya.Language.audit [``linked, ``verified, ``provides, ``result]
+#print axioms RawProvider.result
+end RawProvider

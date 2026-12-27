@@ -1,0 +1,208 @@
+{
+  "system": "Darwin",
+  "arch": "arm64",
+  "toolchain": "leanprover/lean4:v4.34.1",
+  "shared_model_certificate_bytes": 13168,
+  "results": {
+    "single": {
+      "input_nodes": 3,
+      "output_nodes": 1,
+      "call_depth": 2,
+      "claim_bytes": 484,
+      "rewrite": {
+        "bytes": 714,
+        "check_ns": [
+          281017459,
+          289795459,
+          282198083,
+          284496875,
+          290737542
+        ],
+        "process_ns": [
+          655717375,
+          631301834,
+          628714583,
+          626598542,
+          635395417
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "run": {
+        "bytes": 79,
+        "check_ns": [
+          293597666,
+          287837958,
+          288716000,
+          293757209,
+          288786709
+        ],
+        "process_ns": [
+          639134709,
+          628112375,
+          627611625,
+          641805792,
+          643051875
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      }
+    },
+    "addition": {
+      "input_nodes": 9,
+      "output_nodes": 3,
+      "call_depth": 4,
+      "claim_bytes": 904,
+      "rewrite": {
+        "bytes": 3985,
+        "check_ns": [
+          327827125,
+          320119042,
+          326864083,
+          322028459,
+          323279000
+        ],
+        "process_ns": [
+          697543500,
+          661641459,
+          679675500,
+          661230042,
+          668176541
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "run": {
+        "bytes": 135,
+        "check_ns": [
+          327276250,
+          331785750,
+          326704000,
+          334107167,
+          342028125
+        ],
+        "process_ns": [
+          666479292,
+          685245875,
+          669432584,
+          683247333,
+          687824542
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      }
+    },
+    "product": {
+      "input_nodes": 9,
+      "output_nodes": 3,
+      "call_depth": 4,
+      "claim_bytes": 1129,
+      "rewrite": {
+        "bytes": 5464,
+        "check_ns": [
+          352891292,
+          343397333,
+          364656791,
+          353213334,
+          349709833
+        ],
+        "process_ns": [
+          694685000,
+          695001000,
+          706787166,
+          700156292,
+          690682459
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "run": {
+        "bytes": 137,
+        "check_ns": [
+          349671500,
+          370450583,
+          354951667,
+          358125417,
+          350327834
+        ],
+        "process_ns": [
+          697153625,
+          712987792,
+          710780209,
+          698021542,
+          699888417
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      }
+    },
+    "polynomial": {
+      "input_nodes": 23,
+      "output_nodes": 7,
+      "call_depth": 7,
+      "claim_bytes": 2000,
+      "rewrite": {
+        "bytes": 24712,
+        "check_ns": [
+          379583667,
+          377519416,
+          375922125,
+          382332875,
+          378102458
+        ],
+        "process_ns": [
+          724256041,
+          733892500,
+          725576542,
+          732892041,
+          727322334
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "run": {
+        "bytes": 263,
+        "check_ns": [
+          384554125,
+          389280125,
+          388625500,
+          387232000,
+          390173084
+        ],
+        "process_ns": [
+          734978459,
+          737924834,
+          739736333,
+          734816542,
+          738560583
+        ],
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      }
+    }
+  }
+}

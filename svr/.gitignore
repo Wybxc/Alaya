@@ -1,0 +1,7 @@
+/.lake/
+/.beam/
+/target/
+/out/
+__pycache__/
+*.pyc
+.DS_Store

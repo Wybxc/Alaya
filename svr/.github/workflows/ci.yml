@@ -1,0 +1,41 @@
+name: independent replay
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      comparison:
+        description: Run alternate proof presentations and logical witness controls
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, links]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          build: "false"
+          test: "false"
+      - name: Verify proofs and execution
+        run: bash scripts/verify.sh "${{ matrix.group }}"
+      - name: Check alternate typing and proof presentations
+        if: inputs.comparison && matrix.group == 'core'
+        run: bash scripts/verify.sh comparison
