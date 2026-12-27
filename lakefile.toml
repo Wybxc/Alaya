@@ -11,9 +11,10 @@ testDriver = "AlayaTest"
 [[lean_lib]]
 name = "Alaya"
 
+# Import test modules through the driver so Lake uses their own input targets.
 [[lean_lib]]
 name = "AlayaTest"
-globs = ["AlayaTest.+"]
+
 # Changing a model certificate should not invalidate unrelated test roots.
 [[lean_lib]]
 name = "WireFixtures"

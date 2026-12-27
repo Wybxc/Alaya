@@ -37,6 +37,14 @@ explicit and inferred arguments. It shares no theorem fixtures with the
 default group. Run it when changing those mechanisms. Benchmarks and counts
 of certificate nodes are measurements and have no pass threshold.
 
+## Incremental Lean tests
+
+Import each new Lean test in [AlayaTest.lean](../AlayaTest.lean). Running
+`lake test` follows the same imports as a focused build. This lets the
+wire examples depend on the wire fixtures and the saved theorem depend
+on the proof fixture independently. A directory glob on the parent library
+would build both under the parent's dependencies and miss input changes.
+
 ## Retiring tests
 
 Keep one fast witness for each independent correctness property and a
