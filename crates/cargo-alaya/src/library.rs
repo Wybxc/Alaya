@@ -316,9 +316,9 @@ impl Libraries {
         session: &Session,
         selected: Vec<(&'a Value, Source)>,
         mut needed: BTreeSet<PathBuf>,
-        keep: bool,
+        mut record_error: impl FnMut(&'a Value, String) -> Check<()>,
         focus: Option<&str>,
-    ) -> Check<(usize, ProofLocations<'a>)> {
+    ) -> Check<ProofLocations<'a>> {
         let mut locations = ProofLocations::new();
         let mut pending = Vec::new();
         let mut dependencies = Vec::new();
@@ -358,7 +358,6 @@ impl Libraries {
                 ));
             }
         }
-        let mut errors = 0;
         while !pending.is_empty() {
             let Some(index) = pending
                 .iter()
@@ -392,17 +391,12 @@ impl Libraries {
                     let (report, error) =
                         ProofLocation::dependency(&locations, &settings.imports, &error)
                             .unwrap_or((report, error));
-                    session.diagnostic(report, &error);
-                    if !keep {
-                        return Err(error);
-                    }
-                    eprintln!("error: {error}");
+                    record_error(report, error)?;
                     self.outputs.block(dest);
-                    errors += 1;
                 }
             }
         }
-        Ok((errors, locations))
+        Ok(locations)
     }
 
     fn check(

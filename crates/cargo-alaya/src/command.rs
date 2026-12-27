@@ -9,7 +9,7 @@ use crate::{
     verify,
 };
 use serde_json::Value;
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 const PROOF_OPTIONS: &str = "Proof options:
       --module <PATH>    Replay one active proof module by Rust path
@@ -239,6 +239,21 @@ fn check(
         }
         targets.push(report);
     }
+    // One implicit provider can be replayed by both a Rust function and
+    // a proof module. Report each error once per compiler configuration.
+    let keep = !matches!(mode, Mode::Module(_)) && args.iter().any(|s| s == "--keep-going");
+    let mut failures = HashSet::new();
+    let mut record_error = |report, error: String| -> Check<()> {
+        if keep && !failures.insert((report, error.clone())) {
+            return Ok(());
+        }
+        session.diagnostic(report, &error);
+        if !keep {
+            return Err(error);
+        }
+        eprintln!("error: {error}");
+        Ok(())
+    };
     if let Mode::Module(path) = mode {
         let mut books = Vec::new();
         for &report in &targets {
@@ -252,23 +267,18 @@ fn check(
                 session.diagnostic(target, e);
             }
         })?;
-        libraries.check_all(session, books, Default::default(), false, Some(&focus))?;
+        libraries.check_all(
+            session,
+            books,
+            Default::default(),
+            record_error,
+            Some(&focus),
+        )?;
         return Ok(());
     }
-    let keep_going = args.iter().any(|s| s == "--keep-going");
     let mut checked = 0;
-    let mut failed = 0;
     let mut proofs = Vec::new();
     let mut programs = Vec::new();
-    let mut record_error = |report: &Value, error: String| -> Check<()> {
-        session.diagnostic(report, &error);
-        if !keep_going {
-            return Err(error);
-        }
-        eprintln!("error: {error}");
-        failed += 1;
-        Ok(())
-    };
     let registry = Registry::new(&targets)?;
     for report in targets {
         let result = if mode == Mode::Extract {
@@ -291,17 +301,17 @@ fn check(
     // Check current providers before clients. During an ordinary check only
     // interfaces needed by a selected proof or program have to be staged.
     let needed = programs.iter().flat_map(Program::dependencies).collect();
-    let (proof_errors, locations) =
-        libraries.check_all(session, proofs, needed, keep_going, None)?;
+    let locations = libraries.check_all(session, proofs, needed, &mut record_error, None)?;
     for mut program in programs {
         if let Err(e) = program.check(session, libraries, &registry) {
             let (target, message) = program.diagnostic(&locations, e);
             record_error(target, message)?;
         }
     }
-    failed += proof_errors;
-    if failed != 0 {
-        return Err(format!("verification failed with {failed} error(s)"));
+    let count = failures.len();
+    if count != 0 {
+        let noun = if count == 1 { "error" } else { "errors" };
+        return Err(format!("verification failed with {count} {noun}"));
     }
     if checked == 0 {
         if mode == Mode::Extract {

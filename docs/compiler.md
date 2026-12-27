@@ -51,7 +51,9 @@ For [pure calls](programs/pure.md#call-a-workspace-library) the driver
 also checks reachable workspace callees as part of the selected client.
 With `--keep-going`, Cargo builds the independent targets it can.
 Once compilation succeeds, a proof failure leaves other selected
-targets eligible for verification. The command still reports failure.
+targets eligible for verification. A shared provider error is reported
+once per Cargo configuration, including when both a program and a proof
+depend on it. The command still reports failure.
 The [limits crates](programs/cross-crate.md) have an optional `proofs`
 feature. Without it, Cargo checks the runtime code alone. The command
 reports when no proof or interpreted contract is active. Use `--module`

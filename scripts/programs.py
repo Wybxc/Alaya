@@ -139,13 +139,6 @@ def use_proofs(root, out, check):
     check(client.replace("if y == 0", "if y == 1"), "-p", "downstream", reject=name)
     source.write_text(library.replace("pub fn drop_zero", "fn drop_zero"))
     check(client, "-p", "downstream", "--no-search", reject="does not export drop_zero")
-    # Even an unused private obligation has to be replayed from current
-    # source. An earlier accepted public signature cannot discharge it.
-    source.write_text(library.replace("pub mod algebra {", """pub mod algebra {
-    fn hidden(x: Int) -> proof!(x == x + 1) { auto() }"""))
-    res = check(client, "-p", "downstream", "--no-search", "--message-format=json",
-                reject="algebra::hidden")
-    diagnostic(res, "algebra::hidden", source, b"auto")
     # --keep-going must not let the program fall back to a stale interface.
     source.write_text(library.replace("by zero;", "by Int::add_zero();"))
     res = check(client, "build", "--workspace", "--keep-going", "--no-search",
@@ -185,6 +178,23 @@ fn unrelated() -> i32 { loop {} }
 """
     focus = ("-p", "downstream", "--module", "reuse", "--no-search")
     check(reuse, *focus, reject="missing active workspace proof")
+
+    # The proof module and the function both replay the same broken
+    # private helper. Report it once and retain the independent failure.
+    source.write_text(library.replace("pub mod algebra {", """pub mod algebra {
+    fn hidden(x: Int) -> proof!(x == x + 1) { auto() }"""))
+    combined = client + reuse.split("#[alaya::spec]")[0] + """
+#[alaya::module]
+pub mod other {
+    fn bad(x: Int) -> proof!(x == x + 1) { auto() }
+}
+"""
+    res = check(combined, "-p", "downstream", "--no-search", "--keep-going",
+                "--message-format=json", reject="algebra::hidden")
+    diagnostic(res, "algebra::hidden", source, b"auto")
+    diagnostic(res, "other::bad", root / "src/lib.rs", b"auto")
+    require("Verified contract of downstream::scaled" not in res.stderr, res.stderr)
+
     # The conclusion is true, but the supplied evidence proves something
     # else. The error must point to the provider even in a focused check.
     source.write_text(library.replace("pub mod algebra {", """pub mod algebra {
