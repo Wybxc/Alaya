@@ -6,10 +6,16 @@ pub struct Profile {
     pub catalog: Catalog,
     pub families: Vec<Family>,
     pub covers: Vec<Cover>,
-    /// (accumulated relation, next relation, result). The theorem name
-    /// and authorization stay in the independent verifier.
-    #[serde(default)]
-    pub composition: Vec<(String, String, String)>,
+    pub composition: Vec<CompositionRule>,
+}
+
+/// Relation heads guide elaboration. The checker grants access independently.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CompositionRule {
+    pub left: String,
+    pub right: String,
+    pub result: String,
+    pub rule: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

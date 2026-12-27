@@ -28,7 +28,7 @@ impl Context<'_> {
         self.stmts(&b.stmts, (end.line, end.column + 1), default)
     }
 
-    pub(crate) fn step(
+    pub(crate) fn assertion(
         &self,
         m: &Macro,
         attrs: &[Attribute],
@@ -37,18 +37,6 @@ impl Context<'_> {
         default: &Hint,
     ) -> Result<Code> {
         let mut hint = selected(self, attrs, default)?;
-        if m.path.is_ident("by_contract") {
-            if !tail.is_empty() {
-                return Err(error(m, "a quoted derivation must finish the function"));
-            }
-            let e = m.parse_body::<Expr>().map_err(message)?;
-            let mut root = self.clone();
-            root.quoted = true;
-            root.scope.vars.clear();
-            root.facts = Default::default();
-            hint.add_at(&root, &e, None)?;
-            return Ok(Code::Contract(site(m), hint));
-        }
         let args = m
             .parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
             .map_err(message)?

@@ -1,6 +1,7 @@
 mod application;
 mod binders;
 mod congruence;
+mod methods;
 mod placement;
 mod targets;
 
@@ -328,7 +329,7 @@ impl<'a> Parser<'_, 'a> {
             return Ok(self.emit(f, preferred, Head::Hole(Some(goal.clone())), vec![]));
         }
         if !self.ctx.quoted {
-            if let std::borrow::Cow::Owned(expanded) = self.ctx.forward(e)? {
+            if let std::borrow::Cow::Owned(expanded) = self.ctx.expand(f, e)? {
                 return self.check(f, &expanded, preferred, expected);
             }
             match e {

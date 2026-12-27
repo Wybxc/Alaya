@@ -52,28 +52,6 @@ impl Context<'_> {
     /// mathematical parameters at those declared positions. It cannot
     /// hide the decreasing field or introduce evidence arguments.
     pub(crate) fn forward<'e>(&self, e: &'e Expr) -> Result<Cow<'e, Expr>> {
-        // Equality methods are surface sugar. Both inference and checking
-        // see the original primitive with the receiver as its first proof.
-        if let Expr::MethodCall(m) = e {
-            if !m.attrs.is_empty() || m.turbofish.is_some() {
-                return Err(error(m, "unexpected proof method modifiers"));
-            }
-            let method = &m.method;
-            if !matches!(
-                (method.to_string().as_str(), m.args.len()),
-                ("symm", 0) | ("trans" | "congr", 1)
-            ) {
-                return Err(error(m, "expected .symm(), .trans(rhs) or .congr(arg)"));
-            }
-            let mut args = m.args.clone();
-            args.insert(0, *m.receiver.clone());
-            return Ok(Cow::Owned(Expr::Call(syn::ExprCall {
-                attrs: vec![],
-                func: Box::new(syn::parse_quote_spanned!(method.span()=> Eq::#method)),
-                paren_token: m.paren_token,
-                args,
-            })));
-        }
         let Expr::Call(c) = e else {
             return Ok(Cow::Borrowed(e));
         };

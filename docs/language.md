@@ -29,7 +29,10 @@ A function returns one proof value. A block exports its result. Local
 lemmas, branch assumptions and unpacked witnesses stay in scope only for
 their continuations. Write an explicit `auto()` for a search hole. Equality
 methods `.symm()`, `.trans(rhs)` and `.congr(arg)` expand to the corresponding
-`Eq` primitive, with the receiver first. Use `calc!` for registered relations.
+`Eq` primitive, with the receiver first. For other relations `.trans(rhs)`
+uses the unique composition rule for the two relation heads in the profile.
+The resulting application still needs the original permission. Use `calc!`
+to show intermediate endpoints explicitly.
 Ill-shaped methods fail during lowering. A wrong middle term, a forbidden
 rule or a missing discharge fails independent review.
 
@@ -48,6 +51,43 @@ to install a rule. The verifier must select the expected statement and
 library independently. For ordinary source the reviewed input is the
 lowered book. For canonical generated functions `check-function` also
 checks the text and any supplied lowering against the fixed specification.
+
+## Reading a proof
+
+In [chain](../tests/language/steps.rs) the ordinary arguments are
+`a, b, c, d: Int` followed by the three bounds `ab`, `bc` and `cd`.
+The first line derives `a <= c` and the second derives `a <= d`.
+
+```rust
+let ac = ab.trans(bc);
+ac.trans(cd)
+```
+
+The [calculation](../tests/language/calculations.rs) spells out the
+endpoints and supplies the same three reasons. Both versions use
+`Int.le_trans`. A missing middle endpoint, a denied rule and a false
+assertion have [separate counterexamples](../scripts/controls.py).
+
+We compared two calling conventions on this chain, an existential
+passthrough and a disjunction, keeping rules and search budget fixed.
+
+| Case | Calls that enrich an implicit context | Evidence values |
+| --- | --- | --- |
+| Chain | The endpoints identify a bound. Two proofs of the same bound require a further selection convention. | The two operand names select the exact proofs. |
+| Existential with no concrete value | Returning a mathematical expression is insufficient. The body needs a way to forward the whole postcondition. | The existing package is a valid result. |
+| Disjunction with no selected side | A case split or automatic selection would add work to the identity proof. | The input itself is a valid result. |
+| Local block | Exporting a fact requires specifying what remains visible to callers. | Only the final expression escapes. |
+
+We chose evidence values. This is a design judgment based on source review
+and checked examples. There has been no reader study. The strategy API
+remains available for writing producers. The proof language has a single
+argument order and a single meaning of return, including inside branches.
+
+For larger examples, follow the recursive result in
+[reverse over append](../tests/language/structural.rs), the lifted premise
+in [higher-order composition](../tests/language/nesting.rs) and the change
+of environment in [substitution](../tests/language/induction.rs).
+[Testing](testing.md) explains how to run them against independent goals.
 
 ## What is proved
 

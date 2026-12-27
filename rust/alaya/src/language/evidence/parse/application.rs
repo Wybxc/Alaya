@@ -297,7 +297,7 @@ impl Context<'_> {
         expected: Option<&Term>,
     ) -> Result<Option<Term>> {
         if !self.quoted
-            && let std::borrow::Cow::Owned(expanded) = self.forward(e)?
+            && let std::borrow::Cow::Owned(expanded) = self.expand(f, e)?
         {
             return self.proposition_at(f, &expanded, expected);
         }

@@ -42,10 +42,11 @@ impl Context<'_> {
                 });
                 self.result_expr(&expr, &selected(self, &m.attrs, default)?)
             }
-            Stmt::Macro(m)
-                if m.mac.path.is_ident("by_contract") || m.mac.path.is_ident("assert") =>
-            {
-                self.step(&m.mac, &m.attrs, tail, end, default)
+            Stmt::Macro(m) if m.mac.path.is_ident("assert") => {
+                self.assertion(&m.mac, &m.attrs, tail, end, default)
+            }
+            Stmt::Macro(m) if m.mac.path.is_ident("by_contract") => {
+                Err(error(m, "by_contract! must be the entire declaration body"))
             }
             Stmt::Expr(Expr::Return(r), _) if tail.is_empty() => {
                 let e = r

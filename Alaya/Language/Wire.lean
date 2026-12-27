@@ -148,9 +148,10 @@ def basis (b : Basis) : Json :=
     ("cases", .arr (c.cases.map fun (n, k) => Json.arr #[toJson n, toJson k]).toArray)]
   Json.mkObj [("catalog", Protocol.catalog b.env), ("families", .arr (b.families.map family).toArray),
     ("covers", .arr (b.covers.map cover).toArray),
-    -- The elaborator only needs to synthesize the conclusion. The
-    -- verifier retains sole control of the theorem used to assemble it.
-    ("composition", .arr (b.joins.map fun j => toJson [j.left, j.right, j.result]).toArray)]
+    -- Methods elaborate to ordinary fully qualified applications. This table
+    -- is a view for authors. The reviewer checks the actual rule and policy.
+    ("composition", .arr (b.joins.map fun j => Json.mkObj [
+      ("left", j.left), ("right", j.right), ("result", j.result), ("rule", j.rule)]).toArray)]
 
 end Codec
 end Alaya.Language

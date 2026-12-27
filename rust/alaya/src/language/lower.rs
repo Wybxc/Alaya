@@ -175,25 +175,27 @@ impl Context<'_> {
         body.begin(&law);
         body.laws.push(law.clone());
         let mut hint = body.hint(&default)?;
-        if let Some(crate::language::Access::Only(ids)) = &hint.1 {
-            // A complete reflected judgment has its own unopened telescope
-            // and an exact ordered list. It cannot take a second mask.
-            if let [syn::Stmt::Macro(m)] = f.block.stmts.as_slice()
-                && m.mac.path.is_ident("by_contract")
-            {
-                if m.attrs.iter().any(|a| a.path().is_ident("using")) {
-                    return Err(error(m, "by_contract already has a declaration policy"));
-                }
-            } else {
-                let ids = ids.clone();
-                hint.1 = None;
-                let code =
-                    body.block(&f.block, &hint)?
-                        .restrict(site(sig), ids, law.decreases.is_some());
-                return Ok(Program(site(sig), law, code));
+        let code = if let [syn::Stmt::Macro(m)] = f.block.stmts.as_slice()
+            && m.mac.path.is_ident("by_contract")
+        {
+            if !m.attrs.is_empty() || local || law.decreases.is_some() {
+                return Err(error(
+                    m,
+                    "quote a whole top-level declaration without local annotations",
+                ));
             }
-        }
-        let code = body.block(&f.block, &hint)?;
+            let e = m.mac.parse_body::<syn::Expr>().map_err(message)?;
+            body.quoted = true;
+            body.scope.vars.clear();
+            body.facts = Default::default();
+            hint.add_at(&body, &e, None)?;
+            crate::language::Code::Contract(site(&m.mac), hint)
+        } else if let Some(crate::language::Access::Only(ids)) = hint.1.take() {
+            body.block(&f.block, &hint)?
+                .restrict(site(sig), ids, law.decreases.is_some())
+        } else {
+            body.block(&f.block, &hint)?
+        };
         Ok(Program(site(sig), law, code))
     }
 }

@@ -42,7 +42,7 @@ pub(super) struct Chain {
     rows: Vec<(Term, Row)>,
 }
 
-fn relation(p: &Term) -> Option<(&str, &[Ty], &Term, &Term)> {
+pub(super) fn relation(p: &Term) -> Option<(&str, &[Ty], &Term, &Term)> {
     if let Term::App(f, y) = p
         && let Term::App(op, x) = f.as_ref()
         && let Term::Const(id, types) = op.as_ref()
@@ -67,7 +67,7 @@ fn conclusion(scope: &Scope<'_>, m: &Macro, rows: &[(Term, Row)]) -> Result<Term
             .profile
             .composition
             .iter()
-            .filter(|(r, s, _)| r == op && s == next);
+            .filter(|j| j.left == op && j.right == next);
         // Equality on exactly one side changes the corresponding
         // endpoint. Keep the other relation's entire instantiated head.
         if (op == "Eq") != (next == "Eq") {
@@ -92,7 +92,7 @@ fn conclusion(scope: &Scope<'_>, m: &Macro, rows: &[(Term, Row)]) -> Result<Term
             return Err(error(&row.relation, "different relation type arguments"));
         }
         op = match (matches.next(), matches.next()) {
-            (Some((_, _, result)), None) => result,
+            (Some(j), None) => &j.result,
             // A homogeneous chain has a syntactic expected type even
             // when the checker removed its transitivity rule as an alias.
             (None, _) if op == next => op,

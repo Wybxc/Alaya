@@ -48,6 +48,7 @@ lake exe alaya-proof --without Eq.trans check --no-search /tmp/alaya-book.json
 
 See the [proof module guide](docs/language.md) for the calling convention
 and the [Rust API](docs/rust.md) for custom strategies and definitions.
+The [test guide](docs/testing.md) separates acceptance from experiments.
 
 ## Try the expression library in Lean
 
