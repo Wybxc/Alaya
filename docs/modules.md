@@ -102,11 +102,19 @@ Declare the dependency in the consuming package. The key names the logical
 module. Cargo uses the Rust crate name, with underscores.
 
 ```toml
+[dependencies]
+search-tree = { path = ".." }
+
 [package.metadata.alaya.logic]
 lake = ".."
 checker = "tree-proof"
 imports.order = { crate = "search_tree" }
 ```
+
+When a crate is used only by proof modules, Cargo can report an unused
+dependency because the logical calls are inside a macro. Add
+`use search_tree as _;` outside the proof module to mark that dependency
+as intentional.
 
 For nested providers add `module = "verification::limits"` to the inline
 table. To consume a file from another workspace, use a manifest-relative

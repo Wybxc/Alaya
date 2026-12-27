@@ -291,10 +291,12 @@ fn check(
     // Check current providers before clients. During an ordinary check only
     // interfaces needed by a selected proof or program have to be staged.
     let needed = programs.iter().flat_map(Program::dependencies).collect();
-    let proof_errors = libraries.check_all(session, proofs, needed, keep_going, None)?;
+    let (proof_errors, locations) =
+        libraries.check_all(session, proofs, needed, keep_going, None)?;
     for mut program in programs {
         if let Err(e) = program.check(session, libraries, &registry) {
-            record_error(program.diagnostic_target(&e), e)?;
+            let (target, message) = program.diagnostic(&locations, e);
+            record_error(target, message)?;
         }
     }
     failed += proof_errors;

@@ -1,5 +1,6 @@
 //! Report proof failures on the same Cargo stream as rustc diagnostics.
 use crate::{
+    archive::Origin,
     session::Session,
     verify::{self, Source},
 };
@@ -8,7 +9,61 @@ use rustc_hir::def_id::DefId;
 use rustc_middle::ty::TyCtxt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::fs;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+};
+
+/// An imported book is checked in the client's kernel. Keep its actual
+/// compiler origin only for this invocation, outside the portable archive.
+pub(crate) struct ProofLocation<'a> {
+    pub report: &'a Value,
+    pub src: Source,
+    pub book: Book,
+    pub imports: BTreeMap<String, Origin>,
+}
+
+pub(crate) type ProofLocations<'a> = BTreeMap<PathBuf, ProofLocation<'a>>;
+
+pub(crate) fn imported(error: &str) -> Option<(&str, &str)> {
+    error.strip_prefix("in imported proof ")?.split_once('\n')
+}
+
+impl<'a> ProofLocation<'a> {
+    pub fn error(&self, error: &str) -> (&'a Value, String) {
+        (self.report, self.src.proof_diagnostic(&self.book, error))
+    }
+
+    // Only follow the imports of this particular client. A logical name
+    // need not be unique across unrelated packages or program libraries.
+    // A snapshot cannot supply a workspace path or a source span.
+    pub fn dependency(
+        locations: &ProofLocations<'a>,
+        imports: &BTreeMap<String, Origin>,
+        error: &str,
+    ) -> Option<(&'a Value, String)> {
+        let (module, detail) = imported(error)?;
+        let mut pending = vec![imports];
+        let mut seen = BTreeSet::new();
+        while let Some(edges) = pending.pop() {
+            for origin in edges.values() {
+                let Origin::Workspace(path) = origin else {
+                    continue;
+                };
+                if !seen.insert(path) {
+                    continue;
+                }
+                let location = locations.get(path)?;
+                if location.book.module == module {
+                    return Some(location.error(detail));
+                }
+                pending.push(&location.imports);
+            }
+        }
+        None
+    }
+}
 
 fn position(s: &str) -> Option<(usize, usize)> {
     let mut parts = s.splitn(3, ':');

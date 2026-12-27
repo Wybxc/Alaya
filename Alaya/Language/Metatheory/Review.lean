@@ -19,7 +19,7 @@ theorem failed {α : Type} {msg : Lean.MessageData} {a : α}
   obtain ⟨⟨ref, err⟩, _, _, h⟩ := bind_ok h
   contradiction
 
-theorem installed (ok : Runs s (install env q d id out) w r w') :
+theorem installed {site : Option Site} (ok : Runs s (install env q d id out site) w r w') :
     ∃ decl u, Runs s (validate env q d (out ++ `judgment)) w (.ok decl) u ∧
       ∃ ready, Runs s (validateAndStage env q d (out ++ `judgment)) w (.ok (decl,ready)) u ∧
         Runs s (publishJudgment env q id out ready) u r w' := by
@@ -177,7 +177,7 @@ theorem CheckedJob.validate {job : Obligation} (checked : CheckedJob s env job)
 
 private theorem checkJob {job : Obligation}
     (assigned : via job d)
-    (ok : Runs s (install env job.claim d id out) w r w') : Validated s env via job := by
+    (ok : Runs s (install env job.claim d id out (some job.site)) w r w') : Validated s env via job := by
   obtain ⟨decl, u, checked, _⟩ := installed ok
   exact ⟨d, _, w, u, decl, assigned, checked⟩
 

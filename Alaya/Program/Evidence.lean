@@ -34,7 +34,10 @@ def checkImports (basis : Language.Basis) (root : Name) (archives : List (String
   let mut imports := []
   for (owner, archive) in archives, i in [:archives.length] do
     let id := (owner.splitOn "::").getLast?.getD ""
-    let checked ← Language.Archive.verify basis archive.compress (.num root i) (some id)
+    let checked ← try
+      Language.Archive.verify basis archive.compress (.num root i) (some id)
+    catch ex =>
+      throwError "in program library {owner}\n{ex.toMessageData}"
     imports := (owner, checked) :: imports
   return imports
 

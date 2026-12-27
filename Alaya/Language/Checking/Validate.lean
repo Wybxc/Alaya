@@ -1,4 +1,5 @@
 import Alaya.Language.Evidence.Splice
+import Alaya.Language.Checking.Export
 import Alaya.Program.Plan
 
 namespace Alaya.Language
@@ -44,7 +45,7 @@ when the caller exports its closure over a section. No rules are added. -/
 def installRoot (env : Proof.Environment) (o : Obligation) (closeAs : Option String)
     (d : Proof.Certificate) (out : Name) : MetaM (Rule × List Answer) := do
   let tree := Plan.direct o closeAs
-  let rule ← install env o.claim d tree.claim.name out
+  let rule ← install env o.claim d tree.claim.name out (some o.site)
   certifyCoverage env.baseName tree.goals [out, out] (out ++ `complete)
   return (rule, [⟨o.path, d⟩])
 
@@ -65,7 +66,7 @@ def Plan.installAll (p : Plan) (env : Proof.Environment) (completed : List Answe
     let id := internal job.path
     unless deps.contains id do throwError "coverage: disconnected leaf {job.path}"
     let name := out ++ Name.mkSimple s!"requirement{i}"
-    let r ← install env job.claim answer.evidence id name
+    let r ← install env job.claim answer.evidence id name (some job.site)
     rules := r :: rules
   let linked := {env with rules := rules ++ env.rules}
   let r ← install linked root assembly root.name out

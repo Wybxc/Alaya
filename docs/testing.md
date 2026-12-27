@@ -31,7 +31,9 @@ guarantee must fail in the client and a changed implementation must fail
 in the library. An unrelated loop is rejected when the library is selected.
 They also exercise a proof from a renamed dependency, reject a branch
 that violates the lemma's premise and prevent reuse of a stale interface
-after a provider failure under `--keep-going`. A focused client rejects
+after a provider failure under `--keep-going`. Errors in an imported
+proof must highlight the provider's evidence in both a proof client and
+a program client. A focused client rejects
 a provider hidden by `cfg` while allowing a snapshot named by file path.
 The ordering case splits a
 trait, its implementation and its client across three crates. Substituting a

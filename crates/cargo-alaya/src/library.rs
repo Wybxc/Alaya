@@ -4,10 +4,11 @@
 use crate::{
     Check,
     archive::{Archive, Import, Origin, Outputs, destination},
+    diagnostics::{ProofLocation, ProofLocations, imported},
     session::{Session, cargo, output, write},
     verify::{Source, candidate, lake},
 };
-use alaya::language::{DefaultSolver, Evidence, Interface, Profile, Requests};
+use alaya::language::{Book, DefaultSolver, Evidence, Interface, Profile, Requests};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -310,14 +311,15 @@ impl Libraries {
     /// freshly edited provider always precedes its client, even during
     /// check, regardless of Cargo's root order. Never fall back to an old
     /// artifact when the selected provider fails.
-    pub fn check_all(
+    pub fn check_all<'a>(
         &mut self,
         session: &Session,
-        selected: Vec<(&Value, Source)>,
+        selected: Vec<(&'a Value, Source)>,
         mut needed: BTreeSet<PathBuf>,
         keep: bool,
         focus: Option<&str>,
-    ) -> Check<usize> {
+    ) -> Check<(usize, ProofLocations<'a>)> {
+        let mut locations = ProofLocations::new();
         let mut pending = Vec::new();
         let mut dependencies = Vec::new();
         let resolve = |report, src: &Source, dependency| {
@@ -373,18 +375,34 @@ impl Libraries {
             let (report, src, settings) = pending.remove(index);
             let dest = settings.dest.clone();
             let export = local.remove(&dest);
-            let result = self.check(session, report, &src, settings, export);
-            if let Err(error) = result {
-                session.diagnostic(report, &error);
-                if !keep {
-                    return Err(error);
+            match self.check(session, report, &src, &settings, export) {
+                Ok(book) if needed.contains(&dest) => {
+                    locations.insert(
+                        dest,
+                        ProofLocation {
+                            report,
+                            src,
+                            book,
+                            imports: settings.imports,
+                        },
+                    );
                 }
-                eprintln!("error: {error}");
-                self.outputs.block(dest);
-                errors += 1;
+                Ok(_) => (),
+                Err(error) => {
+                    let (report, error) =
+                        ProofLocation::dependency(&locations, &settings.imports, &error)
+                            .unwrap_or((report, error));
+                    session.diagnostic(report, &error);
+                    if !keep {
+                        return Err(error);
+                    }
+                    eprintln!("error: {error}");
+                    self.outputs.block(dest);
+                    errors += 1;
+                }
             }
         }
-        Ok(errors)
+        Ok((errors, locations))
     }
 
     fn check(
@@ -392,9 +410,9 @@ impl Libraries {
         session: &Session,
         report: &Value,
         src: &Source,
-        settings: Settings,
+        settings: &Settings,
         export: bool,
-    ) -> Check<()> {
+    ) -> Check<Book> {
         let mut profile = self.profile(&settings.host, &settings.flags)?;
         let (mut archive, imports) = Archive::open(&settings.imports, &self.outputs, &mut profile)?;
         let definitions = src.definitions(report, &profile)?;
@@ -403,8 +421,8 @@ impl Libraries {
             .then(|| Interface::from_book(&profile, &book, definitions.clone(), &[]))
             .transpose()?;
         archive.append(
-            settings.imports.into_keys().collect(),
-            settings.without,
+            settings.imports.keys().cloned().collect(),
+            settings.without.clone(),
             api,
             definitions,
             required,
@@ -453,13 +471,23 @@ impl Libraries {
             }
             Ok(())
         };
-        replay().map_err(|e| src.proof_diagnostic(&book, &e))?;
+        replay().map_err(|e| {
+            if imported(&e).is_some() {
+                e
+            } else {
+                src.proof_diagnostic(&book, &e)
+            }
+        })?;
         if export {
-            self.outputs
-                .stage(session, settings.dest, &archive, !settings.dependency)?;
+            self.outputs.stage(
+                session,
+                settings.dest.clone(),
+                &archive,
+                !settings.dependency,
+            )?;
         }
         if settings.dependency {
-            return Ok(());
+            return Ok(book);
         }
         let n = book.programs.len();
         let unit = if n == 1 { "proof" } else { "proofs" };
@@ -468,6 +496,6 @@ impl Libraries {
             src.path(),
             src.file
         ));
-        Ok(())
+        Ok(book)
     }
 }

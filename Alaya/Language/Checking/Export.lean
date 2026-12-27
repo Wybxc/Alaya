@@ -1,5 +1,4 @@
-import Alaya.Protocol.Proof
-import Alaya.Language.Audit
+import Alaya.Language.IR
 
 /-! Install a checked Alaya judgment for reuse. Native theorem parameters
 are separate Type binders. Alaya judgments take a single TyEnv argument.
@@ -42,9 +41,11 @@ def publishJudgment (env : Proof.Environment) (claim : Claim) (id : String)
 /-- Only the checker chooses the claim, import table and destination names.
 Installations run in a disposable environment. -/
 def install (env : Proof.Environment) (claim : Claim) (evidence : Proof.Certificate)
-    (id : String) (name : Name) : MetaM Rule := do
+    (id : String) (name : Name) (site : Option Site := none) : MetaM Rule := do
   match ← validateAndStage env claim evidence (name ++ `judgment) with
-  | .error d => throwError "{claim.name} / {d.phase}: {d.message} (step {repr d.step})"
+  | .error d =>
+    let loc := site.map (fun p => s!"{p.line}:{p.column}: ") |>.getD ""
+    throwError "{loc}{claim.name} / {d.phase}: {d.message} (step {repr d.step})"
   | .ok (_, ready) => publishJudgment env claim id name ready
 
 end Alaya.Language

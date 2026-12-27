@@ -143,7 +143,9 @@ def use_proofs(root, out, check):
     # source. An earlier accepted public signature cannot discharge it.
     source.write_text(library.replace("pub mod algebra {", """pub mod algebra {
     fn hidden(x: Int) -> proof!(x == x + 1) { auto() }"""))
-    check(client, "-p", "downstream", "--no-search", reject="algebra::hidden")
+    res = check(client, "-p", "downstream", "--no-search", "--message-format=json",
+                reject="algebra::hidden")
+    diagnostic(res, "algebra::hidden", source, b"auto")
     # --keep-going must not let the program fall back to a stale interface.
     source.write_text(library.replace("by zero;", "by Int::add_zero();"))
     res = check(client, "build", "--workspace", "--keep-going", "--no-search",
@@ -183,6 +185,12 @@ fn unrelated() -> i32 { loop {} }
 """
     focus = ("-p", "downstream", "--module", "reuse", "--no-search")
     check(reuse, *focus, reject="missing active workspace proof")
+    # The conclusion is true, but the supplied evidence proves something
+    # else. The error must point to the provider even in a focused check.
+    source.write_text(library.replace("pub mod algebra {", """pub mod algebra {
+    fn invalid(x: Int, y: Int, h: proof!(x == y)) -> proof!(x == x) { h }"""))
+    res = check(reuse, *focus, "--message-format=json", reject="algebra::invalid")
+    diagnostic(res, "algebra::invalid", source, b"h")
     (root / "snapshot.json").write_bytes(published)
     manifest.write_text(manifest.read_text().replace('{ crate = "lemmas" }', '"snapshot.json"'))
     check(reuse, *focus)

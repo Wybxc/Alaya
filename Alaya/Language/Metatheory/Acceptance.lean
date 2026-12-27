@@ -34,10 +34,10 @@ theorem wellFormed
 
 variable {ready : Lean.Environment}
 
-theorem installed
+theorem installed {site : Option Site}
     (h : Runs s (validateAndStage i.basis.env (c.claim i) d (name ++ `judgment))
       w (.ok (decl, ready)) w') :
-    effect s (install i.basis.env (c.claim i) d c.law.id name) w =
+    effect s (install i.basis.env (c.claim i) d c.law.id name site) w =
     effect s (publishJudgment i.basis.env (c.claim i) c.law.id name ready) w' := by
   unfold install
   rw [next _ h]

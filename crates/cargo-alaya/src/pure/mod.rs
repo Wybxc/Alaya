@@ -10,7 +10,7 @@ pub(crate) use link::{Registry, missing_crates};
 use crate::{
     Check,
     archive::destination,
-    diagnostics::FunctionSite,
+    diagnostics::{FunctionSite, ProofLocation, ProofLocations},
     library::Libraries,
     session::{Session, write},
 };
@@ -62,12 +62,25 @@ impl<'a> Program<'a> {
         self.imports.values().cloned()
     }
 
-    pub(crate) fn diagnostic_target(&self, error: &str) -> &'a Value {
-        error
+    pub(crate) fn diagnostic(
+        &self,
+        locations: &ProofLocations<'a>,
+        error: String,
+    ) -> (&'a Value, String) {
+        if let Some((owner, detail)) = error
+            .strip_prefix("in program library ")
+            .and_then(|e| e.split_once('\n'))
+            && let Some(location) = self.imports.get(owner).and_then(|path| locations.get(path))
+        {
+            return ProofLocation::dependency(locations, &location.imports, detail)
+                .unwrap_or_else(|| location.error(detail));
+        }
+        let target = error
             .split_once("contract verification failed for ")
             .and_then(|(_, details)| details.lines().next())
             .and_then(|label| self.body.sources.get(label).copied())
-            .unwrap_or(self.report)
+            .unwrap_or(self.report);
+        (target, error)
     }
 
     pub(crate) fn check(

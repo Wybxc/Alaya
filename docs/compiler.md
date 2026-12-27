@@ -114,9 +114,11 @@ proof line matches its source, the [diagnostic span](https://doc.rust-lang.org/r
 identifies the token by file, line, column and byte range. For a nested
 `auto()` the elaborator retains each gap's position in proof order.
 These positions are local to diagnostics and leave the serialized proof
-unchanged. The command leaves the span empty when expansion changed the
-line. A single
-`build-finished` reports the final result, including Lean failures.
+unchanged. If a client replays a broken workspace proof, the diagnostic uses
+the package, file and proof expression of the provider. This also works for
+a library used by `#[using]`. File snapshots cannot supply workspace spans.
+The command leaves the span empty when expansion changed the line.
+A single `build-finished` reports the final result, including Lean failures.
 A failed check exits with status 101.
 
 ## A separate Cargo target

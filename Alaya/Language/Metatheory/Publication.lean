@@ -20,7 +20,7 @@ theorem published (run : Runs s (publishJudgment env q id out ready) w r w') :
   obtain ⟨_, _, _, run⟩ := bind_ok run
   exact (pure_ok run).1.symm
 
-theorem installed_rule (run : Runs s (install env q d id out) w r w') :
+theorem installed_rule {site : Option Site} (run : Runs s (install env q d id out site) w r w') :
     r = asRule q id out := by
   obtain ⟨_, _, _, _, _, exported⟩ := installed run
   exact published exported

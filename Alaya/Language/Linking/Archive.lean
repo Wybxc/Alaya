@@ -122,8 +122,13 @@ def verify (basis : Basis) (text : String) (out : Name)
     let some h := e.header | throwError "archive: private module as dependency"
     let env ← liftCheck (scope basis prior e)
     let imported := Name.num (out ++ `Imported) prior.length
-    let exports := (← verifyBook (env.input basis e) e.book e.evidence imported).exports
-    prior := prior ++ [⟨h.moduleId, env.closure, e.definitions, exports⟩]
+    -- Do not let a dependency's source coordinates be interpreted in
+    -- the importing file. Only the host knows the active source paths.
+    let checked ← try
+      verifyBook (env.input basis e) e.book e.evidence imported
+    catch ex =>
+      throwError "in imported proof {e.book.moduleId}\n{ex.toMessageData}"
+    prior := prior ++ [⟨h.moduleId, env.closure, e.definitions, checked.exports⟩]
   let env ← liftCheck (rootScope basis prior main)
   verifyBook (env.input basis main) main.book main.evidence out
 
