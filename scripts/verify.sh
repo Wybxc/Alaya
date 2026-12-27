@@ -11,7 +11,8 @@ proofs() (
     cargo check --locked -p alaya --no-default-features --features syntax
     lake build alaya-proof
     cargo build --locked -p alaya -p cargo-alaya
-    for suite in controls derivations placement language; do
+    cargo alaya -p alaya-examples
+    for suite in controls derivations placement; do
         lake env python3 "scripts/$suite.py"
     done
     mkdir -p target/alaya
@@ -61,7 +62,7 @@ comparison() (
 extended() (
     lake build alaya-proof
     cargo build --locked -p alaya -p cargo-alaya
-    lake env python3 scripts/language.py --extended
+    lake env python3 scripts/language.py
 )
 
 case "${1:-all}" in

@@ -7,7 +7,7 @@ set_option maxHeartbeats 18000000
 
 run_meta do
   let _ ← explicitBook {basis := Standard.profile}
-    (include_str "steps.json") `Steps.Checked
+    (include_str "../../target/alaya/books/steps.json") `Steps.Checked
 
 theorem chain (a b c d : Int) (ab : a ≤ b) (bc : b ≤ c) (cd : c ≤ d) : a ≤ d :=
   Checked.chain a b c d ab bc cd

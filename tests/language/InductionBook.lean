@@ -9,7 +9,7 @@ set_option maxHeartbeats 48000000
 
 run_meta do
   let _ ← explicitBook {basis := Standard.profile}
-    (include_str "induction.json") `InductionBook.Checked
+    (include_str "../../target/alaya/books/induction.json") `InductionBook.Checked
 
 theorem filter_length_le (A : Type) (keep : A → Bool) (xs : List A) :
     Nat.le (xs.filter keep).length xs.length :=

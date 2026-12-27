@@ -7,6 +7,7 @@ the pure [Rust library](../rust/alaya) can still build on stable Rust.
 
 ```sh
 cargo alaya
+cargo alaya -p alaya-examples
 cargo alaya -p alaya-examples --example proofs --no-search
 cargo alaya -p svr-examples --lib
 cargo alaya inspect -p svr-spec --lib
@@ -25,6 +26,15 @@ The first run builds the driver, the Lean checker and any missing dependencies.
 | `cargo alaya inspect …` | Print the compiler report as JSON. This step performs no Lean replay. |
 | `cargo alaya extract` | Check both visitors, typed models, trait targets and borrowing clients against the reviewed SVR inputs. Inspect the results in `svr/out/driver/`. |
 | `cargo alaya verify GROUP` | Run one group in the [acceptance suite](../scripts/verify.sh). Omitting the group runs the four default groups in sequence. |
+
+The workspace command and `cargo alaya -p alaya-examples` recompile the
+selected Rust targets and elaborate the active modules on every run.
+Lake tracks the resulting programs and their independent Lean statements.
+For SVR the command also checks that the current programs equal the
+[review inputs](../svr/docs/acceptance.md) that Lean reads. A source change
+cannot silently refresh those files. Use an explicit Cargo target such
+as `-p svr-examples --lib` or `-p alaya-examples --example proofs` to
+replay directly, including when exploring a new proof.
 
 `--no-search` asks Lean to check a fully explicit book. A book with
 `auto()` calls that need evidence, such as [the tree proofs](../svr/crates/examples/src/trees.rs),

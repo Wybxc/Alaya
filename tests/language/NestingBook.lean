@@ -9,7 +9,7 @@ set_option maxHeartbeats 16000000
 
 run_meta do
   let _ ← explicitBook {basis := Standard.profile}
-    (include_str "nesting.json") `NestingBook.Checked
+    (include_str "../../target/alaya/books/nesting.json") `NestingBook.Checked
 
 theorem map (A : Type) (r s : A → Prop) (found : ∃ x, r x) (step : ∀ x, r x → s x) :
     ∃ x, s x :=

@@ -10,9 +10,9 @@ set_option maxHeartbeats 12000000
 
 run_meta do
   let _ ← explicitBook {basis := Standard.profile.without "Eq.trans"}
-    (include_str "values.json") `FunctionBook.Checked
+    (include_str "../../target/alaya/books/values.json") `FunctionBook.Checked
   let _ ← explicitBook {basis := Standard.profile}
-    (include_str "functions.json") `FunctionBook.Functions
+    (include_str "../../target/alaya/books/functions.json") `FunctionBook.Functions
 
 theorem trans (A : Type) (a b c : A) (ab : a = b) (bc : b = c) : a = c :=
   Checked.trans A a b c ab bc

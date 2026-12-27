@@ -24,7 +24,7 @@ cargo build --locked -p alaya
 lake env python3 scripts/controls.py
 lake env python3 scripts/derivations.py
 lake env python3 scripts/placement.py
-lake env python3 scripts/language.py
+cargo alaya -p alaya-examples
 ```
 
 | Change | First check | What a passing check establishes |
@@ -32,7 +32,7 @@ lake env python3 scripts/language.py
 | Lowering, scopes, permissions, holes | `controls.py` | Counterexamples reach the expected phase. A valid last line cannot hide a bad step. A solver cannot silently replace assigned evidence. |
 | Source writer or independent reader | `derivations.py` | Six standalone derivations generate Rust modules. Cargo accepts them. The reader recovers the fixed claim, ordered allowlist and original certificate without search. |
 | Congruence inference | `placement.py` | Rust agrees with exhaustive Lean enumeration on success, ambiguity and failure. The script compares assigned operands and actual hole targets. |
-| Proof expressions and induction | `language.py` | Rust examples elaborate afresh and Lean installs their exact independently typed theorems. All ordinary proofs in this group are closed. |
+| Proof expressions and induction | `cargo alaya -p alaya-examples` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
 | Definitions and goals | `cargo test --locked -p alaya --test math --test language` | Descriptors, syntax trees and module signatures resolve to the same logical terms. Abstract members still require actual definitions. |
 | Lightweight API | `cargo check --locked -p alaya --no-default-features` | The library can be used without the module front end. |
 
@@ -69,8 +69,9 @@ Remove diagnostics tied to retired syntax, documentation excerpt matches,
 fixed job counts and duplicate replays. Keep permission, scope, dependency
 and exact certificate checks even when the final propositions agree.
 
-The source books live in [tests/language](../tests/language). The runner
-stages them together with Cargo and builds fresh IR in a temporary directory
-for Lean. No test needs updates to committed generated files after a
-whitespace-only source change. The independent statements and dependency
+The [core proof targets](../tests/language) consume fresh program inputs
+from `target/alaya/books/`. Cargo supplies the active modules and Lake
+tracks each input separately. A change to the inequality chain checks
+`Steps` without recompiling induction. The extended experiments continue
+to use temporary directories. The independent statements and dependency
 audits remain in the corresponding Lean files.

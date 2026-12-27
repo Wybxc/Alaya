@@ -55,3 +55,61 @@ root = "Bench.Proofs"
 [[lean_exe]]
 name = "alaya-proof"
 root = "Checker.Language"
+
+# cargo alaya writes the current rustc-selected books under target.
+# Keep these targets outside the default library and track each input.
+
+[[input_file]]
+name = "proofValues"
+path = "target/alaya/books/values.json"
+text = true
+
+[[input_file]]
+name = "proofFunctions"
+path = "target/alaya/books/functions.json"
+text = true
+
+[[lean_lib]]
+name = "FunctionBook"
+srcDir = "tests/language"
+needs = ["proofValues", "proofFunctions"]
+
+[[input_file]]
+name = "proofSteps"
+path = "target/alaya/books/steps.json"
+text = true
+
+[[lean_lib]]
+name = "Steps"
+srcDir = "tests/language"
+needs = ["proofSteps"]
+
+[[input_file]]
+name = "proofNesting"
+path = "target/alaya/books/nesting.json"
+text = true
+
+[[lean_lib]]
+name = "NestingBook"
+srcDir = "tests/language"
+needs = ["proofNesting"]
+
+[[input_file]]
+name = "proofStructural"
+path = "target/alaya/books/structural.json"
+text = true
+
+[[lean_lib]]
+name = "StructuralBook"
+srcDir = "tests/language"
+needs = ["proofStructural"]
+
+[[input_file]]
+name = "proofInduction"
+path = "target/alaya/books/induction.json"
+text = true
+
+[[lean_lib]]
+name = "InductionBook"
+srcDir = "tests/language"
+needs = ["proofInduction"]

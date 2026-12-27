@@ -21,12 +21,35 @@ full repository acceptance suite.";
 
 pub(crate) fn output(command: &mut Command) -> Check<String> {
     let out = command.output().map_err(|e| format!("{command:?}: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "{command:?} failed\n{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        ));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let panic = command.get_program() == "lake"
+        && (stdout.contains("PANIC at ") || stderr.contains("PANIC at "));
+    if !out.status.success() || panic {
+        if !panic
+            && stderr.is_empty()
+            && let Ok(value) = serde_json::from_str::<Value>(&stdout)
+            && let Some(diagnostic) = value["diagnostic"].as_str()
+        {
+            return Err(diagnostic.to_owned());
+        }
+        if command.get_program() == "lake" && !panic {
+            // Preserve the first Lean diagnostic and its continuation. Downstream
+            // missing constants often just mean a book was never installed.
+            let mut lines = stdout
+                .lines()
+                .chain(stderr.lines())
+                .skip_while(|s| !s.starts_with("error: "));
+            if let Some(first) = lines.next() {
+                let detail = lines
+                    .take_while(|s| !s.starts_with("error: ") && !s.starts_with("info: "))
+                    .take(16)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return Err(format!("{first}\n{detail}").trim_end().to_owned());
+            }
+        }
+        return Err(format!("{command:?} failed\n{}{}", stdout, stderr));
     }
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
@@ -168,11 +191,20 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
                 return Err("acceptance suite failed".into());
             }
         }
+        "check"
+            if session.joint()
+                && matches!(&args[..], [flag, pkg] if matches!(flag.as_str(), "-p" | "--package") && pkg == "alaya-examples") =>
+        {
+            verify::pure_examples(&session)?;
+        }
         "check" if args.is_empty() && session.joint() => {
-            let pure = session.inspect(&["-p", "alaya-examples", "--example", "proofs"])?;
-            verify::books(&session, &pure, true)?;
-            let examples = session.inspect(&["-p", "svr-examples", "--lib"])?;
-            verify::books(&session, &examples, no_search)?;
+            verify::pure_examples(&session)?;
+            if no_search {
+                let examples = session.inspect(&["-p", "svr-examples", "--lib"])?;
+                verify::books(&session, &examples, true)?;
+            } else {
+                verify::program_examples(&session)?;
+            }
             svr::extract(&session)?;
             output(verify::lake(&session.root.join("svr")).args([
                 "build",

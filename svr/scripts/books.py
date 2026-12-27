@@ -34,25 +34,24 @@ class Book:
     quoted: str = ""
     evidence: str = ""
     module: bool = False
+    without: tuple = ()
+    comparison: bool = False
+    target: str = ""
 
 
-RUNTIME = (
-    Book("smart_add", "zero", "proofs/smart_add/program.json", "proofs/smart_add/proof.rs"),
-    Book("simplify_law", "simplify", "fixtures/m2/explicit.program.json",
-         "fixtures/m2/explicit.proof.rs"),
-    Book("substitution_law", "substitution", "proofs/substitution_law/program.json",
-         "proofs/substitution_law/proof.rs", module=True),
-)
-PROFILES = (
-    Book("transport", "stlc", "proofs/typing/transport.json"),
-    Book("trees", "trees", "proofs/trees/program.json", evidence="proofs/trees/evidence.json"),
-)
-COMPARISON = Book("typing", "stlc", "proofs/typing/program.json")
+# Use the same compiler identities, profiles and exclusions as cargo alaya.
+BOOKS = {item: Book(**info) for item, info in
+         json.loads((ROOT / "compiler/books.json").read_text()).items()}
+DEFAULT = tuple(b for b in BOOKS.values() if not b.comparison)
+[COMPARISON] = [b for b in BOOKS.values() if b.comparison]
+RUNTIME = {b.name: b for b in DEFAULT if b.quoted}
 
 
 def build(book, work, compiled):
     profile = work / (book.profile + ".json")
-    flags = ("--profile", book.profile)
+    flags = ["--profile", book.profile]
+    for rule in book.without:
+        flags.extend(["--without", rule])
     if not profile.exists():
         profile.write_text(run(CHECK, *flags, "catalog"))
     src = work / (book.name + ".rs")
@@ -84,8 +83,8 @@ def controls(work):
     # Proof facts in the zero branch must not be visible in the other arm.
     mutate("zero", "smart_add", "Expr::keep_add(other)", "Expr::keep_add(vanished)",
            "unknown local evidence vanished")
-    for book, rule in [(RUNTIME[0], "Expr.drop_zero"), (RUNTIME[1], "Expr.eval_smartAdd"),
-                       (RUNTIME[2], "Expr.subst_var")]:
+    for book, rule in [(RUNTIME["smart_add"], "Expr.drop_zero"), (RUNTIME["simplify_law"], "Expr.eval_smartAdd"),
+                       (RUNTIME["substitution_law"], "Expr.subst_var")]:
         run(CHECK, "--profile", book.profile, "--without", rule, "plan", ROOT / book.program,
             reject=f"rule {rule} is not allowed")
     # The lifted substitutions and branch evidence are independently scoped.
@@ -93,7 +92,7 @@ def controls(work):
            "unknown local evidence redex")
     mutate("stlc", "transport", "shape, arrow", "arrow, shape", "next change")
     # A helper must be checked before a client is allowed to use it.
-    book = json.loads((ROOT / RUNTIME[2].program).read_text())
+    book = json.loads((ROOT / RUNTIME["substitution_law"].program).read_text())
     book["programs"].reverse()
     before = work / "forward.json"
     before.write_text(json.dumps(book))
@@ -107,17 +106,19 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="books-") as folder:
         work = Path(folder)
-        books = (COMPARISON,) if args.comparison else RUNTIME + PROFILES
+        books = (COMPARISON,) if args.comparison else DEFAULT
         options = ["--features", "comparison"] if args.comparison else []
         report = json.loads(run("cargo", "alaya", "inspect", "-p", "svr-examples",
                                 "--lib", *options, env=rust_env()))
         compiled = {}
         for src in report["books"]:
             file = (ROOT.parent / src["file"]).resolve()
-            if file.parent != SOURCE or file.stem in compiled:
+            entry = BOOKS.get(src["item"])
+            if (not entry or entry.name != file.stem or file.parent != SOURCE
+                    or file.stem in compiled):
                 raise ValueError(f"unexpected or ambiguous module {file}")
             compiled[file.stem] = src["text"]
-        expected = {b.name for b in RUNTIME + PROFILES}
+        expected = {b.name for b in DEFAULT}
         if args.comparison:
             expected.add(COMPARISON.name)
         if compiled.keys() != expected:

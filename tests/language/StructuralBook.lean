@@ -9,7 +9,7 @@ set_option maxRecDepth 32768
 set_option maxHeartbeats 40000000
 
 run_meta do
-  let .ok book := (Lean.Json.parse (include_str "structural.json")).bind Codec.book
+  let .ok book := (Lean.Json.parse (include_str "../../target/alaya/books/structural.json")).bind Codec.book
     | throwError "invalid proof book"
   let [goal] := book.programs.filter (·.law.id == "structural::append_assoc")
     | throwError "expected an independent proof of append associativity"
@@ -27,7 +27,7 @@ run_meta do
 
 run_meta do
   let _ ← explicitBook {basis := Standard.profile}
-    (include_str "structural.json") `StructuralBook.Checked
+    (include_str "../../target/alaya/books/structural.json") `StructuralBook.Checked
 
 theorem append_assoc (A : Type) (xs ys zs : List A) :
     List.append (List.append xs ys) zs = List.append xs (List.append ys zs) :=
