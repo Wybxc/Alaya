@@ -68,7 +68,10 @@ impl<'a> Call<'a> {
         match params.as_slice() {
             [p] => Ok(Self::Field(p)),
             [a, b] if a != b => Ok(Self::Words(a, b)),
-            _ => Err(Error::new_spanned(sig, "expected one pair or two words")),
+            _ => Err(Error::new_spanned(
+                sig,
+                "trait contracts currently accept a mutable (i32, i32) pair or two i32 arguments",
+            )),
         }
     }
 
@@ -164,7 +167,7 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause>
         Call::Field(_) if !field => {
             return Err(Error::new_spanned(
                 sig,
-                "a selector must guarantee field_of(result, input)",
+                "one-argument trait contracts currently require a mutable pair selector with field_of(result, input)",
             ));
         }
         Call::Field(_) => quote!(__left: Int, __right: Int, __chosen: Int),

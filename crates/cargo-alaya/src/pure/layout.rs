@@ -10,6 +10,7 @@ pub(super) enum Shape {
     Int { bits: u64, signed: bool },
     Bool,
     Enum(DefId, usize),
+    Newtype(DefId, Box<Self>),
     Tuple(Vec<Self>),
 }
 
@@ -28,6 +29,24 @@ impl Shape {
             }
             ty::Tuple(xs) => {
                 Self::Tuple(xs.iter().map(|x| Self::of(tcx, x)).collect::<Check<_>>()?)
+            }
+            ty::Adt(def, args)
+                if def.is_struct()
+                    && args.is_empty()
+                    && !def.has_dtor(tcx)
+                    && def.non_enum_variant().fields.len() == 1 =>
+            {
+                let only = def.non_enum_variant().fields.iter().next().unwrap();
+                let field = tcx
+                    .try_normalize_erasing_regions(
+                        TypingEnv::fully_monomorphized(),
+                        only.ty(tcx, args),
+                    )
+                    .map_err(|_| format!("{ty}: cannot resolve the field type"))?;
+                if !matches!(field.kind(), ty::Int(_)) {
+                    return Err(format!("{ty}: expected a single signed integer field"));
+                }
+                Self::Newtype(def.did(), Box::new(Self::of(tcx, field)?))
             }
             ty::Adt(def, args)
                 if def.is_enum()
@@ -81,8 +100,13 @@ impl Shape {
     }
 
     pub fn field(&self, index: usize) -> Check<(usize, &Self)> {
+        if let Self::Newtype(_, inner) = self
+            && index == 0
+        {
+            return Ok((0, inner));
+        }
         let Self::Tuple(fields) = self else {
-            return Err("expected a tuple field".into());
+            return Err("expected a product field".into());
         };
         let field = fields.get(index).ok_or("invalid tuple field")?;
         Ok((fields[..index].iter().map(Self::width).sum(), field))
@@ -113,6 +137,7 @@ impl Shape {
             }
             Self::Bool => ranges.push(json!(["0", "1"])),
             Self::Enum(_, n) => ranges.push(json!(["0", (n - 1).to_string()])),
+            Self::Newtype(_, inner) => inner.bounds(ranges),
             Self::Tuple(xs) => xs.iter().for_each(|x| x.bounds(ranges)),
         }
     }
@@ -124,6 +149,7 @@ impl Shape {
                 Ok(number(((v << shift) as i128) >> shift))
             }
             Self::Int { signed: false, .. } | Self::Bool | Self::Enum(..) => Ok(number(v)),
+            Self::Newtype(_, inner) => inner.literal(v),
             Self::Tuple(_) => Err("a tuple is not a scalar".into()),
         }
     }

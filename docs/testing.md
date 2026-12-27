@@ -29,6 +29,9 @@ then replay and corrupt an exported program independently.
 The cross-crate call test shares a callee through two paths. A weaker
 guarantee must fail in the client and a changed implementation must fail
 in the library. An unrelated loop is rejected when the library is selected.
+A separate client increments a counter with a private field twice.
+The checks reject missing overflow bounds, a substituted model and a
+same-named runtime method in place of the ghost projection.
 They also exercise a proof from a renamed dependency, reject a branch
 that violates the lemma's premise and prevent reuse of a stale interface
 after a provider failure under `--keep-going`. Errors in an imported
@@ -83,8 +86,8 @@ in release mode and verifies its annotated function without search.
 An [independent runner](../tests/programs/Dispatch.lean) executes the
 exported IR for all 393,216 inputs (two `i8` values, a boolean and a
 three-way enum). It compares both outputs with the release binary.
-This exercises the translation of signed match values, branches and
-tuple fields. It tests this compiler boundary on one complete finite
+This exercises the translation of signed match values, branches,
+tuple fields and an integer newtype with a named field. It tests this compiler boundary on one complete finite
 domain and leaves the general correctness of MIR extraction open.
 
 The language experiments check replacement, placement under binders, captured

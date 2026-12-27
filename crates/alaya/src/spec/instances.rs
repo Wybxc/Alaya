@@ -1,23 +1,20 @@
 //! Projections used by contracts and separate resource predicates.
 use super::{Model, Ownable, math, model, predicate};
 
-impl Model for i32 {
-    type Value = math::Int;
+macro_rules! signed {
+    ($($ty:ty),*) => {$(
+        impl Model for $ty {
+            type Value = math::Int;
 
-    #[model]
-    fn model(self) -> Self::Value {
-        int(self)
-    }
+            #[model]
+            fn model(self) -> Self::Value {
+                int(self)
+            }
+        }
+    )*};
 }
 
-impl Model for i64 {
-    type Value = math::Int;
-
-    #[model]
-    fn model(self) -> Self::Value {
-        int(self)
-    }
-}
+signed!(i8, i16, i32, i64, i128, isize);
 
 impl Model for usize {
     type Value = math::Nat;

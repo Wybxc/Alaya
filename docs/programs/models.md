@@ -14,6 +14,7 @@ needs none of these macros.
 | Question | Rust declaration | Independent check |
 | --- | --- | --- |
 | What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../svr/Svr/Model/Value.lean) |
+| How can a client use a private integer field? | [A counter and two free functions](../../examples/pure/examples/counter.rs) | [Typed integer projection](../../crates/cargo-alaya/src/pure/model.rs) and [pure program semantics](pure.md) |
 | What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../svr/Svr/Model/Borrow.lean) |
 | What can a generic caller rely on? | [`#[spec] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../svr/Svr/Model/Selection.lean) and [the caller rule](../../svr/Svr/Model/Contract.lean) |
 | What law must every order prove? | [`#[law] fn transitive`](../../examples/pure/examples/ordered.rs) | [Concrete trait obligations](../../Alaya/Language/Linking/Instance.lean) and [program applications](../../Alaya/Program/Evidence.lean) |
@@ -140,6 +141,60 @@ selected by Rust. `interpreted` proves its meaning for every tree and
 `valid_iff` proves that its image is exactly the existing validity predicate
 on a 64-bit target. [Both visitors](../../svr/Svr/Model/Visitors.lean) use this
 equivalence on the inputs and actual execution outputs.
+
+## Expose a private integer field
+
+Use `impl Model` on a non-generic struct with a single signed integer
+field and no destructor. The field can be private. The model of the
+wrapper is the mathematical value of its field.
+
+```rust
+use alaya::spec::{Model, math::Int};
+use alaya::{model, spec};
+
+pub struct Counter(i32);
+
+impl Model for Counter {
+    type Value = Int;
+
+    #[model]
+    fn model(self) -> Self::Value {
+        self.0.model()
+    }
+}
+
+#[spec]
+#[requires(n.model() < i32::MAX.model())]
+#[ensures(result.model() == n.model() + 1)]
+pub fn tick(n: Counter) -> Counter {
+    Counter(n.0 + 1)
+}
+```
+
+For a named field write `self.count.model()`. The macro generates an
+exhaustive Rust pattern and checks the field's associated mathematical
+type. A second field or an incompatible sort fails compilation. The
+[driver](../../crates/cargo-alaya/src/pure/model.rs) resolves the ghost
+method and the selected `Model::VIEW` constant through rustc, including
+across a crate boundary. It rejects an ordinary method of the same name.
+A valid model of this form appears as `"interpretation": "integer-newtype"`
+in `cargo alaya inspect`.
+
+The [counter example](../../examples/pure/examples/counter.rs) expresses
+the guarantee using a shared `#[logic]` predicate. Its client calls
+`tick` twice and proves the combined effect without mentioning the field.
+
+```sh
+cargo alaya build -p pure --example counter --release --no-search
+```
+
+In a [pure contract](pure.md), `.model()` also works on signed integer
+primitives. Rust uses `i128` for typechecking these ghost expressions.
+Use `x.model()` on both sides when comparing a model to a machine integer
+of another width. Lean interprets the operations over mathematical
+integers. Every executable write must still fit the original machine
+type. This interpretation contains no permission to open a loan or
+assume additional invariants on the integer.
 
 ## Model a loan
 

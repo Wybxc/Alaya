@@ -122,7 +122,11 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     });
     // Ghost arithmetic is unbounded. Comparing a product with i32::MAX
     // is meaningful here even when the Rust operands have type i32.
-    let clauses = syn::parse2(quote! {
+    // Scope the extension method to the ghost clauses. In particular it
+    // cannot participate in method resolution in the executable body.
+    let clauses = syn::parse2(quote! {{
+        #[allow(unused_imports)]
+        use ::alaya::spec::contract::IntegerModel as _;
         #[allow(dead_code, unused_variables, clippy::too_many_arguments,
                 clippy::absurd_extreme_comparisons)]
         fn __alaya_contract(#inputs) -> ::alaya::spec::Clauses<#pre, #post> {
@@ -132,7 +136,7 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
                 ensures: [#(#ensures),*],
             }
         }
-    })?;
+    }})?;
     f.block.stmts.insert(0, clauses);
     Ok(quote!(#f))
 }

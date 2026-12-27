@@ -33,6 +33,7 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 | --- | --- |
 | Check the current pure examples without a solver | `cargo alaya -p proofs --no-search` |
 | Check Rust functions with `#[spec]` | `cargo alaya -p pure --deny-unverified` |
+| Check an integer model and its caller | `cargo alaya -p pure --example counter --no-search` |
 | Check an example and its library calls | `cargo alaya -p pure --example peak --no-search` |
 | Publish proof interfaces | `cargo alaya build -p proofs --lib` |
 | Check the five default SVR modules, or add the cast-based typing proof | `cargo alaya -p laws` or `cargo alaya -p laws -F comparison` |
@@ -64,7 +65,9 @@ when a particular module must be present.
 Both `check` and `build` replay the edited modules selected by rustc.
 `build` also publishes [replayable interfaces](modules.md) for dependents
 and [checked programs](programs/pure.md) for replay in Lean. It rejects
-unverified model or trait declarations. Use `--deny-unverified`
+unverified model or trait declarations. [Integer newtypes](programs/models.md#expose-a-private-integer-field)
+have a built-in interpretation. A declaration alone still supplies no
+proof or function check. Use `--deny-unverified`
 on `check` to apply the same strictness. It also rejects an empty selection.
 `--module` explicitly limits verification to one proof module.
 

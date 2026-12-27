@@ -241,6 +241,12 @@ impl<'tcx> Clauses<'tcx> {
                 _ => return Err("expected a parameter, enum variant or scalar constant".into()),
             },
             E::Call(callee, inputs) if ty.is_bool() => self.predicate(callee, inputs)?,
+            E::MethodCall(_, receiver, [], _) => {
+                super::model::projection(self.tcx, self.types, e, receiver)?;
+                // The checked field and its mathematical view occupy the
+                // same slot. No executable method is called or assumed.
+                one(receiver)?
+            }
             E::Tup(fields) => {
                 let mut items = Vec::new();
                 for field in fields {
@@ -248,12 +254,15 @@ impl<'tcx> Clauses<'tcx> {
                 }
                 return Ok(items);
             }
-            E::Field(base, name) => {
-                let index = name
-                    .name
-                    .as_str()
-                    .parse()
-                    .map_err(|_| "expected tuple index")?;
+            E::Field(base, _) => {
+                if !self.types.expr_adjustments(base).is_empty() {
+                    return Err("contract fields cannot use implicit dereferencing".into());
+                }
+                let index = self
+                    .types
+                    .opt_field_index(e.hir_id)
+                    .ok_or("expected a resolved product field")?
+                    .index();
                 let base_shape = Shape::of(self.tcx, self.types.expr_ty(base))?;
                 let (start, field) = base_shape.field(index)?;
                 let items = self.expr(base)?;

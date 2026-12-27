@@ -88,10 +88,14 @@ pub struct Case {
 pub enum Projection {
     Signed,
     Natural,
+    /// A struct with exactly one field. Its model is that field's model.
+    Newtype,
     Deref,
     Product,
     Loan,
-    Cases { rows: &'static [Case] },
+    Cases {
+        rows: &'static [Case],
+    },
 }
 
 #[derive(Debug, Serialize)]

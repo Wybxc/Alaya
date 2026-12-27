@@ -206,6 +206,47 @@ pub mod other {
     check(reuse, *focus)
 
 
+def model_projection(root, out, check):
+    # The consumer cannot read the representation. Its proof uses only
+    # the selected model and the public contract of the increment.
+    text = (ROOT / "examples/pure/examples/counter.rs").read_text().split("fn main()")[0]
+    provider, twice = text.rsplit("#[spec]", 1)
+    source = package(root, "storage", "counters", provider)
+    with (root / "Cargo.toml").open("a") as f:
+        f.write('storage = { package = "counters", path = "storage" }\n')
+    client = "use alaya::spec; use storage::{Counter, tick};\n#[spec]" + twice
+    args = ("build", "-p", "downstream", "--no-search", "--release")
+    res = check(client, *args, "--message-format=json")
+    artifact = json.loads(published_program(res.stdout, out, "lib").read_text())
+    require([f["name"] for f in artifact["functions"]] ==
+            ["counters::tick", "downstream::twice"], "missing modeled call")
+    source.write_text(provider.replace("#[requires(n.model() < i32::MAX.model())]", ""))
+    reason = "contract verification failed for counters::tick"
+    res = check(client, *args, "--message-format=json", reject=reason)
+    diagnostic(res, reason, source, b"tick")
+
+    # Keep the sort and method spelling. Neither an incorrect projection
+    # nor an inherent method with the right return type supplies a model.
+    source.write_text(provider.replace("self.0.model()", "int(self)"))
+    check(client, *args, reject="Model::VIEW does not match")
+    source.write_text(provider + "\nimpl Counter { pub fn model(&self) -> i128 { 0 } }\n")
+    check(client, *args, reject="expected the ghost Model projection")
+
+    # Both fields have index zero, but reading the second one would
+    # execute user code. Its index cannot stand for the original slot.
+    source.write_text(provider)
+    check("""pub struct Direct { raw: i32 }
+pub struct Indirect { shadow: i32 }
+impl std::ops::Deref for Direct {
+    type Target = Indirect;
+    fn deref(&self) -> &Indirect { &Indirect { shadow: 0 } }
+}
+#[alaya::spec]
+#[ensures(result == x.shadow)]
+pub fn read(x: Direct) -> i32 { x.raw }
+""", reject="contract fields cannot use implicit dereferencing")
+
+
 def predicates(root, out, check):
     # A library of predicates alone has no theorem or MIR export. Follow
     # the resolved factory through both a Cargo rename and a Rust alias.
@@ -446,7 +487,7 @@ pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
         check("#[alaya::spec] #[ensures(result == 0)] " + body, reject=reason)
 
     base = (root / "Cargo.toml").read_text()
-    for scenario in (workspace_calls, use_proofs, predicates, associated_laws):
+    for scenario in (workspace_calls, model_projection, use_proofs, predicates, associated_laws):
         (root / "Cargo.toml").write_text(base)
         scenario(root, out, check)
 

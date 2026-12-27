@@ -93,6 +93,9 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<Value> {
                 {
                     let value = tcx.type_of(v.def_id).instantiate_identity().skip_norm_wip();
                     entry["value"] = json!(value.to_string());
+                    if crate::pure::is_integer_newtype(tcx, imp.to_def_id()) {
+                        entry["interpretation"] = json!("integer-newtype");
+                    }
                 }
             } else if kind == "contract" {
                 entry["members"] = json!(

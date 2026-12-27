@@ -3,6 +3,8 @@ mod contract;
 mod layout;
 mod link;
 mod mir;
+mod model;
+pub(crate) use model::is_integer_newtype;
 mod predicates;
 
 pub(crate) use link::{Registry, missing_crates};

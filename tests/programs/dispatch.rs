@@ -1,4 +1,5 @@
-use alaya::spec;
+use alaya::spec::{Model, math::Int};
+use alaya::{model, spec};
 use std::io::Write;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -8,15 +9,28 @@ pub enum Mode {
     Flag,
 }
 
+pub struct Choice {
+    value: i8,
+}
+
+impl Model for Choice {
+    type Value = Int;
+
+    #[model]
+    fn model(self) -> Self::Value {
+        self.value.model()
+    }
+}
+
 #[spec]
 #[ensures(result.1 == !flip)]
-#[ensures(result.0 == pair.0 || result.0 == pair.1)]
-#[ensures(mode == Mode::Higher ==> result.0 >= pair.0 && result.0 >= pair.1)]
-#[ensures(mode == Mode::Flag && flip ==> result.0 == pair.0)]
-#[ensures(mode == Mode::Flag && !flip ==> result.0 == pair.1)]
-#[ensures(mode == Mode::Sentinel && (pair.0 == -128 || pair.0 == -1) ==> result.0 == pair.1)]
-#[ensures(mode == Mode::Sentinel && pair.0 != -128 && pair.0 != -1 ==> result.0 == pair.0)]
-pub fn choose(pair: (i8, i8), flip: bool, mode: Mode) -> (i8, bool) {
+#[ensures(result.0.model() == pair.0.model() || result.0.model() == pair.1.model())]
+#[ensures(mode == Mode::Higher ==> result.0.value >= pair.0 && result.0.value >= pair.1)]
+#[ensures(mode == Mode::Flag && flip ==> result.0.value == pair.0)]
+#[ensures(mode == Mode::Flag && !flip ==> result.0.value == pair.1)]
+#[ensures(mode == Mode::Sentinel && (pair.0 == -128 || pair.0 == -1) ==> result.0.value == pair.1)]
+#[ensures(mode == Mode::Sentinel && pair.0 != -128 && pair.0 != -1 ==> result.0.value == pair.0)]
+pub fn choose(pair: (i8, i8), flip: bool, mode: Mode) -> (Choice, bool) {
     let x = match mode {
         Mode::Sentinel => match pair.0 {
             -128 | -1 => pair.1,
@@ -37,7 +51,7 @@ pub fn choose(pair: (i8, i8), flip: bool, mode: Mode) -> (i8, bool) {
             }
         }
     };
-    (x, !flip)
+    (Choice { value: x }, !flip)
 }
 
 fn main() {
@@ -47,7 +61,7 @@ fn main() {
             for x in i8::MIN..=i8::MAX {
                 for y in i8::MIN..=i8::MAX {
                     let (z, f) = choose((x, y), flip, m);
-                    out.extend_from_slice(&[z as u8, f as u8]);
+                    out.extend_from_slice(&[z.value as u8, f as u8]);
                 }
             }
         }

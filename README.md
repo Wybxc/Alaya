@@ -16,6 +16,7 @@ and checks a proof of the original claim.
 | Verify a Rust function | [A maximum with three postconditions](examples/pure/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
 | Call a verified workspace function | [A client and two library calls](examples/pure/examples/peak.rs) and [cross-crate verification](docs/programs/pure.md#call-a-workspace-library) |
 | Apply a mathematical lemma to a Rust implementation | [A multiplication shortcut](examples/pure/examples/scaled.rs) and [`#[using]`](docs/programs/pure.md#use-a-proved-lemma) |
+| Verify a private integer model | [A counter](examples/pure/examples/counter.rs) and [`.model()`](docs/programs/models.md#expose-a-private-integer-field) |
 | Give a type a model | [An expression datatype](examples/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
 | Require a proof from each implementation | [An ordering trait](examples/pure/examples/ordered.rs) and [associated laws](docs/programs/models.md#associated-laws) |
 | Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |

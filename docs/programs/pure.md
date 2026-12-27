@@ -225,6 +225,10 @@ proofs, the current program interface expects `Int` arguments.
   clauses is mathematical. An integer literal must still fit its Rust
   type, including when overflow warnings are disabled.
   The parameters in a postcondition always refer to the inputs at entry.
+- Wrap a signed integer in a non-generic tuple struct or named struct
+  with one field and no destructor. Use [`impl Model`](models.md#expose-a-private-integer-field)
+  to expose `x.model()` to a client without making the field public.
+  A private representation still has the underlying machine bounds.
 - Write local bindings, assignments, `if`, simple `match` expressions and
   direct calls to other annotated functions in the workspace. The driver
   accepts a finite set of MIR operations. It rejects loops, recursive calls,

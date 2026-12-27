@@ -24,6 +24,20 @@ impl<F> Ghost<F> {
     }
 }
 
+/// Imported only inside the uncalled predicate emitted by `#[spec]`.
+/// The result type gives rustc a common type for signed machine values.
+/// Lean interprets the projection and subsequent arithmetic over Int.
+#[doc(hidden)]
+pub trait IntegerModel: super::Model<Value = super::math::Int> {
+    fn model(&self) -> i128;
+}
+
+impl<T: super::Model<Value = super::math::Int>> IntegerModel for T {
+    fn model(&self) -> i128 {
+        unreachable!("model projections are only available in specifications")
+    }
+}
+
 /// Keep a qualified ghost function item and its typed arguments in the
 /// uncalled contract helper. No implementation is executed to read a model.
 #[doc(hidden)]

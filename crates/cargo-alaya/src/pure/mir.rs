@@ -31,7 +31,7 @@ impl<'tcx> Frame<'tcx, '_> {
         let mut shape = &self.shapes[p.local.index()];
         for projection in p.projection {
             let ProjectionElem::Field(field, _) = projection else {
-                return Err("only tuple projections are supported".into());
+                return Err("only product fields are supported".into());
             };
             let (offset, item) = shape.field(field.index())?;
             start += offset;
@@ -102,6 +102,11 @@ impl<'tcx> Frame<'tcx, '_> {
                         xs.extend(self.operand(op)?);
                     }
                     return Ok(xs);
+                }
+                AggregateKind::Adt(id, ..)
+                    if ops.len() == 1 && matches!(dest, Shape::Newtype(owner,_) if id==owner) =>
+                {
+                    one(ops.iter().next().unwrap())?
                 }
                 AggregateKind::Adt(id, variant, ..)
                     if ops.is_empty() && matches!(dest, Shape::Enum(owner,_) if id==owner) =>

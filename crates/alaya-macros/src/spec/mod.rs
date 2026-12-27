@@ -133,6 +133,37 @@ fn cases(e: &syn::ExprMatch) -> Result<Tokens> {
     }))
 }
 
+// Destructure the actual type without `..`. Rust checks both that the
+// selected field is the only field and that its mathematical sort agrees.
+fn newtype(call: &syn::ExprMethodCall) -> Result<Tokens> {
+    let invalid = || Error::new_spanned(call, "expected self.0.model() or self.field.model()");
+    let Expr::Field(field) = &*call.receiver else {
+        return Err(invalid());
+    };
+    if *field.base != parse_quote!(self)
+        || call.method != "model"
+        || !call.args.is_empty()
+        || call.turbofish.is_some()
+        || !call.attrs.is_empty()
+        || !field.attrs.is_empty()
+    {
+        return Err(invalid());
+    }
+    let pat = match &field.member {
+        syn::Member::Unnamed(i) if i.index == 0 => quote!(Self(inner)),
+        syn::Member::Named(name) => quote!(Self { #name: inner }),
+        _ => return Err(invalid()),
+    };
+    Ok(quote!({
+        fn require_model<T: ::alaya::spec::Model<Value = V>, V: ::alaya::spec::math::Sort>(_: &T) {}
+        let _ = |value: &Self| {
+            let #pat = value;
+            require_model::<_, Self::Value>(inner);
+        };
+        ::alaya::spec::Projection::Newtype
+    }))
+}
+
 fn projection(f: ImplItemFn) -> Result<Tokens> {
     if f.sig != parse_quote!(fn model(self) -> Self::Value) {
         return Err(Error::new_spanned(
@@ -151,6 +182,8 @@ fn projection(f: ImplItemFn) -> Result<Tokens> {
         quote!(::alaya::spec::Projection::Product)
     } else if *body == parse_quote!(loan(self)) {
         quote!(::alaya::spec::Projection::Loan)
+    } else if let Expr::MethodCall(call) = body {
+        newtype(call)?
     } else if let Expr::Match(m) = body {
         cases(m)?
     } else {

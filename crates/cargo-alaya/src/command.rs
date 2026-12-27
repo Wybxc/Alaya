@@ -344,7 +344,7 @@ fn check_target<'a>(
     }
     if report["declarations"]
         .as_array()
-        .is_some_and(|d| !d.is_empty())
+        .is_some_and(|ds| ds.iter().any(|d| d["interpretation"].is_null()))
     {
         let message = format!(
             "Found model or trait declarations in {}. They require a separate Lean interpretation.",
