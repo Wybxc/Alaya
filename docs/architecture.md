@@ -11,6 +11,7 @@ its execution and resources.
 | Goal | Write | Example |
 | --- | --- | --- |
 | State and prove a fact | A function in `#[alaya::module]` that takes and returns proof values | [Forward an existential without choosing a witness](../examples/proofs/src/values.rs) |
+| Give a predicate a reusable name | `#[alaya::logic]` and an explicit `definitions(...)` list | [Two bounds and their conjunction](../examples/proofs/examples/definitions.rs) |
 | Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../examples/expressions/src/model.rs) |
 | Describe an extra resource | `impl Ownable` with a `#[predicate]` | [Boxes and exclusive loans](../crates/alaya/src/spec/instances.rs) |
 | Give several implementations the same contract | A `#[spec]` trait with ghost members and shared method clauses | [Select and Combine](../examples/contracts/src/selectors.rs) |
@@ -24,6 +25,13 @@ returns an actual operand. To relate the two, the verifier must check the
 [execution trace and the provider](programs/cross-crate.md).
 A field projection needs the corresponding [loan authority](programs/borrowing.md)
 before it can be used to justify a write.
+
+Keep mathematical names near the type or proof that gives them meaning.
+The [module attribute](language.md#name-a-predicate) chooses which
+definitions are in scope. A definition contributes its checked body.
+A lemma also needs a derivation. A program contract additionally needs
+a proof that the implementation meets it. Keeping those checks separate
+lets a client use a law without reading a provider's private code.
 
 ## What is shared?
 

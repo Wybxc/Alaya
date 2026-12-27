@@ -284,7 +284,7 @@ impl Scope<'_> {
         Ok(ty)
     }
 
-    fn constant_id(&self, p: &Path) -> Result<String> {
+    pub(crate) fn constant_id(&self, p: &Path) -> Result<String> {
         let id = path(p)?;
         let id = match id.as_str() {
             "exists" => "Exists".into(),

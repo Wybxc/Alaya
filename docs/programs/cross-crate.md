@@ -10,7 +10,9 @@ the isolated builds, interface mutations and replay of stale inputs.
 
 The [library](../../examples/limits/src/verification.rs) declares `cap(a, b, top)`
 using Alaya's `#[logic]`. It means that both inputs are at most `top`.
-[The public proofs](../../examples/limits/src/laws.rs) establish two laws.
+[The proof module](../../examples/limits/src/laws.rs) imports it with
+`#[alaya::module(definitions(cap))]`. The Rust exporter and the driver
+derive the header from that same list. The module establishes two laws.
 
 * `maximum` packages a common upper bound.
 * `through` turns two bounds at `mid` and a proof of `mid <= top` into

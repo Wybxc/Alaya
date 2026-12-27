@@ -5,6 +5,7 @@ use crate::{
     Check,
     command::{Session, output, read, write},
 };
+use alaya::Definition;
 use alaya::language::{Book, DefaultSolver, Law, Profile, Requests, elaborate};
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,6 +22,7 @@ pub(crate) struct Source {
     pub item: String,
     module: String,
     text: String,
+    definitions: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -142,7 +144,7 @@ impl Checker {
         cmd
     }
 
-    fn lower(&mut self, src: &Source, flags: &[String]) -> Check<Book> {
+    fn lower(&mut self, src: &Source, flags: &[String], definitions: &[Definition]) -> Check<Book> {
         if !self.catalogs.contains_key(flags) {
             let data = output(self.command(flags).arg("catalog"))?;
             self.catalogs.insert(
@@ -150,14 +152,31 @@ impl Checker {
                 serde_json::from_str(&data).map_err(|e| e.to_string())?,
             );
         }
-        src.lower(&self.catalogs[flags], &[])
+        src.lower(&self.catalogs[flags], &[], definitions)
     }
 }
 
 impl Source {
-    pub fn lower(&self, profile: &Profile, imports: &[Law]) -> Check<Book> {
+    pub fn definitions(&self, report: &Value) -> Check<Vec<Definition>> {
+        crate::definitions::resolve(report, &self.definitions)
+            .map_err(|e| format!("{} ({}): {e}", self.file, self.item))
+    }
+
+    pub fn lower(
+        &self,
+        profile: &Profile,
+        imports: &[Law],
+        definitions: &[Definition],
+    ) -> Check<Book> {
+        if self.definitions.len() != definitions.len() {
+            return Err(format!(
+                "{}: definition imports differ from the installed context",
+                self.file
+            ));
+        }
+        let profile = profile.with_definitions(definitions)?;
         let book =
-            elaborate(&self.text, profile, imports).map_err(|e| format!("{}:{e}", self.file))?;
+            elaborate(&self.text, &profile, imports).map_err(|e| format!("{}:{e}", self.file))?;
         if book.module != self.module {
             return Err(format!("source module does not match {}", self.item));
         }
@@ -172,9 +191,20 @@ pub fn books(session: &Session, report: &Value, no_search: bool) -> Check<()> {
     let answers = session.scratch.join("answers.json");
     for src in sources {
         let flags = checker.flags(session, &src)?;
-        let book = checker.lower(&src, &flags)?;
+        let definitions = src.definitions(report)?;
+        let book = checker.lower(&src, &flags, &definitions)?;
         write(&ir, &book)?;
-        let verifier = || checker.command(&flags);
+        let file = session.scratch.join("definitions.json");
+        if !definitions.is_empty() {
+            write(&file, &definitions)?;
+        }
+        let verifier = || {
+            let mut cmd = checker.command(&flags);
+            if !definitions.is_empty() {
+                cmd.arg("--definitions").arg(&file);
+            }
+            cmd
+        };
         let replay = || -> Check<()> {
             if no_search {
                 output(verifier().args(["check", "--no-search"]).arg(&ir))?;
@@ -217,7 +247,7 @@ pub fn pure_examples(session: &Session) -> Check<()> {
     let mut total = 0;
     for src in sources {
         let flags = checker.flags(session, &src)?;
-        let book = checker.lower(&src, &flags)?;
+        let book = checker.lower(&src, &flags, &[])?;
         let (_, key) = PURE.iter().find(|(item, _)| *item == src.item).unwrap();
         let file = dir.join(format!("{key}.json"));
         let bytes = serde_json::to_vec(&book).map_err(|e| e.to_string())?;
@@ -261,7 +291,7 @@ pub fn program_examples(session: &Session, no_search: bool) -> Check<()> {
     build.arg("build");
     for src in sources {
         let flags = checker.flags(session, &src)?;
-        let book = checker.lower(&src, &flags)?;
+        let book = checker.lower(&src, &flags, &[])?;
         let info = &checker.examples[&src.item];
         let input = checker.root.join(&info.program);
         if read(&input)? != serde_json::to_value(&book).map_err(|e| e.to_string())? {

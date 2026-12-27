@@ -77,6 +77,11 @@ impl Parser<'_, '_> {
                     out = [Some(p.clone()), Some(q.clone())];
                 }
             }
+            (Head::Unfold(id, goal), [_]) => {
+                if let Some(d) = f.values.profile.definitions.iter().find(|d| d.id == *id) {
+                    out[0] = d.unfold(goal).and_then(|t| t.normal()).ok();
+                }
+            }
             (Head::ModusPonens, [a, b]) => {
                 if let (Some(q), Some(p)) = (expected, known(b)) {
                     out[0] = Some(Term::imp(p, q.clone()));

@@ -5,25 +5,18 @@ use crate::{
     command::{Session, output, read},
     verify::{lake, sources},
 };
-use alaya::language::{Book, Interface, Law, Profile, Requests};
+use alaya::language::{Interface, Profile, Requests};
 use serde_json::Value;
 use std::path::Path;
 
-fn lower(
-    session: &Session,
-    report: &Value,
-    item: &str,
-    profile: &Profile,
-    imports: &[Law],
-) -> Check<Book> {
-    let books = sources(session, report)?;
-    let [src] = books.as_slice() else {
+fn source(session: &Session, report: &Value, item: &str) -> Check<crate::verify::Source> {
+    let Ok([src]) = <[_; 1]>::try_from(sources(session, report)?) else {
         return Err(format!("expected exactly one proof module for {item}"));
     };
     if src.item != item {
         return Err(format!("expected {item}, found {}", src.item));
     }
-    src.lower(profile, imports)
+    Ok(src)
 }
 
 fn reviewed(dir: &Path, file: &str, actual: &impl serde::Serialize) -> Check<()> {
@@ -51,30 +44,10 @@ pub(crate) fn links(session: &Session, clients: bool, no_search: bool) -> Check<
     let basis: Profile =
         serde_json::from_str(&output(&mut verifier("catalog"))?).map_err(|e| e.to_string())?;
     let provider = session.inspect(&["-p", "limits", "--lib", "--features", "proofs"])?;
-    let [cap] = provider["math"]
-        .as_array()
-        .ok_or("missing mathematical declarations")?
-        .as_slice()
-    else {
-        return Err("expected the public limits.cap predicate".into());
-    };
-    if cap["id"] != "limits.cap" || cap["kind"] != "definition" {
-        return Err("expected a definition of limits.cap".into());
-    }
-    let def = basis.definition(
-        "limits.cap",
-        cap["text"].as_str().ok_or("missing limits.cap source")?,
-    )?;
-    let mut local = basis.clone();
-    local.catalog.declare(&def)?;
-    let book = lower(
-        session,
-        &provider,
-        "limits::verification::limits::BOOK",
-        &local,
-        &[],
-    )?;
-    let api = Interface::from_book(&basis, &book, vec![def], &["limits::enclose"])?;
+    let src = source(session, &provider, "limits::verification::limits::BOOK")?;
+    let definitions = src.definitions(&provider)?;
+    let book = src.lower(&basis, &[], &definitions)?;
+    let api = Interface::from_book(&basis, &book, definitions, &["limits::enclose"])?;
     reviewed(&dir, "public/api.json", &api)?;
     reviewed(&dir, "public/program.json", &book)?;
 
@@ -108,7 +81,7 @@ pub(crate) fn links(session: &Session, clients: bool, no_search: bool) -> Check<
             let mut args = vec!["-p", "limit-client", "--features", "proofs"];
             args.extend(flags);
             let report = session.inspect(&args)?;
-            let book = lower(session, &report, item, &client, &imports)?;
+            let book = source(session, &report, item)?.lower(&client, &imports, &[])?;
             reviewed(&dir, file, &book)?;
             explicit("client", file)?;
         }

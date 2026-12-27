@@ -9,6 +9,7 @@ pub struct Source {
     pub text: &'static str,
     pub module: &'static str,
     pub file: &'static str,
+    pub definitions: &'static [crate::math::DefinitionFactory],
 }
 mod branches;
 mod calls;

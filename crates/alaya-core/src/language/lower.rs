@@ -231,11 +231,26 @@ pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book>
 
 impl Source {
     pub fn lower(&self, profile: &Profile, imports: &[Law]) -> Result<Book> {
+        Ok(self.lower_with_definitions(profile, imports)?.0)
+    }
+
+    /// Return exactly the definitions used by this book for export or replay.
+    pub fn lower_with_definitions(
+        &self,
+        profile: &Profile,
+        imports: &[Law],
+    ) -> Result<(Book, Vec<crate::Definition>)> {
+        let definitions = self
+            .definitions
+            .iter()
+            .map(|make| make())
+            .collect::<Result<Vec<_>>>()?;
+        let local = profile.with_definitions(&definitions)?;
         let book =
-            elaborate(self.text, profile, imports).map_err(|e| format!("{}:{e}", self.file))?;
+            elaborate(self.text, &local, imports).map_err(|e| format!("{}:{e}", self.file))?;
         if book.module != self.module {
             return Err("wrong staged module".into());
         }
-        Ok(book)
+        Ok((book, definitions))
     }
 }

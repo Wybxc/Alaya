@@ -78,7 +78,7 @@ def execute (imports : Array Import) (defaultInput : Input) : List String → IO
     let data ← IO.FS.readFile evidence
     inKernel imports file do
       return (← fromWire defaultInput ir data `Alaya.Verified).report
-  | _ => return .error ("usage: alaya-proof [--without RULE]... catalog | plan IR | (quote|source) EVIDENCE | " ++
+  | _ => return .error ("usage: alaya-proof [--without RULE]... [--definitions FILE] catalog | plan IR | (quote|source) EVIDENCE | " ++
       "closed-source [--module] IR | read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
       "check-closed [--module] IR FILE | " ++
       "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
@@ -97,7 +97,22 @@ def run (profile : Basis) (importsForReplay : Input → Array Import)
   for id in ids do
     unless profile.env.rules.any (·.id == id) do
       return ← report (.error s!"unknown rule to remove: {id}")
-  let input : Input := {basis := profile.excluding ids}
+  let basis := profile.excluding ids
+  let (definitions, args) ← match args with
+    | "--definitions" :: file :: rest => do
+      unless rest.head? == some "plan" || rest.head? == some "check" do
+        return ← report (.error "--definitions requires plan or check")
+      let decoded := (Json.parse (← IO.FS.readFile file)).bind
+        (Codec.many Alaya.Proof.Protocol.decodeDefinition)
+      let .ok defs := decoded | return ← report (.error "invalid mathematical definitions")
+      -- Definitions extend the expression signature only. In particular,
+      -- a producer cannot add theorems or change the allowed rules here.
+      let checked := (ValidRegistry.ofLibrary basis.env.base).bind (Alaya.Proof.extend · defs)
+      if let .error e := checked then
+        return ← report (.error s!"invalid mathematical definitions: {Wire.diagnostic e}")
+      pure (defs, rest)
+    | rest => pure ([], rest)
+  let input : Input := {basis, definitions}
   match ← execute (importsForReplay input) input args with
   | .ok (.str source) => IO.print source; return 0
   | result => report result

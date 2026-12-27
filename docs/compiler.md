@@ -8,6 +8,7 @@ the pure [Rust library](../crates/alaya) can still build on stable Rust.
 ```sh
 cargo alaya
 cargo alaya -p proofs
+cargo alaya -p proofs --example definitions --no-search
 cargo alaya -p laws
 cargo alaya -p contracts
 cargo alaya -p limits
@@ -95,6 +96,15 @@ used by the checker. Macro-generated bodies can use the expanded tokens
 instead. Surrounding Rust items stay out of the proof parser. Only modules present in
 that build are visible. Two modules with the same short name in different
 scopes retain their distinct Rust identities.
+
+For [mathematical imports](language.md#name-a-predicate), the driver
+follows the resolved function identities in `definitions(...)` and
+[reconstructs the bodies](../crates/cargo-alaya/src/definitions.rs)
+without calling the target's descriptor factories. Direct replay supports
+local `#[logic]` definitions using the standard catalog. A module lists
+all dependencies in order. The same list goes to Lean for planning and
+replay. A [cross-crate client](programs/cross-crate.md) uses the checked
+public interface of its provider.
 
 Rust parses the host language. [Procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html)
 preserve ghost declarations that have no executable body. Alaya elaborates

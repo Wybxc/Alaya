@@ -540,6 +540,12 @@ impl<'a> Parser<'_, 'a> {
             ("transport", [a, b]) => (Head::Transport, vec![*a, *b]),
             ("change", [p, h, n]) => (Head::Change(prop(p)?, number(n)?), vec![*h]),
             ("normalize", [h, n]) => (Head::Normalize(number(n)?), vec![*h]),
+            ("unfold", [Expr::Path(x), h]) if !self.ctx.quoted && x.qself.is_none() => {
+                let goal =
+                    expected.ok_or_else(|| error(c, "unfold needs an expected proposition"))?;
+                let id = f.values.constant_id(&x.path)?;
+                (Head::Unfold(id, goal.clone()), vec![*h])
+            }
             ("unfold", [x, p, h]) => (Head::Unfold(atom(x)?, prop(p)?), vec![*h]),
             _ => return self.application(f, c, preferred, expected),
         };

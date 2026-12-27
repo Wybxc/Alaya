@@ -97,6 +97,7 @@ impl Interface {
     /// verifier must also check each native theorem before permitting use.
     pub fn import(&self, profile: &mut Profile) -> Result<Vec<Law>> {
         profile.catalog = self.checked_catalog(profile)?;
+        profile.definitions.extend_from_slice(&self.definitions);
         Ok(self.laws.clone())
     }
 }

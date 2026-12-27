@@ -7,11 +7,13 @@ use the same public [`alaya` crate](../crates/alaya) as a downstream project.
 
 Start with [proofs](proofs/src/values.rs). The functions return proof
 values and can pass on an existential without opening it. Continue with
-[method calls](proofs/src/steps.rs), [higher-order lemmas](proofs/src/functions.rs)
+[named predicates](proofs/examples/definitions.rs), [method calls](proofs/src/steps.rs),
+[higher-order lemmas](proofs/src/functions.rs)
 and [structural induction](proofs/src/structural.rs).
 
 ```sh
 cargo alaya -p proofs
+cargo alaya -p proofs --example definitions --no-search
 ```
 
 For larger examples, [laws](laws/src) proves facts about expression

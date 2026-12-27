@@ -9,14 +9,46 @@ use crate::{Catalog, Constant, Definition, Result, Theorem, Ty};
 use serde::Deserialize;
 use syn::{Expr, ItemFn, ReturnType, Signature, Stmt};
 
+pub type DefinitionFactory = fn() -> Result<Definition>;
+
 /// The same mathematical input is available to the descriptor factory
 /// and to the compiler driver. No rule or proof is introduced by a source.
 #[doc(hidden)]
 pub struct Source {
     pub id: &'static str,
     pub kind: &'static str,
+    pub catalog: &'static str,
+    pub definitions: &'static [DefinitionFactory],
     pub file: &'static str,
     pub text: &'static str,
+}
+
+impl Source {
+    /// Factories can also be invoked directly by Rust solvers. Reject
+    /// recursive imports before following them back into the same factory.
+    pub fn profile(&self, mut db: Catalog) -> Result<Profile> {
+        if self.definitions.is_empty() {
+            return Ok(Profile::new(db));
+        }
+        thread_local! {
+            static STACK: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        struct Pop;
+        impl Drop for Pop {
+            fn drop(&mut self) {
+                STACK.with_borrow_mut(|s| s.pop());
+            }
+        }
+        if STACK.with_borrow(|s| s.contains(&self.id)) {
+            return Err(format!("cyclic mathematical definition {}", self.id));
+        }
+        STACK.with_borrow_mut(|s| s.push(self.id));
+        let _frame = Pop;
+        for make in self.definitions {
+            db.declare(&make()?)?;
+        }
+        Ok(Profile::new(db))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -27,6 +59,10 @@ pub struct Profile {
     pub families: Vec<Family>,
     pub covers: Vec<Cover>,
     pub composition: Vec<CompositionRule>,
+    /// Imported bodies guide expected types for `unfold`. They never
+    /// grant a rule and cannot be supplied by deserializing a profile.
+    #[serde(skip)]
+    pub definitions: Vec<Definition>,
 }
 
 /// Relation heads guide elaboration. The checker grants access independently.
@@ -63,6 +99,23 @@ pub struct Constructor {
 pub type Site = (usize, usize);
 
 impl Profile {
+    /// Extend a private copy so a failed or repeated declaration cannot
+    /// affect another proof module using the same verifier-selected basis.
+    pub fn with_definitions(
+        &self,
+        definitions: &[Definition],
+    ) -> Result<std::borrow::Cow<'_, Self>> {
+        if definitions.is_empty() {
+            return Ok(std::borrow::Cow::Borrowed(self));
+        }
+        let mut local = self.clone();
+        for declaration in definitions {
+            local.catalog.declare(declaration)?;
+        }
+        local.definitions.extend_from_slice(definitions);
+        Ok(std::borrow::Cow::Owned(local))
+    }
+
     /// A catalog without extra induction, elimination or calculation syntax.
     pub fn new(catalog: Catalog) -> Self {
         Self {
@@ -71,6 +124,7 @@ impl Profile {
             families: vec![],
             covers: vec![],
             composition: vec![],
+            definitions: vec![],
         }
     }
 

@@ -92,44 +92,79 @@ fn reject_implicit_contracts_and_unknown_methods() {
     }
 }
 
-#[test]
-fn descriptors_and_proofs_resolve_the_same_mathematics() {
-    use alaya::{Term, Ty, goal, logic};
+mod bounds {
+    use alaya::{goal, logic};
 
     #[logic(id = "bounds.inside")]
-    fn inside(n: Int) -> Prop {
+    pub fn inside(n: Int) -> Prop {
         n >= -3 && 4i64 > n
     }
     #[goal(definitions(inside))]
-    fn range(n: Int) -> Prop {
+    pub fn range(n: Int) -> Prop {
         inside(n)
     }
-    let def = inside().unwrap();
+
+    #[alaya::module(definitions(self::inside))]
+    pub mod check {
+        pub fn range(n: Int) -> proof!(bounds::inside(n)) {
+            auto()
+        }
+        pub fn body(n: Int) -> proof!(-3 <= n && n < 4) {
+            auto()
+        }
+    }
+}
+
+#[test]
+fn descriptors_and_proofs_resolve_the_same_mathematics() {
+    use alaya::{Term, Ty};
+    let def = bounds::inside().unwrap();
     let predicate = Term::and(
         Term::binary("Int.le", Term::int(-3), Term::Var(0)),
         Term::binary("Int.lt", Term::Var(0), Term::int(4)),
     );
     assert_eq!(def.body, predicate);
-    let mut p = profile();
-    p.catalog.declare(&def).unwrap();
-    let source = "#[alaya::module] mod check {
-        pub fn range(n: Int) -> proof!(bounds::inside(n)) { auto() }
-        pub fn body(n: Int) -> proof!(-3 <= n && n < 4) { auto() }
-    }";
-    let book = elaborate(source, &p, &[]).unwrap();
-    assert_eq!(book.programs[0].1.statement(), range().unwrap().statement);
+    let p = profile();
+    let source = bounds::check::BOOK;
+    let (book, definitions) = source.lower_with_definitions(&p, &[]).unwrap();
+    assert_eq!(definitions, [def]);
+    assert_eq!(
+        book.programs[0].1.statement(),
+        bounds::range().unwrap().statement
+    );
     assert_eq!(
         book.programs[1].1.statement(),
         Term::all(Ty::int(), predicate)
     );
 
-    let missing = Profile::new(alaya::Catalog::standard());
+    // Loading the book did not make its private vocabulary ambient.
     assert!(
-        missing
-            .goal("range", "fn range(n: Int) -> Prop { inside(n) }")
+        p.goal("range", "fn range(n: Int) -> Prop { inside(n) }")
             .is_err()
     );
-    assert!(elaborate(source, &missing, &[]).is_err());
+    assert!(elaborate(source.text, &p, &[]).is_err());
+}
+
+#[test]
+fn recursive_factories_fail_before_they_can_reenter_each_other() {
+    #[alaya::logic(definitions(second))]
+    fn first(n: Int) -> Prop {
+        second(n)
+    }
+    #[alaya::logic(definitions(first))]
+    fn second(n: Int) -> Prop {
+        first(n)
+    }
+    assert!(
+        first()
+            .unwrap_err()
+            .contains("cyclic mathematical definition first")
+    );
+    assert!(
+        second()
+            .unwrap_err()
+            .contains("cyclic mathematical definition second")
+    );
 }
 
 #[test]

@@ -34,6 +34,7 @@ cargo alaya -p proofs
 | Congruence inference | `placement.py` | Rust agrees with exhaustive Lean enumeration on success, ambiguity and failure. The script compares assigned operands and actual hole targets. |
 | Proof expressions and induction | `cargo alaya -p proofs` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
 | Definitions and goals | `cargo test --locked -p alaya --test math --test language` | Descriptors, syntax trees and module signatures resolve to the same logical terms. Abstract members still require actual definitions. |
+| Local mathematical imports | `cargo alaya -p proofs --example definitions --no-search` | The compiler resolves the Rust paths and Lean checks both uses of the imported bodies without a solver. |
 | Lightweight API | `cargo check --locked -p alaya --no-default-features` | The library can be used without the module front end. |
 
 Pull requests and pushes to main also run `lake build`, `lake test`,

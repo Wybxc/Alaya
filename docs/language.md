@@ -25,6 +25,36 @@ The [mathematical front end](../crates/alaya-core/src/math.rs) also serves
 resolution, binders and term elaboration. The [feature list](rust.md#what-the-attributes-generate)
 explains how to use only descriptors or only the typed Rust API.
 
+## Name a predicate
+
+Declare a mathematical function next to a proof. List the functions the
+proof uses in `definitions(...)`, with dependencies first.
+
+```rust
+#[alaya::logic]
+pub fn below(x: Int, bound: Int) -> Prop {
+    x <= bound
+}
+
+#[alaya::module(definitions(below))]
+pub mod bounds {
+    pub fn from_le(a: Int, b: Int, h: proof!(a <= b)) -> proof!(below(a, b)) {
+        unfold(below, h)
+    }
+}
+```
+
+Here `unfold` takes the proposition from the return type. Lean checks that
+the evidence proves the body of `below` at `a` and `b`. The
+[complete example](../examples/proofs/examples/definitions.rs) also
+defines `bounded` in terms of `below`. Its proof supplies a pair of
+proofs with `unfold(bounded, (left, right))`. Run it with
+`cargo alaya -p proofs --example definitions --no-search`.
+
+The list contains Rust paths. A formula uses each definition's logical
+name, even if a Rust `use` renamed the path. A `#[goal]` only describes a
+statement. To use a lemma, supply its proof or import a checked law.
+
 ## One calling convention
 
 Mathematical arguments come first, then evidence in declaration order.
@@ -64,8 +94,9 @@ import. Checking the interpretation still requires a verifier-owned
 environment and kernel checking of each native proof.
 
 [Interface](../Alaya/Language/Interface.lean) carries definitions, laws
-and available strategies. Rust builds it with `Interface::from_book`
-using the original profile before extending the local catalog. A failed
+and available strategies. `BOOK.lower_with_definitions` returns the book
+and the bodies used to elaborate it. Pass both to `Interface::from_book`
+with the original profile, as in the [provider](../examples/limits/src/verification.rs). A failed
 import leaves the caller's catalog unchanged. The Lean verifier compares
 the exported laws to the actual program and checks imported theorems,
 including any the client never calls. [Permission checks](../Alaya/Language/Permissions.lean)

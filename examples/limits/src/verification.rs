@@ -11,11 +11,8 @@ pub fn cap(a: Int, b: Int, top: Int) -> Prop {
 }
 
 pub fn export(profile: Profile) -> Result<(Interface, Book)> {
-    let d = cap()?;
-    let mut local = profile.clone();
-    local.catalog.declare(&d)?;
-    let book = limits::BOOK.lower(&local, &[])?;
-    let header = Interface::from_book(&profile, &book, vec![d], &["limits::enclose"])?;
+    let (book, definitions) = limits::BOOK.lower_with_definitions(&profile, &[])?;
+    let header = Interface::from_book(&profile, &book, definitions, &["limits::enclose"])?;
     Ok((header, book))
 }
 

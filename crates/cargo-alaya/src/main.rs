@@ -11,6 +11,7 @@ extern crate rustc_middle;
 extern crate rustc_span;
 
 mod command;
+mod definitions;
 mod programs;
 mod verify;
 
@@ -44,6 +45,8 @@ fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
 fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
     let mut books = Vec::new();
     let mut math = Vec::new();
+    let mut factories = std::collections::HashSet::new();
+    let mut imported = Vec::new();
     for id in tcx.iter_local_def_id() {
         if tcx.def_kind(id) != DefKind::Const {
             continue;
@@ -63,8 +66,40 @@ fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
         let ExprKind::Struct(_, fields, _) = body.value.kind else {
             return Err("expected a literal Alaya source descriptor".into());
         };
-        let mut descriptor = json!({"item": path(tcx, id.to_def_id())});
+        let owner = if key.as_str() == "__ALAYA_MATH" {
+            let parent = tcx.parent(id.to_def_id());
+            factories.insert(parent);
+            parent
+        } else {
+            id.to_def_id()
+        };
+        let mut descriptor = json!({"item": path(tcx, owner)});
         for field in fields {
+            if field.ident.name.as_str() == "definitions" {
+                // Follow typed function references. An import alias, nested
+                // module or cfg switch can change the actual definition.
+                let ExprKind::AddrOf(_, _, array) = field.expr.kind else {
+                    return Err("expected a definition slice".into());
+                };
+                let ExprKind::Array(entries) = array.kind else {
+                    return Err("expected a literal definition list".into());
+                };
+                let mut references = Vec::new();
+                for entry in entries {
+                    let ExprKind::Path(ref p) = entry.kind else {
+                        return Err("expected a function path in definitions".into());
+                    };
+                    let def = tcx
+                        .typeck(id)
+                        .qpath_res(p, entry.hir_id)
+                        .opt_def_id()
+                        .ok_or("unresolved mathematical definition")?;
+                    imported.push(def);
+                    references.push(path(tcx, def));
+                }
+                descriptor["definitions"] = json!(references);
+                continue;
+            }
             let ExprKind::Lit(lit) = field.expr.kind else {
                 return Err("non-literal source field".into());
             };
@@ -74,6 +109,16 @@ fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
             descriptor[field.ident.name.as_str()] = Value::String(text.to_string());
         }
         items.push(descriptor);
+    }
+    // Matching a textual path alone would let a crate of the same name,
+    // or an ordinary function returning a Definition, stand in for an item.
+    for def in imported {
+        if !factories.contains(&def) {
+            return Err(format!(
+                "expected a local #[logic] definition for {}",
+                path(tcx, def)
+            ));
+        }
     }
     Ok((books, math))
 }

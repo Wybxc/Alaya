@@ -1,4 +1,4 @@
-#[alaya::module]
+#[alaya::module(definitions(cap))]
 pub mod limits {
     pub fn maximum(a: Int, b: Int) -> exists!(z: Int, a <= z && b <= z) {
         match Int::le_cases(a, b) {

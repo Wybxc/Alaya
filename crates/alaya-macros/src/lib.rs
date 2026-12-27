@@ -28,6 +28,15 @@ fn expand(attr: TokenStream, item: TokenStream, is_theorem: bool) -> TokenStream
     }
 }
 
+fn definition_list(meta: &syn::meta::ParseNestedMeta<'_>) -> Result<Vec<syn::Path>> {
+    let args;
+    syn::parenthesized!(args in meta.input);
+    Ok(args
+        .parse_terminated(syn::Path::parse_mod_style, syn::Token![,])?
+        .into_iter()
+        .collect())
+}
+
 fn declaration(attr: Tokens, input: ParseStream, theorem: bool) -> Result<Tokens> {
     // Capture the header only. Mathematical binders and the body are
     // parsed together once the requested catalog is available.
@@ -45,19 +54,21 @@ fn declaration(attr: Tokens, input: ParseStream, theorem: bool) -> Result<Tokens
         } else if meta.path.is_ident("catalog") && catalog.is_none() {
             catalog = Some(meta.value()?.parse::<syn::Path>()?);
         } else if meta.path.is_ident("definitions") && definitions.is_none() {
-            let args;
-            syn::parenthesized!(args in meta.input);
-            definitions = Some(args.parse_terminated(syn::Path::parse_mod_style, syn::Token![,])?);
+            definitions = Some(definition_list(&meta)?);
         } else {
             return Err(meta.error("expected a single id, catalog or definitions list"));
         }
         Ok(())
     });
     syn::parse::Parser::parse2(parser, attr)?;
+    let origin = if catalog.is_some() {
+        "custom"
+    } else {
+        "standard"
+    };
     let catalog = catalog.unwrap_or_else(|| syn::parse_quote!(::alaya::Catalog::standard));
     let id = id.unwrap_or_else(|| syn::LitStr::new(&name.to_string(), name.span()));
     let definitions = definitions.unwrap_or_default();
-    let definitions = definitions.iter();
     let (ty, method) = if theorem {
         (quote!(::alaya::Theorem), quote!(goal))
     } else {
@@ -68,11 +79,10 @@ fn declaration(attr: Tokens, input: ParseStream, theorem: bool) -> Result<Tokens
         #(#attrs)*
         #vis fn #name() -> ::alaya::Result<#ty> {
             const __ALAYA_MATH: ::alaya::math::Source = ::alaya::math::Source {
-                id: #id, kind: stringify!(#method), file: file!(), text: #input
+                id: #id, kind: stringify!(#method), file: file!(), text: #input,
+                catalog: #origin, definitions: &[#(#definitions),*]
             };
-            let mut __alaya_db = #catalog();
-            #(__alaya_db.declare(&#definitions()?)?;)*
-            ::alaya::math::Profile::new(__alaya_db).#method(__ALAYA_MATH.id, __ALAYA_MATH.text)
+            __ALAYA_MATH.profile(#catalog())?.#method(__ALAYA_MATH.id, __ALAYA_MATH.text)
         }
     })
 }
@@ -81,6 +91,26 @@ fn declaration(attr: Tokens, input: ParseStream, theorem: bool) -> Result<Tokens
 /// other proof modules and conditionally compiled implementations.
 #[proc_macro_attribute]
 pub fn module(args: TokenStream, input: TokenStream) -> TokenStream {
+    let mut definitions = None;
+    let options = syn::meta::parser(|meta| {
+        if !meta.path.is_ident("definitions") || definitions.is_some() {
+            return Err(meta.error("expected a single definitions list"));
+        }
+        definitions = Some(definition_list(&meta)?);
+        Ok(())
+    });
+    syn::parse_macro_input!(args with options);
+    // The descriptor lives one module below the attribute. Resolve explicit
+    // relative paths in the author's scope, even if that scope shadows a name.
+    let mut definitions = definitions.unwrap_or_default();
+    for path in &mut definitions {
+        let first = &mut path.segments[0].ident;
+        if first == "self" {
+            *first = Ident::new("super", first.span());
+        } else if first == "super" {
+            *path = syn::parse_quote!(super::#path);
+        }
+    }
     let header = |input: ParseStream| -> Result<_> {
         let attrs = input.call(Attribute::parse_outer)?;
         let vis: Visibility = input.parse()?;
@@ -90,17 +120,21 @@ pub fn module(args: TokenStream, input: TokenStream) -> TokenStream {
         Ok((attrs, vis, name, group))
     };
     let (attrs, vis, name, group) = syn::parse_macro_input!(input with header);
-    if group.delimiter() != proc_macro2::Delimiter::Brace || !args.is_empty() {
-        return syn::Error::new_spanned(name, "expected an inline proof module without options")
+    if group.delimiter() != proc_macro2::Delimiter::Brace {
+        return syn::Error::new_spanned(name, "expected an inline proof module")
             .into_compile_error()
             .into();
     }
     let source = module_source(&vis, &name, &group);
+    let scope =
+        (!definitions.is_empty()).then(|| quote! { #[allow(unused_imports)] use super::*; });
     quote! {
         #(#attrs)*
         #vis mod #name {
+            #scope
             pub const BOOK: ::alaya::language::Source = ::alaya::language::Source {
-                text: #source, module: stringify!(#name), file: file!()
+                text: #source, module: stringify!(#name), file: file!(),
+                definitions: &[#(#definitions),*]
             };
         }
     }

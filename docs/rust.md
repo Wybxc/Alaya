@@ -72,7 +72,8 @@ The generated functions take **no arguments**. The parameters in source
 become symbolic binders. The signature uses `Int` and `Nat` for mathematical
 numbers, `Bool` for data and `Prop` for propositions. A `#[logic]` factory returns a checked descriptor
 when called. List the definitions it uses in dependency order, as in
-`#[goal(definitions(even))]`. The attribute takes Rust paths to factories.
+`#[goal(definitions(even))]`. The same list is available on
+[proof modules](language.md#name-a-predicate). The attribute takes Rust paths to factories.
 Expressions refer to the catalog names of those definitions. The claim
 still needs their bodies so the independent checker can interpret them.
 The default ID is the function name. For `#[logic(id = "my_module.even")]`

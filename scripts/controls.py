@@ -83,6 +83,15 @@ def check(folder):
         auto()
     }""")
     run(CHECK, "check", "--no-search", ir, reject="unfilled hole")
+    # The definition file is untrusted even when supplied without Rust.
+    # A declaration can refer only to previously checked declarations.
+    ident = {"id": "identity", "params": 0, "args": [["prop"]], "result": ["prop"],
+             "body": ["var", 0], "transparency": "transparent"}
+    recursive = dict(ident, body=["app", ["const", "identity", []], ["var", 0]])
+    run(CHECK, "--definitions", write("defs.json", [ident]), "plan", ir)
+    for invalid in ([ident, ident], [recursive], [dict(ident, id="And")]):
+        run(CHECK, "--definitions", write("defs.json", invalid), "plan", ir,
+            reject="invalid mathematical definitions:")
     jobs = write("jobs.json", run(CHECK, "plan", ir))
     answers = write("answers.json", run(SOLVE, jobs))
     quoted = write("named.json", run(CHECK, "quote", answers))

@@ -46,8 +46,8 @@ alaya = {{ path = {json.dumps(str(WORKSPACE / "crates/alaya"))} }}
 use alaya::spec::{Model, Shape, math::Sort, model};
 #[alaya::logic(id = "demo.same")]
 pub fn same(a: Int, b: Int) -> Prop { a == b }
-#[alaya::goal]
-pub fn reflexive(n: Int) -> Prop { n == n }
+#[alaya::goal(definitions(same))]
+pub fn reflexive(n: Int) -> Prop { same(n, n) }
 pub enum Sample { At(i32) }
 pub enum Point {}
 impl Sort for Point {
@@ -61,8 +61,10 @@ impl Model for Sample {
     }
 }
 #[cfg(not(feature = "alternate"))]
-#[alaya::module]
-pub mod first { pub fn keep(p: Prop, h: proof!(p)) -> proof!(p) { h } }
+use crate::same as local;
+#[cfg(not(feature = "alternate"))]
+#[alaya::module(definitions(self::local))]
+pub mod first { pub fn keep(n: Int) -> proof!(same(n, n)) { unfold(same, Eq::refl(n)) } }
 #[cfg(feature = "alternate")]
 #[alaya::module]
 pub mod second { pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) { h } }
@@ -81,6 +83,7 @@ pub mod second { pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) { h } }
         if math != {("definition", "demo.same"), ("goal", "reflexive")}:
             raise AssertionError(report)
         if (module["item"] != f"contracts::{name}::BOOK" or "bindings" in report
+                or module["definitions"] != (["contracts::same"] if name == "first" else [])
                 or view["kind"] != "model" or view["value"] != "Point"):
             raise AssertionError(report)
     print("Checked independent model resolution and cfg selection", flush=True)
