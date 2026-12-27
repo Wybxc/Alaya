@@ -72,6 +72,7 @@ pub mod second { pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) { h } }
     # Keep dependency resolution identical to the workspace even with a
     # populated registry and no network access.
     shutil.copyfile(WORKSPACE / "Cargo.lock", root / "Cargo.lock")
+    shutil.copyfile(WORKSPACE / "rust-toolchain.toml", root / "rust-toolchain.toml")
     subprocess.check_call(["cargo", "metadata", "--offline", "--format-version=1"],
                           cwd=root, env=env, stdout=subprocess.DEVNULL)
     for name, flags in [("first", []), ("second", ["--features", "alternate"])]:

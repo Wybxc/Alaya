@@ -24,7 +24,8 @@ are shared and what each check establishes.
 
 Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
 Run these commands from the checkout. The [Cargo command](docs/compiler.md)
-uses this repository's pinned compiler. The first command checks the
+uses the [same pinned nightly](rust-toolchain.toml) for the driver, libraries,
+programs and proof modules. The first command checks the
 [worked examples](examples) including the supported program proofs.
 
 ```sh
@@ -50,8 +51,9 @@ pub mod example {
 }
 ```
 
-Add the [`alaya` crate](crates/alaya) to an edition 2024 library and put
-the module in `src/lib.rs`. From the Alaya checkout, check that library
+Add the [`alaya` crate](crates/alaya) to an edition 2024 library, copy
+[`rust-toolchain.toml`](rust-toolchain.toml) to its workspace root
+and put the module in `src/lib.rs`. From the Alaya checkout, check that library
 with `cargo alaya --manifest-path ../example/Cargo.toml --lib --no-search`.
 See [using another Cargo target](docs/compiler.md#a-separate-cargo-target).
 

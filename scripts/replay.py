@@ -54,6 +54,7 @@ alaya = {{ path = {json.dumps(str(ROOT / "crates/alaya"))} }}
     # Cargo supplies the dependency search paths for this toolchain.
     # Reuse the workspace resolution, including its proc-macro dependencies.
     shutil.copyfile(ROOT / "Cargo.lock", folder / "Cargo.lock")
+    shutil.copyfile(ROOT / "rust-toolchain.toml", folder / "rust-toolchain.toml")
     env["CARGO_TARGET_DIR"] = str(ROOT / "target")
     run("cargo", "metadata", "--offline", "--manifest-path", manifest,
         "--format-version=1", env=env)

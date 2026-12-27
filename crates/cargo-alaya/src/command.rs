@@ -54,8 +54,20 @@ pub(crate) fn output(command: &mut Command) -> Check<String> {
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 
+// The compiler embedded in the wrapper and the compiler building its
+// dependencies must agree on the rustc metadata format. An installed
+// subcommand may have been launched by a different Cargo.
+fn nightly(tool: impl AsRef<std::ffi::OsStr>) -> Command {
+    let root = Path::new(env!("ALAYA_SYSROOT"));
+    let mut cmd = Command::new(tool);
+    cmd.env("RUSTUP_TOOLCHAIN", root)
+        .env("RUSTC", root.join("bin/rustc"))
+        .env("RUSTDOC", root.join("bin/rustdoc"));
+    cmd
+}
+
 pub(crate) fn cargo() -> Command {
-    Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+    nightly(Path::new(env!("ALAYA_SYSROOT")).join("bin/cargo"))
 }
 
 pub(crate) fn read(path: &Path) -> Check<Value> {
@@ -200,7 +212,7 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
             programs::extract(&session)?
         }
         "verify" if args.len() <= 1 && !no_search && session.joint() => {
-            let status = Command::new("bash")
+            let status = nightly("bash")
                 .current_dir(&session.root)
                 .arg("scripts/verify.sh")
                 .args(&args)

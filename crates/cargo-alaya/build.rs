@@ -11,6 +11,7 @@ fn main() {
         "could not find the compiler sysroot"
     );
     let root = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+    println!("cargo:rustc-env=ALAYA_SYSROOT={}", root.display());
     let lib = root.join("lib");
     println!("cargo:rustc-link-search=native={}", lib.display());
     if std::env::var("CARGO_CFG_TARGET_FAMILY").unwrap() == "unix" {

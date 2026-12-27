@@ -2,8 +2,8 @@
 
 Use [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
 The [toolchain file](../rust-toolchain.toml) pins nightly-2026-12-17,
-`rustc-dev` and LLVM. The pin applies to this checkout. An application using
-the pure [Rust library](../crates/alaya) can still build on stable Rust.
+`rustc-dev` and LLVM for the entire Rust workspace. The driver and every
+crate in the selected build must agree on rustc's metadata format.
 
 ```sh
 cargo alaya
@@ -54,7 +54,8 @@ The [proof guide](language.md) covers exact replay of authored steps.
 
 ## A separate Cargo target
 
-For a library next to this checkout, add one dependency.
+For a library next to this checkout, copy `rust-toolchain.toml` to the
+library's workspace root and add one dependency.
 
 ```toml
 [dependencies]
@@ -68,6 +69,20 @@ Rust items or other proof modules. Cargo selects modules through `mod`,
 ```sh
 cargo alaya --manifest-path ../example/Cargo.toml --lib --no-search
 ```
+
+To run `cargo alaya` from that workspace, install the command from the
+Alaya checkout. Keep the checkout available for the Lean verifier.
+
+```sh
+cargo install --locked --path crates/cargo-alaya
+cd ../example
+cargo alaya --lib --no-search
+```
+
+The installed command uses the Cargo and rustc from the nightly that
+built it. It sets the toolchain for its subprocesses only. Reinstall the
+command after changing the pin. Set `ALAYA_HOME` to the Alaya checkout
+if its location changes.
 
 The target must build with the pinned compiler. Its own Cargo lockfile
 is honored when present. The driver reads the source descriptor embedded

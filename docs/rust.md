@@ -6,9 +6,10 @@ establishes the theorem. The Lean checker runs without Cargo.
 
 ## Prove that twice an integer is even
 
-Use a current stable Rust toolchain with edition 2024. In the Alaya
-checkout the examples already have the required dependencies. For a new
-crate next to the checkout, put the following in its `Cargo.toml`.
+Use the [workspace nightly](../rust-toolchain.toml) with edition 2024.
+In the Alaya checkout the examples already have the required dependencies.
+For a new crate next to the checkout, copy `rust-toolchain.toml` to its
+workspace root and put the following in its `Cargo.toml`.
 
 ```toml
 [dependencies]
