@@ -3,7 +3,7 @@ pub(crate) use recover::Target;
 
 use crate::language::{
     Invocation, Law,
-    logic::{Scope, error, path},
+    logic::{Scope, bind_types, error, path},
 };
 use crate::{Result, Term, Ty};
 use syn::{Expr, Path};
@@ -20,33 +20,6 @@ pub(crate) struct Context<'a> {
     // A quoted derivation has its own binder table and numbered premises.
     // Ordinary book expressions instead resolve lexical names and infer arguments.
     pub quoted: bool,
-}
-
-fn bind_types(pattern: &Ty, ty: &Ty, values: &mut [Option<Ty>]) -> Result<()> {
-    match (pattern, ty) {
-        (Ty::Param(i), _) => {
-            let entry = values.get_mut(*i).ok_or("invalid polymorphic argument")?;
-            if entry.is_none() {
-                *entry = Some(ty.clone())
-            }
-            if entry.as_ref() == Some(ty) {
-                return Ok(());
-            }
-        }
-        (Ty::Prop, Ty::Prop) => return Ok(()),
-        (Ty::Con(f, xs), Ty::Con(g, ys)) if f == g && xs.len() == ys.len() => {
-            return xs
-                .iter()
-                .zip(ys)
-                .try_for_each(|(x, y)| bind_types(x, y, values));
-        }
-        (Ty::Arrow(a, b), Ty::Arrow(x, y)) => {
-            bind_types(a, x, values)?;
-            return bind_types(b, y, values);
-        }
-        _ => {}
-    }
-    Err(format!("incompatible argument {ty:?} for {pattern:?}"))
 }
 
 impl Context<'_> {
@@ -341,6 +314,11 @@ impl Context<'_> {
     }
 
     pub fn note(&mut self, name: &str, p: Term) -> Result<()> {
+        if self.scope.profile.abbreviation(name) {
+            return Err(format!(
+                "scope: {name} already denotes a mathematical definition"
+            ));
+        }
         if self.local_function(name) {
             return Err(format!(
                 "scope: {name} already denotes a local proof function"

@@ -8,6 +8,9 @@ from replay import CHECK, ELAB, QUOTE, ROOT, SOLVE, KernelBatch, require, run, s
 
 # A proof of existence is neither an A nor permission to export a local A.
 LOWERING = [
+    ("""pub fn f(p: Prop, q: Prop, h: proof!(p && q)) -> proof!(p) {
+            let (hp, hq, extra) = h; hp
+        }""", "expected a conjunction for the remaining proof fields"),
     ("""pub fn f(g: fn(Nat) -> Nat, n: Nat, m: Nat) -> proof!(g(n+m) == g(m+n)) {
             calc! { g(n+m) == g(m+n) by Nat::add_comm(); }
         }""", "ambiguous change in a `by` row"),
@@ -46,8 +49,7 @@ PLANNING = [
     ("""#[using(ab, bc)]
         pub fn f(a: Int, b: Int, c: Int, ab: proof!(a <= b), bc: proof!(b <= c))
              -> proof!(And(a <= c, b <= c)) { (ab.trans(bc), bc) }""", "Int.le_trans is not allowed"),
-    ("""#[decreases(xs)]
-        pub fn f<A>(xs: List<A>) -> proof!(xs == xs) {
+    ("""pub fn f<A>(xs: List<A>) -> proof!(xs == xs) {
             match xs {
                 Nil => Eq::refl(xs),
                 Cons(_, tail) => { let ih = f(xs); Eq::refl(xs) }

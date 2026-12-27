@@ -1,7 +1,10 @@
 //! Lower mathematical Rust expressions through Alaya's own term elaborator.
 //! Source names are resolved only against lexical binders and the given profile.
+mod methods;
 use crate::math::{Profile, Site};
 use crate::{Declaration, Expr, Local, Result, Term, Ty, constant, eq, int, lambda, nat, typed};
+#[cfg(feature = "language")]
+pub(crate) use methods::bind_types;
 use syn::{
     BinOp, Expr as E, GenericArgument, Lit, Pat, Path, PathArguments, ReturnType, Type,
     spanned::Spanned, visit::Visit,
@@ -218,6 +221,11 @@ impl Scope<'_> {
     }
 
     pub fn push(&mut self, name: String, ty: Ty) -> Result<()> {
+        if self.profile.abbreviation(&name) {
+            return Err(format!(
+                "scope: {name} already denotes a mathematical definition"
+            ));
+        }
         if !name.is_empty() && self.vars.iter().any(|(n, _)| n == &name) {
             return Err(format!("duplicate binding {name}"));
         }
@@ -257,11 +265,10 @@ impl Scope<'_> {
                     Some(i) if ts.is_empty() => Ty::Param(i),
                     None if id == "Self.Value" && ts.is_empty() => self
                         .profile
-                        .instance
-                        .as_ref()
-                        .ok_or_else(|| error(t, "Self::Value requires an implementation"))?
+                        .local
                         .value
-                        .clone(),
+                        .clone()
+                        .ok_or_else(|| error(t, "Self::Value requires an implementation"))?,
                     None if id == "Prop" && ts.is_empty() => Ty::Prop,
                     _ => Ty::Con(id, ts),
                 }
@@ -346,14 +353,15 @@ impl Scope<'_> {
                     c.ty.instantiate(&ts).ok()
                 }
             }
-            E::Call(c) => {
-                let mut t = self.hint(&c.func, vars)?;
-                for _ in &c.args {
+            E::MethodCall(m) => {
+                let (_, mut t) = self.method(m, vars).ok()?;
+                for _ in &m.args {
                     let Ty::Arrow(_, cod) = t else { return None };
                     t = *cod;
                 }
                 Some(t)
             }
+            E::Call(c) => self.call_hint(c, vars),
             E::Paren(p) => self.hint(&p.expr, vars),
             E::Binary(b) if matches!(b.op, BinOp::Add(_) | BinOp::Mul(_)) => self
                 .hint(&b.left, vars)
@@ -369,6 +377,26 @@ impl Scope<'_> {
             },
             _ => None,
         }
+    }
+
+    fn apply(
+        &self,
+        mut f: Expr,
+        mut t: Option<Ty>,
+        args: &syn::punctuated::Punctuated<E, syn::Token![,]>,
+        vars: &Vars,
+    ) -> Result<Expr> {
+        for arg in args {
+            let dom = match t.take() {
+                Some(Ty::Arrow(a, b)) => {
+                    t = Some(*b);
+                    Some(*a)
+                }
+                _ => None,
+            };
+            f = f.at(self.expr(arg, dom.as_ref(), vars)?);
+        }
+        Ok(f)
     }
 
     fn expr(&self, e: &E, expected: Option<&Ty>, vars: &Vars) -> Result<Expr> {
@@ -390,20 +418,16 @@ impl Scope<'_> {
                     typed(id, args)
                 })
             }
-            E::Call(c) => {
-                let mut f = self.expr(&c.func, None, vars)?;
-                let mut t = self.hint(&c.func, vars);
-                for arg in &c.args {
-                    let dom = match t.take() {
-                        Some(Ty::Arrow(a, b)) => {
-                            t = Some(*b);
-                            Some(*a)
-                        }
-                        _ => None,
-                    };
-                    f = f.at(self.expr(arg, dom.as_ref(), vars)?);
-                }
-                Ok(f)
+            E::Call(c) => self.apply(
+                self.expr(&c.func, None, vars)?,
+                self.hint(&c.func, vars),
+                &c.args,
+                vars,
+            ),
+            E::MethodCall(m) => {
+                let (f, tail) = self.method(m, vars)?;
+                let receiver = self.expr(&m.receiver, None, vars)?;
+                self.apply(f.at(receiver), Some(tail), &m.args, vars)
             }
             E::Closure(c)
                 if c.inputs.len() == 1
@@ -515,19 +539,20 @@ impl Scope<'_> {
             .map(|(n, t)| (n.clone(), t.clone(), d.bind(n, t.clone())))
             .collect::<Vec<_>>();
         let x = self.expr(e, expected, &vars)?;
+        let specialize = |body| self.profile.specialize(body).map_err(|m| error(e, m));
         if let Some(ty) = expected {
             let body = d
                 .define(&self.profile.catalog, ty.clone(), x)
                 .map_err(|m| error(e, m))?
                 .body;
-            Ok((ty.clone(), self.profile.specialize(body)?))
+            Ok((ty.clone(), specialize(body)?))
         } else {
             // Infer the type from a polymorphic equality, then retain only its operand.
             let typed = d
                 .define(&self.profile.catalog, Ty::Prop, eq(&x, &x))
                 .map_err(|m| error(e, m))?;
             let (ty, term, _) = typed.body.equation()?;
-            Ok((ty.clone(), self.profile.specialize(term.clone())?))
+            Ok((ty.clone(), specialize(term.clone())?))
         }
     }
 

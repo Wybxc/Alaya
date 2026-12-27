@@ -11,6 +11,76 @@ fn profile() -> Profile {
     }
 }
 
+#[test]
+fn lexical_math_is_specialized_before_publication_without_capturing_binders() {
+    let p = profile();
+    let explicit = "#[alaya::module] mod m {
+        pub fn law(y: Int, h: proof!(Forall(|z: Int| y <= z))) -> proof!(Forall(|z: Int| y <= z)) { h }
+        pub fn chain(xs: List<Int>, ys: List<Int>) -> proof!(
+            reverse(append(xs, ys)) == reverse(append(xs, ys))
+        ) { Eq::refl(reverse(append(xs, ys))) }
+    }";
+    let short = "#[alaya::module] mod m {
+        #[logic] fn lower(x: Int) -> Prop { Forall(|y: Int| x.le(y)) }
+        #[logic] fn join<A>(a: List<A>, b: List<A>) -> List<A> { a.append(b) }
+        #[logic] fn pass<A>(x: A) -> A { x }
+        pub fn law(y: Int, h: proof!(lower(y))) -> proof!(lower(y)) { h }
+        pub fn chain(xs: List<Int>, ys: List<Int>) -> proof!(
+            pass(join(xs, ys)).reverse() == xs.append(ys).reverse::<Int>()
+        ) {
+            #[logic] fn flip<A>(a: List<A>, b: List<A>) -> List<A> { join(a, b).reverse() }
+            let both = xs.append(ys).reverse();
+            let same: proof!(flip(xs, ys) == both) = Eq::refl(both);
+            same
+        }
+    }";
+    let a = elaborate(explicit, &p, &[]).unwrap();
+    let b = elaborate(short, &p, &[]).unwrap();
+    let imports = |book: &Book| {
+        Interface::from_book(&p, book, vec![], &[])
+            .unwrap()
+            .import(&mut p.clone())
+            .unwrap()
+            .iter()
+            .map(Law::statement)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(imports(&a), imports(&b));
+}
+
+#[test]
+fn math_bindings_are_checked_at_definition_and_scoped_to_their_block() {
+    let p = profile();
+    for body in [
+        "#[logic] fn bad(a: Int) -> Nat { a }",
+        "#[logic] fn bad(a: Int) -> Int { bad(a) }",
+        "#[logic] pub fn bad(a: Int) -> Int { a }",
+        "#[logic] fn bad() -> Int { x }",
+        "let bad = xs.cons(x);",
+        "let bad = xs.reverse::<Nat>();",
+        "let bad = x.reverse();",
+    ] {
+        let source = format!(
+            "#[alaya::module] mod m {{
+            pub fn law(x: Int, xs: List<Int>) -> proof!(x == x) {{ {body} Eq::refl(x) }}
+        }}"
+        );
+        assert!(elaborate(&source, &p, &[]).is_err(), "{body}");
+    }
+    let leaked = "#[alaya::module] mod m {
+        pub fn law(x: Int) -> proof!(x == x) {
+            let same: proof!(x == x) = {
+                #[logic] fn inner(a: Int) -> Int { a }
+                Eq::refl(inner(x))
+            };
+            let bad = inner(x);
+            same
+        }
+    }";
+    let err = elaborate(leaked, &p, &[]).unwrap_err();
+    assert!(err.contains("unknown value inner"), "{err}");
+}
+
 fn library(p: &mut Profile, module: &str) -> Law {
     let text = format!(
         "#[alaya::module] pub mod {module} {{
@@ -222,7 +292,14 @@ fn a_pattern_is_qualified_by_the_matching_family_only() {
         .replace("Nat::Base =>", "Base =>")
         .replace("Nat::Next(k)", "Next(k)");
     for body in [&short, cases] {
-        data_script(&p, "n == n", body).unwrap();
+        let direct = data_script(&p, "n == n", body).unwrap();
+        assert_eq!(direct.programs[0].1.decreases, None);
+        let recursive = body.replace(
+            "Eq::refl(Next(k))",
+            "{ let ih = example(k); Eq::refl(Next(k)) }",
+        );
+        let induction = data_script(&p, "n == n", &recursive).unwrap();
+        assert_eq!(induction.programs[0].1.decreases, Some(0));
     }
     for wrong in ["Bool::Base", "Other::Base"] {
         let bad = cases.replace("Nat::Base =>", &format!("{wrong} =>"));

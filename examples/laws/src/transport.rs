@@ -1,6 +1,5 @@
 #[alaya::module]
 pub mod lambda {
-    #[decreases(term)]
     pub fn substitution(
         term: Tm,
         src: List<Tp>,
@@ -12,31 +11,26 @@ pub mod lambda {
     ) -> proof!(typed(dst, sub(sigma, term), ty)) {
         match term {
             Var(i) => {
-                let image: proof!(typed(dst, sigma(i), ty)) =
-                    Typing::image(hs, Typing::var_inv(ht));
+                let image = Typing::image(hs, Typing::var_inv(ht));
                 image.rewrite(Tm::sub_var())
             }
             Abs(a, body) => {
-                let (b, (arrow, hbody)) = Typing::abs_inv(ht);
+                let (b, arrow, hbody) = Typing::abs_inv(ht);
                 let lifted: proof!(env(cons(a, src), cons(a, dst), up(sigma))) = Typing::lift(hs);
-                let under: proof!(typed(cons(a, dst), sub(up(sigma), body), b)) =
-                    substitution(hbody, lifted);
-                let lam: proof!(typed(dst, abs(a, sub(up(sigma), body)), arr(a, b))) =
-                    Typing::abstract_term(under);
+                let under = substitution(hbody, lifted);
+                let lam = Typing::abstract_term(under);
                 lam.rewrite(Tm::sub_abs(), arrow)
             }
             App(f, x) => {
-                let (domain, (hf, hx)) = Typing::app_inv(ht);
-                let left: proof!(typed(dst, sub(sigma, f), arr(domain, ty))) = substitution(hf, hs);
-                let right: proof!(typed(dst, sub(sigma, x), domain)) = substitution(hx, hs);
-                let app: proof!(typed(dst, app(sub(sigma, f), sub(sigma, x)), ty)) =
-                    Typing::apply_term(left, right);
+                let (domain, hf, hx) = Typing::app_inv(ht);
+                let left = substitution(hf, hs);
+                let right = substitution(hx, hs);
+                let app = Typing::apply_term(left, right);
                 app.rewrite(Tm::sub_app())
             }
         }
     }
 
-    #[decreases(term)]
     pub fn preservation(
         term: Tm,
         out: Tm,
@@ -48,34 +42,33 @@ pub mod lambda {
         match term {
             Var(i) => False::elim(Step::no_var(reduces)),
             Abs(a, body) => {
-                let (b, (arrow, hbody)) = Typing::abs_inv(ht);
-                let (next, (inner, shape)) = Step::body(reduces);
-                let ih: proof!(typed(cons(a, ctx), next, b)) = preservation(hbody, inner);
-                let lam: proof!(typed(ctx, abs(a, next), arr(a, b))) = Typing::abstract_term(ih);
+                let (b, arrow, hbody) = Typing::abs_inv(ht);
+                let (next, inner, shape) = Step::body(reduces);
+                let ih = preservation(hbody, inner);
+                let lam = Typing::abstract_term(ih);
                 lam.rewrite(shape, arrow)
             }
             App(f, x) => {
-                let (domain, (hf, hx)) = Typing::app_inv(ht);
+                let (domain, hf, hx) = Typing::app_inv(ht);
                 match Step::application(reduces) {
-                    Beta(a, body, (redex, shape)) => {
+                    Beta(a, body, redex, shape) => {
                         let function: proof!(typed(ctx, abs(a, body), arr(domain, ty))) =
                             hf.rewrite(redex);
                         let (domain_eq, hbody) = Typing::arrow_inv(function);
                         let argument: proof!(typed(ctx, x, a)) =
                             hx.rewrite(domain_eq);
                         let image = Typing::singleton(argument);
-                        let beta: proof!(typed(ctx, sub(single(x), body), ty)) =
-                            substitution(hbody, image);
+                        let beta = substitution(hbody, image);
                         beta.rewrite(shape)
                     }
-                    Function(g, (inner, shape)) => {
-                        let ih: proof!(typed(ctx, g, arr(domain, ty))) = preservation(hf, inner);
-                        let app: proof!(typed(ctx, app(g, x), ty)) = Typing::apply_term(ih, hx);
+                    Function(g, inner, shape) => {
+                        let ih = preservation(hf, inner);
+                        let app = Typing::apply_term(ih, hx);
                         app.rewrite(shape)
                     }
-                    Argument(y, (inner, shape)) => {
-                        let ih: proof!(typed(ctx, y, domain)) = preservation(hx, inner);
-                        let app: proof!(typed(ctx, app(f, y), ty)) = Typing::apply_term(hf, ih);
+                    Argument(y, inner, shape) => {
+                        let ih = preservation(hx, inner);
+                        let app = Typing::apply_term(hf, ih);
                         app.rewrite(shape)
                     }
                 }

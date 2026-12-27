@@ -12,6 +12,14 @@ impl Context<'_> {
         let Expr::MethodCall(m) = e else {
             return self.forward(e);
         };
+        // A let binding may also contain a mathematical method. Its
+        // receiver is resolved by the shared term elaborator.
+        if !matches!(
+            m.method.to_string().as_str(),
+            "symm" | "trans" | "congr" | "rewrite"
+        ) {
+            return Ok(Cow::Borrowed(e));
+        }
         if !m.attrs.is_empty() || m.turbofish.is_some() {
             return Err(error(m, "unexpected proof method modifiers"));
         }

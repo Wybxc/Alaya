@@ -16,14 +16,17 @@ pub(crate) struct Pattern {
 }
 
 impl Pattern {
-    pub(crate) fn bind(ctx: &mut Context<'_>, pat: &Pat, p: &Term) -> Result<Self> {
-        if matches!(pat, Pat::Tuple(_)) {
+    /// Constructor fields and a package witness have already been bound.
+    /// The remaining fields eliminate just one (possibly conjunctive) fact.
+    pub(crate) fn bind(ctx: &mut Context<'_>, fields: &[&Pat], p: &Term) -> Result<Self> {
+        let (&pat, rest) = fields.split_first().ok_or("missing evidence pattern")?;
+        if !rest.is_empty() || matches!(pat, Pat::Tuple(_)) {
             let (line, col) = site(pat);
             let mut pattern = Self {
                 name: format!("§pair_{line}_{col}"),
                 projections: vec![],
             };
-            pattern.collect(ctx, pat, p, &mut vec![])?;
+            pattern.collect_fields(ctx, fields, p, &mut vec![])?;
             Ok(pattern)
         } else {
             let name = plain(pat)?;
@@ -33,6 +36,35 @@ impl Pattern {
                 projections: vec![],
             })
         }
+    }
+
+    /// (a, b, c) follows precisely the right spine of a ∧ (b ∧ c).
+    /// Never reassociate a premise or give access to an unnamed sibling.
+    fn collect_fields(
+        &mut self,
+        ctx: &mut Context<'_>,
+        fields: &[&Pat],
+        mut p: &Term,
+        path: &mut Vec<bool>,
+    ) -> Result<()> {
+        let (last, prefix) = fields.split_last().ok_or("missing evidence pattern")?;
+        let depth = path.len();
+        for &field in prefix {
+            let (_, left, right) = p.binary_args("And").map_err(|_| {
+                error(
+                    field,
+                    "expected a conjunction for the remaining proof fields",
+                )
+            })?;
+            path.push(false);
+            self.collect(ctx, field, left, path)?;
+            path.pop();
+            path.push(true);
+            p = right;
+        }
+        self.collect(ctx, last, p, path)?;
+        path.truncate(depth);
+        Ok(())
     }
 
     fn collect(
@@ -48,20 +80,10 @@ impl Pattern {
             return crate::language::logic::unannotated_pat(pat);
         }
         if let Pat::Tuple(t) = pat {
-            let (_, left, right) = p.binary_args("And").map_err(|_| {
-                error(
-                    pat,
-                    "expected an existential package or a conjunction of pure facts",
-                )
-            })?;
-            if t.elems.len() != 2 {
-                return Err(error(t, "a conjunction binds two proofs"));
+            if t.elems.len() < 2 {
+                return Err(error(t, "a conjunction binds at least two proofs"));
             }
-            for (i, part) in [left, right].into_iter().enumerate() {
-                path.push(i == 1);
-                self.collect(ctx, &t.elems[i], part, path)?;
-                path.pop();
-            }
+            self.collect_fields(ctx, &t.elems.iter().collect::<Vec<_>>(), p, path)?;
         } else {
             let name = plain(pat)?;
             ctx.note(&name, p.clone())?;

@@ -239,12 +239,13 @@ impl Context<'_> {
         if let Pat::Tuple(t) = pattern
             && let Ok((ty, post)) = p.bind("Exists")
         {
-            if t.elems.len() != 2 {
+            if t.elems.len() < 2 {
                 return Err(error(t, "expected a witness and its evidence"));
             }
             let name = plain(&t.elems[0])?;
             child.push_value(name, ty.clone())?;
-            let parts = super::Pattern::bind(&mut child, &t.elems[1], post)?;
+            let fields = t.elems.iter().skip(1).collect::<Vec<_>>();
+            let parts = super::Pattern::bind(&mut child, &fields, post)?;
             let (fact, next) = parts.wrap(child.stmts(tail, end, default)?);
             return Ok(match call {
                 Some((inv, true)) => Code::Invoke(loc, fact, inv, hint, Box::new(next)),
@@ -254,7 +255,7 @@ impl Context<'_> {
                 None => Code::Unpack(loc, fact, p, hint, Box::new(next)),
             });
         }
-        let parts = super::Pattern::bind(&mut child, pattern, &p)?;
+        let parts = super::Pattern::bind(&mut child, &[pattern], &p)?;
         let (name, next) = parts.wrap(child.stmts(tail, end, default)?);
         Ok(match call {
             Some((inv, false)) => Code::Invoke(loc, name, inv, hint, Box::new(next)),

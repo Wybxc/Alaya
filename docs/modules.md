@@ -46,6 +46,12 @@ and declare a Lean executable in [lakefile.toml](../examples/search-tree/lakefil
 def main := Alaya.Cli.library TreeOrder.basis #[`TreeOrder]
 ```
 
+To enable method notation, name a constant `Sort.method` and put the
+receiver first. Here `Bst.insert` takes a tree and an integer. Both
+`t.insert(x).ordered(lo, hi)` and `Bst::ordered(Bst::insert(t, x), lo, hi)`
+refer to the same native interpretation. The [client](../examples/search-tree/client/src/lib.rs)
+can call `t.insert(x).insert(y)` without registering another parser.
+
 The array names the compiled Lean modules needed by the kernel. For several
 profiles in one project, use [`Cli.libraries`](../svr/Checker/Proofs.lean).
 The package profile checks the program and every proof it uses. A host

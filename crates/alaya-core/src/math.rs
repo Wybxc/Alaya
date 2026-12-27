@@ -3,8 +3,8 @@
 //! binders participate in mathematical name resolution.
 use crate::logic::{Scope, argument, error, message};
 mod emit;
-mod instance;
-pub use instance::Instance;
+mod local;
+pub use local::LocalDefinitions;
 #[doc(hidden)]
 pub mod formula;
 pub use emit::quote_definition;
@@ -68,7 +68,7 @@ pub struct Profile {
     #[serde(skip)]
     pub definitions: Vec<Definition>,
     #[serde(skip)]
-    pub instance: Option<Instance>,
+    pub local: LocalDefinitions,
 }
 
 /// Relation heads guide elaboration. The checker grants access independently.
@@ -131,7 +131,7 @@ impl Profile {
             covers: vec![],
             composition: vec![],
             definitions: vec![],
-            instance: None,
+            local: LocalDefinitions::default(),
         }
     }
 

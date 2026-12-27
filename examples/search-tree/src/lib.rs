@@ -11,26 +11,25 @@ pub mod order {
         x: Int,
         low: proof!(lo <= x),
         high: proof!(x <= hi),
-    ) -> proof!(ordered(insert(x, empty()), lo, hi)) {
+    ) -> proof!(empty().insert(x).ordered(lo, hi)) {
         let one = Bst::make(
             low,
             high,
             Bst::empty_ordered(lo, x),
             Bst::empty_ordered(x, hi),
         );
-        transport(Eq::lift(Bst::start(x)), one)
+        one.rewrite(Bst::start())
     }
 
-    #[decreases(t)]
     pub fn insert_ordered(
         t: Bst,
         lo: Int,
         hi: Int,
         x: Int,
-        sorted: proof!(ordered(t, lo, hi)),
+        sorted: proof!(t.ordered(lo, hi)),
         low: proof!(lo <= x),
         high: proof!(x <= hi),
-    ) -> proof!(ordered(insert(x, t), lo, hi)) {
+    ) -> proof!(t.insert(x).ordered(lo, hi)) {
         match t {
             Empty => singleton(low, high),
             Node(l, k, r) => {
@@ -39,12 +38,12 @@ pub mod order {
                     Ordered(xk) => {
                         let sub = insert_ordered(left, low, xk);
                         let tree = Bst::make(lk, kh, sub, right);
-                        transport(Eq::lift(Bst::left(x, l, k, r, xk)), tree)
+                        tree.rewrite(Bst::left(xk))
                     }
                     Reversed(kx) => {
                         let sub = insert_ordered(right, Int::le_of_lt(kx), high);
                         let tree = Bst::make(lk, kh, left, sub);
-                        transport(Eq::lift(Bst::right(x, l, k, r, kx)), tree)
+                        tree.rewrite(Bst::right(kx))
                     }
                 }
             }

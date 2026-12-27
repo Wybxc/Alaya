@@ -6,12 +6,12 @@ pub mod client {
         hi: Int,
         x: Int,
         y: Int,
-        sorted: proof!(ordered(t, lo, hi)),
+        sorted: proof!(t.ordered(lo, hi)),
         lx: proof!(lo <= x),
         xh: proof!(x <= hi),
         ly: proof!(lo <= y),
         yh: proof!(y <= hi),
-    ) -> proof!(ordered(insert(y, insert(x, t)), lo, hi)) {
+    ) -> proof!(t.insert(x).insert(y).ordered(lo, hi)) {
         let once = order::insert_ordered(sorted, lx, xh);
         order::insert_ordered(once, ly, yh)
     }

@@ -69,6 +69,38 @@ The list contains Rust paths. A formula uses each definition's logical
 name, even if a Rust `use` renamed the path. A `#[goal]` only describes a
 statement. To use a lemma, supply its proof or import a checked law.
 
+## Local definitions and methods
+
+Inside a proof module or a proof block, use a private `#[logic] fn`
+for an abbreviation. It can have its own type parameters.
+
+```rust
+#[logic]
+fn singleton<A>(x: A) -> List<A> {
+    cons(x, nil())
+}
+
+pub fn prepend<A>(x: A, xs: List<A>) -> proof!(singleton(x).append(xs) == cons(x, xs)) {
+    calc! {
+        singleton(x).append(xs) == cons(x, nil().append(xs)) by List::cons_append();
+        _ == cons(x, xs) by List::nil_append();
+    }
+}
+```
+
+Each body is one mathematical expression over its parameters and earlier
+definitions. Pass any surrounding values explicitly. Fully apply the
+abbreviation at each use. The elaborator checks even unused declarations,
+substitutes arguments without capturing variables, and exports the expanded
+statement. The local name adds no constant or rule to the interface.
+Use a separate `#[alaya::logic]` item when clients need a named definition.
+
+For a receiver of sort `List<A>`, `xs.append(ys)` selects the catalog
+constant `List.append`. Its first argument must have that sort. The same
+type inference checks `List::append(xs, ys)`. Give the qualified name if
+the receiver's sort is unknown. Library authors can register their own
+[types and methods](modules.md#choose-an-interpretation).
+
 ## One calling convention
 
 Mathematical arguments come first, then evidence in declaration order.
@@ -91,6 +123,32 @@ runtime value. Likewise `h: proof!(p || q)` can be returned unchanged.
 Use `assert!(p, evidence);` for a mandatory check and `let h = evidence;`
 to name a reusable fact. Both must pass review even when the final
 expression ignores them.
+
+## Induction and inversion
+
+In [substitution and preservation](../examples/laws/src/transport.rs),
+the outer `match term` selects the induction parameter. This works for
+a match on a named parameter of a registered family with a direct recursive
+call in an arm. A match without recursion remains an ordinary case split.
+Write `#[decreases(term)]` to specify the parameter explicitly, including
+when recursion is hidden inside a macro. The independent planner checks
+that the decreasing argument is an immediate recursive field.
+
+```rust
+let (domain, hf, hx) = Typing::app_inv(ht);
+let left = substitution(hf, hs);
+let right = substitution(hx, hs);
+let app = Typing::apply_term(left, right);
+app.rewrite(Tm::sub_app())
+```
+
+Here `domain` is the existential witness. The remaining fields project its
+conjunctive evidence. `(a, b, c)` follows `(a, (b, c))` exactly. Group a
+left-nested conjunction explicitly. The same rule applies after the value
+fields of a case such as `Beta(a, body, redex, shape)`. Each named fact gets
+its own checked projection and remains subject to the permission policy.
+
+## Restrict evidence
 
 `#[using(...)]` narrows the available facts and rules. `#[by(name)]`
 selects a solver for holes. The evidence file never supplies the authority

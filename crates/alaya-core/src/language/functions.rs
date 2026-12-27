@@ -26,6 +26,20 @@ impl Context<'_> {
                 self.before_induction(statements, default)
             }
             Stmt::Local(l) => self.binding(l, tail, end, default),
+            Stmt::Item(Item::Fn(f)) if super::lower::abbreviation(f) => {
+                let name = f.sig.ident.to_string();
+                if self.facts.contains(&name)
+                    || self.scope.vars.iter().any(|(n, _)| *n == name)
+                    || self.local_function(&name)
+                {
+                    return Err(error(&f.sig.ident, format!("duplicate local name {name}")));
+                }
+                let mut profile = self.scope.profile.clone();
+                profile.declare_local(f)?;
+                let mut next = self.clone();
+                next.scope.profile = &profile;
+                next.stmts(tail, end, default)
+            }
             Stmt::Item(Item::Fn(f)) => {
                 let p = self.declaration(f, format!("{}::{}", self.current, f.sig.ident), true)?;
                 let mut next = self.clone();

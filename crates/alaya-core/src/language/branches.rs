@@ -224,7 +224,7 @@ impl Context<'_> {
                 p => vec![p],
             };
             for p in patterns {
-                let (label, mut fields) = match p {
+                let (label, fields) = match p {
                     Pat::TupleStruct(t) if t.qself.is_none() => {
                         (cases.label(&t.path)?, t.elems.iter().collect::<Vec<_>>())
                     }
@@ -243,17 +243,15 @@ impl Context<'_> {
                     .iter()
                     .find(|(n, _, _)| *n == label)
                     .ok_or_else(|| error(p, format!("unknown pattern {label}")))?;
-                let mut fact_pattern = None;
                 let mut name = given.clone();
-                if matches!(&cases.split, Split::Cover(..)) && fields.len() == types.len() + 1 {
-                    if name.is_some() {
-                        return Err(error(p, "duplicate case binder"));
-                    }
-                    let pat = fields.pop().ok_or("missing case binder")?;
-                    fact_pattern = Some(pat);
-                }
-                if fields.len() != types.len() {
+                if fields.len() < types.len()
+                    || (fields.len() > types.len() && !matches!(cases.split, Split::Cover(..)))
+                {
                     return Err(error(p, "wrong pattern arity"));
+                }
+                let (fields, evidence) = fields.split_at(types.len());
+                if !evidence.is_empty() && name.is_some() {
+                    return Err(error(p, "duplicate case binder"));
                 }
                 let mut child = self.clone();
                 for (field, ty) in fields.iter().zip(types) {
@@ -272,9 +270,9 @@ impl Context<'_> {
                     .enumerate()
                     .map(|(i, def)| def.enter(&mut child, types.len(), i))
                     .collect::<Result<Vec<_>>>()?;
-                let body = if let Some(pat) = fact_pattern {
+                let body = if !evidence.is_empty() {
                     let parts =
-                        crate::language::functions::Pattern::bind(&mut child, pat, premise)?;
+                        crate::language::functions::Pattern::bind(&mut child, evidence, premise)?;
                     let (source, code) = parts.wrap(child.arm(&arm.body, hint)?);
                     name = Some(source);
                     code

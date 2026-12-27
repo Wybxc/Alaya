@@ -15,6 +15,18 @@ use vocabulary::below;
 
 #[alaya::module(definitions(below, vocabulary::bounded))]
 pub mod bounds {
+    #[logic]
+    fn singleton<A>(x: A) -> List<A> {
+        cons(x, nil())
+    }
+
+    pub fn prepend<A>(x: A, xs: List<A>) -> proof!(singleton(x).append(xs) == cons(x, xs)) {
+        calc! {
+            singleton(x).append(xs) == cons(x, nil().append(xs)) by List::cons_append();
+            _ == cons(x, xs) by List::nil_append();
+        }
+    }
+
     pub fn from_le(a: Int, b: Int, h: proof!(a <= b)) -> proof!(below(a, b)) {
         unfold(below, h)
     }

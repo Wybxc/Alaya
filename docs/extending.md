@@ -37,6 +37,10 @@ has a [specific scope](programs/completeness.md).
 For a proved lemma, write a `pub fn` in `#[alaya::module]`. A mathematical
 definition uses `#[alaya::logic]` and the consuming module's `definitions`.
 Use `cargo alaya build` to publish these declarations with their proofs.
+For a private abbreviation, put `#[logic] fn` inside a proof module or
+block. [Local expansion](../crates/alaya-core/src/math/local.rs) runs
+before publishing any statement. [Mathematical methods](../crates/alaya-core/src/logic/methods.rs)
+resolve by the receiver sort and use the catalog's existing signatures.
 
 If a new primitive needs a native interpretation, give it a typed entry
 in the project's Lean library. Add a native theorem with `rule%` and

@@ -4,7 +4,10 @@ use crate::language::{
     calls::Context,
     logic::{Scope, argument, error, site},
 };
-use syn::{Attribute, Item, ItemFn, Path, ReturnType, Token, Visibility, punctuated::Punctuated};
+use syn::{
+    Attribute, Expr, Item, ItemFn, Path, ReturnType, Stmt, Token, Visibility,
+    punctuated::Punctuated, visit::Visit,
+};
 
 pub(crate) use crate::logic::message;
 
@@ -23,6 +26,52 @@ impl syn::parse::Parse for Permission {
             input.parse().map(Self::Named)
         }
     }
+}
+
+pub(super) fn abbreviation(f: &ItemFn) -> bool {
+    f.attrs.iter().any(|a| a.path().is_ident("logic"))
+}
+
+/// Infer only the author-written outer structural match. An ordinary
+/// case split stays a case split. The planner still checks every call
+/// against the registered recursive fields of its constructor.
+fn induction_parameter(f: &ItemFn, law: &Law, profile: &Profile) -> Option<usize> {
+    let Stmt::Expr(Expr::Match(m), None) = f.block.stmts.last()? else {
+        return None;
+    };
+    let Expr::Path(subject) = &*m.expr else {
+        return None;
+    };
+    let ident = subject.path.get_ident()?;
+    let index = law.args.iter().position(|(name, _)| ident == name)?;
+    let crate::Ty::Con(sort, _) = &law.args[index].1 else {
+        return None;
+    };
+    if !profile.families.iter().any(|family| &family.id == sort) {
+        return None;
+    }
+    struct Recursion<'a> {
+        name: &'a syn::Ident,
+        found: bool,
+    }
+    impl<'ast> Visit<'ast> for Recursion<'_> {
+        fn visit_item(&mut self, _: &'ast Item) {}
+        fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+            if matches!(&*call.func, Expr::Path(p) if p.qself.is_none()
+                && p.path.segments.len() == 1 && &p.path.segments[0].ident == self.name)
+            {
+                self.found = true;
+            } else {
+                syn::visit::visit_expr_call(self, call);
+            }
+        }
+    }
+    let mut calls = Recursion {
+        name: &f.sig.ident,
+        found: false,
+    };
+    calls.visit_expr_match(m);
+    calls.found.then_some(index)
 }
 
 impl<'a> Context<'a> {
@@ -123,6 +172,12 @@ impl<'a> Context<'a> {
     pub fn declaration(&self, f: &ItemFn, id: String, local: bool) -> Result<Program> {
         let mut body = self.clone();
         let sig = &f.sig;
+        if self.scope.profile.abbreviation(&sig.ident.to_string()) {
+            return Err(error(
+                &sig.ident,
+                "name already denotes a mathematical definition",
+            ));
+        }
         if self.linked().any(|d| d.id == id) {
             return Err(error(sig, "duplicate theorem"));
         }
@@ -160,7 +215,7 @@ impl<'a> Context<'a> {
                 return Err(error(a, "unknown or repeated theorem annotation"));
             }
         }
-        law.decreases = decreases;
+        law.decreases = decreases.or_else(|| induction_parameter(f, &law, self.scope.profile));
         body.begin(&law);
         body.laws.push(law.clone());
         let mut hint = body.hint(&default)?;
@@ -221,7 +276,15 @@ pub(super) fn elaborate_in(
         .as_ref()
         .ok_or_else(|| error(m, "expected an inline proof module"))?;
     let module = m.ident.to_string();
-    let mut scope = Context::for_module(profile, imports);
+    let mut local = std::borrow::Cow::Borrowed(profile);
+    for item in items {
+        if let Item::Fn(f) = item
+            && abbreviation(f)
+        {
+            local.to_mut().declare_local(f)?;
+        }
+    }
+    let mut scope = Context::for_module(&local, imports);
     let mut book = Book {
         format: "alaya/proof/1",
         module,
@@ -232,6 +295,9 @@ pub(super) fn elaborate_in(
         let Item::Fn(f) = item else {
             return Err(error(item, "expected theorem"));
         };
+        if abbreviation(f) {
+            continue;
+        }
         let id = format!("{}::{}", book.module, f.sig.ident);
         let p = scope.declaration(f, id.clone(), false)?;
         if let Some(required) = &mut expected {
