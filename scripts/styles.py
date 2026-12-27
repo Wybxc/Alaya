@@ -380,7 +380,7 @@ def same_spelling(topic, folder, profile):
                 run(CHECK, "plan", prog, reject=diagnostic)
         return
     bad = {
-        "eval_subst": [("eval_subst(x, ..)", "eval_subst(..)", "write the decreasing argument"),
+        "eval_subst": [("eval_subst(x, ..)", "eval_subst(..)", "keep the decreasing argument outside .."),
                        ("eval_subst(x, ..)", "eval_subst(x, .., ..)", "use one forwarding range"),
                        ("eval_subst(x, ..)", "Expr::subst_var(..)", "only a recursive call"),
                        ("env: fn(Nat) -> Int,", "env: fn(Nat) -> Int, h: proof!(True),",
