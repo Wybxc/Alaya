@@ -171,7 +171,8 @@ proofs, the current program interface expects `Int` arguments.
   Clauses can project tuple fields, compare integers, use structural equality
   and refer to constants or enum variants. Use `!`, `&&`, `||` and
   `==>` as in [proof types](../language.md#connectives). Arithmetic in
-  clauses is mathematical.
+  clauses is mathematical. An integer literal must still fit its Rust
+  type, including when overflow warnings are disabled.
   The parameters in a postcondition always refer to the inputs at entry.
 - Write local bindings, assignments, `if`, simple `match` expressions and
   direct calls to other annotated functions in the workspace. The driver

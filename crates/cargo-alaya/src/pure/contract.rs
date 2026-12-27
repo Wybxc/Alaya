@@ -136,7 +136,7 @@ impl<'tcx> Clauses<'tcx> {
         let one = |x| scalar(self.expr(x)?);
         let value = match e.kind {
             E::Lit(lit) => match lit.node {
-                LitKind::Int(n, _) => number(n.get()),
+                LitKind::Int(n, _) => shape.integer(n.get(), false)?,
                 LitKind::Bool(b) => number(u8::from(b)),
                 _ => return Err("unsupported contract literal".into()),
             },
@@ -197,7 +197,13 @@ impl<'tcx> Clauses<'tcx> {
                     .ok_or_else(|| "invalid projection".into());
             }
             E::Unary(UnOp::Neg, x) if self.types.expr_ty(x).is_integral() => {
-                bin("sub", number(0), one(x)?)
+                if let E::Lit(lit) = x.kind
+                    && let LitKind::Int(n, _) = lit.node
+                {
+                    shape.integer(n.get(), true)?
+                } else {
+                    bin("sub", number(0), one(x)?)
+                }
             }
             E::Unary(UnOp::Not, x) if shape == Shape::Bool && self.types.expr_ty(x).is_bool() => {
                 bin("eq", one(x)?, number(0))

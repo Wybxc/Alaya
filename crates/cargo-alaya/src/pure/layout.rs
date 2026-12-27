@@ -103,6 +103,27 @@ impl Shape {
             Self::Tuple(_) => Err("a tuple is not a scalar".into()),
         }
     }
+
+    /// HIR retains a source magnitude even if rustc's overflow lint was
+    /// disabled. Accept the extra signed magnitude only under unary minus.
+    pub fn integer(&self, magnitude: u128, negative: bool) -> Check<Value> {
+        let Self::Int { bits, signed } = self else {
+            return Err("expected an integer literal".into());
+        };
+        let max = if *signed {
+            (1u128 << (bits - 1)) - u128::from(!negative)
+        } else {
+            u128::MAX >> (128 - bits)
+        };
+        if magnitude > max || (negative && !signed) {
+            return Err("contract literal is outside its Rust type's range".into());
+        }
+        Ok(if negative {
+            number(format!("-{magnitude}"))
+        } else {
+            number(magnitude)
+        })
+    }
 }
 
 pub(super) fn number(value: impl std::fmt::Display) -> Value {

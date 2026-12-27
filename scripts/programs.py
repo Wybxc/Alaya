@@ -297,6 +297,15 @@ pub fn overflow(n: u8) -> u8 { let _ignored = n + 1; n }
 """
     check(bad, "build", "--release", reject="contract verification failed for downstream::overflow")
     require(path.read_bytes() == published, "failed build replaced an interface")
+    # Disabling a Rust lint cannot turn a wrapped zero into an impossible
+    # precondition. The signed minimum is a valid literal with unary minus.
+    check("""#![allow(overflowing_literals)]
+#[alaya::spec] #[requires(n >= 256)] #[ensures(result == n + 1)]
+pub fn bad(n: u8) -> u8 { n }
+""", reject="contract literal is outside its Rust type's range")
+    check("""#[alaya::spec] #[ensures(result == -128i8)]
+pub fn minimum() -> i8 { i8::MIN }
+""")
 
     # Calls are modular, even for a trivial implementation and an ignored result.
     check("""use alaya::spec;
