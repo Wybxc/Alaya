@@ -138,7 +138,7 @@ run_meta do
   let join : CompositionRule := ⟨"Int.le", "Int.lt", "Int.lt", "Int.lt_of_le_of_lt"⟩
   for table in [[], [join, join], [{join with result := "Int.le"}],
       [{join with left := "Int.lt", right := "Int.le"}]] do
-    let bad := {input with basis.mixed := table}
+    let bad := {input with basis.composition := table}
     unless (plan bad mixed).toOption.isNone do throwError "invalid mixed calculation planned"
     let changed := Intent.registry bad mixed
     unless (Intent.schedule changed mixed).toOption.isNone do
@@ -146,7 +146,7 @@ run_meta do
     let .error reason ← accountability lib changed mixed t.claim jobs out
       | throwError "kernel accepted a different composition table"
     unless reason.endsWith "(mismatched obligation)" do throwError "{reason}"
-  let bad := {input with basis.mixed := [{join with rule := "Int.le_trans"}]}
+  let bad := {input with basis.composition := [{join with rule := "Int.le_trans"}]}
   let .error reason := plan bad mixed | throwError "wrong specialized theorem"
   unless reason == "calc: incompatible composition theorem Int.le_trans" do throwError "{reason}"
 
@@ -175,8 +175,8 @@ run_meta do
   let _ ← t.check Standard.profile.env (t.jobs.toList.map assumption) out
   let .ok _ ← accountability lib r p t.claim jobs out | throwError "missing transport result"
   for (basis, q) in [
-      ({input with basis.mixed := [⟨"Eq", "Int.lt", "Int.lt", "Int.lt_trans"⟩]}, p),
-      ({input with basis.mixed := [⟨"Int.lt", "Eq", "Int.lt", "Int.lt_trans"⟩]}, p),
+      ({input with basis.composition := [⟨"Eq", "Int.lt", "Int.lt", "Int.lt_trans"⟩]}, p),
+      ({input with basis.composition := [⟨"Int.lt", "Eq", "Int.lt", "Int.lt_trans"⟩]}, p),
       (input, endpoints []), (input, endpoints [.con "Int", .con "Int"])] do
     unless (plan basis q).toOption.isNone do throwError "invalid endpoint calculation planned"
     let changed := Intent.registry basis q

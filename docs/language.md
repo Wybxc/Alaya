@@ -54,6 +54,27 @@ library independently. For ordinary source the reviewed input is the
 lowered book. For canonical generated functions `check-function` also
 checks the text and any supplied lowering against the fixed specification.
 
+## Sharing a specification
+
+The [profile](../Alaya/Language/Basis.lean) fixes the interpretation of
+type constructors and constants as well as the library of permitted facts.
+Its public name travels with the catalog. The name helps detect a stale
+import. Checking the interpretation still requires a verifier-owned
+environment and kernel checking of each native proof.
+
+[Interface](../Alaya/Language/Interface.lean) carries definitions, laws
+and available strategies. Rust builds it with `Interface::from_book`
+using the original profile before extending the local catalog. A failed
+import leaves the caller's catalog unchanged. The Lean verifier compares
+the exported laws to the actual program and checks imported theorems,
+including any the client never calls. [Permission checks](../Alaya/Language/Permissions.lean)
+also apply to invocations without premises or solver requests.
+
+All exports use the same kind of law. A law may specify the existence of a
+result. Connecting such a law to an executable function, a return operand
+or a resource transfer requires a separate implementation proof. A proof
+file cannot declare its own execution authority.
+
 ## Reading a proof
 
 In [chain](../tests/language/steps.rs) the ordinary arguments are

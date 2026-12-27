@@ -5,7 +5,10 @@ use alaya::language::{Book, Code, Interface, Law, Profile, elaborate};
 use alaya::{Catalog, Theorem};
 
 fn profile() -> Profile {
-    Profile::new(Catalog::standard())
+    Profile {
+        interpretation: "tests/resolution".into(),
+        ..Profile::new(Catalog::standard())
+    }
 }
 
 fn library(p: &mut Profile, module: &str) -> Law {
@@ -15,7 +18,8 @@ fn library(p: &mut Profile, module: &str) -> Law {
         }}"
     );
     let book = elaborate(&text, p, &[]).unwrap();
-    Interface::from_book(&book, vec![], &[], &[])
+    Interface::from_book(p, &book, vec![], &[])
+        .unwrap()
         .import(p)
         .unwrap()
         .remove(0)
@@ -232,4 +236,35 @@ fn a_pattern_is_qualified_by_the_matching_family_only() {
     )
     .unwrap_err();
     assert!(err.contains("wrong pattern arity"), "{err}");
+}
+
+#[test]
+fn rejected_imports_do_not_leak_definitions_or_override_the_model() {
+    use alaya::{Definition, Term, Ty};
+    let mut base = profile();
+    let book = elaborate(
+        "#[alaya::module] mod m { pub fn id(p: Prop, h: proof!(p)) -> proof!(p) { h } }",
+        &base,
+        &[],
+    )
+    .unwrap();
+    let decl = Definition::new("m.p", 0, vec![], Ty::Prop, Term::symbol("True"));
+    let header = Interface::from_book(&base, &book, vec![decl], &[]).unwrap();
+    assert_eq!(header.profile, base.interpretation);
+    let original = serde_json::to_value(&base.catalog).unwrap();
+    let mut bad = header.clone();
+    bad.laws[0].ensures = Term::nat(1);
+    assert!(bad.import(&mut base).is_err());
+    assert_eq!(serde_json::to_value(&base.catalog).unwrap(), original);
+    bad = header.clone();
+    bad.profile = "other-interpretation".into();
+    assert!(bad.import(&mut base).is_err());
+    bad = header.clone();
+    bad.strategies.push("m::id".into());
+    assert!(bad.import(&mut base).is_err());
+    bad = header.clone();
+    bad.laws[0].id = "m::hidden::id".into();
+    assert!(bad.import(&mut base).is_err());
+    // Without atomic imports this legitimate retry sees a duplicate m.p.
+    assert_eq!(header.import(&mut base).unwrap(), header.laws);
 }

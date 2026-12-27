@@ -146,11 +146,11 @@ def basis (b : Basis) : Json :=
     ("cases", .arr (t.cases.map ctor).toArray)]
   let cover := fun c : Cover => Json.mkObj [("id", c.id), ("premises", toJson c.premises),
     ("cases", .arr (c.cases.map fun (n, k) => Json.arr #[toJson n, toJson k]).toArray)]
-  Json.mkObj [("catalog", Protocol.catalog b.env), ("families", .arr (b.families.map family).toArray),
+  Json.mkObj [("interpretation", b.interpretation), ("catalog", Protocol.catalog b.env), ("families", .arr (b.families.map family).toArray),
     ("covers", .arr (b.covers.map cover).toArray),
     -- Methods elaborate to ordinary fully qualified applications. This table
     -- is a view for authors. The reviewer checks the actual rule and policy.
-    ("composition", .arr (b.joins.map fun j => Json.mkObj [
+    ("composition", .arr (b.composition.map fun j => Json.mkObj [
       ("left", j.left), ("right", j.right), ("result", j.result), ("rule", j.rule)]).toArray)]
 
 end Codec

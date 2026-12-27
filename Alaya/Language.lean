@@ -5,6 +5,7 @@ import Alaya.Language.BetaHistory
 import Alaya.Language.Exclusions
 import Alaya.Language.Forward
 import Alaya.Language.Frontier
+import Alaya.Language.Permissions
 import Alaya.Language.Provider
 import Alaya.Language.Recovery
 import Alaya.Language.Replacement

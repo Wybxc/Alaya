@@ -14,7 +14,16 @@ name = "Alaya"
 [[lean_lib]]
 name = "AlayaTest"
 globs = ["AlayaTest.+"]
-needs = ["fixtures", "proofFixtures"]
+# Changing a model certificate should not invalidate unrelated test roots.
+[[lean_lib]]
+name = "WireFixtures"
+roots = ["AlayaTest.Wire"]
+needs = ["fixtures"]
+
+[[lean_lib]]
+name = "ModelFixture"
+roots = ["AlayaTest.ModelReplay"]
+needs = ["proofFixtures"]
 
 [[input_dir]]
 name = "fixtures"

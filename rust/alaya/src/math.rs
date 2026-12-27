@@ -8,6 +8,8 @@ use syn::{ItemFn, ReturnType, Stmt};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Profile {
+    /// Authority for this name and its denotation stays with the verifier.
+    pub interpretation: String,
     pub catalog: Catalog,
     pub families: Vec<Family>,
     pub covers: Vec<Cover>,
@@ -51,6 +53,7 @@ impl Profile {
     /// A catalog without extra induction, elimination or calculation syntax.
     pub fn new(catalog: Catalog) -> Self {
         Self {
+            interpretation: String::new(),
             catalog,
             families: vec![],
             covers: vec![],

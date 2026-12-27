@@ -54,18 +54,14 @@ theorem select_iff (rules : List CompositionRule) (a b : String) (j : Compositio
 end CompositionRule
 
 structure Basis where
+  /-- Public identity chosen by the interpreter. A matching label alone
+  never discharges the native interpretation or theorem checks. -/
+  interpretation : String
   env : Proof.Environment
   families : List Family
   defaults : List String
   covers : List Cover := []
-  /-- Relations can share the same reasoning syntax. -/
-  composition : List (String × String) := []
-  mixed : List CompositionRule := []
-
-/-- Preserve the homogeneous registration API. The planner sees a
-single table and rejects ambiguity before considering permissions. -/
-def Basis.joins (b : Basis) : List CompositionRule :=
-  (b.composition.map fun (r, id) => ⟨r, r, r, id⟩) ++ b.mixed
+  composition : List CompositionRule := []
 
 /-- Narrow the independent registry in one place, including the rules
 used by induction, default search and calculation composition. -/
@@ -75,8 +71,7 @@ def Basis.filterRules (b : Basis) (keep : String → Bool) : Basis :=
     defaults := b.defaults.filter keep
     families := b.families.filter (keep ·.principle)
     covers := b.covers.filter (keep ·.id)
-    composition := b.composition.filter (keep ·.2)
-    mixed := b.mixed.filter (keep ·.rule) }
+    composition := b.composition.filter (keep ·.rule) }
 
 theorem Basis.filtered_rules (b : Basis) (keep : String → Bool) (r : Rule) :
     r ∈ (b.filterRules keep).env.rules ↔ r ∈ b.env.rules ∧ keep r.id = true :=
@@ -142,6 +137,7 @@ def available : List Rule :=
   (coreRules ++ environment.rules).filter (·.id != "List.append_assoc")
 
 def profile : Basis where
+  interpretation := "alaya/standard/1"
   env := ⟨types, model, library, ``library, available⟩
   families := [
     ⟨"List", "List.induction", [⟨"Nil", "List.nil", 0, []⟩, ⟨"Cons", "List.cons", 2, [1]⟩]⟩,
@@ -159,9 +155,11 @@ def profile : Basis where
   covers := [⟨"proof.if", 0, [("case0", 0), ("case1", 0)]⟩,
     ⟨"proof.or", 1, [("Left", 0), ("Right", 0)]⟩,
     ⟨"Int.le_cases", 0, [("Ordered", 0), ("Reversed", 0)]⟩]
-  composition := [("Eq", "Eq.trans"), ("Nat.le", "Nat.le_trans"), ("Int.le", "Int.le_trans")]
-
-  mixed := [⟨"Int.le", "Int.lt", "Int.lt", "Int.lt_of_le_of_lt"⟩]
+  composition := [
+    ⟨"Eq", "Eq", "Eq", "Eq.trans"⟩,
+    ⟨"Nat.le", "Nat.le", "Nat.le", "Nat.le_trans"⟩,
+    ⟨"Int.le", "Int.le", "Int.le", "Int.le_trans"⟩,
+    ⟨"Int.le", "Int.lt", "Int.lt", "Int.lt_of_le_of_lt"⟩]
 
 run_meta Alaya.Language.audit [``conditional, ``disjunction, ``leTrans, ``eqTrans, ``strictEnd,
   ``CompositionRule.select_iff]

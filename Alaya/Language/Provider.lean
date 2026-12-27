@@ -14,7 +14,6 @@ theorem Basis.provider_catalog (b : Basis) (id : String) (decl : Lean.Name) :
     Codec.basis (b.withProvider id decl) = Codec.basis b := by
   unfold Codec.basis Protocol.catalog
   simp only [Basis.withProvider, List.map_map, Function.comp_def]
-  rfl
 
 theorem Basis.provider_rules (b : Basis) (id : String) (decl : Lean.Name) (r : Rule) :
     r ∈ (b.withProvider id decl).env.rules ↔

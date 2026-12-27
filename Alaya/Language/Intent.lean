@@ -536,7 +536,7 @@ def registry (i : Input) (p : Program) : Registry :=
   let symbols := i.basis.env.base.sig.consts.map fun d => (d.id, d.scheme.params, d.scheme.body.erase)
   let extra := i.definitions.map fun f => (f.id, f.typeParams, f.type)
   ⟨rules, i.basis.families, i.basis.defaults, i.basis.env.rules.map Rule.id,
-    i.basis.joins, extra ++ symbols, i.definitions,
+    i.basis.composition, extra ++ symbols, i.definitions,
     i.basis.covers.map (fun c => (c.id, c.premises, c.cases)), i.ambient, i.external⟩
 
 def locate (jobs : Array Obligation) (e : Requirement) :

@@ -17,7 +17,7 @@ private def relation (p : Raw) : Build (Op × Raw × Raw) := do
 congruences in precisely that orientation. Both row proofs are inputs. -/
 private def combineRows (f : Focus) (a b : Op) (x y z : Raw)
     (first second : StepId) : Build (Op × StepId) := do
-  let some method := Calculation.Typed.choose f.input.basis.joins a b
+  let some method := Calculation.Typed.choose f.input.basis.composition a b
     | throw s!"calc: missing composition rule for {a.id} then {b.id}, or ambiguous registration"
   let result := method.result a b
   let proof ← match method with
