@@ -2,7 +2,7 @@
 use crate::{
     Check,
     library::Libraries,
-    pure::Program,
+    pure::{Program, Registry},
     review,
     session::{Session, cargo, nightly, output},
     targets::Mode,
@@ -167,6 +167,8 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
             let mut libraries = Libraries::new(verb == "build", no_search);
             let mode = if verb == "extract" {
                 Mode::Extract
+            } else if module.is_some() {
+                Mode::Module
             } else {
                 Mode::Check
             };
@@ -235,11 +237,9 @@ fn check(
         if report["test"] == true
             && targets.iter().any(|other| {
                 other["test"] == false
-                    && report
-                        .as_object()
-                        .unwrap()
-                        .iter()
-                        .all(|(k, v)| k == "test" || other.get(k) == Some(v))
+                    && report.as_object().unwrap().iter().all(|(k, v)| {
+                        matches!(k.as_str(), "test" | "function_ids") || other.get(k) == Some(v)
+                    })
             })
         {
             continue;
@@ -269,12 +269,14 @@ fn check(
         failed += 1;
         Ok(())
     };
+    let registry = Registry::new(&targets)?;
     for report in targets {
         let result = if mode == Mode::Extract {
             review::check_target(session, report)
         } else {
             check_target(
                 session,
+                &registry,
                 report,
                 deny || libraries.build,
                 &mut proofs,
@@ -290,9 +292,9 @@ fn check(
     // interfaces needed by a selected proof or program have to be staged.
     let needed = programs.iter().flat_map(Program::dependencies).collect();
     let proof_errors = libraries.check_all(session, proofs, needed, keep_going)?;
-    for program in programs {
+    for mut program in programs {
         if let Err(e) = program.check(session, libraries) {
-            record_error(program.report, e)?;
+            record_error(program.diagnostic_target(&e), e)?;
         }
     }
     failed += proof_errors;
@@ -315,11 +317,22 @@ fn check(
 
 fn check_target<'a>(
     session: &Session,
+    registry: &Registry<'a>,
     report: &'a Value,
     strict: bool,
     proofs: &mut Vec<(&'a Value, verify::Source)>,
     programs: &mut Vec<Program<'a>>,
 ) -> Check<bool> {
+    if report["dependency"] == true {
+        // Only the reachable functions and their proof dependencies are
+        // part of the selected client's artifact.
+        if report["books"].as_array().is_some_and(|b| !b.is_empty()) {
+            for src in verify::sources(session, report)? {
+                proofs.push((report, src));
+            }
+        }
+        return Ok(false);
+    }
     if report["declarations"]
         .as_array()
         .is_some_and(|d| !d.is_empty())
@@ -339,7 +352,7 @@ fn check_target<'a>(
             proofs.push((report, src));
         }
     }
-    if let Some(program) = Program::read(session, report)? {
+    if let Some(program) = Program::read(session, registry, report)? {
         programs.push(program);
         return Ok(true);
     }

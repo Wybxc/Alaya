@@ -172,12 +172,18 @@ impl Archive {
 /// build or overwrite the last successful interface.
 #[derive(Default)]
 pub(crate) struct Outputs {
-    staged: BTreeMap<PathBuf, PathBuf>,
+    staged: BTreeMap<PathBuf, (PathBuf, bool)>,
     failed: BTreeSet<PathBuf>,
 }
 
 impl Outputs {
-    pub fn stage(&mut self, session: &Session, dest: PathBuf, value: &impl Serialize) -> Check<()> {
+    pub fn stage(
+        &mut self,
+        session: &Session,
+        dest: PathBuf,
+        value: &impl Serialize,
+        publish: bool,
+    ) -> Check<()> {
         if self.staged.contains_key(&dest) {
             return Err(format!(
                 "ambiguous output {}. Select one Cargo configuration",
@@ -188,7 +194,7 @@ impl Outputs {
             .scratch
             .join(format!("artifact-{}.json", self.staged.len()));
         write(&tmp, value)?;
-        self.staged.insert(dest, tmp);
+        self.staged.insert(dest, (tmp, publish));
         Ok(())
     }
 
@@ -200,7 +206,7 @@ impl Outputs {
         if self.failed.contains(path) {
             return Err(format!("depends on failed interface {}", path.display()));
         }
-        fs::read(self.staged.get(path).map_or(path, PathBuf::as_path)).map_err(|e| {
+        fs::read(self.staged.get(path).map_or(path, |(tmp, _)| tmp.as_path())).map_err(|e| {
             format!(
                 "{}: {e}. Build the proof dependency with `cargo alaya build`",
                 path.display()
@@ -209,7 +215,10 @@ impl Outputs {
     }
 
     pub fn publish(self, session: &Session) -> Check<()> {
-        for (dest, tmp) in self.staged {
+        for (dest, (tmp, publish)) in self.staged {
+            if !publish {
+                continue;
+            }
             fs::create_dir_all(dest.parent().unwrap())
                 .and_then(|_| fs::rename(tmp, &dest))
                 .map_err(|e| format!("{}: {e}", dest.display()))?;

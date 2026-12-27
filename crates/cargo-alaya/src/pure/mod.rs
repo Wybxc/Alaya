@@ -1,7 +1,10 @@
 //! Verification of annotated, finite Rust functions in any selected crate.
 mod contract;
 mod layout;
+mod link;
 mod mir;
+
+pub(crate) use link::{Registry, missing_crates};
 
 use crate::{
     Check,
@@ -16,29 +19,40 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 pub(crate) struct Program<'a> {
     pub report: &'a Value,
-    functions: &'a [Value],
-    imports: BTreeMap<&'a str, PathBuf>,
+    body: link::Bundle<'a>,
+    imports: BTreeMap<String, PathBuf>,
 }
 
 impl<'a> Program<'a> {
-    pub(crate) fn read(session: &Session, report: &'a Value) -> Check<Option<Self>> {
-        let Some(functions) = report["functions"].as_array().filter(|fs| !fs.is_empty()) else {
+    pub(crate) fn read(
+        session: &Session,
+        registry: &Registry<'a>,
+        report: &'a Value,
+    ) -> Check<Option<Self>> {
+        if report["functions"]
+            .as_array()
+            .is_none_or(|fs| fs.is_empty())
+        {
             return Ok(None);
-        };
+        }
+        let body = registry.close(report)?;
         let mut imports = BTreeMap::new();
-        for f in functions {
+        for f in &body.functions {
             for application in f["using"]
                 .as_array()
                 .ok_or("missing theorem applications")?
             {
                 let owner = application[0].as_str().ok_or("missing proof module")?;
                 let (krate, path) = owner.split_once("::").ok_or("missing module owner")?;
-                imports.insert(owner, destination(&session.artifacts(), krate, path)?);
+                imports.insert(
+                    owner.to_owned(),
+                    destination(&session.artifacts(), krate, path)?,
+                );
             }
         }
         Ok(Some(Self {
             report,
-            functions,
+            body,
             imports,
         }))
     }
@@ -47,9 +61,17 @@ impl<'a> Program<'a> {
         self.imports.values().cloned()
     }
 
-    pub(crate) fn check(&self, session: &Session, libraries: &mut Libraries) -> Check<()> {
+    pub(crate) fn diagnostic_target(&self, error: &str) -> &'a Value {
+        error
+            .split_once("contract verification failed for ")
+            .and_then(|(_, details)| details.lines().next())
+            .and_then(|label| self.body.sources.get(label).copied())
+            .unwrap_or(self.report)
+    }
+
+    pub(crate) fn check(&mut self, session: &Session, libraries: &mut Libraries) -> Check<()> {
         let report = self.report;
-        let mut functions = self.functions.to_vec();
+        let mut functions = std::mem::take(&mut self.body.functions);
         let mut profile = None;
         for f in &mut functions {
             for application in f["using"]
@@ -99,7 +121,8 @@ impl<'a> Program<'a> {
                         "contract verification failed for {label}\n{}",
                         detail.trim()
                     );
-                    return match FunctionSite::lookup(report, label) {
+                    let origin = self.body.sources.get(label).copied().unwrap_or(report);
+                    return match FunctionSite::lookup(origin, label) {
                         Some(site) => site.diagnostic(&message),
                         None => message,
                     };
@@ -112,7 +135,12 @@ impl<'a> Program<'a> {
         if result["ok"] != true || result["checked"] != json!(labels) {
             return Err("Lean did not check every annotated function".into());
         }
-        for name in labels {
+        for name in report["functions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| &f["name"])
+        {
             session.status(format_args!(
                 "Verified contract of {}",
                 name.as_str().unwrap()
@@ -127,7 +155,7 @@ impl<'a> Program<'a> {
                 .join("contracts")
                 .join(report["crate"].as_str().unwrap())
                 .join(format!("{kind}.json"));
-            libraries.outputs.stage(session, dest, &data)?;
+            libraries.outputs.stage(session, dest, &data, true)?;
         }
         Ok(())
     }

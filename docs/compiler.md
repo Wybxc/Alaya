@@ -33,6 +33,7 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 | --- | --- |
 | Check the current pure examples without a solver | `cargo alaya -p proofs --no-search` |
 | Check Rust functions with `#[spec]` | `cargo alaya -p pure --deny-unverified` |
+| Check an example and its library calls | `cargo alaya -p pure --example peak --no-search` |
 | Publish proof interfaces | `cargo alaya build -p proofs --lib` |
 | Check the five default SVR modules, or add the cast-based typing proof | `cargo alaya -p laws` or `cargo alaya -p laws -F comparison` |
 | Replay just the [addition proof](../examples/laws/src/smart_add.rs) | `cargo alaya -p laws --module addition --no-search` |
@@ -46,6 +47,8 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 Repeat `-p` or combine `--workspace` with `--exclude`. Use `--lib`,
 `--bin NAME`, `--example NAME` or `--test NAME` to narrow the selection.
 A dependency can compile without becoming a verification target.
+For [pure calls](programs/pure.md#call-a-workspace-library) the driver
+also checks reachable workspace callees as part of the selected client.
 With `--keep-going`, Cargo builds the independent targets it can.
 Once compilation succeeds, a proof failure leaves other selected
 targets eligible for verification. The command still reports failure.
@@ -178,7 +181,20 @@ descriptors in
 The report separates proof modules (`books`), mathematical definitions
 and goal descriptors (`math`), model or trait implementations
 (`declarations`) and pure functions (`functions`). `function_sites` maps
-those functions to their source spans for diagnostics. A proof descriptor captures the module body. It preserves the
+those functions to their source spans for diagnostics.
+
+A raw report uses local slots for calls in the current crate. External
+calls carry rustc's `DefPathHash`. `function_ids` records the definitions
+in slot order and `external_functions` supplies their resolved paths.
+When a callee is missing, the driver asks for it in a further pass over
+the same Cargo selection, including any local helpers it calls.
+A crate name identifies candidate Cargo units. A definition must match
+the complete rustc identity in the final pass before its body can be
+linked. The driver ignores previously published program files and
+replaces the identities with checked dependency slots for Lean replay.
+`inspect` and `--module` keep the original target selection.
+
+A proof descriptor captures the module body. It preserves the
 source text when it matches rustc's tokens, including line positions
 used by the checker. Macro-generated bodies can use the expanded tokens
 instead. Surrounding Rust items stay out of the proof parser. Only modules present in

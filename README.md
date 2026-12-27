@@ -14,6 +14,7 @@ and checks a proof of the original claim.
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
 | Verify a Rust function | [A maximum with three postconditions](examples/pure/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
+| Call a verified workspace function | [A client and two library calls](examples/pure/examples/peak.rs) and [cross-crate verification](docs/programs/pure.md#call-a-workspace-library) |
 | Apply a mathematical lemma to a Rust implementation | [A multiplication shortcut](examples/pure/examples/scaled.rs) and [`#[using]`](docs/programs/pure.md#use-a-proved-lemma) |
 | Give a type a model | [An expression datatype](examples/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
 | Require a proof from each implementation | [An ordering trait](examples/pure/examples/ordered.rs) and [associated laws](docs/programs/models.md#associated-laws) |

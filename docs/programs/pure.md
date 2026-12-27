@@ -40,6 +40,44 @@ The continuation must work for *every* result allowed by the postconditions.
 Try removing the second clause from `maximum`. Its implementation still
 checks against the weaker contract, but `three` loses the bound on `b`.
 
+## Call a workspace library
+
+The [peak example](../../examples/pure/examples/peak.rs) is a separate
+binary crate. It calls `three` and imports `maximum` under a local name.
+
+```rust
+use alaya::spec;
+use pure::{maximum as higher, three};
+
+#[spec]
+#[ensures(result >= samples.0 && result >= samples.1)]
+#[ensures(result >= samples.2 && result >= floor)]
+pub fn peak(samples: (i32, i32, i32), floor: i32) -> i32 {
+    let observed = three(samples.0, samples.1, samples.2);
+    higher(observed, floor)
+}
+```
+
+```sh
+cargo alaya build -p pure --example peak --no-search
+```
+
+The same command works for a client package with a path dependency in
+its workspace, including a renamed dependency. Select the client with
+`-p`. Alaya follows its calls into the current library and checks the
+reachable implementations and preconditions. A call uses only the
+callee's postconditions. For example, remove `&& result >= c` from
+`three`. Its body still checks but `peak` loses its bound on `samples.2`.
+
+The [linker](../../crates/cargo-alaya/src/pure/link.rs) shares the
+`maximum` implementation reached both directly and through `three`.
+`target/alaya/contracts/peak/example.json` carries all three functions in
+dependency order. It replays without looking up another contract file.
+Only selected targets publish files. Select the library explicitly too
+when you want all its annotated functions checked and published.
+Cross-crate calls currently require a workspace library. The client's
+Lean interpretation must support any proof modules used by its callees.
+
 ## Use a proved lemma
 
 The [scaled example](../../examples/pure/examples/scaled.rs) computes
@@ -135,7 +173,7 @@ proofs, the current program interface expects `Int` arguments.
   clauses is mathematical.
   The parameters in a postcondition always refer to the inputs at entry.
 - Write local bindings, assignments, `if`, simple `match` expressions and
-  direct calls to other annotated functions in the same target. The driver
+  direct calls to other annotated functions in the workspace. The driver
   accepts a finite set of MIR operations. It rejects loops, recursive calls,
   references and unsupported operations. A path depth and total expansion
   budget bound tree construction. In particular, overloaded operators and

@@ -253,11 +253,26 @@ impl Libraries {
         keep: bool,
     ) -> Check<usize> {
         let mut pending = Vec::new();
+        let mut dependencies = Vec::new();
         for (report, src) in selected {
             let settings = Settings::resolve(session, report, &src)
                 .inspect_err(|e| session.diagnostic(report, e))?;
-            needed.extend(settings.imports.values().cloned());
-            pending.push((report, src, settings));
+            if report["dependency"] == true {
+                dependencies.push((report, src, settings));
+            } else {
+                needed.extend(settings.imports.values().cloned());
+                pending.push((report, src, settings));
+            }
+        }
+        // Automatically discovered workspace libraries contribute only
+        // proofs reachable from a selected program or another needed book.
+        while let Some(i) = dependencies
+            .iter()
+            .position(|(_, _, s)| needed.contains(&s.dest))
+        {
+            let unit = dependencies.remove(i);
+            needed.extend(unit.2.imports.values().cloned());
+            pending.push(unit);
         }
         let mut local = BTreeSet::new();
         for (_, _, settings) in &pending {
@@ -359,7 +374,12 @@ impl Libraries {
         };
         replay().map_err(|e| src.proof_diagnostic(&book, &e))?;
         if export {
-            self.outputs.stage(session, settings.dest, &archive)?;
+            self.outputs.stage(
+                session,
+                settings.dest,
+                &archive,
+                report["dependency"] != true,
+            )?;
         }
         let n = book.programs.len();
         let unit = if n == 1 { "proof" } else { "proofs" };

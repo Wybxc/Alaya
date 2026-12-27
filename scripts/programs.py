@@ -41,6 +41,67 @@ example : ((checked.«downstream::three».run (fun | 0 => -8 | 1 => 12 | _ => 3)
     replay("invalid operand")
 
 
+def package(root, folder, name, text, deps=""):
+    base = (root / "Cargo.toml").read_text().replace("[workspace]", "")
+    path = root / folder
+    (path / "src").mkdir(parents=True)
+    (path / "Cargo.toml").write_text(base.replace('"downstream"', json.dumps(name)) + deps)
+    source = path / "src/lib.rs"
+    source.write_text(text)
+    return source
+
+
+def diagnostic(proc, reason, source, ident):
+    events = list(map(json.loads, proc.stdout.splitlines()))
+    require([e for e in events if e["reason"] == "build-finished"] ==
+            [{"reason": "build-finished", "success": False}], events[-2:])
+    [event] = [e for e in events if e["reason"] == "compiler-message"
+               and reason in e["message"]["message"]]
+    [site] = event["message"]["spans"]
+    require(Path(event["manifest_path"]).samefile(source.parents[1] / "Cargo.toml"), event)
+    require(site["is_primary"] and Path(site["file_name"]).samefile(source) and
+            source.read_bytes()[site["byte_start"]:site["byte_end"]] == ident, site)
+
+
+def workspace_calls(root, out, check):
+    # A Cargo rename, a Rust alias and a shared leaf in a diamond. A loop
+    # elsewhere in the dependency must not block this client's migration.
+    library = (ROOT / "examples/pure/src/lib.rs").read_text()
+    library += """
+#[spec] #[ensures(result == x)]
+pub fn spin(x:i32)->i32 { let mut n=x; while n<0 {n+=1;} n }
+"""
+    source = package(root, "numbers", "extrema", library)
+    client = (ROOT / "examples/pure/examples/peak.rs").read_text().split("fn main()")[0]
+    with (root / "Cargo.toml").open("a") as f:
+        f.write('pure = { package = "extrema", path = "numbers" }\n')
+    args = ("build", "-p", "downstream", "--message-format=json", "--no-search")
+    res = check(client, *args)
+    artifacts = [Path(e["filename"]) for e in map(json.loads, res.stdout.splitlines())
+                 if e["reason"] == "alaya-artifact"]
+    path = out / "alaya/contracts/downstream/lib.json"
+    require(artifacts == [path], artifacts)
+    published = path.read_bytes()
+    names = [item["name"] for item in json.loads(published)["functions"]]
+    require(names == ["extrema::maximum", "extrema::three", "downstream::peak"], names)
+
+    # The implementation still returns the maximum, but the weaker
+    # public guarantee no longer justifies the bound on samples.2.
+    source.write_text(library.replace(" && result >= c", ""))
+    reason = "contract verification failed for downstream::peak"
+    diagnostic(check(client, *args, reject=reason), reason, root / "src/lib.rs", b"peak")
+
+    # The same declaration on a changed body must fail at the provider.
+    source.write_text(library.replace("else { b }", "else { a }", 1))
+    reason = "contract verification failed for extrema::maximum"
+    diagnostic(check(client, *args, reject=reason), reason, source, b"maximum")
+    require(path.read_bytes() == published, "failed dependency replaced the client's proof")
+    check(client, "-p", "extrema", reject="loops are not supported")
+    source.write_text(library + "\npub fn opaque(a:i32,b:i32)->i32 { maximum(a,b) }\n")
+    check(client.replace("maximum as higher", "opaque as higher"), *args,
+          reject="call to extrema::opaque needs a #[spec] contract")
+
+
 def use_proofs(root, out, check):
     # Resolve both a Cargo dependency rename and a Rust module alias. This
     # client has no published inputs on a fresh run.
@@ -52,13 +113,8 @@ def use_proofs(root, out, check):
     check("use alaya::spec;" + body.split("fn main()")[0].replace(
         "#[using(algebra::drop_zero(x, y, scale))]", ""), reject=name)
 
-    provider = root / "theory"
-    (provider / "src").mkdir(parents=True)
-    source = provider / "src/lib.rs"
-    source.write_text(library)
+    source = package(root, "theory", "lemmas", library)
     manifest = root / "Cargo.toml"
-    (provider / "Cargo.toml").write_text(manifest.read_text().replace("[workspace]", "")
-                                        .replace('"downstream"', '"lemmas"'))
     with manifest.open("a") as f:
         f.write('theory = { package = "lemmas", path = "theory" }\n')
     check(client, "build", "--workspace", "--no-search", "--deny-unverified")
@@ -83,6 +139,19 @@ def use_proofs(root, out, check):
     require("Verified contract of downstream::scaled" not in res.stderr, res.stderr)
     require(proof.read_bytes() == published, "failed proof replaced a published interface")
 
+    # This time the callee uses a new proof internally. Checking just the
+    # caller must find the edited proof and leave the old public files alone.
+    source.write_text(example.split("fn main()")[0].replace("drop_zero", "drop_zero_now"))
+    wrapper = ("use alaya::spec;" + body.split("fn main()")[0]).replace(
+        "#[using(algebra::drop_zero(x, y, scale))]", "").replace(
+        "if y == 0 { x * scale } else { (x + y) * scale }", "theory::scaled(x, y, scale)")
+    check(wrapper, "build", "-p", "downstream", "--no-search")
+    reached = json.loads(contract.read_text())
+    require([f["name"] for f in reached["functions"]] ==
+            ["lemmas::scaled", "downstream::scaled"], "missing provider body")
+    require(reached["functions"][0]["using"][0][1] == "drop_zero_now" and
+            proof.read_bytes() == published, "stale or unexpectedly published dependency proof")
+
 
 def associated_laws(root, out, check):
     # Compile the declaration, implementation and use as separate crates.
@@ -96,19 +165,9 @@ def associated_laws(root, out, check):
     client = ("use alaya::spec;\nuse order_api::Ordered;\nuse provider::Descending;\n"
               "#[spec]\n#[requires" + client.split("fn main()")[0])
     manifest = root / "Cargo.toml"
-    template = manifest.read_text().replace("[workspace]", "")
     dependency = 'order-api = { path = "../api" }\n'
-
-    def add(folder, package, text, deps=""):
-        path = root / folder
-        (path / "src").mkdir(parents=True)
-        (path / "Cargo.toml").write_text(template.replace('"downstream"', json.dumps(package)) + deps)
-        source = path / "src/lib.rs"
-        source.write_text(text)
-        return source
-
-    add("api", "order-api", api)
-    source = add("provider", "provider", provider, dependency)
+    package(root, "api", "order-api", api)
+    source = package(root, "provider", "provider", provider, dependency)
     with manifest.open("a") as f:
         f.write(dependency.replace("../api", "api"))
         f.write('provider = { path = "provider" }\n')
@@ -144,11 +203,7 @@ def associated_laws(root, out, check):
                       .replace("Int::le_trans(yz, xy)", "Int::le_refl(x)"))
     why = "implementation does not match associated law Ordered::transitive"
     res = check(client, "-p", "provider", "--message-format=json", reject=why)
-    messages = (e["message"] for e in map(json.loads, res.stdout.splitlines())
-                if e["reason"] == "compiler-message")
-    [site] = [s for m in messages if why in m["message"] for s in m["spans"]]
-    require(Path(site["file_name"]).samefile(source) and
-            source.read_bytes()[site["byte_start"]:site["byte_end"]] == b"transitive", site)
+    diagnostic(res, why, source, b"transitive")
 
 
 def exercise(root):
@@ -215,34 +270,18 @@ fn limited(n: u8) -> u8 { n }
 #[spec] #[ensures(result == n)]
 pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
 """, reject="contract verification failed for downstream::caller")
-    proc = check("""use alaya::spec;
-#[spec] #[ensures(result >= n)]
-fn lower_bound(n: i16) -> i16 { n }
-#[spec] #[ensures(result == n)]
-pub fn needs_equality(n: i16) -> i16 { lower_bound(n) }
-""", "--message-format=json", reject="contract verification failed for downstream::needs_equality")
-    events = list(map(json.loads, proc.stdout.splitlines()))
-    require([e for e in events if e["reason"] == "build-finished"] ==
-            [{"reason": "build-finished", "success": False}], events[-2:])
-    errors = [e["message"] for e in events if e["reason"] == "compiler-message"
-              and "needs_equality" in e["message"]["message"]]
-    require(len(errors) == 1 and len(errors[0]["spans"]) == 1, events[-2:])
-    site = errors[0]["spans"][0]
-    require(site["is_primary"] and Path(site["file_name"]).samefile(source) and
-            source.read_bytes()[site["byte_start"]:site["byte_end"]] == b"needs_equality", site)
 
     for body, reason in [
         ("fn cycle(x:i32)->i32 { if x == 0 { 0 } else { cycle(x-1) } }", "recursive calls"),
-        ("fn spin(x:i32)->i32 { let mut n=x; while n<0 {n+=1;} n }", "loops are not supported"),
         ("fn read(x:&i32)->i32 { *x }", "unsupported type"),
         ("#[requires(result == 0)] fn wrong(x:i32)->i32 { x }", "not available in a precondition"),
     ]:
         check("#[alaya::spec] #[ensures(result == 0)] " + body, reject=reason)
 
     base = (root / "Cargo.toml").read_text()
-    use_proofs(root, out, check)
-    (root / "Cargo.toml").write_text(base)
-    associated_laws(root, out, check)
+    for scenario in (workspace_calls, use_proofs, associated_laws):
+        (root / "Cargo.toml").write_text(base)
+        scenario(root, out, check)
 
 
 if __name__ == "__main__":

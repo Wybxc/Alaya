@@ -26,6 +26,9 @@ highlights the exact `auto` token, even after multibyte source text.
 The [pure function checks](../scripts/programs.py) run the installed-style
 subcommand in a new package, mutate implementations and preconditions,
 then replay and corrupt an exported program independently.
+The cross-crate call test shares a callee through two paths. A weaker
+guarantee must fail in the client and a changed implementation must fail
+in the library. An unrelated loop is rejected when the library is selected.
 They also exercise a proof from a renamed dependency, reject a branch
 that violates the lemma's premise and prevent reuse of a stale interface
 after a provider failure under `--keep-going`. The ordering case splits a

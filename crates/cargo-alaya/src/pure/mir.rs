@@ -3,7 +3,10 @@
 use super::contract;
 use super::layout::{Shape, bin, number, scalar, slot};
 use crate::{Check, diagnostics::FunctionSite, path};
-use rustc_hir::def_id::{DefId, LocalDefId};
+use rustc_hir::{
+    def::DefKind,
+    def_id::{DefId, LocalDefId},
+};
 use rustc_middle::{
     mir::{
         self, AggregateKind, BasicBlock, BinOp, Operand, Place, ProjectionElem, Rvalue as R,
@@ -12,7 +15,19 @@ use rustc_middle::{
     ty::{TyCtxt, TypingEnv},
 };
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
+
+/// A DefId is local to one compiler invocation. The DefPathHash contains
+/// both the disambiguated crate and item identities. Only compare hashes
+/// produced by this Cargo check, never across stored artifacts.
+fn identity(tcx: TyCtxt<'_>, id: DefId) -> String {
+    let key = tcx.def_path_hash(id);
+    format!(
+        "{:016x}{:016x}",
+        key.stable_crate_id().as_u64(),
+        key.local_hash().as_u64()
+    )
+}
 
 struct Frame<'tcx, 'lib> {
     tcx: TyCtxt<'tcx>,
@@ -191,12 +206,15 @@ impl<'tcx> Frame<'tcx, '_> {
                 let (callee, _) = func
                     .const_fn_def()
                     .ok_or("indirect call in pure function")?;
-                let idx = self.library.get(&callee).ok_or_else(|| {
-                    format!(
-                        "call to {} needs a checked contract",
-                        path(self.tcx, callee)
+                let idx = if callee.is_local() {
+                    json!(
+                        self.library
+                            .get(&callee)
+                            .ok_or("forward call in pure function")?
                     )
-                })?;
+                } else {
+                    json!(identity(self.tcx, callee))
+                };
                 let mut operands = Vec::new();
                 for arg in args {
                     operands.extend(self.operand(&arg.node)?);
@@ -204,12 +222,7 @@ impl<'tcx> Frame<'tcx, '_> {
                 let (base, _) = self.place(*destination)?;
                 instruction(
                     "call",
-                    vec![
-                        json!(idx),
-                        Value::Array(operands),
-                        json!(base),
-                        next(*target)?,
-                    ],
+                    vec![idx, Value::Array(operands), json!(base), next(*target)?],
                 )
             }
             _ => {
@@ -290,46 +303,71 @@ fn lower(
     ))
 }
 
-pub(crate) fn collect(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
-    let mut sites = std::collections::BTreeMap::new();
-    let mut pending = contract::functions(tcx)?;
-    let mut lib = HashMap::new();
+pub(crate) fn collect(
+    tcx: TyCtxt<'_>,
+    report: &mut Value,
+    requested: Option<&BTreeSet<String>>,
+) -> Check<()> {
+    let mut sites = BTreeMap::new();
+    let functions = contract::functions(tcx)?;
+    let mut pending: Vec<_> = functions
+        .iter()
+        .copied()
+        .filter(|(id, _)| requested.is_none_or(|ids| ids.contains(&identity(tcx, *id))))
+        .collect();
+    let helpers: HashMap<_, _> = functions.into_iter().collect();
+    let mut lib: HashMap<_, _> = pending
+        .iter()
+        .enumerate()
+        .map(|(i, (id, _))| (*id, i))
+        .collect();
     let mut output = vec![];
-    while !pending.is_empty() {
-        let mut ready = None;
-        for (index, (id, _)) in pending.iter().enumerate() {
-            let mut blocked = false;
-            for block in tcx.optimized_mir(*id).basic_blocks.iter() {
-                if let T::Call { func, .. } = &block.terminator.kind {
-                    let (callee, generics) = func
-                        .const_fn_def()
-                        .ok_or("indirect call in pure function")?;
-                    if !generics.is_empty()
-                        || !(lib.contains_key(&callee) || pending.iter().any(|(f, _)| *f == callee))
-                    {
-                        return Err(format!(
-                            "{}: call to {} needs a local #[spec] contract",
-                            path(tcx, *id),
-                            path(tcx, callee)
-                        ));
-                    }
-                    blocked |= !lib.contains_key(&callee);
-                }
+    let mut external = BTreeMap::new();
+    let mut ids = vec![];
+    // A dependency can contain unrelated contracts outside the supported
+    // fragment. Follow local calls from the requested roots and only lower
+    // reachable functions. The linker orders all bodies across crates.
+    while let Some(&(id, helper)) = pending.get(output.len()) {
+        for block in tcx.optimized_mir(id).basic_blocks.iter() {
+            let T::Call { func, .. } = &block.terminator.kind else {
+                continue;
+            };
+            let (callee, generics) = func
+                .const_fn_def()
+                .ok_or("indirect call in pure function")?;
+            if !generics.is_empty() || tcx.def_kind(callee) != DefKind::Fn {
+                return Err(format!(
+                    "{}: expected a direct call to a monomorphic function",
+                    path(tcx, id)
+                ));
             }
-            if !blocked {
-                ready = Some(index);
-                break;
+            if !callee.is_local() {
+                external.insert(identity(tcx, callee), path(tcx, callee));
+            } else if let Entry::Vacant(slot) = lib.entry(callee) {
+                let Some(&helper) = helpers.get(&callee) else {
+                    return Err(format!(
+                        "{}: call to {} needs a local #[spec] contract",
+                        path(tcx, id),
+                        path(tcx, callee)
+                    ));
+                };
+                slot.insert(pending.len());
+                pending.push((callee, helper));
             }
         }
-        let index = ready.ok_or("recursive calls are not supported in pure functions")?;
-        let (id, helper) = pending.remove(index);
         let (f, site) =
             lower(tcx, id, helper, &lib).map_err(|e| format!("{}: {e}", path(tcx, id)))?;
         if let Some(site) = site {
             sites.insert(path(tcx, id), site);
         }
-        lib.insert(id, output.len());
+        ids.push(identity(tcx, id));
         output.push(f);
+    }
+    if !ids.is_empty() {
+        report["function_ids"] = json!(ids);
+    }
+    if !external.is_empty() {
+        report["external_functions"] = json!(external);
     }
     report["functions"] = Value::Array(output);
     report["function_sites"] = json!(sites);
