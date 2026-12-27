@@ -1,12 +1,12 @@
 //! Proofs that require a local lemma or explicit case analysis.
-use alaya::{Catalog, Certificate, Claim, ProofResult, Result, Rule, Tactic, prove, theorem};
+use alaya::{Catalog, Certificate, Claim, ProofResult, Result, Rule, Tactic, goal, prove};
 
-#[theorem]
+#[goal]
 pub(crate) fn reverse_append<A>(xs: List<A>, ys: List<A>) -> Prop {
     reverse(append(xs, ys)) == append(reverse(ys), reverse(xs))
 }
 
-#[theorem]
+#[goal]
 fn reverse_reverse<A>(xs: List<A>) -> Prop {
     reverse(reverse(xs)) == xs
 }
@@ -59,7 +59,7 @@ pub fn involution(db: &Catalog) -> Result<(Claim, Certificate)> {
     Ok((claim, cert))
 }
 
-#[theorem]
+#[goal]
 fn filter_length_le<A>(predicate: fn(A) -> Bool, xs: List<A>) -> Prop {
     length(filter(predicate, xs)) <= length(xs)
 }

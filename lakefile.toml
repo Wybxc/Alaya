@@ -5,7 +5,7 @@ keywords = ["logic", "reflection", "formal-verification"]
 homepage = "https://github.com/Wybxc/Alaya"
 license = "Apache-2.0"
 
-defaultTargets = ["Alaya"]
+defaultTargets = ["Alaya", "Alaya.Language"]
 testDriver = "AlayaTest"
 
 [[lean_lib]]
@@ -41,3 +41,7 @@ globs = ["Bench.Reflection", "Bench.Workloads"]
 [[lean_exe]]
 name = "proofBench"
 root = "Bench.Proofs"
+
+[[lean_exe]]
+name = "alaya-proof"
+root = "Checker.Language"

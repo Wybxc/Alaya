@@ -1,8 +1,8 @@
-import Alaya.Examples.ProofExecution
+import Alaya.Program
 
 namespace AlayaTest.ProofLanguage
 
-open Alaya.Examples Block
+open Alaya.Program Block
 
 -- Truth of the external claim does not imply all the assertions were proved.
 example : True ∧ ¬ obligations (.haveFact False : Block Unit) True (fun _ => True) :=

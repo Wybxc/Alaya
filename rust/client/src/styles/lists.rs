@@ -7,13 +7,19 @@ use alaya::{
 const MAP: Rule = Rule::named("List.map_cons");
 const REV: Rule = Rule::named("List.reverse_cons");
 
-pub(super) fn composition_tactic(p: &mut Tactic) -> ProofResult<()> {
+pub fn composition_tactic(p: &mut Tactic) -> ProofResult<()> {
     p.intro_named("f")?;
     p.intro_named("g")?;
     p.induction(
         |p| p.simp(["List.map_nil"]),
         |p, _, _, ih| p.simp([MAP, ih.into()]),
     )
+}
+
+pub(super) fn composition_program(p: &mut Tactic) -> ProofResult<()> {
+    p.intro_named("f")?;
+    p.intro_named("g")?;
+    p.induction(|p| p.auto(), |p, _, _, ih| p.using([MAP, ih.into()]))
 }
 
 pub(super) fn composition(style: Style, p: &mut Tactic) -> ProofResult<()> {

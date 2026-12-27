@@ -1,19 +1,17 @@
 //! Separate verifier-selected library. These theorems concern a mathematical
 //! expression datatype and its interpreter. Neither theorem mentions Rust runs.
-use alaya::{
-    Catalog, Certificate, Claim, ProofResult, Result, Rule, Tactic, Theorem, prove, theorem,
-};
+use alaya::{Catalog, Certificate, Claim, ProofResult, Result, Rule, Tactic, Theorem, goal, prove};
 
 pub fn catalog() -> Catalog {
     Catalog::decode(include_str!("../expressions.json")).expect("invalid expression catalog")
 }
 
-#[theorem(catalog = catalog)]
+#[goal(catalog = catalog)]
 pub fn simplify_sound(e: Expr, env: fn(Nat) -> Int) -> Prop {
     Expr::eval(Expr::simplify(e), env) == Expr::eval(e, env)
 }
 
-#[theorem(catalog = catalog)]
+#[goal(catalog = catalog)]
 pub fn eval_subst(e: Expr, subst: fn(Nat) -> Expr, env: fn(Nat) -> Int) -> Prop {
     Expr::eval(Expr::subst(subst, e), env) == Expr::eval(e, |i: Nat| Expr::eval(subst(i), env))
 }

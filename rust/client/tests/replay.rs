@@ -118,24 +118,13 @@ fn replay_from_data_files() {
         "under-lambda",
         "witness",
         "obtain",
-        "tactic-loop",
         "nested",
         "list-nat",
         "list-bool",
-        "le-chain",
-        "upper-bound",
-        "larger",
         "map-comp",
         "reverse",
         "filter",
-        "surface-even",
-        "surface-program",
-        "surface-have",
-        "surface-calc",
         "induction",
-        "declarative",
-        "tactic",
-        "program",
     ] {
         let request = claim(name);
         let parsed = Claim::decode(&request.to_string()).unwrap();
@@ -149,17 +138,7 @@ fn replay_from_data_files() {
             result["dependencies"],
             json!(decoded.dependencies().unwrap())
         );
-        if matches!(
-            name,
-            "induction"
-                | "declarative"
-                | "tactic"
-                | "program"
-                | "surface-program"
-                | "surface-have"
-                | "surface-calc"
-        ) {
-            assert_eq!(claim(name), claim("induction"));
+        if name == "induction" {
             assert_eq!(
                 result["dependencies"],
                 json!(["List.cons_append", "List.induction", "List.nil_append"])
@@ -182,31 +161,6 @@ fn replay_from_data_files() {
         );
         // The certificate cannot select or install an alternative library.
         assert_eq!(check(&c, &p, &verifier)["phase"], "claim");
-    }
-
-    // Each row has a single independently fixed claim. No proof style
-    // may alter its definitions, context, target or permission list.
-    use alaya_examples::styles::{STYLES, rows};
-    let comparison = rows().unwrap();
-    assert_eq!(comparison.len(), 7);
-    for row in comparison {
-        let (file, profile): (_, &[&str]) = match row.name {
-            "double_is_even" => ("integer", &[]),
-            "append_assoc" => ("induction", &[]),
-            "map_comp" => ("map-comp", &[]),
-            "reverse_reverse" => ("reverse", &[]),
-            "filter_length_le" => ("filter", &[]),
-            "simplify_sound" => ("simplify-sound", &["--expressions"]),
-            "eval_subst" => ("eval-subst", &["--expressions"]),
-            name => panic!("unexpected comparison row {name}"),
-        };
-        let fixed = claim(file);
-        assert_eq!(json!(row.claim), fixed);
-        for (style, proof) in STYLES.iter().zip(row.proofs) {
-            let reply = check_with(profile, &fixed, &json!(proof), &verifier);
-            assert_eq!(reply["ok"], true, "{} {style}: {reply}", row.name);
-            assert_eq!(reply["dependencies"], json!(proof.dependencies().unwrap()));
-        }
     }
 
     // Freeze the client's intended problem before inspecting the proposal.

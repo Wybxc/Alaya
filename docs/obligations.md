@@ -18,7 +18,7 @@ guarantees that need additional inputs.
 ## The same certificate can come from different sources
 
 Suppose the target is true, but the author also wrote an assertion that
-zero equals one. The [Rust proof language](../rust/client/tests/surface.rs)
+zero equals one. The [Rust proof language](language.md)
 rejects that body. An alternative producer can ignore the assertion and
 prove the public target using `True.intro`. Given just the target and that
 proof, the checker has answered its question correctly.
@@ -92,15 +92,13 @@ This is a weakest-precondition result for the finite symbolic fragment,
 ordered by implication. `Block.reconstruct` separately derives the public
 conclusion. [Tests](../AlayaTest/ProofLanguage.lean) include an unreachable
 assertion after return, a missing witness and a witness choice with both
-good and bad outcomes. The Lean model and the Rust attribute language
-overlap. There is no correspondence theorem for the two implementations.
+good and bad outcomes. The model explains the proof obligations. Canonical source replay has
+a separate [correspondence theorem](../Alaya/Language/Surface/Function.lean).
 
 ## Contracts and local replacement
 
 `import Alaya.Program` gives the pure model and theorems. It is an
-optional entry point. The existing `Alaya.Examples.ProofLanguage` and
-`Alaya.Examples.ProofExecution` imports expose compatibility names for
-the same definitions.
+optional entry point.
 
 A [relational contract](../Alaya/Program/Contract.lean) has precondition
 `pre x` and postcondition `post x y`. A total logical provider owes
@@ -147,7 +145,7 @@ impossible sibling and audit the transitive axioms of the public proofs.
 
 ### Recursion and loops
 
-The [list proof](../rust/client/src/surface.rs) uses a registered induction
+The [list proof](../rust/client/src/lists.rs) uses a registered induction
 theorem. The call on `tail` instantiates the current induction hypothesis.
 The step has no right to assume the theorem on the original list.
 A search procedure such as `strip_zeros` can loop over syntax, backtrack

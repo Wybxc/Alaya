@@ -3,6 +3,7 @@
 //! helper lemmas and routine base cases can be shared across styles.
 mod expressions;
 mod lists;
+pub use lists::composition_tactic;
 
 use crate::{arithmetic, collections, expressions as model, lists as assoc, surface};
 use alaya::{Catalog, Certificate, Claim, ProofResult, Result, Tactic, Ty, call, eq, int, prove};
@@ -61,10 +62,11 @@ fn even(style: Style, p: &mut alaya::Tactic) -> ProofResult<()> {
 pub fn rows() -> Result<Vec<Row>> {
     let db = &Catalog::standard();
     let expr = &model::catalog();
-    let map = surface::map_comp()?;
-    let map_claim = map
-        .claim()
-        .using(&["List.induction", "List.map_nil", "List.map_cons"]);
+    let map_claim = Claim::from(surface::map_comp()?).using(&[
+        "List.induction",
+        "List.map_nil",
+        "List.map_cons",
+    ]);
     let reverse_append = collections::reverse_append()?;
     let arithmetic = arithmetic::double_even(Ty::int());
     let even_proof = arithmetic::prove_even(&arithmetic)?;
@@ -88,7 +90,7 @@ pub fn rows() -> Result<Vec<Row>> {
             "map_comp",
             (map_claim, composition),
             |style, p| match style {
-                Program => (map.body)(p),
+                Program => lists::composition_program(p),
                 _ => lists::composition(style, p),
             },
         )?,

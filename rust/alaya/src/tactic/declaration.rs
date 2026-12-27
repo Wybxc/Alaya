@@ -77,31 +77,3 @@ impl Declaration {
         })
     }
 }
-
-/// The text of a theorem and a way to try to prove it. A caller can keep the
-/// claim separately and replace the proof program without changing the claim.
-pub struct ProofProgram {
-    pub theorem: Theorem,
-    pub body: fn(&mut Tactic) -> ProofResult<()>,
-}
-
-impl ProofProgram {
-    pub fn claim(&self) -> Claim {
-        self.theorem.clone().into()
-    }
-    #[track_caller]
-    pub fn prove(&self, db: &Catalog, claim: &Claim) -> ProofResult<Certificate> {
-        let mut ctx = Tactic::with_catalog(db, claim)?;
-        if claim.target != self.theorem.statement
-            || claim.params != self.theorem.params
-            || !claim.vars.is_empty()
-            || !claim.hypotheses.is_empty()
-        {
-            return Err(ctx
-                .frame
-                .error("independent claim differs from the declared theorem"));
-        }
-        (self.body)(&mut ctx)?;
-        ctx.finish()
-    }
-}

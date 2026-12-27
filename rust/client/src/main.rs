@@ -1,4 +1,4 @@
-use alaya::{Catalog, Certificate, Claim, Result, Ty};
+use alaya::{Catalog, Certificate, Claim, Result, Ty, prove};
 use alaya_examples::{arithmetic, collections, context, expressions, lists, simplifier, surface};
 use std::{fs, path::Path};
 
@@ -24,43 +24,15 @@ fn main() -> Result<()> {
         let proof = arithmetic::prove_even(&claim)?;
         write(dir, key, (claim, proof))?;
     }
-    for (key, program, allowed) in [
-        (
-            "tactic-loop",
-            surface::nested_additions()?,
-            &["Nat.add_zero"][..],
-        ),
-        ("le-chain", surface::le_chain()?, &["Int.le_trans"][..]),
-        (
-            "upper-bound",
-            surface::upper_bound()?,
-            &["Int.le_cases", "Int.le_refl", "Int.le_of_lt"],
-        ),
-        ("larger", surface::larger()?, &["Int.lt_add_one"]),
-        (
-            "map-comp",
-            surface::map_comp()?,
-            &["List.induction", "List.map_nil", "List.map_cons"],
-        ),
-    ] {
-        let goal = program.claim().using(allowed);
-        let proof = program.prove(&db, &goal)?;
-        write(dir, key, (goal, proof))?;
-    }
+    let map = Claim::from(surface::map_comp()?).using(&[
+        "List.induction",
+        "List.map_nil",
+        "List.map_cons",
+    ]);
+    let proof = prove(&db, &map, alaya_examples::styles::composition_tactic)?;
+    write(dir, "map-comp", (map, proof))?;
     write(dir, "reverse", collections::involution(&db)?)?;
     write(dir, "filter", collections::filter_bound(&db)?)?;
-    let integer = arithmetic::double_even(Ty::int());
-    let cert = surface::double_is_even()?.prove(&db, &integer)?;
-    write(dir, "surface-even", (integer, cert))?;
-    for (key, program) in [
-        ("surface-program", surface::append_assoc()?),
-        ("surface-have", surface::append_declarative()?),
-        ("surface-calc", surface::append_calculation()?),
-    ] {
-        let goal = lists::induction_claim();
-        let proof = program.prove(&db, &goal)?;
-        write(dir, key, (goal, proof))?;
-    }
     write(dir, "witness", context::witness(&db)?)?;
     write(dir, "obtain", context::obtain(&db)?)?;
     write(dir, "nested", context::nested(&db)?)?;
@@ -76,14 +48,5 @@ fn main() -> Result<()> {
     write(dir, "under-lambda", simplifier::under_lambda(&db)?)?;
     write(dir, "list-nat", lists::by_library(&db, Ty::nat())?)?;
     write(dir, "list-bool", lists::by_library(&db, Ty::bool())?)?;
-    for (key, style) in [
-        ("tactic", lists::tactic as fn(&mut alaya::Tactic) -> _),
-        ("declarative", lists::declarative),
-        ("program", lists::program),
-    ] {
-        let goal = lists::induction_claim();
-        let certificate = alaya::prove(&db, &goal, style)?;
-        write(dir, key, (goal, certificate))?;
-    }
     write(dir, "induction", lists::by_induction(&db)?)
 }

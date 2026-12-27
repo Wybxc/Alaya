@@ -1,24 +1,8 @@
 import Alaya.Program
-import Alaya.Examples.ProofExecution
 import AlayaTest.Audit
 
 namespace AlayaTest.Program
 open Alaya.Program
-
--- The compatibility imports and the new interface share constructors,
--- proof terms and results. None of these examples needs a translation.
-example (b : Alaya.Examples.Block A) (K : A → Prop) :
-    Alaya.Examples.Block.obligations b False K = wp b K := rfl
-example (b : Block A) (q : Alaya.Examples.Block.Outcome A) :
-    Alaya.Examples.Block.Run b q = Block.Run b q := rfl
-example (b : Block A) (K : A → Prop) (ok : wp b K) :
-    Alaya.Examples.Block.Safe b False K := Alaya.Examples.Block.safe_of_obligations ok
-
--- Re-exporting a type does not automatically re-export its eliminators.
-example : @Alaya.Examples.Plan.casesOn = @Plan.casesOn := rfl
-example : @Alaya.Examples.Block.rec = @Block.rec := rfl
-example : @Alaya.Examples.Block.Outcome.rec = @Block.Outcome.rec := rfl
-example : @Alaya.Examples.Block.Run.rec = @Block.Run.rec := rfl
 
 -- One mandatory sibling may itself be unprovable. Changing the
 -- selected subtree can never erase the sibling from the package.

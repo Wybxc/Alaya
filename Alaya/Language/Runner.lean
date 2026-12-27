@@ -1,0 +1,25 @@
+import Lean
+
+namespace Alaya.Language.Cli
+open Lean
+
+def inKernel (imports : Array Import) (file : String) (act : MetaM Json) : IO (Except String Json) := do
+  initSearchPath (← findSysroot)
+  let env ← importModules imports {}
+  let core : Core.Context := {
+    fileName := file, fileMap := default, maxRecDepth := 16384, maxHeartbeats := 4000000000 }
+  let run : MetaM (Except String Json) := do
+    try return .ok (← act)
+    catch e => return .error (← e.toMessageData.toString)
+  let (answer, _, _) ← run.toIO core {env}
+  return answer
+
+def report : Except String Json → IO UInt32
+  | .ok json => do
+    IO.println json.compress
+    return 0
+  | .error reason => do
+    IO.println (Json.mkObj [("ok", false), ("diagnostic", reason)]).compress
+    return 1
+
+end Alaya.Language.Cli

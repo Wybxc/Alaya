@@ -10,43 +10,26 @@
 //! ```
 //!
 //! ```compile_fail
-//! use alaya::theorem;
-//! #[theorem]
+//! use alaya::goal;
+//! #[goal]
 //! fn mixed(x: Int, y: Nat) -> Prop { x == y }
-//! ```
-//!
-//! ```compile_fail
-//! use alaya::theorem;
-//! #[theorem]
-//! #[ensures(xs == xs)]
-//! fn circular<A>(xs: List<A>) {
-//!     match xs {
-//!         Nil => {}
-//!         Cons(_, tail) => circular(xs),
-//!     }
-//! }
-//! ```
-//!
-//! ```compile_fail
-//! use alaya::theorem;
-//! #[theorem]
-//! #[ensures(xs == xs)]
-//! fn incomplete<A>(xs: List<A>) {
-//!     match xs { Nil => {} }
-//! }
 //! ```
 #![forbid(unsafe_code)]
 
 #[macro_use]
 mod codec;
 mod catalog;
+#[cfg(feature = "language")]
+pub mod language;
 mod matching;
+#[cfg(feature = "language")]
+pub use alaya_macros::module;
 mod proof;
 mod simplify;
 mod syntax;
 mod tactic;
 
-pub use alaya_macros::{logic, theorem};
+pub use alaya_macros::{goal, logic};
 pub use catalog::*;
 pub use proof::*;
 pub use simplify::*;

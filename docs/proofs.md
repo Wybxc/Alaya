@@ -32,14 +32,10 @@ these commands from the repository root.
 ```sh
 lake build alaya-check
 cargo run --locked -p alaya-examples -- /tmp/alaya-proofs
-lake exe alaya-check /tmp/alaya-proofs/surface-calc.claim.json /tmp/alaya-proofs/surface-calc.proof.json
+lake exe alaya-check /tmp/alaya-proofs/induction.claim.json /tmp/alaya-proofs/induction.proof.json
 ```
 
-A successful check prints one JSON object and exits with status zero.
-
-```json
-{"conclusion":41,"dependencies":["List.cons_append","List.induction","List.nil_append"],"name":"append_assoc_by_induction","ok":true,"steps":42}
-```
+A successful check prints a JSON object with `"ok":true` and exits with status zero.
 
 The claim asks for associativity of append for every element type. It
 allows just three library rules. The producer proves the empty list case
@@ -47,9 +43,7 @@ and the induction step and combines them using `List.induction`. Even
 though the default catalog contains `List.append_assoc`, a certificate
 citing it would be rejected.
 
-Keep the claim and replace the proof file with `surface-have.proof.json`
-or `surface-program.proof.json`. They use the same claim. See
-[seven worked comparisons](styles.md).
+See [seven worked comparisons](styles.md) for alternative strategies.
 
 For convenience the example writer saves both files. In an application,
 have the verifier construct or review the claim independently. A program

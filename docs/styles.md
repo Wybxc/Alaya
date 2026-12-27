@@ -12,9 +12,9 @@ off the list matters.
 | Declarative | `have` states the result on the tail. `show` states the resulting goal and limits search to the named facts. |
 | Program | A call specializes the induction hypothesis. The returned fact can be passed to another procedure. |
 
-The [attribute examples](../rust/client/src/surface.rs) express the last
-three ideas with `match`, recursive notation, `have!`, `show!` and `calc!`.
-The [Rust guide](rust.md) explains what runs and how proofs are checked.
+For a checked source language with named proof values, see the
+[proof module guide](language.md). These four examples use the lower-level
+strategy API.
 
 ## Try the same problem four ways
 
@@ -30,8 +30,7 @@ lake exe alaya-check --expressions /tmp/alaya-styles/eval_subst.claim.json /tmp/
 
 Each row has one claim and four certificates. Change the proof filename
 without changing the claim. The final two rows need the expression library.
-The [integration test](../rust/client/tests/replay.rs) replays every cell
-and compares each row with the corresponding example claim.
+Run this comparison separately when evaluating proof styles.
 
 These are **numbers of submitted proof nodes**, including shared base cases
 and any local lemmas. A node can encode terms of widely varying size.

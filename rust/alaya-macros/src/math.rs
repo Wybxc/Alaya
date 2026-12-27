@@ -1,5 +1,4 @@
 use super::*;
-use proc_macro2::{Group, Punct, Spacing, TokenTree};
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, GenericArgument, PathArguments, UnOp};
 
@@ -124,42 +123,6 @@ impl Context {
         }
     }
 
-    // These tokens only occur inside an attribute or proof macro. Preserve the
-    // original spans. Module paths such as List::append are left untouched.
-    fn notation(&self, t: Tokens) -> Tokens {
-        let tokens: Vec<_> = t.into_iter().collect();
-        let mut out = Tokens::new();
-        let mut i = 0;
-        while i < tokens.len() {
-            let item = &tokens[i];
-            let double = |c| {
-                matches!(item,TokenTree::Punct(p) if p.as_char()==c)
-                    && matches!(tokens.get(i+1),Some(TokenTree::Punct(p)) if p.as_char()==c)
-            };
-            let cons = double(':')
-                && i > 0
-                && matches!(&tokens[i-1],TokenTree::Ident(x) if self.vars.contains_key(&x.to_string()));
-            let token = if double('+') || cons {
-                let mut op = Punct::new(if cons { '|' } else { '^' }, Spacing::Alone);
-                op.set_span(item.span());
-                i += 1;
-                TokenTree::Punct(op)
-            } else if let TokenTree::Group(g) = item {
-                let mut new = Group::new(g.delimiter(), self.notation(g.stream()));
-                new.set_span(g.span());
-                TokenTree::Group(new)
-            } else {
-                item.clone()
-            };
-            out.extend([token]);
-            i += 1;
-        }
-        out
-    }
-    pub fn parse(&self, ts: Tokens) -> Result<Expr> {
-        syn::parse2(self.notation(ts))
-    }
-
     pub fn hint(&self, e: &Expr) -> Hint {
         match e {
             Expr::Path(x) => x
@@ -183,7 +146,6 @@ impl Context {
                 | BinOp::Lt(_)
                 | BinOp::Gt(_)
                 | BinOp::Ge(_) => Hint::Prop,
-                BinOp::BitXor(_) | BinOp::BitOr(_) => Hint::List,
                 _ => [self.hint(&b.left), self.hint(&b.right)]
                     .into_iter()
                     .find(|h| *h != Hint::Other)
@@ -317,11 +279,7 @@ impl Context {
             }
             Expr::Binary(b) => {
                 let (l, r) = (self.hint(&b.left), self.hint(&b.right));
-                if l != Hint::Other
-                    && r != Hint::Other
-                    && l != r
-                    && !matches!(b.op, BinOp::BitOr(_))
-                {
+                if l != Hint::Other && r != Hint::Other && l != r {
                     return Err(Error::new_spanned(
                         &b.right,
                         format!("cannot combine {l:?} and {r:?}"),
@@ -335,8 +293,6 @@ impl Context {
                 let (op, flip) = match b.op {
                     BinOp::Eq(_) => ("Eq", false),
                     BinOp::And(_) => ("And", false),
-                    BinOp::BitXor(_) => ("List.append", false),
-                    BinOp::BitOr(_) => ("List.cons", false),
                     BinOp::Add(_) => (if int { "Int.add" } else { "Nat.add" }, false),
                     BinOp::Mul(_) => (if int { "Int.mul" } else { "Nat.mul" }, false),
                     BinOp::Le(_) | BinOp::Ge(_) => (

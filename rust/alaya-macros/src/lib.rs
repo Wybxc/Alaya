@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 mod math;
-mod proof;
 
 use math::Context;
 use proc_macro::TokenStream;
@@ -20,9 +19,9 @@ pub fn logic(attr: TokenStream, item: TokenStream) -> TokenStream {
     expand(attr, item, false)
 }
 
-/// Declare a proposition or a structured proof with an explicit postcondition.
+/// Describe the proposition requested by a certificate consumer.
 #[proc_macro_attribute]
-pub fn theorem(attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn goal(attr: TokenStream, item: TokenStream) -> TokenStream {
     expand(attr, item, true)
 }
 
@@ -107,7 +106,6 @@ fn declaration(attr: Tokens, f: ItemFn, theorem: bool) -> Result<Tokens> {
     }
     let n = env.types.len();
     let mut bindings = vec![];
-    let mut args = vec![];
     for arg in &sig.inputs {
         let FnArg::Typed(p) = arg else {
             return Err(Error::new_spanned(
@@ -125,75 +123,33 @@ fn declaration(attr: Tokens, f: ItemFn, theorem: bool) -> Result<Tokens> {
         let ty = env.ty(&p.ty)?;
         env.insert(&x, math::hint_ty(&p.ty));
         bindings.push(quote_spanned! {p.span()=> let #x = __alaya_decl.bind(stringify!(#x),#ty);});
-        args.push(x);
     }
 
-    let mut attrs = vec![];
-    let mut pre = vec![];
-    let mut post = vec![];
-    for a in &f.attrs {
-        if a.path().is_ident("ensures") || a.path().is_ident("requires") {
-            if !theorem {
-                return Err(Error::new_spanned(
-                    a,
-                    "logical definitions have a body, not a contract",
-                ));
-            }
-            let e = env.parse(a.meta.require_list()?.tokens.clone())?;
-            if a.path().is_ident("ensures") {
-                post.push(e);
-            } else {
-                pre.push(e);
-            }
-        } else {
-            attrs.push(a);
-        }
-    }
-    let result = match &sig.output {
-        ReturnType::Default => None,
-        ReturnType::Type(_, a) => Some(a.as_ref()),
+    let ReturnType::Type(_, result) = &sig.output else {
+        return Err(Error::new_spanned(sig, "give the mathematical result type"));
     };
-    let (ty, body) = if post.is_empty() {
-        if !pre.is_empty() {
-            return Err(Error::new_spanned(
-                sig,
-                "a proof with requires needs an ensures clause",
-            ));
+    let [Stmt::Expr(body, None)] = &f.block.stmts[..] else {
+        return Err(Error::new_spanned(
+            &f.block,
+            "expected one mathematical expression",
+        ));
+    };
+    let attrs = &f.attrs;
+    let expr = env.expr(body, math::hint_ty(result))?;
+    let (ty, body) = if theorem {
+        if !matches!(result.as_ref(), Type::Path(p) if p.path.is_ident("Prop")) {
+            return Err(Error::new_spanned(result, "a goal must return Prop"));
         }
-        let Some(result) = result else {
-            return Err(Error::new_spanned(
-                sig,
-                "give the mathematical result type or an ensures clause",
-            ));
-        };
-        let [Stmt::Expr(body, None)] = &f.block.stmts[..] else {
-            return Err(Error::new_spanned(
-                &f.block,
-                "expected one mathematical expression without a trailing semicolon",
-            ));
-        };
-        let expr = env.expr(body, math::hint_ty(result))?;
-        if theorem {
-            if !matches!(result,Type::Path(p) if p.path.is_ident("Prop")) {
-                return Err(Error::new_spanned(
-                    result,
-                    "a theorem statement must return Prop",
-                ));
-            }
-            (
-                quote!(::alaya::Theorem),
-                quote!(__alaya_decl.theorem(&__alaya_db,#expr)),
-            )
-        } else {
-            let ret = env.ty(result)?;
-            (
-                quote!(::alaya::Definition),
-                quote!(__alaya_decl.define(&__alaya_db,#ret,#expr)),
-            )
-        }
+        (
+            quote!(::alaya::Theorem),
+            quote!(__alaya_decl.theorem(&__alaya_db,#expr)),
+        )
     } else {
-        let code = proof::program(&env, &args, &pre, &post, result, &f.block)?;
-        (quote!(::alaya::ProofProgram), code)
+        let ret = env.ty(result)?;
+        (
+            quote!(::alaya::Definition),
+            quote!(__alaya_decl.define(&__alaya_db,#ret,#expr)),
+        )
     };
     let vis = &f.vis;
     Ok(quote! {
@@ -206,4 +162,35 @@ fn declaration(attr: Tokens, f: ItemFn, theorem: bool) -> Result<Tokens> {
             #body
         }
     })
+}
+
+/// Capture a complete proof book. Parsing and checking use the original file.
+#[proc_macro_attribute]
+pub fn module(args: TokenStream, input: TokenStream) -> TokenStream {
+    use syn::{ItemMod, parse_macro_input};
+    let item = parse_macro_input!(input as ItemMod);
+    let name = item.ident;
+    let vis = item.vis;
+    if item.content.is_none() || !args.is_empty() {
+        return syn::Error::new_spanned(name, "expected an inline proof module without options")
+            .into_compile_error()
+            .into();
+    }
+    let Some(source) = proc_macro::Span::call_site()
+        .local_file()
+        .and_then(|p| p.canonicalize().ok())
+        .and_then(|p| p.to_str().map(str::to_owned))
+    else {
+        return syn::Error::new_spanned(name, "proof modules need a UTF-8 source file")
+            .into_compile_error()
+            .into();
+    };
+    quote! {
+        #vis mod #name {
+            pub const BOOK: ::alaya::language::Source = ::alaya::language::Source {
+                text: include_str!(#source), module: stringify!(#name), file: file!()
+            };
+        }
+    }
+    .into()
 }

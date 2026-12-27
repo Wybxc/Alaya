@@ -1,7 +1,7 @@
 //! Changes to unrelated binders should not require editing a proof.
-use alaya::{Catalog, Certificate, Claim, Result, Term, Ty, eq, prove, theorem};
+use alaya::{Catalog, Certificate, Claim, Result, Term, Ty, eq, goal, prove};
 
-#[theorem]
+#[goal]
 fn transfer(a: Nat) -> Prop {
     implies(exists(|b: Nat| b == a), exists(|c: Nat| a == c))
 }

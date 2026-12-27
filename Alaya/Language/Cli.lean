@@ -1,0 +1,105 @@
+import Alaya.Language.Runner
+import Alaya.Language.Exclusions
+import Alaya.Language.Surface.Driver
+import Alaya.Language.Surface.ModuleClosed
+
+/-! The host selects an interpreted basis and the Lean imports needed by
+its theorems. Neither is supplied by a proof file or a solver. -/
+namespace Alaya.Language.Cli
+open Lean
+
+private def checkFile (imports : Array Import)
+    (defaultInput : Input) (spec file : String) (tail : List String) : IO (Except String Json) := do
+  let lowered ← match tail with
+    | [] => pure none
+    | [ir] => some <$> IO.FS.readFile ir
+    | _ => return .error "expected at most one Rust lowering"
+  let declaration ← IO.FS.readFile spec
+  let text ← IO.FS.readFile file
+  inKernel imports file do
+    Rust.checkFunction defaultInput declaration text lowered `Alaya.Fixed
+
+def execute (imports : Array Import) (defaultInput : Input) : List String → IO (Except String Json)
+  | ["catalog"] => return .ok (Codec.basis defaultInput.basis)
+  | ["check-derivation", spec, certificate] => do
+    let declaration ← IO.FS.readFile spec
+    let data ← IO.FS.readFile certificate
+    inKernel imports certificate do
+      Rust.original defaultInput declaration data `Alaya.Fixed.judgment
+  | ["write-function", spec, certificate] => do
+    return Rust.writeFunction (← IO.FS.readFile spec) (← IO.FS.readFile certificate)
+  | "check-function" :: spec :: file :: tail =>
+    checkFile imports defaultInput spec file tail
+  | ["quote", file] => do
+    let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
+    return answers.map fun xs => Alaya.Evidence.Codec.expressions (Answers.quoteAll xs)
+  | ["closed-source", "--module", file] => do
+    let ir ← IO.FS.readFile file
+    return (Alaya.Evidence.Surface.moduleSource defaultInput ir `Alaya.Verified).map Json.str
+  | ["closed-source", file] => do
+    let ir ← IO.FS.readFile file
+    return (Alaya.Evidence.Surface.closedSource defaultInput ir).map Json.str
+  | ["source", file] => do
+    let answers := (Json.parse (← IO.FS.readFile file)).bind Codec.answers
+    return answers.map fun xs => .str (Alaya.Evidence.Surface.source xs)
+  | ["read-source", file] => do
+    return (Alaya.Evidence.Surface.recover (← IO.FS.readFile file)).map fun (terms,_) =>
+      Alaya.Evidence.Codec.expressions terms
+  | ["elaborate", file] => do
+    return ((Answers.parse (← IO.FS.readFile file)).bind Answers.close).map Answers.encode
+  | ["plan", file] => do
+    return (Json.parse (← IO.FS.readFile file)).bind Codec.book |>.bind (requests defaultInput)
+  | ["check-closed", "--module", file, expressions] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile expressions
+    inKernel imports file do
+      return (← Alaya.Evidence.Surface.checkModule defaultInput ir data `Alaya.Verified).report
+  | ["check-closed", file, expressions] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile expressions
+    inKernel imports file do
+      return (← Alaya.Evidence.Surface.checkClosed defaultInput ir data `Alaya.Verified).report
+  | ["check-source", file, expressions] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile expressions
+    inKernel imports file do
+      return (← Alaya.Evidence.Surface.checkSource defaultInput ir data `Alaya.Verified).report
+  | ["check-expressions", file, expressions] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile expressions
+    inKernel imports file do
+      return (← Answers.fromExpressions defaultInput ir data `Alaya.Verified).report
+  | ["check", "--no-search", file] => do
+    let ir ← IO.FS.readFile file
+    inKernel imports file do
+      return (← explicitBook defaultInput ir `Alaya.Verified).report
+  | ["check", file, evidence] => do
+    let ir ← IO.FS.readFile file
+    let data ← IO.FS.readFile evidence
+    inKernel imports file do
+      return (← fromWire defaultInput ir data `Alaya.Verified).report
+  | _ => return .error ("usage: alaya-proof [--without RULE]... catalog | plan IR | (quote|source) EVIDENCE | " ++
+      "closed-source [--module] IR | read-source FILE | elaborate EXPRESSIONS | check-source IR FILE | " ++
+      "check-closed [--module] IR FILE | " ++
+      "check-expressions IR EXPRESSIONS | check --no-search IR | check IR EVIDENCE | " ++
+      "(check-derivation|write-function) SPEC CERTIFICATE | " ++
+      "check-function SPEC SOURCE.rs [IR]")
+
+private def exclusions : List String → List String × List String
+  | "--without" :: id :: args =>
+    let (ids, rest) := exclusions args
+    (id :: ids, rest)
+  | args => ([], args)
+
+def run (profile : Basis) (importsForReplay : Input → Array Import)
+    (args : List String) : IO UInt32 := do
+  let (ids, args) := exclusions args
+  for id in ids do
+    unless profile.env.rules.any (·.id == id) do
+      return ← report (.error s!"unknown rule to remove: {id}")
+  let input : Input := {basis := profile.excluding ids}
+  match ← execute (importsForReplay input) input args with
+  | .ok (.str source) => IO.print source; return 0
+  | result => report result
+
+end Alaya.Language.Cli

@@ -19,27 +19,25 @@ serde_json = "1"
 Save this as `src/main.rs` and run `cargo run` from your crate.
 
 ```rust
-use alaya::{Catalog, Claim, logic, theorem};
+use alaya::{Catalog, Claim, goal, logic, prove};
 
 #[logic]
 fn even(n: Int) -> Prop {
     exists(|k: Int| n == 2 * k)
 }
 
-#[theorem]
+#[goal]
 fn statement(n: Int) -> Prop {
     even(2 * n)
 }
 
-#[theorem]
-#[ensures(even(2 * n))]
-fn double_is_even(n: Int) {
-    witness(n);
-}
-
 fn main() -> alaya::Result<()> {
     let claim = Claim::from(statement()?).with(even()?);
-    let proof = double_is_even()?.prove(&Catalog::standard(), &claim)?;
+    let proof = prove(&Catalog::standard(), &claim, |p| {
+        let n = p.intro_named("n")?;
+        p.witness(n)?;
+        p.refl()
+    })?;
     println!("{}", serde_json::to_string(&claim).unwrap());
     println!("{}", serde_json::to_string(&proof).unwrap());
     Ok(())
@@ -68,8 +66,7 @@ It takes no callback from Rust.
 | Source | Calling the generated function yields |
 | --- | --- |
 | `#[logic] fn f(x: T) -> U { e }` | A `Result<Definition>` containing the mathematical body. |
-| `#[theorem] fn f(x: T) -> Prop { p }` | A `Result<Theorem>` describing a statement. |
-| `#[theorem]` with `#[ensures(...)]` | A `Result<ProofProgram>` with a statement and proof procedure. |
+| `#[goal] fn f(x: T) -> Prop { p }` | A `Result<Theorem>` describing a statement. |
 
 The generated functions take **no arguments**. The parameters in source
 become symbolic binders. The signature uses `Int` and `Nat` for mathematical
@@ -82,100 +79,20 @@ library symbol such as `List::map` refers to an entry in the catalog.
 
 The macros also support simple function types, generics, typed closures
 and explicit type arguments on library constants. The examples use
-`#[theorem(catalog = catalog)]` for a [custom datatype](../rust/client/src/expressions.rs).
+`#[goal(catalog = catalog)]` for a [custom datatype](../rust/client/src/expressions.rs).
 The macro accepts a fragment of Rust syntax. Use an annotated binder
 such as `|x: A|`, a literal suffix such as `1i64` when needed to select
 `Int`, or a qualified operation when a numeric type is unclear. Literal
 suffixes select how to encode constants. Arithmetic in the resulting
 formula is mathematical.
 
-## Choose what a reader should see
+## Check the steps of an authored proof
 
-```rust
-use alaya::{Catalog, theorem};
-
-#[theorem]
-#[ensures((xs ++ ys) ++ zs == xs ++ (ys ++ zs))]
-fn assoc<A>(xs: List<A>, ys: List<A>, zs: List<A>) {
-    match xs {
-        Nil => {}
-        Cons(x, tail) => {
-            calc! {
-                ((x :: tail) ++ ys) ++ zs
-                == x :: ((tail ++ ys) ++ zs)
-                == x :: (tail ++ (ys ++ zs)) by assoc(tail, ys, zs)
-                == (x :: tail) ++ (ys ++ zs)
-            }
-        }
-    }
-}
-
-fn main() -> alaya::Result<()> {
-    let proof = assoc()?;
-    let claim = proof.claim().using(&[
-        "List.induction", "List.nil_append", "List.cons_append"
-    ]);
-    proof.prove(&Catalog::standard(), &claim)?;
-    Ok(())
-}
-```
-
-The empty branch asks default automation to solve the base case. Within
-the step, `assoc(tail, ys, zs)` instantiates the induction hypothesis.
-Recursion on the original list is rejected. Both branches must close.
-The surface language currently accepts top-level induction on a list
-parameter. Use `induction_by` with a registered elimination theorem for a
-different datatype.
-
-Use `++` and `x :: xs` in attribute and proof-macro token trees. In ordinary
-Rust expression positions use `append(xs, ys)` and `cons(x, xs)`.
-The [other versions](../rust/client/src/surface.rs) replace the calculation
-with a single recursive call or name an intermediate fact with `have!`.
-
-- `assert!(P)` asks the current procedure to prove a local obligation.
-  `have! { h: P by ... }` gives the resulting fact a name.
-- `show! { P using [h, List::cons_append] }` checks the current goal and
-  limits that search to the selected facts. `using` permits a fact. It
-  does not force the proof to depend on it.
-- `#[requires(P)]` adds a premise. Multiple postconditions are conjoined.
-  A theorem returning a mathematical value expresses existence. Its tail
-  expression supplies the witness. An integer comparison in a final
-  `if` uses a covering theorem to check both branches.
-- A local `let` abbreviates a mathematical expression. To use an existential
-  fact, open its witness in a [scoped continuation](../rust/client/src/context.rs)
-  with `obtain`. A proof of existence gives no executable return value.
-
-## Call your own Rust procedure
-
-```rust
-use alaya::{Catalog, ProofResult, Tactic, theorem};
-
-fn strip_zeros(p: &mut Tactic) -> ProofResult<()> {
-    while !p.candidates("Nat.add_zero")?.is_empty() {
-        p.rewrite("Nat.add_zero")?;
-    }
-    p.refl()
-}
-
-#[theorem]
-#[ensures((x + 0) + 0 == x)]
-fn drop_zeros(x: Nat) {
-    show! { (x + 0) + 0 == x by tactic(strip_zeros) }
-}
-
-fn main() -> alaya::Result<()> {
-    let proof = drop_zeros()?;
-    let claim = proof.claim().using(&["Nat.add_zero"]);
-    proof.prove(&Catalog::standard(), &claim)?;
-    Ok(())
-}
-```
-
-The `while` loop runs on a concrete representation of a goal. This solver
-terminates because each rewrite removes an addition. You can replace it
-with a different search procedure without changing the checker. A proof producer
-has ordinary Rust process privileges. Run it in an appropriate environment
-even when you intend to verify its output independently.
+A Rust procedure can compute any certificate it likes. To check intermediate
+assertions, scope and each branch of a proof, use a [proof module](language.md).
+It gives the planner a fixed program before any search runs. A custom
+procedure such as [strip_zeros](../rust/client/src/surface.rs) can still
+discharge a goal via the solver interface.
 
 ## Work directly with the proof context
 

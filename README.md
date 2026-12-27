@@ -26,36 +26,28 @@ lake build
 lake test
 ```
 
-With a current stable Rust toolchain, try the following
-[proof of list associativity](rust/client/src/surface.rs).
+With stable Rust, try the [proof module](rust/alaya/tests/books/values.rs).
+One of its four functions passes on an existential without selecting a witness.
 
 ```rust
-use alaya::theorem;
-
-#[theorem]
-#[ensures((xs ++ ys) ++ zs == xs ++ (ys ++ zs))]
-fn append_assoc<A>(xs: List<A>, ys: List<A>, zs: List<A>) {
-    match xs {
-        Nil => {}
-        Cons(_, tail) => append_assoc(tail, ys, zs),
-    }
+pub fn unpack<A>(r: fn(A) -> Prop, h: exists!(x: A, r(x))) -> exists!(x: A, r(x)) {
+    h
 }
 ```
 
-The recursive call uses the induction hypothesis for the tail. Both
-branches must close. Generate the example files, then check the result
-in a separate process.
+Build the shared front end and the Lean checker. Remove the direct transitivity
+lemma from the profile so the equality example has to supply its own proof.
 
 ```sh
-lake build alaya-check
-cargo run --locked -p alaya-examples -- /tmp/alaya-proofs
-lake exe alaya-check /tmp/alaya-proofs/surface-program.claim.json /tmp/alaya-proofs/surface-program.proof.json
+lake build alaya-proof
+cargo build --locked -p alaya
+lake exe alaya-proof --without Eq.trans catalog > /tmp/alaya-profile.json
+target/debug/alaya-elab /tmp/alaya-profile.json rust/alaya/tests/books/values.rs > /tmp/alaya-book.json
+lake exe alaya-proof --without Eq.trans check --no-search /tmp/alaya-book.json
 ```
 
-The result reports `"ok":true`. Its three dependencies are list induction
-and the two equations for append. Keep the claim and change the proof
-file to `surface-calc.proof.json` to check a more explicit calculation.
-In an application, supply your own claim independently of the producer.
+See the [proof module guide](docs/language.md) for the calling convention
+and the [Rust API](docs/rust.md) for custom strategies and definitions.
 
 ## Try the expression library in Lean
 
