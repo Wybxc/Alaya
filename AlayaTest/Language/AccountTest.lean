@@ -39,7 +39,7 @@ private def compare (candidate : Program) (out : Name) (matchesAuthor : Bool)
   let result ← accountability Standard.profile.env.baseName original expected t.claim ordered out
   if matchesAuthor then
     let .ok verified := result | throwError "exact proof failed"
-    addDecl verified
+    setEnv verified
   else
     let .error e := result | throwError "changed program passed the kernel"
     unless e.endsWith "(mismatched obligation)" do throwError "wrong rejection {e}"

@@ -22,9 +22,9 @@ run_meta do
   let .ok data := Lean.Json.parse (include_str "proofs/simplify-sound.proof.json")
     | throwError "malformed proof JSON"
   let .ok cert := Protocol.decodeCertificate data | throwError "malformed certificate"
-  match ← validate environment problem cert `AlayaTest.ModelReplay.checked with
+  match ← validateAndStage environment problem cert `AlayaTest.ModelReplay.checked with
   | .error e => throwError "{repr e}"
-  | .ok decl => Lean.addDecl decl
+  | .ok (_, ready) => Lean.setEnv ready
 
 theorem simplify_sound (e : Expr) (ρ : Nat → Int) : (e.simplify).eval ρ = e.eval ρ :=
   checked Fin.elim0 e ρ

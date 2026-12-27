@@ -26,9 +26,7 @@ def certifyCoverage (lib : Name) (goals : List Claim) (proofs : List Name) (out 
     value ← Meta.mkAppM ``And.intro #[mkConst (n ++ `judgment), value]
   let type ← Meta.mkAppM ``Covered #[mkConst lib, toExpr goals]
   let package := Declaration.thmDecl {name := out, levelParams := [], type, value}
-  if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) package then
-    throwError "coverage: kernel rejected the package"
-  addDecl package
+  addChecked package
   Alaya.Language.audit [out]
 
 def Plan.matchAnswers (p : Plan) (answers : List Answer) : Except String (List Answer) := do

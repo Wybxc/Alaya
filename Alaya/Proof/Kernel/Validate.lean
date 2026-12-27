@@ -92,16 +92,31 @@ def candidate (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificat
         let type ← Meta.mkAppM ``Claim.holds #[mkConst env.baseName, toExpr claim]
         return .ok (.thmDecl {name, levelParams := [], type, value := proof})
 
-/-- A theorem can also be added to a caller's environment under a fresh name.
-The independent CLI uses a disposable environment for each request. -/
-def validate (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate)
-    (name : Name := `Alaya.checked) : MetaM (CheckedResult Declaration) := do
+/-- Check a declaration synchronously in a fresh environment, including
+when the host has disabled checks for its own declarations. Callers
+can discard the result or use the checked successor immediately. -/
+def checkedExtension (base : Lean.Environment) (opts : Options) (decl : Declaration) :
+    Except Kernel.Exception Lean.Environment :=
+  base.addDeclCore (Core.getMaxHeartbeats opts).toUSize (maxRecDepth.get opts).toUSize
+    decl none (doCheck := true)
+
+/-- The publisher consumes the checked successor immediately, without a
+second kernel reduction of the same judgment. Checking alone leaves the
+caller's environment unchanged. -/
+def validateAndStage (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate)
+    (name : Name) : MetaM (CheckedResult (Declaration × Lean.Environment)) := do
   match ← candidate env claim cert name with
   | .error e => return .error e
   | .ok decl =>
-    match (← getEnv).toKernelEnv.addDecl (← getOptions) decl with
-    | .ok _ => return .ok decl
+    match checkedExtension (← getEnv) (← getOptions) decl with
+    | .ok next => return .ok (decl, next)
     | .error _ => return .error ⟨"kernel", "proof does not establish the original claim",
         some cert.conclusion, some 0⟩
+
+/-- Standalone validation projects the exact declaration checked by the
+publishing path. It never installs the staged environment. -/
+def validate (env : Alaya.Proof.Environment) (claim : Claim) (cert : Certificate)
+    (name : Name := `Alaya.checked) : MetaM (CheckedResult Declaration) := do
+  return (← validateAndStage env claim cert name).map Prod.fst
 
 end Alaya.Proof

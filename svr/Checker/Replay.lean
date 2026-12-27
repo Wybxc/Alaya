@@ -15,8 +15,8 @@ private def install (route : Route) (claim : Claim) (data : Json) :
   let name := `Svr.Replayed
   match ← validateRequest route claim data name with
   | .error e => return .error e
-  | .ok (decl, deps) =>
-    addDecl decl
+  | .ok (ready, deps) =>
+    setEnv ready
     Alaya.Language.audit [name]
     let axioms ← collectAxioms name
     return .ok <| Json.mkObj [("ok", true), ("name", claim.name), ("dependencies", toJson deps),

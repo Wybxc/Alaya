@@ -51,7 +51,7 @@ private def inspectRun (claim : Claim) (r : Receipt) : CheckedResult Unit := do
 
 /-- This path deliberately has no native pre-checks. Even if the diagnostic
 pass is bypassed, the kernel has to establish the exact computation and goal. -/
-def kernelRun (claim : Claim) (r : Receipt) (name : Name) : MetaM (CheckedResult Declaration) := do
+def kernelRun (claim : Claim) (r : Receipt) (name : Name) : MetaM (CheckedResult Lean.Environment) := do
   let a := toExpr r.input
   let n := toExpr r.depth
   let run := mkApp3 (mkConst ``Owned.run) (mkConst ``Owned.simplify) n a
@@ -59,11 +59,11 @@ def kernelRun (claim : Claim) (r : Receipt) (name : Name) : MetaM (CheckedResult
     (← Meta.mkEqRefl (mkConst ``Bool.true)) (← Meta.mkEqRefl run)
   let type ← Meta.mkAppM ``Claim.holds #[mkConst ``Alaya.Collections.lib, toExpr claim]
   let decl := Declaration.thmDecl { name, levelParams := [], type, value := proof }
-  match (← getEnv).toKernelEnv.addDecl (← getOptions) decl with
+  match checkedExtension (← getEnv) (← getOptions) decl with
   | .error _ => return .error (reject "kernel" "run evidence does not prove the supplied Alaya claim")
-  | .ok _ => return .ok decl
+  | .ok ready => return .ok ready
 
-def validateRun (claim : Claim) (j : Json) (name : Name) : MetaM (CheckedResult Declaration) := do
+def validateRun (claim : Claim) (j : Json) (name : Name) : MetaM (CheckedResult Lean.Environment) := do
   let .ok r := decode j | return .error (reject "protocol" "malformed receipt")
   unless r.rule == ruleID && (← getEnv).contains theoremName do
     return .error (reject "dependency" "missing implementation theorem")
@@ -74,12 +74,14 @@ inductive Route where
   | run | rewrite
 
 def validateRequest (route : Route) (claim : Claim) (data : Json) (name : Name) :
-    MetaM (CheckedResult (Declaration × List String)) := do
+    MetaM (CheckedResult (Lean.Environment × List String)) := do
   match route with
-  | .run => return (← validateRun claim data name).map fun d => (d, [ruleID])
+  | .run => return (← validateRun claim data name).map fun ready => (ready, [ruleID])
   | .rewrite =>
     match Protocol.decodeCertificate data with
     | .error e => return .error e
-    | .ok cert => return (← validate Catalog.standard claim cert name).map fun d => (d, cert.dependencies)
+    | .ok cert =>
+      return (← validateAndStage Catalog.standard claim cert name).map fun (_,ready) =>
+        (ready, cert.dependencies)
 
 end Svr.Replay

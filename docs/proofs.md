@@ -119,18 +119,20 @@ def proposal : Certificate := {
 }
 
 run_meta do
-  match ← validate Catalog.standard identityProblem proposal `identityChecked with
+  match ← validateAndStage Catalog.standard identityProblem proposal `identityChecked with
   | .error e => throwError "{repr e}"
-  | .ok decl => Lean.addDecl decl
+  | .ok (_, ready) => Lean.setEnv ready
 
 example : Claim.holds Alaya.Collections.lib identityProblem := identityChecked
 example (P : Prop) (hp : P) : P := identityChecked Fin.elim0 P hp
 ```
 
-`validate` checks a declaration in a disposable kernel environment.
-`Lean.addDecl` installs it under the requested fresh name in your current
-environment. `candidate` prepares an unchecked declaration and is useful
-for timing or inspection.
+`validateAndStage` returns the declaration and its checked successor
+environment. Adopt that environment immediately to publish the theorem.
+Saving a successor across intervening updates would discard those updates.
+For standalone checks, `validate` returns the declaration alone and
+leaves the caller's environment unchanged. `candidate` prepares an
+unchecked declaration for timing or inspection.
 
 For a complete file-based example see [ModelReplay.lean](../AlayaTest/ModelReplay.lean).
 Lean quotes its own claim, reads a saved certificate, proves a native

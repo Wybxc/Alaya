@@ -21,20 +21,21 @@ theorem correspondence : polynomial.holds Collections.lib ↔ goal :=
 run_meta do
   let .ok data := Lean.Json.parse (include_str "polynomial.run.json")
     | throwError "invalid run data"
-  let .ok d ← validateRun polynomial data `Svr.Replay.viaRun
+  let name := `Svr.Replay.viaRun
+  let .ok ready ← validateRun polynomial data name
     | throwError "failed to prove the fixed arithmetic identity via execution"
-  let .thmDecl t := d | throwError "expected theorem"
+  let some (.thmInfo t) := ready.toKernelEnv.find? name | throwError "expected theorem"
   unless t.value.getUsedConstants.contains ``Owned.correct do
     throwError "implementation theorem missing from the actual proof"
-  Lean.addDecl d
+  Lean.setEnv ready
 
 run_meta do
   let .ok data := Lean.Json.parse (include_str "polynomial.rewrite.json")
     | throwError "invalid rewrite data"
-  let .ok (d, deps) ← validateRequest .rewrite polynomial data `Svr.Replay.viaRewrite
+  let .ok (ready, deps) ← validateRequest .rewrite polynomial data `Svr.Replay.viaRewrite
     | throwError "rewrite proof failed"
   unless deps == ["Int.add_zero"] do throwError "unexpected rewrite dependency"
-  Lean.addDecl d
+  Lean.setEnv ready
 
 theorem polynomial_by_execution : goal := correspondence.mp viaRun
 theorem polynomial_by_rewrite : goal := correspondence.mp viaRewrite

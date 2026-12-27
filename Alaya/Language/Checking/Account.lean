@@ -60,9 +60,12 @@ theorem obligations (h : Accounted lib r p root jobs) :
 
 end Accounted
 
-/-- Kernel-only check, separate from the early diagnostics of Intent.align. -/
+/-- Kernel-only check, separate from the early diagnostics of Intent.align.
+Return the checked environment so the caller can install the correspondence
+without evaluating the entire schedule a second time. -/
 def accountability (lib : Name) (r : Intent.Registry) (p : Program) (root : Claim)
-    (ordered : List (Nat × Obligation)) (out : Name) (direct := false) : MetaM (Except String Declaration) := do
+    (ordered : List (Nat × Obligation)) (out : Name) (direct := false) :
+    MetaM (Except String Lean.Environment) := do
   let jobs := ordered.map Prod.snd
   let type ← Meta.mkAppM ``Accounted
     #[mkConst lib, toExpr r, toExpr p, toExpr root, toExpr jobs]
@@ -75,7 +78,9 @@ def accountability (lib : Name) (r : Intent.Registry) (p : Program) (root : Clai
   let table ← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl lhs, checked]
   let value ← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl (toExpr root), table]
   let d := Declaration.thmDecl {name := out ++ `accounted, levelParams := [], type, value}
-  if let .error e := (← getEnv).toKernelEnv.addDecl (← getOptions) d then
+  match checkedExtension (← getEnv) (← getOptions) d with
+  | .ok result => return .ok result
+  | .error e =>
     let reason := match e with
       | .declTypeMismatch .. => "mismatched obligation"
       | .unknownConstant _ n => s!"unknown constant {n}"
@@ -85,15 +90,14 @@ def accountability (lib : Name) (r : Intent.Registry) (p : Program) (root : Clai
       | .appTypeMismatch .. => "application type mismatch"
       | _ => "bad declaration"
     return .error s!"intent: kernel rejected obligation correspondence ({reason})"
-  return .ok d
 
 def certifySource (i : Input) (p : Program) (t : Plan)
     (jobs : List (Nat × Obligation)) (out : Name) : MetaM Unit := do
   let r := Intent.registry i p
   match ← accountability i.basis.env.baseName r p t.claim jobs out t.isDirect with
   | .error e => throwError "{p.law.id} / {e}"
-  | .ok d =>
-    addDecl d
+  | .ok checked =>
+    setEnv checked
     Alaya.Language.audit [out ++ `accounted]
 
 def checkSource (i : Input) (p : Program) (t : Plan) (out : Name) : MetaM Unit := do

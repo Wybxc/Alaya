@@ -21,12 +21,15 @@ theorem failed {α : Type} {msg : Lean.MessageData} {a : α}
 
 theorem installed (ok : Runs s (install env q d id out) w r w') :
     ∃ decl u, Runs s (validate env q d (out ++ `judgment)) w (.ok decl) u ∧
-      Runs s (publishJudgment env q id out decl) u r w' := by
+      ∃ ready, Runs s (validateAndStage env q d (out ++ `judgment)) w (.ok (decl,ready)) u ∧
+        Runs s (publishJudgment env q id out ready) u r w' := by
   unfold install at ok
   obtain ⟨answer, u, checked, rest⟩ := bind_ok ok
   cases answer with
   | error e => exact (failed rest).elim
-  | ok decl => exact ⟨decl, u, checked, rest⟩
+  | ok pair =>
+    obtain ⟨decl,ready⟩ := pair
+    exact ⟨decl, u, validated_stage.mpr ⟨ready, checked⟩, ready, checked, rest⟩
 
 theorem bindOk {α β ε} {x : Except ε α} {f : α → Except ε β} {y : β}
     (ok : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y := by

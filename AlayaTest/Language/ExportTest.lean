@@ -17,6 +17,19 @@ def openClaim : Claim :=
 
 def proof : Proof.Certificate := {steps := #[⟨0, .hyp 0⟩, ⟨0, .symm 0⟩], conclusion := 1}
 
+-- A failed installation must neither leave a preliminary declaration
+-- nor let Lean's error recovery introduce an axiom under the requested name.
+open Lean in
+run_meta do
+  let name := `Alaya.Language.Tests.badWrapper
+  let bad := Declaration.thmDecl {
+    name, levelParams := [], type := mkConst ``False, value := mkConst ``True.intro }
+  let accepted ← try
+    withOptions (fun o => Elab.async.set (debug.skipKernelTC.set o true) true) (addChecked bad)
+    pure true
+  catch _ => pure false
+  if accepted || (← getEnv).contains name then throwError "failed theorem was published"
+
 run_meta do
   let r ← install Catalog.standard openClaim proof "example.flip" `Alaya.Language.Tests.flipLocal
   let useRule : Claim := {
@@ -31,7 +44,8 @@ run_meta do
   -- An incompatible native rule under the same nominal ID has to fail in
   -- the kernel even if the schema itself still matches.
   let bad := {env with rules := [{r with theoremName := ``True.intro}]}
-  let .error e ← validate bad useRule receipt
+  let .error e ← Lean.withOptions (fun o => Lean.debug.skipKernelTC.set o true) do
+      validate bad useRule receipt
     | throwError "mismatched native interpretation accepted"
   unless e.phase == "kernel" do throwError "wrong rejection {repr e}"
   let .error e ← validate env {useRule with allowed := []} receipt

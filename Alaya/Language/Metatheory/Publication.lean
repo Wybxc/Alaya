@@ -8,25 +8,21 @@ open Alaya Alaya.Proof Alaya.Proof.Acceptance
 open Lean (MetaM Name)
 
 variable {s : Session} {w w' : World} {i : Input} {out : Name}
-    {env : Proof.Environment} {q : Claim} {id : String} {decl : Lean.Declaration}
+    {env : Proof.Environment} {q : Claim} {id : String} {ready : Lean.Environment}
     {d : Proof.Certificate} {r : Rule} {t : Plan} {answers : List Answer}
 
-theorem published (run : Runs s (publishJudgment env q id out decl) w r w') :
+theorem published (run : Runs s (publishJudgment env q id out ready) w r w') :
     r = asRule q id out := by
   unfold publishJudgment at run
   obtain ⟨_, _, _, run⟩ := bind_ok run
   obtain ⟨_, _, _, run⟩ := bind_ok run
   obtain ⟨_, _, _, run⟩ := bind_ok run
   obtain ⟨_, _, _, run⟩ := bind_ok run
-  split at run
-  · exact (failed run).elim
-  · obtain ⟨_, _, _, run⟩ := bind_ok run
-    obtain ⟨_, _, _, run⟩ := bind_ok run
-    exact (pure_ok run).1.symm
+  exact (pure_ok run).1.symm
 
 theorem installed_rule (run : Runs s (install env q d id out) w r w') :
     r = asRule q id out := by
-  obtain ⟨_, _, _, exported⟩ := installed run
+  obtain ⟨_, _, _, _, _, exported⟩ := installed run
   exact published exported
 
 private theorem root_rule {o : Obligation} {closeAs : Option String}

@@ -28,16 +28,14 @@ private def native (env : Proof.Environment) (c : Claim) (proof out : Name) :
     name := out, levelParams := [], type := bind mkForall type,
     value := bind mkLambda value}
 
-/-- Publication is a separate operation after the original validation.
-The environment checks the declaration and the native export again. -/
+/-- Use exactly the environment returned by the kernel for this judgment.
+The native export requires its own synchronous check. -/
 def publishJudgment (env : Proof.Environment) (claim : Claim) (id : String)
-    (name : Name) (decl : Declaration) : MetaM Rule := do
+    (name : Name) (ready : Lean.Environment) : MetaM Rule := do
   let raw := name ++ `judgment
-  addDecl decl
+  setEnv ready
   let wrapper ← native env claim raw name
-  if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) wrapper then
-    throwError "export: native theorem does not match the checked claim {claim.name}"
-  addDecl wrapper
+  addChecked wrapper
   Alaya.Language.audit [name]
   return ⟨id, claim.params, claim.context.close claim.target, name⟩
 
@@ -45,8 +43,8 @@ def publishJudgment (env : Proof.Environment) (claim : Claim) (id : String)
 Installations run in a disposable environment. -/
 def install (env : Proof.Environment) (claim : Claim) (evidence : Proof.Certificate)
     (id : String) (name : Name) : MetaM Rule := do
-  match ← validate env claim evidence (name ++ `judgment) with
+  match ← validateAndStage env claim evidence (name ++ `judgment) with
   | .error d => throwError "{claim.name} / {d.phase}: {d.message} (step {repr d.step})"
-  | .ok decl => publishJudgment env claim id name decl
+  | .ok (_, ready) => publishJudgment env claim id name ready
 
 end Alaya.Language

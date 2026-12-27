@@ -9,9 +9,9 @@ open Alaya Alaya.Proof Alaya.Language Svr.Link Lean
 Only the verifier supplies these expressions. -/
 def publish (name : Name) (type value : Expr) : MetaM Unit := do
   let decl := Declaration.thmDecl {name, levelParams := [], type, value}
-  if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) decl then
+  let .ok ready := checkedExtension (← getEnv) (← getOptions) decl |
     throwError "link: incompatible native statement {name}"
-  addDecl decl
+  setEnv ready
   Alaya.Language.audit [name]
 
 def checkHeader (api : String) (out : Name := `Svr.Limits.LoadedHeader) : MetaM Unit := do

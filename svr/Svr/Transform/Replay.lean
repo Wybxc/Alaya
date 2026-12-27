@@ -26,7 +26,8 @@ def diagnose (c : Claim) (r : Receipt) : Except String Unit := do
 /-- Recheck using just proof terms. No value computed by the diagnostic
 pass enters the proof. The kernel reduces both programs and verifies
 the syntax link as well as the original Alaya proposition. -/
-def kernel (c : Claim) (r : Receipt) (name : Name) : MetaM (Except String Declaration) := do
+def kernel (c : Claim) (r : Receipt) (name : Name) :
+    MetaM (Except String (Declaration × Lean.Environment)) := do
   let goal := toExpr c
   let data := toExpr r
   let exactInput ← Meta.mkEqRefl (toExpr c.target)
@@ -40,20 +41,20 @@ def kernel (c : Claim) (r : Receipt) (name : Name) : MetaM (Except String Declar
   let type := mkApp2 (mkConst ``Verified) goal data
   let value := mkAppN (mkConst ``Verified.mk) #[goal, data, ok, exactInput, ok, first, second, result]
   let d := Declaration.thmDecl {name, levelParams := [], type, value}
-  if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) d then
+  let .ok ready := checkedExtension (← getEnv) (← getOptions) d |
     return .error "kernel: invalid binding, execution or claim"
-  return .ok d
+  return .ok (d, ready)
 
 def install (c : Claim) (r : Receipt) (name : Name) : MetaM Json := do
   for n in [subName, Replay.theoremName] do
     unless (← getEnv).contains n do throwError "dependency: missing {n}"
   if let .error e := diagnose c r then throwError "{e}"
   let result ← kernel c r name
-  let .ok d := result | throwError "kernel: invalid binding, execution or claim"
+  let .ok (d, ready) := result | throwError "kernel: invalid binding, execution or claim"
   let .thmDecl t := d | throwError "expected a theorem"
   for n in [subName, Replay.theoremName] do
     unless t.value.getUsedConstants.contains n do throwError "dependency: bypassed {n}"
-  addDecl d
+  setEnv ready
   Alaya.Language.audit [name]
   let deps ← collectAxioms name
   return Json.mkObj [("ok", true), ("name", c.name), ("dependencies", toJson allowed),

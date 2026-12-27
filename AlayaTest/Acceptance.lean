@@ -59,7 +59,8 @@ example : Claim.holds Catalog.standard.base goal := discharge
 
 run_meta Alaya.Language.audit [
   ``pure_ok, ``bind_ok, ``through, ``next, ``candidate_built, ``Built.candidate, ``Built.checked,
-  ``candidate_checked, ``validated_trace, ``validated_iff, ``validated_checked, ``validated_compiled,
+  ``candidate_checked, ``validated_stage, ``staged_trace, ``validated_trace, ``validated_iff,
+  ``validated_checked, ``validated_compiled,
   ``validated_permitted, ``validated_typed, ``authorized_lookup, ``loaded_lookup, ``compile_checks,
   ``validated_facts, ``compiled_replay, ``validated_complete, ``validated_replay, ``discharge]
 

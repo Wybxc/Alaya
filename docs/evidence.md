@@ -67,8 +67,11 @@ followed by kernel acceptance of the same declaration. `Built` ties
 the authorized table to the native rule loader, the translation to the
 original claim and the compiler result to the declaration's value.
 `KernelChecked` records the actual environment and options used for
-`addDecl`. A candidate alone is insufficient. The validator checks a
-fresh kernel environment without installing the declaration in its caller.
+`checkedExtension`. The extension always enables kernel checking.
+`validated_stage` shows that standalone validation projects the declaration
+from the same transition used for publication. `staged_trace` identifies
+the successor with the environment produced by the kernel on that
+declaration. Standalone validation leaves the caller's environment untouched.
 `Runs` describes the Lean definition of the transition on the same
 input state. IO primitives, environment access, expression construction
 and the kernel remain opaque here.

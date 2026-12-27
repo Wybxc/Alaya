@@ -92,12 +92,16 @@ def Built (s : Session) (env : Alaya.Proof.Environment) (claim : Claim) (d : Cer
     Runs s (Meta.mkAppM ``Claim.holds #[mkConst env.baseName, toExpr claim]) v ty w' ∧
     decl = .thmDecl { name, levelParams := [], type := ty, value }
 
-/-- A kernel check returns a new kernel environment. `validate` does not
+/-- A kernel check returns a new Lean environment. `validate` does not
 install the theorem into the caller's environment. -/
-def KernelChecked (s : Session) (w : World) (decl : Declaration) (w' : World) : Prop :=
-  ∃ (leanEnv : Lean.Environment) (opts : Options) (u : World) (nextEnv : Lean.Kernel.Environment),
+def KernelExtension (s : Session) (w : World) (decl : Declaration) (w' : World)
+    (nextEnv : Lean.Environment) : Prop :=
+  ∃ (leanEnv : Lean.Environment) (opts : Options) (u : World),
     Runs s getEnv w leanEnv u ∧ Runs s getOptions u opts w' ∧
-    leanEnv.toKernelEnv.addDecl opts decl = .ok nextEnv
+    checkedExtension leanEnv opts decl = .ok nextEnv
+
+def KernelChecked (s : Session) (w : World) (decl : Declaration) (w' : World) : Prop :=
+  ∃ nextEnv, KernelExtension s w decl w' nextEnv
 
 theorem candidate_built
     (h : Runs s (candidate env claim d name) w (.ok decl) w') :
@@ -138,11 +142,31 @@ theorem candidate_checked
     Checked env claim d :=
   (candidate_built h).checked
 
-/-- Both phases succeed on the same declaration, in sequence. -/
-theorem validated_trace
-    (h : Runs s (validate env claim d name) w (.ok decl) w') :
-    ∃ u, Built s env claim d name w decl u ∧ KernelChecked s u decl w' := by
-  unfold validate at h
+/-- The standalone checker and the publisher run exactly the same
+validation, including the final kernel check. -/
+theorem validated_stage :
+    Runs s (validate env claim d name) w (.ok decl) w' ↔
+      ∃ ready, Runs s (validateAndStage env claim d name) w (.ok (decl, ready)) w' := by
+  unfold validate
+  constructor
+  · intro h
+    obtain ⟨result,u,staged,h⟩ := bind_ok h
+    obtain ⟨eq,rfl⟩ := pure_ok h
+    rcases result with e | ⟨made, ready⟩
+    · cases eq
+    · cases eq
+      exact ⟨ready, staged⟩
+  · rintro ⟨ready,h⟩
+    change effect _ _ _ = _
+    rw [next _ h]
+    rfl
+
+/-- The publisher can only receive the actual checked successor for
+the very declaration built from the certified claim. -/
+theorem staged_trace {ready : Lean.Environment}
+    (h : Runs s (validateAndStage env claim d name) w (.ok (decl,ready)) w') :
+    ∃ u, Built s env claim d name w decl u ∧ KernelExtension s u decl w' ready := by
+  unfold validateAndStage at h
   obtain ⟨result,u,made,h⟩ := bind_ok h
   cases result with
   | error e => cases (pure_ok h).1
@@ -153,8 +177,15 @@ theorem validated_trace
     · rename_i nextEnv kernel
       obtain ⟨eq,rfl⟩ := pure_ok h
       cases eq
-      exact ⟨u, candidate_built made, leanEnv, opts, v, nextEnv, gotEnv, gotOptions, kernel⟩
+      exact ⟨u, candidate_built made, leanEnv, opts, v, gotEnv, gotOptions, kernel⟩
     · cases (pure_ok h).1
+
+theorem validated_trace
+    (h : Runs s (validate env claim d name) w (.ok decl) w') :
+    ∃ u, Built s env claim d name w decl u ∧ KernelChecked s u decl w' := by
+  obtain ⟨ready, h⟩ := validated_stage.mp h
+  obtain ⟨u, built, checked⟩ := staged_trace h
+  exact ⟨u, built, ready, checked⟩
 
 theorem Built.candidate (h : Built s env claim d name w decl w') :
     Runs s (Alaya.Proof.candidate env claim d name) w (.ok decl) w' := by
@@ -174,8 +205,9 @@ theorem validated_iff :
     Runs s (validate env claim d name) w (.ok decl) w' ↔
     ∃ u, Built s env claim d name w decl u ∧ KernelChecked s u decl w' := by
   refine ⟨validated_trace, ?_⟩
-  rintro ⟨u, built, leanEnv, opts, v, nextEnv, getE, getO, kernel⟩
-  unfold validate
+  rintro ⟨u, built, nextEnv, leanEnv, opts, v, getE, getO, kernel⟩
+  refine validated_stage.mpr ⟨nextEnv, ?_⟩
+  unfold validateAndStage
   change effect _ _ _ = _
   rw [next _ built.candidate]
   dsimp only

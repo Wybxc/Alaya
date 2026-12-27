@@ -126,7 +126,7 @@ end Input
 
 private def install (name : Name) (value : Lean.Expr) : Term.TermElabM Lean.Expr := do
   let type ← Meta.inferType value
-  addDecl (.defnDecl {name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
+  Language.addChecked (.defnDecl {name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
   return mkConst name
 
 -- A registered symbol refers to Int.le or Int.lt directly. Omega
@@ -169,9 +169,7 @@ def verify (basis : Language.Basis) (bundle : Input.Bundle) : Term.TermElabM Jso
       if proof.hasSorry || proof.hasMVar then
         throwError "a verification condition is not proved"
       let d := Declaration.thmDecl {name, levelParams := [], type := goal, value := proof}
-      if let .error _ := (← getEnv).toKernelEnv.addDecl (← getOptions) d then
-        throwError "kernel rejected the contract proof"
-      addDecl d
+      Language.addChecked d
       Alaya.Language.audit [name]
       -- Keep the implementation and its environment behind the declaration.
       -- Later clients receive only the checked contract and its validity.
@@ -179,14 +177,14 @@ def verify (basis : Language.Basis) (bundle : Input.Bundle) : Term.TermElabM Jso
       let publicName := name ++ `valid
       let promise := mkApp (mkConst ``Signature.contract) (toExpr f.signature)
       let valid ← Meta.mkAppM ``Contract.Valid #[promise]
-      addDecl (.thmDecl {name := publicName, levelParams := [], type := valid, value := witness})
+      Language.addChecked (.thmDecl {name := publicName, levelParams := [], type := valid, value := witness})
       -- Close the same call graph over actual executable bodies. Its
       -- total-correctness proof is a consequence of the modular check.
       let run ← install (name ++ `run) (mkApp3 (mkConst ``Function.run) lib body linked)
       let spec := mkApp2 (mkConst ``Implements) promise run
       let proof := mkApp4 (mkConst ``Function.implements) lib body linked (mkConst name)
       let meets := name ++ `implements
-      addDecl (.thmDecl {name := meets, levelParams := [], type := spec, value := proof})
+      Language.addChecked (.thmDecl {name := meets, levelParams := [], type := spec, value := proof})
       linked ← install (name ++ `linked)
         (mkApp4 (mkConst ``Linked.add) lib linked body (mkConst name))
       Alaya.Language.audit [publicName, meets]

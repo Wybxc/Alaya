@@ -32,11 +32,13 @@ theorem wellFormed
   let checked := validated_checked h
   ⟨linked, pureLaw, checked.allowed, checked.typed⟩
 
+variable {ready : Lean.Environment}
+
 theorem installed
-    (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d (name ++ `judgment))
-      w (.ok decl) w') :
+    (h : Runs s (validateAndStage i.basis.env (c.claim i) d (name ++ `judgment))
+      w (.ok (decl, ready)) w') :
     effect s (install i.basis.env (c.claim i) d c.law.id name) w =
-    effect s (publishJudgment i.basis.env (c.claim i) c.law.id name decl) w' := by
+    effect s (publishJudgment i.basis.env (c.claim i) c.law.id name ready) w' := by
   unfold install
   rw [next _ h]
 
@@ -44,27 +46,27 @@ theorem installed
 no additional permissions. Export and accounting can still fail, e.g.
 if the destination namespace is occupied. -/
 def publishRoot (i : Input) (c : Specification) (loc : Specification.Locations)
-    (d : Proof.Certificate) (name : Name) (decl : Declaration) :
+    (d : Proof.Certificate) (name : Name) (ready : Lean.Environment) :
     MetaM (Rule × List Answer) := do
   let o := c.root i loc (Alaya.Evidence.quoteProof d)
   let t := Plan.direct o none
-  let r ← publishJudgment i.basis.env (c.claim i) c.law.id name decl
+  let r ← publishJudgment i.basis.env (c.claim i) c.law.id name ready
   certifyCoverage i.basis.env.baseName t.goals [name,name] (name ++ `complete)
   return (r,[Answer.mk c.law.id d])
 
 def publish (i : Input) (c : Specification) (loc : Specification.Locations)
-    (d : Proof.Certificate) (name : Name) (decl : Declaration) :
+    (d : Proof.Certificate) (name : Name) (ready : Lean.Environment) :
     MetaM (Rule × List Answer) := do
   let o := c.root i loc (Alaya.Evidence.quoteProof d)
-  let result ← publishRoot i c loc d name decl
+  let result ← publishRoot i c loc d name ready
   certifySource i (c.program loc (Alaya.Evidence.quoteProof d)) (.direct o none) [(0,o)] name
   return result
 
 theorem after_validation (loc : Specification.Locations)
-    (h : Runs s (Alaya.Proof.validate i.basis.env (c.claim i) d (name ++ `judgment))
-      w (.ok decl) w') :
+    (h : Runs s (validateAndStage i.basis.env (c.claim i) d (name ++ `judgment))
+      w (.ok (decl, ready)) w') :
     effect s (c.replay i loc (Alaya.Evidence.quoteProof d) d name) w =
-      effect s (publish i c loc d name decl) w' := by
+      effect s (publish i c loc d name ready) w' := by
   unfold Specification.replay publish publishRoot installRoot
   dsimp only
   apply through
@@ -80,9 +82,11 @@ theorem complete (loc : Specification.Locations)
       w (.ok decl) w') :
     ∃ p e action, c.Realizes i d loc p e ∧
       review i p none name = .ok (.direct (c.root i loc e) none, action) ∧
-      effect s action w = effect s (publish i c loc d name decl) w' := by
+      ∃ ready, Runs s (validateAndStage i.basis.env (c.claim i) d (name ++ `judgment))
+        w (.ok (decl, ready)) w' ∧ effect s action w = effect s (publish i c loc d name ready) w' := by
   have ok := Specification.construct loc (wellFormed linked pureLaw h) (validated_compiled h)
-  exact ⟨_, _, _, ok, ok.checker name, after_validation loc h⟩
+  obtain ⟨ready,stage⟩ := validated_stage.mp h
+  exact ⟨_, _, _, ok, ok.checker name, ready, stage, after_validation loc stage⟩
 
 /-- Start from a successful run of the unchanged validator. The function
 decoder receives the generated text alone. Its output passes both the
@@ -103,12 +107,14 @@ theorem function_complete
     c.Realizes i d loc p e ∧ ∃ action,
       Rust.FunctionSource.verify i c text name =
         .ok (.direct (c.root i loc e) none, action) ∧
-      effect s action w = effect s (publish i c loc d name decl) w' := by
+      ∃ ready, Runs s (validateAndStage i.basis.env (c.claim i) d (name ++ `judgment))
+        w (.ok (decl, ready)) w' ∧ effect s action w = effect s (publish i c loc d name ready) w' := by
   have wf := wellFormed linked (Rust.FunctionSource.name_parts named).2.2 h
   have ok := Specification.construct Rust.FunctionSource.sites wf (validated_compiled h)
   have parsed := Rust.FunctionSource.parse_source named ok.exact_proof
+  obtain ⟨ready,stage⟩ := validated_stage.mp h
   refine ⟨Rust.FunctionSource.read_source named d, parsed,
-    Rust.FunctionSource.roundtrip named ok.exact_proof, ok, _, ?_, after_validation _ h⟩
+    Rust.FunctionSource.roundtrip named ok.exact_proof, ok, _, ?_, ready, stage, after_validation _ stage⟩
   rw [Rust.FunctionSource.verify, parsed]
   exact ok.checker name
 

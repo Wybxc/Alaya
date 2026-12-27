@@ -34,9 +34,9 @@ def original (i : Input) (spec evidence : String) (out : Name) : MetaM Json := d
   let (q,d) ← match request with
     | .ok ready => pure ready
     | .error msg => throwError "{msg}"
-  match ← Alaya.Proof.validate i.basis.env q d out with
+  match ← Alaya.Proof.validateAndStage i.basis.env q d out with
   | .error err => throwError "{q.name} / {err.phase}: {err.message}"
-  | .ok decl => addDecl decl
+  | .ok (_, ready) => setEnv ready
   Alaya.Language.audit [out]
   let deps ← collectAxioms out
   return Json.mkObj [("ok", true), ("claim", Protocol.encodeClaim q),
