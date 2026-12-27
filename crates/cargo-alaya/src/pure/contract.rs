@@ -64,21 +64,44 @@ impl<'tcx> Clauses<'tcx> {
         let E::Path(ref q) = entry.kind else {
             return Err("expected a proof module path".into());
         };
-        let Res::Def(DefKind::Const, id) = self.types.qpath_res(q, entry.hir_id) else {
-            return Err("expected a proof module descriptor".into());
-        };
-        if self.tcx.item_name(id).as_str() != "BOOK"
-            || !matches!(self.types.expr_ty(entry).kind(),
-                ty::Adt(def, _) if path(self.tcx, def.did()) == "alaya_core::language::Source")
-        {
-            return Err("#[using] needs an #[alaya::module]".into());
-        }
-        let module = path(self.tcx, self.tcx.parent(id));
         let (E::Lit(lit), E::Tup(args)) = (law.kind, args.kind) else {
             return Err("expected a theorem name and its arguments".into());
         };
         let LitKind::Str(name, _) = lit.node else {
             return Err("expected a theorem name".into());
+        };
+        let tcx = self.tcx;
+        let (module, expectation) = match self.types.qpath_res(q, entry.hir_id) {
+            Res::Def(DefKind::Const, id)
+                if tcx.item_name(id).as_str() == "BOOK"
+                    && matches!(self.types.expr_ty(entry).kind(),
+                        ty::Adt(def, _) if path(tcx, def.did()) == "alaya_core::language::Source") =>
+            {
+                (path(tcx, tcx.parent(id)), Value::Null)
+            }
+            Res::Def(DefKind::AssocConst, slot)
+                if tcx.item_name(slot).as_str() == format!("__ALAYA_LAW_{name}")
+                    && tcx.def_kind(tcx.parent(slot)) == DefKind::Trait =>
+            {
+                let actual = ty::Instance::try_resolve(
+                    tcx,
+                    ty::TypingEnv::fully_monomorphized(),
+                    slot,
+                    self.types.node_args(entry.hir_id),
+                )
+                .map_err(|_| "failed to select associated law")?
+                .ok_or("unresolved associated law")?;
+                if actual.def_id() == slot {
+                    return Err("associated law has no concrete implementation".into());
+                }
+                let implementation = tcx.parent(actual.def_id());
+                let trait_id = tcx.parent(slot);
+                (
+                    crate::declarations::owner(tcx, implementation, trait_id)?,
+                    crate::declarations::binding(tcx, implementation, trait_id)?,
+                )
+            }
+            _ => return Err("#[using] needs a proof module or an associated law".into()),
         };
         let args = args
             .iter()
@@ -89,7 +112,7 @@ impl<'tcx> Clauses<'tcx> {
                 scalar(self.expr(arg)?)
             })
             .collect::<Check<Vec<_>>>()?;
-        Ok(json!([module, name.as_str(), args]))
+        Ok(json!([module, name.as_str(), args, expectation]))
     }
 
     fn applications(&self, stmts: &'tcx [Stmt<'tcx>]) -> Check<Vec<Value>> {

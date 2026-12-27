@@ -132,7 +132,7 @@ def coreRules : List Rule := [
 
 /-- The append theorem is a goal in this project. Remove it before
 publishing the search catalog or checking author-written proof programs.
-Input.check independently rejects any rule with the same statement. -/
+Input.check rejects any rule with the same statement on an independent goal. -/
 def available : List Rule :=
   (coreRules ++ environment.rules).filter (·.id != "List.append_assoc")
 

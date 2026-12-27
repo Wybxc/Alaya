@@ -91,9 +91,9 @@ private def library (j : Json) : Except String (String × Json) := do
   return (owner, archive)
 
 private def application (limit : Nat) (j : Json) : Except String Application := do
-  let [.str owner, .str id, args] ← arr j | throw "invalid theorem application"
+  let [.str owner, .str id, args, expected] ← arr j | throw "invalid theorem application"
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
-  return ⟨owner, id, ← many (expression limit 128) args⟩
+  return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
 
 def decode (data : String) : Except String Bundle := do
   let j ← Json.parse data

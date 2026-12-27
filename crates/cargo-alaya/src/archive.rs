@@ -24,6 +24,7 @@ struct Entry {
     imports: Vec<String>,
     without: Vec<String>,
     interface: Option<Interface>,
+    implements: Option<Vec<Law>>,
     definitions: Vec<Definition>,
     program: Value,
     evidence: Option<Evidence>,
@@ -143,6 +144,7 @@ impl Archive {
         without: Vec<String>,
         interface: Option<Interface>,
         definitions: Vec<Definition>,
+        implements: Option<Vec<Law>>,
         book: &Book,
     ) -> Check<()> {
         self.modules.push(Entry {
@@ -154,6 +156,7 @@ impl Archive {
                 definitions
             },
             interface,
+            implements,
             program: serde_json::to_value(book).map_err(|e| e.to_string())?,
             evidence: None,
         });

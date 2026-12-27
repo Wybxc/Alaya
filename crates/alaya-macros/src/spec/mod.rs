@@ -9,8 +9,13 @@ pub(super) fn spec(args: TokenStream, input: TokenStream) -> TokenStream {
             .into_compile_error()
             .into();
     }
-    syn::parse(input)
-        .and_then(specification::expand)
+    let tokens = Tokens::from(input);
+    let body = match tokens.clone().into_iter().last() {
+        Some(proc_macro2::TokenTree::Group(g)) => Some(g),
+        _ => None,
+    };
+    syn::parse2(tokens)
+        .and_then(|item| specification::expand(item, body.as_ref()))
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }

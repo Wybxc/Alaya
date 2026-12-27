@@ -10,6 +10,9 @@ use serde_json::json;
 use syn::visit_mut::{self, VisitMut};
 use syn::{Attribute, Error, Expr, FnArg, Ident, Item, Result, ReturnType, Signature, parse_quote};
 
+mod laws;
+pub(super) use laws::marker as law_marker;
+
 fn ghost(attrs: &[Attribute]) -> bool {
     matches!(attrs, [a] if a.path().is_ident("ghost") && matches!(a.meta, syn::Meta::Path(_)))
 }
@@ -203,6 +206,12 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
             "expected a plain specification trait",
         ));
     }
+    if t.items
+        .iter()
+        .any(|i| matches!(i, syn::TraitItem::Fn(f) if laws::marked(&f.attrs)))
+    {
+        return laws::interface(t);
+    }
     // Register all member types before elaborating clauses, independent of item order.
     let mut profile = Profile::new(Catalog::standard());
     let mut members = Vec::new();
@@ -289,14 +298,11 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
     })
 }
 
-fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
+fn implementation(i: syn::ItemImpl, body: Option<&proc_macro2::Group>) -> Result<Tokens> {
     let Some((None, path, _)) = &i.trait_ else {
         return Err(Error::new_spanned(i, "expected a trait implementation"));
     };
     let ty = &i.self_ty;
-    let Some(owner) = path.get_ident() else {
-        return Err(Error::new_spanned(path, "use the declared trait name"));
-    };
     if !i.attrs.is_empty()
         || i.unsafety.is_some()
         || i.defaultness.is_some()
@@ -309,6 +315,16 @@ fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
             "expected a concrete named implementation",
         ));
     }
+    if i.items
+        .iter()
+        .any(|item| matches!(item, syn::ImplItem::Fn(f) if laws::marked(&f.attrs)))
+    {
+        let group = body.ok_or_else(|| Error::new_spanned(&i, "expected impl body"))?;
+        return laws::implementation(&i, path, group);
+    }
+    let Some(owner) = path.get_ident() else {
+        return Err(Error::new_spanned(path, "use the declared trait name"));
+    };
     let mut items = Vec::new();
     let mut dictionary = json!({});
     for item in &i.items {
@@ -353,11 +369,11 @@ fn implementation(i: syn::ItemImpl) -> Result<Tokens> {
     })
 }
 
-pub(crate) fn expand(item: Item) -> Result<Tokens> {
+pub(super) fn expand(item: Item, body: Option<&proc_macro2::Group>) -> Result<Tokens> {
     match item {
         Item::Fn(f) => super::function::expand(f),
         Item::Trait(t) => interface(t),
-        Item::Impl(i) => implementation(i),
+        Item::Impl(i) => implementation(i, body),
         _ => Err(Error::new_spanned(
             item,
             "expected a free function, trait or trait implementation",
@@ -368,6 +384,10 @@ pub(crate) fn expand(item: Item) -> Result<Tokens> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn expand(item: Item) -> Result<Tokens> {
+        super::expand(item, None)
+    }
 
     #[test]
     fn check_clauses_against_member_types_before_erasing_the_syntax() {

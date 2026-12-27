@@ -149,8 +149,9 @@ def planCode : Nat → Continue
     | .calc _ lines => f.calculate lines
 end Focus
 
-/-- A caller supplies the current trusted interface separately. This
-prevents a producer from reinterpreting a theorem or adding aliases. -/
+/-- A caller supplies the current trusted interface separately. An ordinary
+proof must be independent of any rule with its exact statement. Forwarded
+trait members still require the named rule and a checked proof term. -/
 def Input.check (input : Input) (d : Law) : Except String Unit := do
   let env := input.basis.env
   if d.id.isEmpty || d.id.startsWith "§/" || env.rules.any (·.id == d.id) then
@@ -161,7 +162,8 @@ def Input.check (input : Input) (d : Law) : Except String Unit := do
     unless r.params == law.params && r.statement == law.statement do
       throw s!"link: incompatible import {law.id}"
   let target := input.ambient.close d.statement
-  let aliases := env.rules.filter fun r => r.params == d.params && r.statement == target
+  let aliases := env.rules.filter fun r =>
+    r.params == d.params && r.statement == target && !input.forwarding.contains (d.id, r.id)
   if let r :: _ := aliases then throw s!"link: direct goal alias {r.id}"
   for r in env.rules do
     if r.id.startsWith "§/" then throw "link: reserved rule ID"

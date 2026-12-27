@@ -16,7 +16,77 @@ needs none of these macros.
 | What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../svr/Svr/Model/Value.lean) |
 | What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../svr/Svr/Model/Borrow.lean) |
 | What can a generic caller rely on? | [`#[spec] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../svr/Svr/Model/Selection.lean) and [the caller rule](../../svr/Svr/Model/Contract.lean) |
+| What law must every order prove? | [`#[law] fn transitive`](../../examples/pure/examples/ordered.rs) | [Concrete trait obligations](../../Alaya/Language/Linking/Instance.lean) and [program applications](../../Alaya/Program/Evidence.lean) |
 | Which implementation supplies the observation? | [`#[spec] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../svr/proofs/borrowing/SafeProvider.lean), [raw](../../svr/proofs/borrowing/RawProvider.lean) and [by-value](../../svr/proofs/limits/LimitProvider.lean) providers |
+
+## Associated laws
+
+A mathematical trait fixes the statement of a theorem and leaves the
+interpretation of its ghost members to each implementation. In the
+[ordering example](../../examples/pure/examples/ordered.rs) the proof
+of transitivity depends on the direction of the order.
+
+```rust
+use alaya::spec;
+use alaya::spec::math::{Int, Prop};
+
+#[spec]
+pub trait Ordered {
+    type Value;
+
+    #[ghost]
+    fn le(a: Self::Value, b: Self::Value) -> Prop;
+
+    #[law]
+    fn transitive(
+        a: Self::Value, b: Self::Value, c: Self::Value,
+        ab: proof!(Self::le(a, b)), bc: proof!(Self::le(b, c)),
+    ) -> proof!(Self::le(a, c));
+}
+
+pub struct Descending;
+
+#[spec]
+impl Ordered for Descending {
+    type Value = Int;
+
+    #[ghost]
+    fn le(a: Self::Value, b: Self::Value) -> Prop { b <= a }
+
+    #[law]
+    fn transitive(
+        x: Self::Value, y: Self::Value, z: Self::Value,
+        xy: proof!(Self::le(x, y)), yz: proof!(Self::le(y, z)),
+    ) -> proof!(Self::le(x, z)) {
+        Int::le_trans(yz, xy)
+    }
+}
+```
+
+Here `xy` means `y <= x` and `yz` means `z <= y`. The reversed order of
+the two proof arguments is essential. The implementation can rename
+binders. It must prove the trait's statement after substitution of
+`Self::Value` and the selected ghost definitions. Replacing the conclusion
+with `Self::le(x, x)` and proving it by reflexivity fails this check.
+
+```sh
+cargo alaya build -p pure --example ordered --no-search --deny-unverified
+```
+
+The driver collects the trait signature and the implementation separately
+from rustc, including when they live in different crates. Lean checks the
+full set of obligations and replays the ordinary proof programs. If a law
+specializes to an existing rule of the same type, a direct explicit
+application of that rule may fill the member. Search cannot choose this
+shortcut. Independent proof goals retain their check against aliases.
+
+Use a [qualified application](pure.md#apply-an-associated-law) in a
+program. A mathematical trait can currently contain `type Value`, ghost
+functions and required laws. Implement it for a concrete named local type
+with `Value` set to `Int` or `Nat`. Generic implementations, default law
+bodies and mixed executable methods are outside this fragment.
+The [method contracts below](#put-guarantees-on-a-trait) use separate runtime and
+ownership interpretations.
 
 ## Model a value
 
@@ -163,7 +233,7 @@ by-value contract across the three library snapshots.
 This is a checked fragment. Supported structural projections are signed
 integers, indices, pairs, owned boxes, expression constructors and loans.
 The current method interpreters handle a field of `&mut (i32, i32)` and a
-binary `i32` operation. Bodies in `#[spec] impl` are direct forwarding
+binary `i32` operation. Executable method bodies in `#[spec] impl` are direct forwarding
 calls. A new sort or execution shape needs its own interpretation and
 provider proof. The trait front end is an untrusted producer, just like
 the ordinary proof macro. The Lean theorems concern the checked declarations

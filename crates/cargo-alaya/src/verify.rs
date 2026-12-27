@@ -1,7 +1,7 @@
 //! Read only the modules selected by rustc, including cfg and include! expansion.
 use crate::{Check, session::Session};
 use alaya::Definition;
-use alaya::language::{Book, Law, Profile, elaborate};
+use alaya::language::{Associated, Book, Law, Profile, elaborate};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{path::Path, process::Command};
@@ -13,6 +13,7 @@ pub(crate) struct Source {
     module: String,
     pub text: String,
     definitions: Vec<String>,
+    associated: Option<Associated>,
 }
 
 pub(crate) fn lake(root: &Path) -> Command {
@@ -54,7 +55,7 @@ impl Source {
         profile: &Profile,
         imports: &[Law],
         definitions: &[Definition],
-    ) -> Check<Book> {
+    ) -> Check<(Book, Option<Vec<Law>>)> {
         if self.definitions.len() != definitions.len() {
             return Err(format!(
                 "{}: definition imports differ from the installed context",
@@ -62,11 +63,17 @@ impl Source {
             ));
         }
         let profile = profile.with_definitions(definitions)?;
-        let book = elaborate(&self.text, &profile, imports).map_err(|e| self.diagnostic(&e))?;
+        let (book, required) = match &self.associated {
+            Some(laws) => laws
+                .elaborate(&self.module, &self.text, &profile, imports)
+                .map(|(book, required)| (book, Some(required))),
+            None => elaborate(&self.text, &profile, imports).map(|book| (book, None)),
+        }
+        .map_err(|e| self.diagnostic(&e))?;
         if book.module != self.module {
             return Err(format!("source module does not match {}", self.item));
         }
-        Ok(book)
+        Ok((book, required))
     }
 }
 

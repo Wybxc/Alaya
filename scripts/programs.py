@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-from replay import ROOT, require
+from replay import CHECK, ROOT, require, run
 
 
 def replay_contracts(root, data, index):
@@ -82,6 +82,73 @@ def use_proofs(root, out, check):
                 reject="depends on failed interface")
     require("Verified contract of downstream::scaled" not in res.stderr, res.stderr)
     require(proof.read_bytes() == published, "failed proof replaced a published interface")
+
+
+def associated_laws(root, out, check):
+    # Compile the declaration, implementation and use as separate crates.
+    example = (ROOT / "examples/pure/examples/ordered.rs").read_text()
+    interface, remainder = example.split("pub struct Descending;")
+    proof, client = remainder.split("#[spec]\n#[requires")
+    api = interface.replace("{Int, Prop}", "Prop")
+    provider = ("use alaya::{spec, spec::math::{Int, Prop}};\n"
+                "use order_api::Ordered as Order;\npub struct Descending;" +
+                proof.replace("impl Ordered", "impl Order"))
+    client = ("use alaya::spec;\nuse order_api::Ordered;\nuse provider::Descending;\n"
+              "#[spec]\n#[requires" + client.split("fn main()")[0])
+    manifest = root / "Cargo.toml"
+    template = manifest.read_text().replace("[workspace]", "")
+    dependency = 'order-api = { path = "../api" }\n'
+
+    def add(folder, package, text, deps=""):
+        path = root / folder
+        (path / "src").mkdir(parents=True)
+        (path / "Cargo.toml").write_text(template.replace('"downstream"', json.dumps(package)) + deps)
+        source = path / "src/lib.rs"
+        source.write_text(text)
+        return source
+
+    add("api", "order-api", api)
+    source = add("provider", "provider", provider, dependency)
+    with manifest.open("a") as f:
+        f.write(dependency.replace("../api", "api"))
+        f.write('provider = { path = "provider" }\n')
+    check(client, "build", "--workspace", "--no-search", "--deny-unverified")
+    data = json.loads((out / "alaya/contracts/downstream/lib.json").read_text())
+    owner, law, _, required = data["functions"][0]["using"][0]
+    require(owner == "provider::Descending::Ordered" and law == required["id"] == "transitive",
+            "lost rustc trait identity")
+    # An equally valid proof for the opposite order cannot satisfy this instance.
+    ascending = provider.replace("b <= a", "a <= b").replace("yz, xy", "xy, yz")
+    source.write_text(ascending)
+    check(client, "-p", "downstream", "--no-search",
+          reject="does not match the selected trait implementation")
+    check(client, "build", "--workspace", "--no-search")
+
+    # Ascending transitivity is a direct application of a standard rule.
+    # Granting the independent goal its own alias, or altering the trait's
+    # actual premise list, must fail even with a valid proof in the book.
+    published = out / "alaya/interfaces/provider/Descending/Ordered.json"
+    for required, reason in [(None, "direct goal alias"), ([], "wrong type for associated law")]:
+        archive = json.loads(published.read_text())
+        entry = archive["modules"][-1]
+        if required is None:
+            entry["implements"] = None
+        else:
+            entry["implements"][0]["requires"] = required
+        path = root / "changed.json"
+        path.write_text(json.dumps(archive))
+        run("lake", "env", CHECK, "plan-archive", path, reject=reason)
+
+    # Proving reflexivity is insufficient even though Lean accepts that claim.
+    source.write_text(provider.replace("Self::le(x, z)", "Self::le(x, x)")
+                      .replace("Int::le_trans(yz, xy)", "Int::le_refl(x)"))
+    why = "implementation does not match associated law Ordered::transitive"
+    res = check(client, "-p", "provider", "--message-format=json", reject=why)
+    messages = (e["message"] for e in map(json.loads, res.stdout.splitlines())
+                if e["reason"] == "compiler-message")
+    [site] = [s for m in messages if why in m["message"] for s in m["spans"]]
+    require(Path(site["file_name"]).samefile(source) and
+            source.read_bytes()[site["byte_start"]:site["byte_end"]] == b"transitive", site)
 
 
 def exercise(root):
@@ -172,7 +239,10 @@ pub fn needs_equality(n: i16) -> i16 { lower_bound(n) }
     ]:
         check("#[alaya::spec] #[ensures(result == 0)] " + body, reject=reason)
 
+    base = (root / "Cargo.toml").read_text()
     use_proofs(root, out, check)
+    (root / "Cargo.toml").write_text(base)
+    associated_laws(root, out, check)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,7 @@
 //! Read both from the selected definitions after Rust has checked the impl.
 use crate::Check;
 use alaya::{Catalog, Definition, Ty};
-use rustc_ast::LitKind;
-use rustc_hir::{ExprKind, def_id::DefId};
+use rustc_hir::def_id::DefId;
 use rustc_middle::ty::TyCtxt;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -22,19 +21,8 @@ struct Clause {
 }
 
 fn metadata<T: DeserializeOwned>(tcx: TyCtxt<'_>, owner: DefId, key: &str) -> Check<T> {
-    let body = tcx
-        .associated_items(owner)
-        .in_definition_order()
-        .find(|item| item.name().as_str() == key)
-        .and_then(|item| item.def_id.as_local())
-        .and_then(|id| tcx.hir_maybe_body_owned_by(id))
-        .ok_or_else(|| format!("missing local specification {key}"))?;
-    if let ExprKind::Lit(lit) = body.value.kind
-        && let LitKind::Str(text, _) = lit.node
-    {
-        return serde_json::from_str(text.as_str()).map_err(|e| format!("{key}: {e}"));
-    }
-    Err(format!("expected a literal specification for {key}"))
+    let text = crate::declarations::literal(tcx, owner, key)?;
+    serde_json::from_str(&text).map_err(|e| format!("{key}: {e}"))
 }
 
 pub(super) struct Dictionary {

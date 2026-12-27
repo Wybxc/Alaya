@@ -14,6 +14,9 @@ structure Input where
   /-- Open, verifier-owned context for a single judgment. Modules export
   closed contracts, using their argument / precondition telescope. -/
   ambient : LocalContext := {}
+  /-- A concrete trait obligation can be filled by naming a known rule
+  of exactly that type. Independent proof goals have no such assignments. -/
+  forwarding : List (String × String) := []
 
 structure Draft where
   scopes : Array Scope := #[]

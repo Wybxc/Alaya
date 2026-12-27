@@ -5,8 +5,8 @@ use alaya_core::math::formula::predicate;
 use quote::quote;
 use syn::{Error, Expr, ExprCall, FnArg, ItemFn, LitStr, Result, ReturnType, parse_quote};
 
-/// Keep the module reference and the actual operands in HIR. Only the
-/// final component names an Alaya theorem rather than a Rust item.
+/// Keep both the target and operands in HIR. Rust resolves a proof book
+/// or the associated marker selected by a qualified trait application.
 fn application(call: ExprCall) -> Result<Tokens> {
     let Expr::Path(mut f) = *call.func else {
         return Err(Error::new_spanned(
@@ -14,17 +14,22 @@ fn application(call: ExprCall) -> Result<Tokens> {
             "expected a proof module and lemma",
         ));
     };
-    if f.qself.is_some()
+    if f.qself.as_ref().is_some_and(|q| q.as_token.is_none())
         || f.path.segments.len() < 2
         || f.path.segments.iter().any(|s| !s.arguments.is_empty())
     {
         return Err(Error::new_spanned(f, "expected module::lemma(arguments)"));
     }
-    let id = f.path.segments.pop().unwrap().into_value().ident;
-    f.path.segments.pop_punct();
+    let id = f.path.segments.last().unwrap().ident.clone();
+    let key = if f.qself.is_some() {
+        super::specification::law_marker(&id)
+    } else {
+        parse_quote!(BOOK)
+    };
+    f.path.segments.last_mut().unwrap().ident = key;
     let lemma = LitStr::new(&id.to_string(), id.span());
     let args = call.args.iter();
-    Ok(quote! { (&#f::BOOK, #lemma, (#(#args,)*)) })
+    Ok(quote! { (&#f, #lemma, (#(#args,)*)) })
 }
 
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {

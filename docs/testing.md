@@ -28,7 +28,10 @@ subcommand in a new package, mutate implementations and preconditions,
 then replay and corrupt an exported program independently.
 They also exercise a proof from a renamed dependency, reject a branch
 that violates the lemma's premise and prevent reuse of a stale interface
-after a provider failure under `--keep-going`.
+after a provider failure under `--keep-going`. The ordering case splits a
+trait, its implementation and its client across three crates. Substituting a
+proof for the opposite order or weakening the implementation's conclusion
+must fail, with the latter diagnostic pointing at the authored law.
 
 For individual language experiments, build the two independent executables once. The Python drivers use only the
 standard library. Run from the checkout with the default Cargo target directory.

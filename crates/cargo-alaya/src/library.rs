@@ -223,14 +223,18 @@ impl Libraries {
         )
     }
 
-    fn profile(&mut self, settings: &Settings) -> Check<Profile> {
-        let host = &settings.host;
+    pub fn program_profile(&mut self, session: &Session, report: &Value) -> Check<Profile> {
+        let (_, host, config) = Logic::package(session, report)?;
+        self.profile(&host, &config.flags(None))
+    }
+
+    fn profile(&mut self, host: &Host, flags: &[String]) -> Check<Profile> {
         self.prepare(host)?;
-        let key = (host.clone(), settings.flags.clone());
+        let key = (host.clone(), flags.to_vec());
         if let Some(p) = self.catalogs.get(&key) {
             return Ok(p.clone());
         }
-        let data = output(host.command(&settings.flags).arg("catalog"))?;
+        let data = output(host.command(flags).arg("catalog"))?;
         let profile: Profile =
             serde_json::from_str(&data).map_err(|e| format!("invalid catalog: {e}"))?;
         self.catalogs.insert(key, profile.clone());
@@ -305,10 +309,10 @@ impl Libraries {
         settings: Settings,
         export: bool,
     ) -> Check<()> {
-        let mut profile = self.profile(&settings)?;
+        let mut profile = self.profile(&settings.host, &settings.flags)?;
         let (mut archive, imports) = Archive::open(&settings.imports, &self.outputs, &mut profile)?;
         let definitions = src.definitions(report, &profile)?;
-        let book = src.lower(&profile, &imports, &definitions)?;
+        let (book, required) = src.lower(&profile, &imports, &definitions)?;
         let api = export
             .then(|| Interface::from_book(&profile, &book, definitions.clone(), &[]))
             .transpose()?;
@@ -317,6 +321,7 @@ impl Libraries {
             settings.without,
             api,
             definitions,
+            required,
             &book,
         )?;
         let file = session.scratch.join("archive.json");

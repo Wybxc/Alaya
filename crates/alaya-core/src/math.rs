@@ -3,6 +3,8 @@
 //! binders participate in mathematical name resolution.
 use crate::logic::{Scope, argument, error, message};
 mod emit;
+mod instance;
+pub use instance::Instance;
 #[doc(hidden)]
 pub mod formula;
 pub use emit::quote_definition;
@@ -65,6 +67,8 @@ pub struct Profile {
     /// grant a rule and cannot be supplied by deserializing a profile.
     #[serde(skip)]
     pub definitions: Vec<Definition>,
+    #[serde(skip)]
+    pub instance: Option<Instance>,
 }
 
 /// Relation heads guide elaboration. The checker grants access independently.
@@ -127,6 +131,7 @@ impl Profile {
             covers: vec![],
             composition: vec![],
             definitions: vec![],
+            instance: None,
         }
     }
 

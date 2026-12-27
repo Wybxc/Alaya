@@ -1,13 +1,68 @@
 //! Model, ownership and specification declarations in the selected Rust target.
-use crate::path;
-use rustc_hir::{def::DefKind, def_id::DefId};
-use rustc_middle::ty::TyCtxt;
+mod laws;
+pub(crate) use laws::{binding, laws, owner};
+
+use crate::{Check, path};
+use rustc_ast::LitKind;
+use rustc_hir::{ExprKind, def::DefKind, def_id::DefId};
+use rustc_middle::ty::{self, TyCtxt};
 use serde_json::{Value, json};
 
 pub(crate) fn is_contract(tcx: TyCtxt<'_>, id: DefId) -> bool {
     tcx.associated_items(id)
         .in_definition_order()
         .any(|a| a.name().as_str() == "__ALAYA_IMPL")
+}
+
+pub(crate) fn literal(tcx: TyCtxt<'_>, owner: DefId, key: &str) -> Check<String> {
+    let id = tcx
+        .associated_items(owner)
+        .in_definition_order()
+        .find(|item| {
+            item.name().as_str() == key && tcx.def_kind(item.def_id) == DefKind::AssocConst
+        })
+        .ok_or_else(|| format!("missing specification {key}"))?
+        .def_id;
+    let Some(local) = id.as_local() else {
+        return schema(tcx, id);
+    };
+    let body = tcx
+        .hir_maybe_body_owned_by(local)
+        .ok_or_else(|| format!("missing local specification {key}"))?;
+    if let ExprKind::Lit(lit) = body.value.kind
+        && let LitKind::Str(text, _) = lit.node
+    {
+        return Ok(text.to_string());
+    }
+    Err(format!("expected a literal specification for {key}"))
+}
+
+/// HIR is local to a crate. For a trait in a dependency, read the
+/// declaration's own default constant as a typed string from metadata.
+/// Calling a method or selecting an impl override would change the claim.
+fn schema(tcx: TyCtxt<'_>, id: DefId) -> Check<String> {
+    let ty = tcx.type_of(id).instantiate_identity().skip_norm_wip();
+    let invalid = "expected a static string for the imported law declarations";
+    if !tcx.defaultness(id).has_value()
+        || !matches!(ty.kind(), ty::Ref(_, inner, _) if inner.is_str())
+    {
+        return Err(invalid.into());
+    }
+    let key = rustc_middle::mir::interpret::GlobalId {
+        instance: ty::Instance::new_raw(id, ty::GenericArgs::identity_for_item(tcx, id)),
+        promoted: None,
+    };
+    let env = ty::TypingEnv::post_analysis_no_rigid_aliases(tcx, id);
+    let Ok(Ok(valtree)) = tcx.const_eval_global_id_for_typeck(env, key, rustc_span::DUMMY_SP)
+    else {
+        return Err(invalid.into());
+    };
+    let bytes = ty::Value { ty, valtree }
+        .try_to_raw_bytes(tcx)
+        .ok_or(invalid)?;
+    std::str::from_utf8(bytes)
+        .map(str::to_owned)
+        .map_err(|_| invalid.into())
 }
 
 /// Describe declarations in any downstream crate. These are typechecked

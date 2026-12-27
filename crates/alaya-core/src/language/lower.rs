@@ -25,7 +25,23 @@ impl syn::parse::Parse for Permission {
     }
 }
 
-impl Context<'_> {
+impl<'a> Context<'a> {
+    pub(super) fn for_module(profile: &'a Profile, imports: &'a [Law]) -> Self {
+        Self {
+            scope: Scope {
+                profile,
+                params: vec![],
+                vars: vec![],
+            },
+            imports,
+            laws: vec![],
+            facts: Default::default(),
+            result: None,
+            current: String::new(),
+            quoted: false,
+        }
+    }
+
     pub fn hint(&self, attrs: &[Attribute]) -> Result<Hint> {
         let mut h = Hint::default();
         let mut solver = false;
@@ -63,6 +79,47 @@ impl Context<'_> {
         Ok(h)
     }
 
+    pub(super) fn header(&mut self, sig: &syn::Signature, id: String) -> Result<Law> {
+        self.scope.signature(sig)?;
+        let ReturnType::Type(_, output) = &sig.output else {
+            return Err(error(
+                sig,
+                "return evidence with proof!(...) or exists!(...)",
+            ));
+        };
+        let mut args = vec![];
+        let mut requires = vec![];
+        for input in &sig.inputs {
+            let (n, ty) = argument(input)?;
+            if let Some(input) = self.scope.evidence_type(ty)? {
+                let prop = input.proposition();
+                self.note(&n, prop.clone())?;
+                requires.push((n, prop));
+                continue;
+            }
+            if !requires.is_empty() {
+                return Err(error(ty, "put mathematical inputs before evidence"));
+            }
+            let ty = self.scope.ty(ty)?;
+            args.push((n.clone(), ty.clone()));
+            self.push_value(n, ty)?;
+        }
+        let (result, ensures) = self
+            .scope
+            .evidence_type(output)?
+            .ok_or_else(|| error(output, "return evidence with proof!(...) or exists!(...)"))?
+            .output();
+        Ok(Law {
+            id,
+            params: self.scope.params.len(),
+            args,
+            requires,
+            result,
+            ensures,
+            decreases: None,
+        })
+    }
+
     pub fn declaration(&self, f: &ItemFn, id: String, local: bool) -> Result<Program> {
         let mut body = self.clone();
         let sig = &f.sig;
@@ -84,35 +141,7 @@ impl Context<'_> {
                 "a local lemma inherits the enclosing type parameters",
             ));
         }
-        body.scope.signature(sig)?;
-        let ReturnType::Type(_, output) = &sig.output else {
-            return Err(error(
-                sig,
-                "return evidence with proof!(...) or exists!(...)",
-            ));
-        };
-        let mut args = vec![];
-        let mut requires = vec![];
-        for input in &sig.inputs {
-            let (n, ty) = argument(input)?;
-            if let Some(input) = body.scope.evidence_type(ty)? {
-                let prop = input.proposition();
-                body.note(&n, prop.clone())?;
-                requires.push((n, prop));
-                continue;
-            }
-            if !requires.is_empty() {
-                return Err(error(ty, "put mathematical inputs before evidence"));
-            }
-            let ty = body.scope.ty(ty)?;
-            args.push((n.clone(), ty.clone()));
-            body.push_value(n, ty)?;
-        }
-        let (result, ensures) = body
-            .scope
-            .evidence_type(output)?
-            .ok_or_else(|| error(output, "return evidence with proof!(...) or exists!(...)"))?
-            .output();
+        let mut law = body.header(sig, id)?;
         let mut decreases = None;
         let mut default = vec![];
         for a in &f.attrs {
@@ -120,7 +149,8 @@ impl Context<'_> {
             if attr.is_ident("decreases") && decreases.is_none() {
                 let subject: syn::Ident = a.parse_args().map_err(message)?;
                 decreases = Some(
-                    args.iter()
+                    law.args
+                        .iter()
                         .position(|(n, _)| subject == n.as_str())
                         .ok_or_else(|| error(a, "decreases: unknown parameter"))?,
                 );
@@ -130,15 +160,7 @@ impl Context<'_> {
                 return Err(error(a, "unknown or repeated theorem annotation"));
             }
         }
-        let law = Law {
-            id,
-            params: body.scope.params.len(),
-            args,
-            requires,
-            result,
-            ensures,
-            decreases,
-        };
+        law.decreases = decreases;
         body.begin(&law);
         body.laws.push(law.clone());
         let mut hint = body.hint(&default)?;
@@ -171,6 +193,15 @@ impl Context<'_> {
 /// obligations are sent to a solver.
 pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book> {
     let src = syn::parse_file(text).map_err(message)?;
+    elaborate_in(&src, profile, imports, None)
+}
+
+pub(super) fn elaborate_in(
+    src: &syn::File,
+    profile: &Profile,
+    imports: &[Law],
+    mut expected: Option<std::collections::BTreeMap<String, Law>>,
+) -> Result<Book> {
     let [Item::Mod(m)] = src.items.as_slice() else {
         return Err("expected one inline proof module".into());
     };
@@ -190,19 +221,7 @@ pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book>
         .as_ref()
         .ok_or_else(|| error(m, "expected an inline proof module"))?;
     let module = m.ident.to_string();
-    let mut scope = Context {
-        scope: Scope {
-            profile,
-            params: vec![],
-            vars: vec![],
-        },
-        imports,
-        laws: vec![],
-        facts: Default::default(),
-        result: None,
-        current: String::new(),
-        quoted: false,
-    };
+    let mut scope = Context::for_module(profile, imports);
     let mut book = Book {
         format: "alaya/proof/1",
         module,
@@ -215,6 +234,23 @@ pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book>
         };
         let id = format!("{}::{}", book.module, f.sig.ident);
         let p = scope.declaration(f, id.clone(), false)?;
+        if let Some(required) = &mut expected {
+            let Some(wanted) = required.remove(&f.sig.ident.to_string()) else {
+                return Err(error(f, format!("undeclared associated law {id}")));
+            };
+            if !matches!(f.vis, Visibility::Public(_))
+                || wanted.params != p.1.params
+                || wanted.args.len() != p.1.args.len()
+                || wanted.requires.len() != p.1.requires.len()
+                || wanted.result != p.1.result
+                || wanted.statement() != p.1.statement()
+            {
+                return Err(error(
+                    &f.sig.ident,
+                    format!("implementation does not match associated law {id}"),
+                ));
+            }
+        }
         match f.vis {
             Visibility::Public(_) => book.exports.push(id),
             Visibility::Inherited => (),
@@ -222,6 +258,9 @@ pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book>
         }
         scope.laws.push(p.1.clone());
         book.programs.push(p);
+    }
+    if let Some((name, _)) = expected.and_then(|mut laws| laws.pop_first()) {
+        return Err(format!("missing associated law {name}"));
     }
     if book.programs.is_empty() {
         return Err("empty proof module".into());

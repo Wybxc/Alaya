@@ -1,4 +1,5 @@
 import Alaya.Language.Linking.Interface
+import Alaya.Language.Linking.Instance
 import Alaya.Language.Linking.Exclusions
 
 /-! Portable, replayable proof modules. An archive is data. Only the
@@ -12,21 +13,26 @@ structure Entry where
   imports : List String
   without : List String
   header : Option Interface
+  forwarding : List (String × String)
   definitions : List SpecFn
   book : Book
   evidence : Option (List Answer)
 
 private def entry (j : Json) : Except String Entry := do
-  Codec.fields j ["imports", "without", "interface", "definitions", "program", "evidence"]
+  Codec.fields j ["imports", "without", "interface", "definitions", "program", "evidence", "implements"]
   let header ← Codec.opt Interface.parse (← j.getObjVal? "interface")
   let definitions ← Codec.many Protocol.decodeDefinition (← j.getObjVal? "definitions")
   if header.isSome && !definitions.isEmpty then throw "archive: two definition sources"
   let book ← Codec.book (← j.getObjVal? "program")
   if let some h := header then h.matchesBook book
+  let obligations ← Codec.opt (Codec.many Codec.law) (← j.getObjVal? "implements")
+  let forwarding ← match obligations with
+    | none => pure []
+    | some laws => book.instanceAssignments laws
   let imports ← Codec.many Json.getStr? (← j.getObjVal? "imports")
   unless imports.Nodup do throw "archive: repeated import"
   return {
-    imports, header, book
+    imports, header, book, forwarding
     without := ← Codec.many Json.getStr? (← j.getObjVal? "without")
     definitions := header.map (·.definitions) |>.getD definitions
     evidence := ← Codec.opt Codec.answers (← j.getObjVal? "evidence") }
@@ -54,6 +60,7 @@ private structure Scope where
 private def Scope.input (s : Scope) (basis : Basis) (e : Entry) : Input :=
   let init : Input := {
     basis := basis.excluding e.without
+    forwarding := e.forwarding
     definitions := s.imported ++ e.definitions
     external := s.rules.map (·.1.id) }
   s.rules.foldl (fun i r => i.extend r.1 r.2) init

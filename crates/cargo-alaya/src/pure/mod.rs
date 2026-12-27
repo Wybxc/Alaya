@@ -49,7 +49,26 @@ impl<'a> Program<'a> {
 
     pub(crate) fn check(&self, session: &Session, libraries: &mut Libraries) -> Check<()> {
         let report = self.report;
-        let functions = self.functions;
+        let mut functions = self.functions.to_vec();
+        let mut profile = None;
+        for f in &mut functions {
+            for application in f["using"]
+                .as_array_mut()
+                .ok_or("missing theorem applications")?
+            {
+                if application[3].is_null() {
+                    continue;
+                }
+                if profile.is_none() {
+                    profile = Some(libraries.program_profile(session, report)?);
+                }
+                let selected: alaya::language::Associated =
+                    serde_json::from_value(application[3].take())
+                        .map_err(|e| format!("invalid associated law: {e}"))?;
+                let name = application[1].as_str().ok_or("missing law name")?;
+                application[3] = json!(selected.required(profile.as_ref().unwrap(), name)?);
+            }
+        }
         let mut imports = Vec::new();
         for (name, path) in &self.imports {
             let bytes = libraries.outputs.read(path)?;

@@ -120,6 +120,7 @@ fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
             ));
         }
     }
+    declarations::laws(tcx, &mut books)?;
     Ok((books, math))
 }
 

@@ -255,6 +255,13 @@ impl Scope<'_> {
                 let ts = self.type_args(&p.path)?;
                 match self.params.iter().position(|n| n == &id) {
                     Some(i) if ts.is_empty() => Ty::Param(i),
+                    None if id == "Self.Value" && ts.is_empty() => self
+                        .profile
+                        .instance
+                        .as_ref()
+                        .ok_or_else(|| error(t, "Self::Value requires an implementation"))?
+                        .value
+                        .clone(),
                     None if id == "Prop" && ts.is_empty() => Ty::Prop,
                     _ => Ty::Con(id, ts),
                 }
@@ -513,14 +520,14 @@ impl Scope<'_> {
                 .define(&self.profile.catalog, ty.clone(), x)
                 .map_err(|m| error(e, m))?
                 .body;
-            Ok((ty.clone(), body))
+            Ok((ty.clone(), self.profile.specialize(body)?))
         } else {
             // Infer the type from a polymorphic equality, then retain only its operand.
             let typed = d
                 .define(&self.profile.catalog, Ty::Prop, eq(&x, &x))
                 .map_err(|m| error(e, m))?;
             let (ty, term, _) = typed.body.equation()?;
-            Ok((ty.clone(), term.clone()))
+            Ok((ty.clone(), self.profile.specialize(term.clone())?))
         }
     }
 

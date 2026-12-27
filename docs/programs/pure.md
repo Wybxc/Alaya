@@ -93,6 +93,35 @@ For another crate select both packages together, or first run
 `cargo alaya build -p <provider>` in the same workspace. Only public
 monomorphic theorems with `Int` parameters are supported at this boundary.
 
+## Apply an associated law
+
+An [ordering trait](models.md#associated-laws) can require transitivity
+for its own comparison. Use a qualified path to fix the implementation.
+
+```rust
+#[spec]
+#[requires(keys.0 >= keys.1 && keys.1 >= keys.2)]
+#[using(<Descending as Ordered>::transitive(keys.0, keys.1, keys.2))]
+#[ensures(result + keys.2 == keys.0)]
+pub fn span(keys: (u32, u32, u32)) -> u32 {
+    keys.0 - keys.2
+}
+```
+
+Rust selects the implementation. The driver reconstructs the expected
+statement from the current trait declaration and its ghost definitions.
+Lean compares it with the replayed export before applying the theorem.
+A previously built proof of ascending transitivity cannot be substituted
+for the descending order, even when both implementations use the same
+trait and theorem names. The bounds on `keys` suffice for arithmetic
+automation here. The application also checks that the selected instance
+actually provides the required theorem.
+
+Run `cargo alaya build -p pure --example ordered --no-search`.
+To use separate crates, select them together with `--workspace` or
+build the implementation before checking the client. As with module
+proofs, the current program interface expects `Int` arguments.
+
 ## What is supported?
 
 - Annotate safe, monomorphic free functions with an explicit return type

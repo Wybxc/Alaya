@@ -11,6 +11,7 @@ structure Application where
   owner : String
   theoremId : String
   args : List Expr
+  expected : Option Language.Law
 
 /-- Separate the optional arithmetic hints from the actual contract.
 The latter can only be obtained by discharging *all* hints at every input. -/
@@ -44,6 +45,9 @@ private def Application.prove (use : Application) (imports : Imports) (s : Lean.
   let id := (use.owner.splitOn "::").getLast?.getD "" ++ "::" ++ use.theoremId
   let [(law, rule)] := m.exports.filter (·.1.id == id)
     | throwError "{use.owner} does not export {use.theoremId}"
+  if let some expected := use.expected then
+    unless expected.id == use.theoremId && expected.accepts law do
+      throwError "{id} does not match the selected trait implementation"
   unless law.params == 0 && law.result.isNone && law.args.all (·.2 == .con "Int") do
     throwError "{id} must be a monomorphic theorem with integer parameters"
   unless law.args.length == use.args.length do

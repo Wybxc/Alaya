@@ -11,6 +11,8 @@ pub struct Source {
     pub file: &'static str,
     pub definitions: &'static [crate::math::DefinitionFactory],
 }
+mod associated;
+pub use associated::Associated;
 mod branches;
 mod calls;
 mod functions;
