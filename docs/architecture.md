@@ -72,7 +72,11 @@ See [source recovery and its scope](programs/completeness.md).
 [Pure functions](programs/pure.md) share a fixed semantics in the Alaya
 package. Every contract is checked against a weakest precondition.
 The [project host](../Alaya/Cli.lean) replays the named proof archives
-under its own interpretation. Only a checked public theorem can justify
+under its own interpretation. An [integer predicate](programs/pure.md#share-a-predicate-with-a-proof)
+can be shared by mathematical statements and program clauses.
+[Predicate binding](../Alaya/Program/Predicate.lean) checks its interpretation
+against the denotation of the complete definition in the kernel.
+Only a checked public theorem can justify
 [a fact about the inputs](../Alaya/Program/Evidence.lean).
 [An execution theorem](../Alaya/Program/Run.lean) connects this modular
 proof to a deterministic interpreter that calls the verified bodies.

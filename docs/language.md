@@ -65,8 +65,10 @@ defines `bounded` in terms of `below`. Its proof supplies a pair of
 proofs with `unfold(bounded, (left, right))`. Run it with
 `cargo alaya -p proofs --example definitions --no-search`.
 
-The list contains Rust paths. A formula uses each definition's logical
-name, even if a Rust `use` renamed the path. A `#[goal]` only describes a
+The list contains Rust paths. A proof formula uses each definition's logical
+name, even if a Rust `use` renamed the path. A [pure Rust contract](programs/pure.md#share-a-predicate-with-a-proof)
+can refer to the same predicate by its Rust path in `#[requires]` or
+`#[ensures]`. A `#[goal]` only describes a
 statement. To use a lemma, supply its proof or import a checked law.
 
 ## Local definitions and methods

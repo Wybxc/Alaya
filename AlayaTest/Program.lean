@@ -14,7 +14,7 @@ run_meta do
   let d : Alaya.SpecFn := {
     id := "Self.le", args := [.con "Int", .con "Int"], result := .prop
     body := .app (.app (.const "Int.le") (.var 1)) (.var 0) }
-  let p := Pure.Clause.predicate d [.slot 0, .slot 1]
+  let p := Pure.Clause.predicate ⟨[], d⟩ [.slot 0, .slot 1]
   let _ ← Pure.Clause.bind basis `AlayaTest.Program.right [p]
   let entries := basis.env.base.entries.map fun e =>
     if e.decl.id == "Int.le" then ⟨{e.decl with native := some "Int.lt"}, e.value⟩ else e

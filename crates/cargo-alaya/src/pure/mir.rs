@@ -2,7 +2,7 @@
 //! pattern, theorem name or handwritten semantics for a particular function.
 use super::contract;
 use super::layout::{Shape, bin, number, scalar, slot};
-use crate::{Check, diagnostics::FunctionSite, path};
+use crate::{Check, diagnostics::FunctionSite, identity, path};
 use rustc_hir::{
     def::DefKind,
     def_id::{DefId, LocalDefId},
@@ -16,18 +16,6 @@ use rustc_middle::{
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
-
-/// A DefId is local to one compiler invocation. The DefPathHash contains
-/// both the disambiguated crate and item identities. Only compare hashes
-/// produced by this Cargo check, never across stored artifacts.
-fn identity(tcx: TyCtxt<'_>, id: DefId) -> String {
-    let key = tcx.def_path_hash(id);
-    format!(
-        "{:016x}{:016x}",
-        key.stable_crate_id().as_u64(),
-        key.local_hash().as_u64()
-    )
-}
 
 struct Frame<'tcx, 'lib> {
     tcx: TyCtxt<'tcx>,
@@ -355,10 +343,13 @@ pub(crate) fn collect(
                 pending.push((callee, helper));
             }
         }
-        let (f, site) =
+        let (mut f, site) =
             lower(tcx, id, helper, &lib).map_err(|e| format!("{}: {e}", path(tcx, id)))?;
         if let Some(site) = site {
             sites.insert(path(tcx, id), site);
+        }
+        for reference in super::predicates::references(&mut f)? {
+            reference.classify(report, &mut external)?;
         }
         ids.push(identity(tcx, id));
         output.push(f);

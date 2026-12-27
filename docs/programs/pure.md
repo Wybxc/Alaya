@@ -78,6 +78,42 @@ when you want all its annotated functions checked and published.
 Cross-crate calls currently require a workspace library. The client's
 Lean interpretation must support any proof modules used by its callees.
 
+## Share a predicate with a proof
+
+An executable contract can call an integer predicate declared with
+`#[alaya::logic]`. Both the [search-tree proof](../../examples/search-tree/src/lib.rs)
+and the [program using it](../../examples/search-tree/client/src/lib.rs)
+refer to this definition.
+
+```rust
+#[alaya::logic(id = "order.within")]
+pub fn within(lo: Int, x: Int, hi: Int) -> Prop {
+    lo <= x && x <= hi
+}
+```
+
+The program uses its ordinary Rust path.
+
+```rust
+#[alaya::spec]
+#[requires(search_tree::within(lo, x, hi) && 0 <= k)]
+#[requires(i32::MIN <= lo * k && hi * k <= i32::MAX)]
+#[ensures(result == (lo * k, x * k, hi * k))]
+#[ensures(search_tree::within(result.0, result.1, result.2))]
+#[using(search_tree::keys::scale_bounds(lo, x, hi, k))]
+pub fn scale_key(lo: i32, x: i32, hi: i32, k: i32) -> (i32, i32, i32) {
+    (lo * k, x * k, hi * k)
+}
+```
+
+Run `cargo alaya --manifest-path examples/search-tree/client/Cargo.toml --no-search`.
+The driver follows Rust aliases and renamed workspace dependencies. The
+predicate can list earlier local declarations in `definitions(...)`. The
+program artifact includes these bodies in dependency order, so a reader
+can interpret the contract without calling any Rust descriptor factory.
+The predicate names a condition. The `#[using]` clause supplies a checked
+theorem about multiplication needed to establish it.
+
 ## Use a proved lemma
 
 The [scaled example](../../examples/pure/examples/scaled.rs) computes

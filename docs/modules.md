@@ -151,8 +151,11 @@ still needs an execution proof for its actual body. The [pure program
 checker](programs/pure.md#use-a-proved-lemma) performs both checks with
 the project's interpretation. In `scale_key`, rustc resolves
 `#[using(search_tree::keys::scale_bounds(lo, x, hi, k))]` through the
-ordinary Cargo dependency. An explicit `imports.order` is needed for
-the proof module's own calls to `order::insert_ordered`.
+ordinary Cargo dependency. The same mechanism selects
+`search_tree::within` in the program's precondition and postcondition.
+The contract carries the predicate definition and the separate theorem
+in `keys`. Only the proof module calling `order::insert_ordered` needs
+the `imports.order` entry.
 
 The program artifact includes the proof archive for independent replay.
 In a Lean file beside `TreeOrder.lean`, use the same basis to obtain

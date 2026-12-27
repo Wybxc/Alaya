@@ -3,6 +3,7 @@ mod contract;
 mod layout;
 mod link;
 mod mir;
+mod predicates;
 
 pub(crate) use link::{Registry, missing_crates};
 
@@ -69,11 +70,27 @@ impl<'a> Program<'a> {
             .unwrap_or(self.report)
     }
 
-    pub(crate) fn check(&mut self, session: &Session, libraries: &mut Libraries) -> Check<()> {
+    pub(crate) fn check(
+        &mut self,
+        session: &Session,
+        libraries: &mut Libraries,
+        registry: &Registry<'_>,
+    ) -> Check<()> {
         let report = self.report;
         let mut functions = std::mem::take(&mut self.body.functions);
-        let mut profile = None;
+        let catalog = std::cell::OnceCell::new();
+        let mut profile = || {
+            catalog
+                .get_or_init(|| libraries.program_profile(session, report))
+                .as_ref()
+                .map_err(Clone::clone)
+        };
         for f in &mut functions {
+            let label = f["name"].as_str().ok_or("missing function name")?;
+            let origin = self.body.sources[label];
+            for reference in predicates::references(f)? {
+                reference.bind(origin, registry, profile()?)?;
+            }
             for application in f["using"]
                 .as_array_mut()
                 .ok_or("missing theorem applications")?
@@ -81,14 +98,11 @@ impl<'a> Program<'a> {
                 if application[3].is_null() {
                     continue;
                 }
-                if profile.is_none() {
-                    profile = Some(libraries.program_profile(session, report)?);
-                }
                 let selected: alaya::language::Associated =
                     serde_json::from_value(application[3].take())
                         .map_err(|e| format!("invalid associated law: {e}"))?;
                 let name = application[1].as_str().ok_or("missing law name")?;
-                application[3] = json!(selected.required(profile.as_ref().unwrap(), name)?);
+                application[3] = json!(selected.required(profile()?, name)?);
             }
         }
         let mut imports = Vec::new();

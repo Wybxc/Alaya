@@ -228,8 +228,10 @@ fn check(
         if report["test"] == true
             && targets.iter().any(|other| {
                 other["test"] == false
+                    && report["dependency"] == other["dependency"]
                     && report.as_object().unwrap().iter().all(|(k, v)| {
-                        matches!(k.as_str(), "test" | "function_ids") || other.get(k) == Some(v)
+                        matches!(k.as_str(), "test" | "function_ids" | "math_ids")
+                            || other.get(k) == Some(v)
                     })
             })
         {
@@ -291,7 +293,7 @@ fn check(
     let needed = programs.iter().flat_map(Program::dependencies).collect();
     let proof_errors = libraries.check_all(session, proofs, needed, keep_going, None)?;
     for mut program in programs {
-        if let Err(e) = program.check(session, libraries) {
+        if let Err(e) = program.check(session, libraries, &registry) {
             record_error(program.diagnostic_target(&e), e)?;
         }
     }

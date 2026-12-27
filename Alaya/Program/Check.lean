@@ -52,8 +52,10 @@ private def clause (limit : Nat) : Nat → Json → Except String Clause
   | fuel+1, j => do
     let sub := clause limit fuel
     match ← arr j with
-    | [.str "predicate", defn, args] =>
-      return .predicate (← Proof.Protocol.decodeDefinition defn) (← many (expression limit fuel) args)
+    | [.str "predicate", defs, args] =>
+      let ds ← many Proof.Protocol.decodeDefinition defs
+      let some d := ds.getLast? | throw "empty predicate"
+      return .predicate ⟨ds.dropLast, d⟩ (← many (expression limit fuel) args)
     | [.str "not", p] => return .neg (← sub p)
     | [.str "and", p, q] => return .both (← sub p) (← sub q)
     | [.str "or", p, q] => return .either (← sub p) (← sub q)

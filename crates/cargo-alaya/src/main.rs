@@ -40,9 +40,21 @@ fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
     text
 }
 
+/// A DefId is local to one compiler invocation. The DefPathHash contains
+/// both the disambiguated crate and item identities. Only compare hashes
+/// produced by this Cargo check, never across stored artifacts.
+fn identity(tcx: TyCtxt<'_>, id: DefId) -> String {
+    let key = tcx.def_path_hash(id);
+    format!(
+        "{:016x}{:016x}",
+        key.stable_crate_id().as_u64(),
+        key.local_hash().as_u64()
+    )
+}
+
 /// Read the typed constructors expanded by the module and math attributes.
 /// HIR includes external modules, cfg selection and include! expansions.
-fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
+fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
     let mut books = Vec::new();
     let mut math = Vec::new();
     let mut factories = std::collections::HashSet::new();
@@ -121,7 +133,17 @@ fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<Value>, Vec<Value>)> {
         }
     }
     declarations::laws(tcx, &mut books)?;
-    Ok((books, math))
+    if !factories.is_empty() {
+        report["math_ids"] = Value::Object(
+            factories
+                .into_iter()
+                .map(|id| (identity(tcx, id), json!(path(tcx, id))))
+                .collect(),
+        );
+    }
+    report["books"] = Value::Array(books);
+    report["math"] = Value::Array(math);
+    Ok(())
 }
 
 fn dispatch() -> Check<ExitCode> {

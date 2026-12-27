@@ -31,6 +31,12 @@ pub fn predicate<F, Args>(_member: fn() -> Ghost<F>, _args: Args) -> bool {
     unreachable!("ghost predicates are only available in specifications")
 }
 
+/// Preserve a `#[logic]` function identity without running its factory.
+#[doc(hidden)]
+pub fn logic<Args>(_descriptor: crate::math::DefinitionFactory, _args: Args) -> bool {
+    unreachable!("mathematical predicates are only available in specifications")
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Footprint {

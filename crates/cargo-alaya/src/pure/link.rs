@@ -13,6 +13,12 @@ pub(crate) fn missing_crates(reports: &[Value]) -> BTreeMap<&str, BTreeSet<&str>
         .filter_map(|r| r["function_ids"].as_array())
         .flatten()
         .filter_map(Value::as_str)
+        .chain(
+            reports
+                .iter()
+                .filter_map(|r| r["math_ids"].as_object())
+                .flat_map(|m| m.keys().map(String::as_str)),
+        )
         .collect::<BTreeSet<_>>();
     let mut missing = BTreeMap::new();
     for (key, name) in reports
@@ -40,6 +46,7 @@ struct Definition<'a> {
 #[derive(Default)]
 pub(crate) struct Registry<'a> {
     items: BTreeMap<&'a str, Definition<'a>>,
+    pub(super) math: BTreeMap<&'a str, &'a Value>,
 }
 
 pub(super) struct Bundle<'a> {
@@ -50,7 +57,15 @@ pub(super) struct Bundle<'a> {
 impl<'a> Registry<'a> {
     pub(crate) fn new(reports: &[&'a Value]) -> Check<Self> {
         let mut items = BTreeMap::new();
+        let mut math = BTreeMap::new();
         for &report in reports {
+            if let Some(ids) = report["math_ids"].as_object() {
+                for (id, path) in ids {
+                    if math.insert(id.as_str(), report).is_some() {
+                        return Err(format!("ambiguous mathematical definition {path}"));
+                    }
+                }
+            }
             let Some(ids) = report["function_ids"].as_array() else {
                 continue;
             };
@@ -67,7 +82,7 @@ impl<'a> Registry<'a> {
                 }
             }
         }
-        Ok(Self { items })
+        Ok(Self { items, math })
     }
 
     pub(super) fn close(&self, root: &Value) -> Check<Bundle<'a>> {

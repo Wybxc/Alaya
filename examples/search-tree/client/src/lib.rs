@@ -34,10 +34,10 @@ pub mod client {
 /// An entire interval fits after rescaling. The library's monotonicity
 /// proof supplies the missing bounds for an individual interior key.
 #[alaya::spec]
-#[requires(lo <= x && x <= hi && 0 <= k)]
+#[requires(search_tree::within(lo, x, hi) && 0 <= k)]
 #[requires(i32::MIN <= lo * k && hi * k <= i32::MAX)]
 #[ensures(result == (lo * k, x * k, hi * k))]
-#[ensures(result.0 <= result.1 && result.1 <= result.2)]
+#[ensures(search_tree::within(result.0, result.1, result.2))]
 #[using(search_tree::keys::scale_bounds(lo, x, hi, k))]
 pub fn scale_key(lo: i32, x: i32, hi: i32, k: i32) -> (i32, i32, i32) {
     (lo * k, x * k, hi * k)

@@ -185,8 +185,10 @@ and goal descriptors (`math`), model or trait implementations
 those functions to their source spans for diagnostics.
 
 A raw report uses local slots for calls in the current crate. External
-calls carry rustc's `DefPathHash`. `function_ids` records the definitions
-in slot order and `external_functions` supplies their resolved paths.
+calls carry rustc's `DefPathHash`. `function_ids` records the functions
+in slot order and `math_ids` identifies the mathematical declarations.
+`external_functions` supplies the resolved paths of referenced functions,
+including `#[logic]` predicates used in program contracts.
 When a callee is missing, the driver asks for it in a further pass over
 the same Cargo selection, including any local helpers it calls.
 A crate name identifies candidate Cargo units. A definition must match

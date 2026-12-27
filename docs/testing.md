@@ -38,6 +38,9 @@ trait, its implementation and its client across three crates. Substituting a
 proof for the opposite order or weakening the implementation's conclusion
 must fail, with the latter diagnostic pointing at the authored law.
 Changing the selected predicate must also change the program obligation.
+The same check applies to a renamed `#[logic]` predicate in another crate.
+Removing a dependency from its artifact or substituting an ordinary
+function with the same Rust type must fail.
 [The kernel test](../AlayaTest/Program.lean) replaces non-strict ordering
 with strict ordering of the same type and requires rejection.
 

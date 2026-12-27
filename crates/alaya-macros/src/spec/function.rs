@@ -6,7 +6,7 @@ use quote::quote;
 use syn::visit_mut::{self, VisitMut};
 use syn::{Error, Expr, ExprCall, FnArg, ItemFn, LitStr, Result, ReturnType, parse_quote};
 
-/// Keep the actual associated item for rustc to resolve. Its operands
+/// Keep the actual Rust item for rustc to resolve. Its operands
 /// are machine integers in Rust and mathematical integers in the model.
 struct GhostCalls;
 
@@ -15,12 +15,16 @@ impl VisitMut for GhostCalls {
         visit_mut::visit_expr_mut(self, e);
         if let Expr::Call(call) = e
             && let Expr::Path(member) = &*call.func
-            && member.qself.as_ref().is_some_and(|q| q.as_token.is_some())
         {
+            let marker = match &member.qself {
+                Some(q) if q.as_token.is_some() => quote!(predicate),
+                None => quote!(logic),
+                _ => return,
+            };
             let args = call.args.iter();
             let attrs = &call.attrs;
             *e = parse_quote! {
-                #(#attrs)* ::alaya::spec::contract::predicate(#member, (#(#args,)*))
+                #(#attrs)* ::alaya::spec::contract::#marker(#member, (#(#args,)*))
             };
         }
     }

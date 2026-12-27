@@ -93,14 +93,22 @@ impl<'tcx> Clauses<'tcx> {
         let ty::FnDef(id, _) = self.types.expr_ty(callee).kind() else {
             return Err("unsupported contract call".into());
         };
-        if path(tcx, id) != "alaya::spec::contract::predicate" {
-            return Err("unsupported contract call".into());
-        }
         let (E::Path(ref q), E::Tup(args)) = (entry.kind, tuple.kind) else {
-            return Err("expected a qualified ghost function and its arguments".into());
+            return Err("expected a mathematical predicate and its arguments".into());
         };
-        let Res::Def(DefKind::AssocFn, slot) = self.types.qpath_res(q, entry.hir_id) else {
-            return Err("expected a qualified ghost function".into());
+        let slot = match (
+            path(tcx, id).as_str(),
+            self.types.qpath_res(q, entry.hir_id),
+        ) {
+            ("alaya::spec::contract::logic", Res::Def(DefKind::Fn, factory)) => {
+                return Ok(json!([
+                    "logic",
+                    [crate::identity(tcx, factory), path(tcx, factory)],
+                    self.integers(args)?
+                ]));
+            }
+            ("alaya::spec::contract::predicate", Res::Def(DefKind::AssocFn, slot)) => slot,
+            _ => return Err("expected a #[logic] function or qualified ghost predicate".into()),
         };
         let (implementation, trait_id) = self.instance(entry, slot)?;
         let selected: alaya::language::Associated =
@@ -128,7 +136,7 @@ impl<'tcx> Clauses<'tcx> {
                 args.len()
             ));
         }
-        Ok(json!(["predicate", definition, self.integers(args)?]))
+        Ok(json!(["predicate", [definition], self.integers(args)?]))
     }
 
     fn application(&self, item: &'tcx Expr<'tcx>) -> Check<Value> {

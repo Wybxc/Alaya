@@ -182,6 +182,54 @@ fn unrelated() -> i32 { loop {} }
     check(reuse, *focus)
 
 
+def predicates(root, out, check):
+    # A library of predicates alone has no theorem or MIR export. Follow
+    # the resolved factory through both a Cargo rename and a Rust alias.
+    definitions = """#[alaya::logic]
+pub fn below(x: Int, top: Int) -> Prop { x <= top }
+
+#[alaya::logic(definitions(below))]
+pub fn bounded(x: Int, y: Int, top: Int) -> Prop {
+    below(x, top) && below(y, top)
+}
+"""
+    source = package(root, "bounds", "predicates", definitions)
+    with (root / "Cargo.toml").open("a") as f:
+        f.write('math = { package = "predicates", path = "bounds" }\n')
+    local = "#[alaya::logic] fn covers(a: Int, x: Int) -> Prop { a <= x }"
+    client = local + """
+use math::bounded as within;
+#[alaya::spec]
+#[requires(within(a, b, _top))]
+#[ensures(math::below(result, _top))]
+#[ensures(covers(a, result))]
+pub fn take(a: i16, b: i16, _top: i16) -> i16 {
+    if a >= b { a } else { b }
+}
+"""
+    args = ("-p", "downstream", "--no-search")
+    # A changed local item hash in a test harness is harmless. A changed
+    # definition in that same harness has to be checked separately.
+    check(client, "build", *args, "--all-targets")
+    split = "#[cfg(not(test))]\n" + local + "\n#[cfg(test)]\n" + local.replace("<=", "<")
+    failure = "contract verification failed for downstream::take"
+    check(client.replace(local, split), *args, "--all-targets", reject=failure)
+    data = json.loads((out / "alaya/contracts/downstream/lib.json").read_text())
+    # The statement loses its meaning if an earlier definition is removed.
+    del data["functions"][0]["requires"][0][1][0]
+    path = root / "changed.json"
+    path.write_text(json.dumps(data))
+    run("lake", "env", CHECK, "check-program", path, reject="invalid predicate predicates.bounded")
+    source.write_text(definitions.replace("below(x, top) && ", ""))
+    check(client, *args, reject=failure)
+    # Matching the descriptor's Rust function type alone is insufficient.
+    source.write_text(definitions.replace("#[alaya::logic(definitions(below))]",
+        "pub fn imitation() -> alaya::Result<alaya::Definition> { panic!() }\n"
+        "#[alaya::logic(definitions(below))]"))
+    check(client.replace("bounded as", "imitation as"), *args,
+          reject="predicates::imitation needs a #[logic] definition")
+
+
 def associated_laws(root, out, check):
     # Compile the declaration, implementation and use as separate crates.
     example = (ROOT / "examples/pure/examples/ordered.rs").read_text()
@@ -250,7 +298,7 @@ pub fn classify(a: i32, b: i32) -> ((bool, i32), bool) {
     # A malformed predicate must be rejected even when other clauses
     # alone suffice to verify the Rust function.
     malformed = deepcopy(current)
-    malformed["functions"][0]["ensures"][-1][1]["body"] = ["var", 42]
+    malformed["functions"][0]["ensures"][-1][1][-1]["body"] = ["var", 42]
     path.write_text(json.dumps(malformed))
     run("lake", "env", CHECK, "check-program", path, reject="invalid predicate Self.le")
 
@@ -357,7 +405,7 @@ pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
         check("#[alaya::spec] #[ensures(result == 0)] " + body, reject=reason)
 
     base = (root / "Cargo.toml").read_text()
-    for scenario in (workspace_calls, use_proofs, associated_laws):
+    for scenario in (workspace_calls, use_proofs, predicates, associated_laws):
         (root / "Cargo.toml").write_text(base)
         scenario(root, out, check)
 

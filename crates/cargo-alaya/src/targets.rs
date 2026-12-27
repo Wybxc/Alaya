@@ -344,8 +344,8 @@ impl Callbacks for Collect {
         };
         let result = (|| -> Check<()> {
             let krate = tcx.crate_name(LOCAL_CRATE).to_string();
-            let (books, math) = sources(tcx)?;
-            let mut report = json!({"crate":krate, "test":self.test, "books":books, "math":math});
+            let mut report = json!({"crate":krate, "test":self.test});
+            sources(tcx, &mut report)?;
             if let Some(adapter) = &self.adapter {
                 report["adapter"] = json!(adapter);
             }

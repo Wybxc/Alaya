@@ -63,10 +63,10 @@ def ofEnvironment (env : Alaya.Proof.Environment) : MetaM Translation := do
       tr := {tr with constants := tr.constants.insert e.decl.id (← native name.toName)}
   return tr
 
-/-- No expression from a proof file is evaluated as Lean code. -/
-def build (env : Alaya.Proof.Environment) (claim : Claim) : MetaM Translation := do
-  let mut tr ← ofEnvironment env
-  for f in claim.definitions do
+/-- Rebuild transparent bodies from the declarations in dependency order. -/
+def withDefinitions (base : Translation) (defs : List SpecFn) : MetaM Translation := do
+  let mut tr := base
+  for f in defs do
     let params := (Array.range f.typeParams).map fun i => mkBVar (f.typeParams - 1 - i)
     let bound := {tr with params}
     let .ok body := bound.term 0 [] f.expression | throwError "bad definition {f.id}"
@@ -74,6 +74,12 @@ def build (env : Alaya.Proof.Environment) (claim : Claim) : MetaM Translation :=
     tr := {tr with
       constants := tr.constants.insert f.id fn
       definitions := tr.definitions.insert f.id f}
+  return tr
+
+/-- No expression from a proof file is evaluated as Lean code. -/
+def build (env : Alaya.Proof.Environment) (claim : Claim) : MetaM Translation := do
+  let base ← ofEnvironment env
+  let tr ← base.withDefinitions claim.definitions
   let mut params := #[]
   for i in [:claim.params] do
     let size := mkNatLit claim.params
