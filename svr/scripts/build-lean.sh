@@ -8,7 +8,7 @@ build() {
 }
 
 build svr-check svr-proof Alaya.Language.Acceptance
-build Svr BorrowExperiment ComposeBook
+build Svr BorrowExperiment ComposeBook Polynomial
 build TreeBook TransportBook
-# The M4 test compiles the actual LimitLink root in isolated public and
+# The link test compiles the actual LimitLink root in isolated public and
 # private environments. A plain lake build can also install it offline.

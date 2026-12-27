@@ -53,7 +53,7 @@ needs = ["selectorInput", "dispatchInput"]
 
 [[input_file]]
 name = "ownedProgram"
-path = "fixtures/m2/owned.json"
+path = "fixtures/runtime/owned.json"
 text = true
 
 [[input_file]]
@@ -63,22 +63,22 @@ text = true
 
 [[input_file]]
 name = "simplifierProgram"
-path = "fixtures/m2/explicit.program.json"
+path = "proofs/simplify_law/program.json"
 text = true
 
 [[input_file]]
 name = "simplifierEvidence"
-path = "fixtures/m2/explicit.proof.rs"
+path = "proofs/simplify_law/proof.rs"
 text = true
 
 [[input_file]]
 name = "polynomialRun"
-path = "fixtures/m2/polynomial.run.json"
+path = "proofs/replay/polynomial.run.json"
 text = true
 
 [[input_file]]
 name = "polynomialRewrite"
-path = "fixtures/m2/polynomial.rewrite.json"
+path = "proofs/replay/polynomial.rewrite.json"
 text = true
 
 [[lean_lib]]
@@ -103,12 +103,12 @@ needs = ["simplifierProgram", "simplifierEvidence"]
 
 [[lean_lib]]
 name = "Polynomial"
-roots = ["Svr.Replay.Installed"]
+srcDir = "proofs/replay"
 needs = ["polynomialRun", "polynomialRewrite"]
 
 [[lean_exe]]
 name = "svr-check"
-root = "Check"
+root = "Checker.Replay"
 
 [[require]]
 name = "noel"
@@ -157,10 +157,12 @@ text = true
 
 [[lean_lib]]
 name = "SafeProvider"
+srcDir = "proofs/borrowing"
 needs = ["safeSource"]
 
 [[lean_lib]]
 name = "RawProvider"
+srcDir = "proofs/borrowing"
 needs = ["rawSource"]
 
 [[input_file]]
@@ -170,11 +172,16 @@ text = true
 
 [[lean_lib]]
 name = "BorrowExperiment"
+srcDir = "proofs/borrowing"
 needs = ["borrowDispatch"]
+
+[[lean_lib]]
+name = "BorrowControls"
+srcDir = "proofs/borrowing"
 
 [[lean_exe]]
 name = "svr-proof"
-root = "ProofMain"
+root = "Checker.Proofs"
 
 [[input_dir]]
 name = "limitInterface"
@@ -183,11 +190,12 @@ text = true
 
 [[lean_lib]]
 name = "LimitExports"
+srcDir = "proofs/limits"
 needs = ["limitInterface"]
 
 [[lean_exe]]
 name = "svr-link"
-root = "LinkMain"
+root = "Checker.Links"
 
 [[input_dir]]
 name = "limitClientBook"
@@ -221,14 +229,17 @@ text = true
 
 [[lean_lib]]
 name = "LimitClient"
+srcDir = "proofs/limits"
 needs = ["limitClientBook", "limitDirectBook", "limitClientRoot", "limitClientSource", "limitInterface"]
 
 [[lean_lib]]
 name = "LimitProvider"
+srcDir = "proofs/limits"
 needs = ["limitImplementation", "limitRoot", "limitInterface"]
 
 [[lean_lib]]
 name = "LimitLink"
+srcDir = "proofs/limits"
 
 [[input_dir]]
 name = "substitutionLaw"
@@ -237,6 +248,7 @@ text = true
 
 [[lean_lib]]
 name = "TransformProof"
+srcDir = "proofs/substitution_law"
 needs = ["substitutionLaw"]
 
 [[input_file]]
@@ -246,6 +258,7 @@ text = true
 
 [[lean_lib]]
 name = "ComposeBook"
+srcDir = "proofs/composition"
 needs = ["compositionReceipt"]
 
 [[input_dir]]
@@ -255,6 +268,7 @@ text = true
 
 [[lean_lib]]
 name = "TreeBook"
+srcDir = "proofs/trees"
 needs = ["treeEvidence"]
 
 [[input_file]]
@@ -264,6 +278,7 @@ text = true
 
 [[lean_lib]]
 name = "TypingBook"
+srcDir = "proofs/typing"
 needs = ["typingProgram"]
 
 [[input_file]]
@@ -273,4 +288,5 @@ text = true
 
 [[lean_lib]]
 name = "TransportBook"
+srcDir = "proofs/typing"
 needs = ["typingTransport"]

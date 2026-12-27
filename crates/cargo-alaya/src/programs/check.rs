@@ -135,7 +135,7 @@ pub(crate) fn check_target(session: &Session, report: &Value) -> Check<bool> {
             return Ok(true);
         }
         "expressions" if report["program"].is_object() => {
-            compare(&root, "m2/owned", &report["program"])?
+            compare(&root, "runtime/owned", &report["program"])?
         }
         "substitution" if report["program"].is_object() => {
             compare(&root, "transform/substitution", &report["program"])?

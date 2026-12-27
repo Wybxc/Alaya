@@ -63,6 +63,13 @@ runtime fragments, borrows and links. This is a separate Lean package
 that imports Alaya. Pure proofs need neither Noel nor the Rust compiler.
 The two packages share the same evidence and checking machinery.
 
+Inside the program package, [`Svr.Execution`](../svr/Svr/Execution)
+connects logical blocks to operational effects. [Checkers](../svr/Checker)
+select the interpretation. [Compiler fixtures](../svr/fixtures) record
+reviewed Rust inputs. [Worked proofs](../svr/proofs) keep the independent
+theorems near the evidence they consume. Importing the library does
+not run the example acceptance suite.
+
 Use [`cargo alaya inspect`](compiler.md) to see what rustc selected.
 An inspected declaration alone carries no proof. For a new execution
 fragment, supply a semantics, a correspondence check and a provider

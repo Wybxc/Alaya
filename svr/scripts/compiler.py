@@ -98,7 +98,7 @@ def main():
         repo = stage(Path(tmp))
         fixtures = repo / "fixtures"
         fixtures.mkdir()
-        for key in ("models", "selectors", "dispatch", "m2/owned", "transform/substitution"):
+        for key in ("models", "selectors", "dispatch", "runtime/owned", "transform/substitution"):
             dest = fixtures / f"{key}.json"
             dest.parent.mkdir(exist_ok=True)
             shutil.copyfile(WORKSPACE / "svr/fixtures" / f"{key}.json", dest)

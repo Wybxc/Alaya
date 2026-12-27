@@ -58,6 +58,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="comparisons-") as directory:
         folder = Path(directory)
         repack(folder)
-        compare(folder, "simplifier/named.rs", "simplify", "fixtures/m2/explicit.program.json")
+        compare(folder, "simplifier/named.rs", "simplify", "proofs/simplify_law/program.json")
         compare(folder, "substitution/judgments.rs", "stlc", "proofs/typing/transport.json")
     print("Checked alternative proof presentations and fresh logical witnesses")

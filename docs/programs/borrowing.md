@@ -6,7 +6,7 @@ the arithmetic, the guard and the control flow of `increase_max` and
 `bump_twice`. The providers must differ. Both clients must retain the
 same projected operations.
 
-From `svr/`, `python3 scripts/m3.py` runs the Rust clients under both
+From `svr/`, `python3 scripts/borrowing.py` runs the Rust clients under both
 providers and checks the corresponding Lean proofs in isolation. It
 checks both bytes and modification times for the client source, interface,
 proof and compiled client theorems throughout the experiment.

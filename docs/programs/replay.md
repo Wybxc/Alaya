@@ -12,18 +12,24 @@ runs. Each proof route has its own obligations.
   A mathematically equal answer that the implementation did not produce
   fails this check.
 
-[Installed.lean](../../svr/Svr/Replay/Installed.lean) relates the polynomial claim
+[Polynomial.lean](../../svr/proofs/replay/Polynomial.lean) relates the polynomial claim
 to its native quantified statement in both directions. Its negative
-controls bypass the executable diagnostics. The [fresh-process driver](../../svr/scripts/m2.py)
+controls bypass the executable diagnostics. The [fresh-process driver](../../svr/scripts/replay.py)
 also removes the producer before replay and tests a missing theorem, changed
 target, invalid representations and insufficient depth. Alaya checks
 malformed instructions and references in the shared rewrite checker.
 
+Default acceptance replays the minimal case used by the negative controls
+and the polynomial that exercises all constructors. The verifier supplies
+the statements. It checks each proposed derivation, so a change in search
+order can produce different valid evidence. Use `--replay-only` to
+recheck the stored evidence without running a producer.
+
 ```sh
 lake build svr-check
 cargo build --locked -p expression-search
-lake env python3 scripts/m2.py
-lake env python3 scripts/m2.py --replay-only
+lake env python3 scripts/replay.py
+lake env python3 scripts/replay.py --replay-only
 ```
 
 ## Replacing the proof of the smart constructor
@@ -35,7 +41,7 @@ proves the smart addition equation by cases. Its catalog excludes the
 very law it is proving.
 
 [The implementation theorem](../../svr/Svr/Runtime/Correct.lean) checks the
-[program](../../svr/fixtures/m2/explicit.program.json) and [evidence text](../../svr/fixtures/m2/explicit.proof.rs)
+[program](../../svr/proofs/simplify_law/program.json) and [evidence text](../../svr/proofs/simplify_law/proof.rs)
 against an independent mathematical statement. Its dependency audit traces
 both branches of the verified helper and excludes the upstream shortcut.
 [Provider controls](../../svr/scripts/ProviderControls.lean) keep the consumer
@@ -54,10 +60,11 @@ lake env lean scripts/ProviderControls.lean
 
 ```sh
 mkdir -p out
-lake env python3 scripts/m2.py --samples 5 --record out/m2.json
+lake env python3 scripts/replay.py --samples 5 --record out/replay.json
 ```
 
-The harness alternates the routes. Checker time includes validation, kernel
+`--samples` or `--record` adds the intermediate addition and product
+workloads. The harness alternates the routes. Checker time includes validation, kernel
 submission, installation and auditing. Process time also includes startup,
 imports and decoding. Compare the two shared proof programs and evidence
 texts once, then charge each run receipt separately. The reports under

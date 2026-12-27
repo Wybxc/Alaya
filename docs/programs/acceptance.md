@@ -11,7 +11,7 @@ work there or at the repository root.
 | Rust type or trait binding | [`cargo alaya verify compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
 | Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
-| Borrowing | `python3 scripts/m3.py` | The client changed across providers, or an execution or resource law failed |
+| Borrowing | `python3 scripts/borrowing.py` | The client changed across providers, or an execution or resource law failed |
 | Cross-crate dependency | `cargo alaya verify links` | Stale evidence, public dependency, or return operand |
 | Shared proof language | [Alaya's focused tests](../testing.md) | A pure inference, permission, replay or source-reading error |
 
@@ -27,11 +27,13 @@ The [workflow](../../.github/workflows/ci.yml) runs four independent jobs.
   proof dependencies and axioms, tests missing and wrong providers and
   replays the simplifier, visitor composition and provider replacement.
   The same generic trait client runs under both borrowing configurations.
+  [Loan controls](../../svr/proofs/borrowing/BorrowControls.lean) and the
+  [polynomial](../../svr/proofs/replay/Polynomial.lean) are separate build
+  targets. Importing `Svr` does not run them.
 * `links` builds the linker, tests private and public changes in separate
   Cargo snapshots, and checks both clients with no provider in their
   import path. The final kernel proof connects both to the actual Rust
   provider and checks its selected by-value method. See the [link checks](cross-crate.md).
-
 * `compiler` checks the [driver boundary](compiler.md) with real, isolated
   Rust mutations. These include a width swap invisible to the ghost model
   and a change of the runtime target behind an unchanged import alias.
@@ -40,7 +42,7 @@ On a new checkout the focused commands use binaries from `core`. To prepare
 just the proof tools, run `cargo build --locked -p alaya -p laws` and
 `lake build svr-proof`. After an intentional source change, regenerate the
 review inputs with `lake env python3 scripts/books.py --write` or
-`lake env python3 scripts/m4.py --write` for the limits crates. Inspect the
+`lake env python3 scripts/links.py --write` for the limits crates. Inspect the
 diff and build the consuming theorem. CI never rewrites these inputs.
 
 ## What belongs in each group

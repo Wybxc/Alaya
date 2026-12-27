@@ -8,8 +8,8 @@ set_option maxHeartbeats 12000000
 
 run_meta do
   let _ ← fromWire {basis := profile}
-    (include_str "proofs/trees/program.json")
-    (include_str "proofs/trees/evidence.json") `TreeBook.Checked
+    (include_str "program.json")
+    (include_str "evidence.json") `TreeBook.Checked
 
 theorem mirror_twice (A : Type) (t : Tree A) : mirror (mirror t) = t :=
   Checked.mirror_twice A t

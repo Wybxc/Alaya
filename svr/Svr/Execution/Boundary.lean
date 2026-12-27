@@ -4,7 +4,7 @@ import Svr.Runtime.Correct
 
 /-! Project runtime theorems into proof programs. Runtime state and
 observations enter the pure world only through a proved interface. -/
-namespace Svr.Script
+namespace Svr.Execution
 open Alaya.Program
 open Alaya.Examples.Expressions
 
@@ -70,4 +70,4 @@ theorem transfer {run : Provider} (h : Provides run larger) (l : Layout) (k : Re
 
 run_meta Alaya.Language.audit [``twice_checked, ``wp_increment, ``increment_checked, ``transfer]
 
-end Svr.Script
+end Svr.Execution

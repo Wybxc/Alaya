@@ -4,9 +4,9 @@ import Svr.Model.Selection
 namespace LimitProvider
 open Svr.Limits
 
-def header := include_str "proofs/limits/public/api.json"
-def source := include_str "../examples/limits/src/implementation.rs"
-def dispatch := include_str "../examples/limits/src/lib.rs"
+def header := include_str "public/api.json"
+def source := include_str "../../../examples/limits/src/implementation.rs"
+def dispatch := include_str "../../../examples/limits/src/lib.rs"
 
 run_meta do
   let _ ← verifyProvider header source dispatch

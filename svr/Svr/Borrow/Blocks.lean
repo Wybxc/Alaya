@@ -5,7 +5,7 @@ reborrows. The renderer and interpreter consume the same syntax. A local
 can hold a copy of an i32 or a name. There is no expression for a final
 value or an assertion about a resource. -/
 namespace Svr.Borrow.Blocks
-open Script Commands
+open Execution Commands
 
 inductive Local where
   | integer (z : Int)

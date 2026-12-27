@@ -14,8 +14,8 @@ set_option maxHeartbeats 18000000
 
 run_meta do
   let result ← Alaya.Evidence.Surface.checkModule {basis := lawBasis}
-    (include_str "proofs/substitution_law/program.json")
-    (include_str "proofs/substitution_law/proof.rs")
+    (include_str "program.json")
+    (include_str "proof.rs")
     `Svr.Substitution.Checked
   unless result.exports.map (·.1.id) == ["substitution::eval_subst"] do
     throwError "expected only the public substitution law"

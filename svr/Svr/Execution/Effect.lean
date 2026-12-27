@@ -4,7 +4,7 @@ import Svr.Borrow.Advance
 /-! State in a logical block is a description. The permission to act
 is supplied once, in the Noel assertion at the execution boundary.
 The operational interpretation must follow the actual borrow protocol. -/
-namespace Svr.Script
+namespace Svr.Execution
 open Alaya.Program
 open Borrow
 open scoped Noel.Logic
@@ -170,4 +170,4 @@ run_meta Alaya.Language.audit [``sound, ``checks_pure, ``checks_bind, ``checks_a
   ``checks_call, ``checks_primitive, ``strong, ``frame, ``cannot_fail, ``cannot_duplicate]
 
 end Effect
-end Svr.Script
+end Svr.Execution

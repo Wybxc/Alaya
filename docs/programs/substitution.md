@@ -62,7 +62,7 @@ equations, induction, cut and equality transitivity.
 theorem cannot refer to a private helper before that helper is checked.
 Removing the variable equation also prevents review.
 
-[The link](../../svr/TransformProof.lean) supplies an independent Lean type for
+[The link](../../svr/proofs/substitution_law/TransformProof.lean) supplies an independent Lean type for
 the public theorem and specializes it to the one-slot replacement.
 [Dependency checks](../../svr/scripts/CheckAxioms.lean) trace
 `Svr.Compose.inline_and_simplify` through the public theorem and the
@@ -104,7 +104,7 @@ it to the two computations. [The checker](../../svr/Svr/Transform/Replay.lean)
 uses explicit references to both implementation theorems. The result
 `Verified claim receipt` contains the permissions, **syntactic** equality to
 the original claim target, input bounds, both execution equations and the
-original `Claim.holds` proposition. [The installed proof](../../svr/ComposeBook.lean)
+original `Claim.holds` proposition. [The installed proof](../../svr/proofs/composition/ComposeBook.lean)
 also proves a bidirectional correspondence with the original quantified
 integer statement. No execution record is an assumption of that theorem.
 

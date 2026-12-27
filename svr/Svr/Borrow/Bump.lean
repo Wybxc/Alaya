@@ -3,7 +3,7 @@ import Svr.Borrow.Blocks
 /-! Two guarded writes through different borrow names. The Rust result
 must expose the first value, even when the parent then changes memory. -/
 namespace Svr.Borrow.Bump
-open Script Commands Blocks
+open Execution Commands Blocks
 
 def guarded (name : String) (op := Test.lt) (inc := 1) : Stmt :=
   .guard (.deref name) op (.var "limit") (.add name inc)

@@ -3,12 +3,12 @@ import RawProvider
 import Svr.Model.Borrow
 import Svr.Borrow.Traces
 import Svr.Borrow.BumpProof
-import Svr.Proof.Replacing
+import Svr.Execution.Replacing
 
 namespace BorrowExperiment
 open Svr.Borrow
 
-def wrapper := include_str "../examples/borrowing/src/lib.rs"
+def wrapper := include_str "../../../examples/borrowing/src/lib.rs"
 def expected :=
   "#![deny(unsafe_op_in_unsafe_fn)]\n\nmod client;\nmod first;\n" ++
   "#[cfg(feature = \"raw\")]\nmod raw;\n#[cfg(not(feature = \"raw\"))]\nmod safe;\nmod scoped;\n\n" ++
@@ -63,18 +63,18 @@ theorem nested (raw : Bool) :
 implementations preserves the WP seen through the selector contract. -/
 theorem replace_in_block (new old : Bool) (l : Layout) (k : Region) (p : Pair)
     (limit : Int) (body : Blocks.Block) :
-    Svr.Script.Effect.Refines
+    Svr.Execution.Effect.Refines
       (Blocks.execute (selector_contract new) l k p limit body)
       (Blocks.execute (selector_contract old) l k p limit body) := by
   unfold Blocks.execute Commands.select
-  exact Svr.Script.Effect.Refines.bind (.provider _ _) fun _ => .refl _
+  exact Svr.Execution.Effect.Refines.bind (.provider _ _) fun _ => .refl _
 
 open scoped Noel.Logic in
 theorem nested_frame (raw : Bool) (l : Layout) (k : Region) (p : Pair) (limit : Int)
     (pre : (Bump.spec limit).pre p) (F : Authority.Spatial) :
     Authority.own (init k p) ∗ₙ F ⊢ₙ
-      Svr.Script.Effect.spatial (Blocks.execute (selector_contract raw) l k p limit Bump.code)
-        (init k p) (fun x => Svr.Script.Effect.delivered (init k p) (Bump.Done k p limit) x ∗ₙ F) :=
+      Svr.Execution.Effect.spatial (Blocks.execute (selector_contract raw) l k p limit Bump.code)
+        (init k p) (fun x => Svr.Execution.Effect.delivered (init k p) (Bump.Done k p limit) x ∗ₙ F) :=
   (replace_in_block raw false l k p limit Bump.code).framed
     (Bump.checked (selector_contract false) l k pre) F
 

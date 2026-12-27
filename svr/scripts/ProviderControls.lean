@@ -14,8 +14,8 @@ set_option maxHeartbeats 12000000
 
 private def check (b : Basis) (out : Name) : MetaM CheckedModule :=
   Alaya.Evidence.Surface.checkClosed {basis := b}
-    (include_str "../fixtures/m2/explicit.program.json")
-    (include_str "../fixtures/m2/explicit.proof.rs") out
+    (include_str "../proofs/simplify_law/program.json")
+    (include_str "../proofs/simplify_law/proof.rs") out
 
 private def expect (decl : Name) (reason : String) : MetaM Unit := do
   let changed := lawBasis.withProvider "Expr.eval_smartAdd" decl

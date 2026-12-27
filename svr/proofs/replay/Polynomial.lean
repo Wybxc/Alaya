@@ -7,7 +7,7 @@ open Alaya Alaya.Proof
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
-def polynomial : Claim := by_elab return Lean.toExpr (suite[3]'(by decide))
+def polynomial : Claim := by_elab return Lean.toExpr polynomialGoal
 
 /-- An independent statement of the arithmetic problem, with neither an
 expression datatype nor the implementation in the conclusion. -/
@@ -19,7 +19,7 @@ theorem correspondence : polynomial.holds Collections.lib ↔ goal :=
   ⟨fun h => h Fin.elim0, fun h _ => h⟩
 
 run_meta do
-  let .ok data := Lean.Json.parse (include_str "../../fixtures/m2/polynomial.run.json")
+  let .ok data := Lean.Json.parse (include_str "polynomial.run.json")
     | throwError "invalid run data"
   let .ok d ← validateRun polynomial data `Svr.Replay.viaRun
     | throwError "failed to prove the fixed arithmetic identity via execution"
@@ -29,7 +29,7 @@ run_meta do
   Lean.addDecl d
 
 run_meta do
-  let .ok data := Lean.Json.parse (include_str "../../fixtures/m2/polynomial.rewrite.json")
+  let .ok data := Lean.Json.parse (include_str "polynomial.rewrite.json")
     | throwError "invalid rewrite data"
   let .ok (d, deps) ← validateRequest .rewrite polynomial data `Svr.Replay.viaRewrite
     | throwError "rewrite proof failed"
@@ -42,7 +42,7 @@ theorem polynomial_by_rewrite : goal := correspondence.mp viaRewrite
 /- Regression at the proof term boundary, deliberately bypassing the
 executable diagnostics. Zero plus x is equivalent to x but was not returned. -/
 run_meta do
-  let single := suite[0]'(by decide)
+  let single := singleGoal
   let x : Tree := .var 0
   let start : Tree := .add x (.const 0)
   let .ok _ ← kernelRun single ⟨ruleID, start, x, 2⟩ `Svr.PositiveControl

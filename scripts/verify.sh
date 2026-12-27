@@ -34,16 +34,16 @@ core() (
     lake env python3 scripts/books.py
     lake env lean scripts/CheckAxioms.lean 2>&1 | awk -f scripts/lean-output.awk
     lake env lean scripts/ProviderControls.lean 2>&1 | awk -f scripts/lean-output.awk
-    lake env python3 scripts/m2.py
+    lake env python3 scripts/replay.py
     lake env python3 scripts/compose.py
-    python3 scripts/m3.py
+    python3 scripts/borrowing.py
 )
 
 links() (
     cargo fetch --locked
     cd svr
     lake build svr-link Alaya.Language.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f scripts/lean-output.awk
-    lake env python3 scripts/m4.py
+    lake env python3 scripts/links.py
 )
 
 compiler() (

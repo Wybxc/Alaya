@@ -22,8 +22,10 @@ def require(ok, detail):
 
 def prepare(work, replay_only):
     subprocess.run([CHECK, "compose-goals", work], check=True, timeout=30)
-    claims = sorted(work.glob("*.claim.json"))
-    require({p.name for p in claims} == {f"{n}.claim.json" for n in NAMES}, claims)
+    claims = [work / f"{name}.claim.json" for name in NAMES]
+    for claim in claims:
+        require(json.loads(claim.read_text()) == json.loads((FIX / claim.name).read_text()),
+                f"changed claim {claim.name}")
     if replay_only:
         for n in NAMES:
             shutil.copyfile(FIX / f"{n}.compose.json", work / f"{n}.compose.json")
@@ -32,15 +34,9 @@ def prepare(work, replay_only):
         shutil.copy2(ROOT.parent / "target/debug/expression-search", tool)
         subprocess.run([tool, work, *claims], check=True, cwd=work, timeout=60)
         tool.unlink()
-    for name in NAMES:
-        for suffix in ["claim", "compose"]:
-            file = work / f"{name}.{suffix}.json"
-            require(json.loads(file.read_text()) == json.loads((FIX / file.name).read_text()),
-                    f"stale {file.name}")
     for crate in ["substitution", "expressions"]:
         src = Path("examples") / crate / "src"
         shutil.copytree(ROOT.parent / src, work / src)
-    require(not (work / "producer").exists(), "producer left behind")
 
 
 def replay(work, claim, receipt, reject=None, mode="compose"):

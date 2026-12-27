@@ -15,7 +15,7 @@ run_meta do
   let basis := ((Registry.profile.without "Typing.cast_term").without
     "Typing.cast_type").without "Eq.trans"
   let checked ← explicitBook {basis}
-    (include_str "proofs/typing/transport.json") `TransportBook.Checked
+    (include_str "transport.json") `TransportBook.Checked
   unless checked.exports.length == 2 do throwError "missing typing proof"
 
 theorem substitution (term : Tm) (src dst : Ctx) (σ : Sub) (ty : Tp) :

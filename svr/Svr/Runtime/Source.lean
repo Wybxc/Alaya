@@ -51,7 +51,7 @@ def render (p : Program) : String :=
 /-- Only typed syntax enters the interpreter. Even a malicious extraction
 result still has to print exactly the verifier-owned source. -/
 def simplify : Program := by_elab
-  let .ok json := Lean.Json.parse (include_str "../../fixtures/m2/owned.json")
+  let .ok json := Lean.Json.parse (include_str "../../fixtures/runtime/owned.json")
     | throwError "malformed program JSON"
   let .ok p := Lean.fromJson? (α := Program) json
     | throwError "invalid owned Rust program"

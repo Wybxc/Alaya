@@ -12,11 +12,13 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECK = ROOT / ".lake/build/bin/svr-check"
-FIX = ROOT / "fixtures/m2"
+FIX = ROOT / "proofs/replay"
+LAW = ROOT / "proofs/simplify_law"
 SOURCE = ROOT / "../examples/expressions/src/simplifier.rs"
 RULE = "svr.runtime.simplify.correct/v1"
 FOUNDATION = {"propext", "Quot.sound", "Classical.choice"}
-CASES = ("single", "addition", "product", "polynomial")
+CONTROLS = ("single", "polynomial")
+BENCHMARKS = ("single", "addition", "product", "polynomial")
 
 
 def require(ok, msg):
@@ -32,23 +34,24 @@ def nodes(t):
     return 1 if t[0] in ("v", "c") else 1 + nodes(t[1]) + nodes(t[2])
 
 
-def prepare(work, replay_only):
+def prepare(work, replay_only, cases):
     call([CHECK, "goals", work])
-    claims = sorted(work.glob("*.claim.json"))
-    require({p.name for p in claims} == {f"{x}.claim.json" for x in CASES}, claims)
-    if not replay_only:
+    claims = [work / f"{name}.claim.json" for name in cases]
+    # Compare the verifier's statements. Different valid derivations of
+    # those statements can be proposed by an improved producer.
+    for claim in claims:
+        require(json.loads(claim.read_text()) == json.loads((FIX / claim.name).read_text()),
+                f"changed claim {claim.name}")
+    if replay_only:
+        for name in cases:
+            for route in ("run", "rewrite"):
+                file = f"{name}.{route}.json"
+                shutil.copyfile(FIX / file, work / file)
+    else:
         producer = work / "proof-producer"
         shutil.copy2(ROOT.parent / "target/debug/expression-search", producer)
         call([producer, work, *claims], cwd=work)
         producer.unlink()
-    for name in CASES:
-        for kind in ("claim", "run", "rewrite"):
-            target = work / f"{name}.{kind}.json"
-            if replay_only and kind != "claim":
-                shutil.copyfile(FIX / target.name, target)
-            require(json.loads(target.read_text()) == json.loads((FIX / target.name).read_text()),
-                    f"stale fixture {target.name}")
-    require(not (work / "proof-producer").exists(), "producer still installed")
 
 
 def replay(work, route, claim, cert, source=SOURCE, expected=None):
@@ -113,7 +116,7 @@ def negatives(work):
 
 def measure(work, samples):
     results = {}
-    for name in CASES:
+    for name in BENCHMARKS:
         claim = work / f"{name}.claim.json"
         receipt = json.loads((work / f"{name}.run.json").read_text())
         row = {"input_nodes": nodes(receipt[2]), "output_nodes": nodes(receipt[3]),
@@ -137,23 +140,31 @@ def measure(work, samples):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--replay-only", action="store_true")
-    parser.add_argument("--samples", type=int, default=1)
+    parser.add_argument("--samples", type=int, help="measure all workload sizes")
     parser.add_argument("--record", type=Path)
     opts = parser.parse_args()
-    require(opts.samples >= 1, "positive sample count required")
+    if opts.samples is not None and opts.samples < 1:
+        parser.error("--samples must be positive")
     require("LEAN_PATH" in os.environ and "LEAN_SYSROOT" in os.environ, "use lake env")
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        prepare(work, opts.replay_only)
-        results = measure(work, opts.samples)
+        measure_all = opts.samples is not None or opts.record is not None
+        prepare(work, opts.replay_only, BENCHMARKS if measure_all else CONTROLS)
+        if measure_all:
+            results = measure(work, opts.samples or 1)
+        else:
+            for name in CONTROLS:
+                for route in ("run", "rewrite"):
+                    replay(work, route, work / f"{name}.claim.json", work / f"{name}.{route}.json")
+            print("Checked both replay routes on the minimal and polynomial claims")
         negatives(work)
     if opts.record:
         result = {"system": platform.system(), "arch": platform.machine(),
-                  "toolchain": (ROOT / "lean-toolchain").read_text().strip(),
+                  "toolchain": (ROOT.parent / "lean-toolchain").read_text().strip(),
                   "author_file": "../examples/laws/src/simplify_law.rs",
                   "author_bytes": (ROOT / "../examples/laws/src/simplify_law.rs").stat().st_size,
-                  "shared_proof_ir_bytes": (FIX / "explicit.program.json").stat().st_size,
-                  "shared_model_source_bytes": (FIX / "explicit.proof.rs").stat().st_size,
+                  "shared_proof_ir_bytes": (LAW / "program.json").stat().st_size,
+                  "shared_model_source_bytes": (LAW / "proof.rs").stat().st_size,
                   "helper": {
                       "author_file": "../examples/laws/src/smart_add.rs",
                       "author_bytes": (ROOT / "../examples/laws/src/smart_add.rs").stat().st_size,

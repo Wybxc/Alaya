@@ -33,12 +33,12 @@ def compile_provider(raw):
     features = ["--features", "borrowing/raw"] if raw else []
     run("cargo", "test", "--locked", "-p", "borrowing", "-p", "contracts", *features)
     # Recheck only the provider translation and its instantiation of the existing theorem.
-    run("lake", "env", "lean", ROOT / f"{provider}.lean")
+    run("lake", "env", "lean", ROOT / "proofs/borrowing" / f"{provider}.lean")
 
 
 def main():
     run("lake", "build", "Svr.Borrow.Link", "Svr.Borrow.Traces", "Svr.Borrow.BumpProof",
-        "Svr.Borrow.ScopeTest", "Svr.Model.Contract")
+        "BorrowControls", "Svr.Model.Contract")
     initial = snapshot()
     compile_provider(False)
     check(snapshot() == initial, "safe provider rebuilt or changed its client")

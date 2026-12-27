@@ -21,7 +21,7 @@ two sets of dependency pins visible.
 | SVR | [Compiler hooks](../../crates/cargo-alaya/src/programs) and [execution and resource semantics](../../svr/Svr) use Alaya. The [SVR Lake project](../../svr/lakefile.toml) requires the parent directory. |
 | CI | [Independent groups](acceptance.md) run proof replay, SVR semantics, compiler controls and staged links. |
 
-The two Lake roots keep the extra resource dependencies out of pure
+The two Lake roots share a [Lean pin](../../lean-toolchain) and keep the extra resource dependencies out of pure
 Lean builds. Run `lake test` from the root and `lake build Svr` from
 `svr/`. They share the library's compiled outputs locally.
 

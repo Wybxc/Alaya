@@ -12,7 +12,7 @@ set_option maxHeartbeats 64000000
 
 run_meta do
   let checked ← explicitBook {basis := Registry.profile}
-    (include_str "proofs/typing/program.json") `TypingBook.Checked
+    (include_str "program.json") `TypingBook.Checked
   unless checked.exports.length == 2 do throwError "missing explicit typing proof"
 
 theorem substitution (term : Tm) (src dst : Ctx) (σ : Sub) (ty : Tp) :

@@ -1,7 +1,7 @@
 import Svr.Borrow.Scope
 
-namespace Svr.Borrow.ScopeTest
-open Svr.Script Commands
+namespace BorrowControls
+open Svr.Borrow Svr.Execution Svr.Borrow.Commands
 open scoped Noel.Logic
 
 private def k : Region := ⟨5,7⟩
@@ -58,4 +58,4 @@ theorem duplicate (r : Noel.Good Authority.Resource) :
 run_meta Alaya.Language.audit [``nested, ``reactivated, ``suspended, ``skipped_child_return,
   ``double_return, ``leaked_name, ``erased_assertion, ``duplicate]
 
-end Svr.Borrow.ScopeTest
+end BorrowControls

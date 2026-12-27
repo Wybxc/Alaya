@@ -10,7 +10,7 @@ Then remove a premise or swap two reasons and locate the first rejection.
 | Where do the bounds come from? | [Two explicit method calls](../../examples/proofs/src/steps.rs) | [Endpoints in a calculation](../../tests/language/calculations.rs) |
 | May the caller return an unopened package? | [Proof parameters and results](../../examples/proofs/src/values.rs) | [Scope and assertion controls](../../scripts/controls.py) |
 | Which subterm does the induction hypothesis change? | [Lists and reversal](../../examples/proofs/src/structural.rs) | [Checked declaration](../../tests/language/StructuralBook.lean) |
-| Which operation drops a zero? | [Simplification](../../examples/laws/src/simplify_law.rs) | [Named equalities](simplifier/named.rs) and [generated evidence](../fixtures/m2/explicit.proof.rs) |
+| Which operation drops a zero? | [Simplification](../../examples/laws/src/simplify_law.rs) | [Named equalities](simplifier/named.rs) and [generated evidence](../proofs/simplify_law/proof.rs) |
 | Which environment applies under a lambda? | [Transport](../../examples/laws/src/transport.rs) | [Named judgments](substitution/judgments.rs) and [casts](../../examples/laws/src/typing.rs) |
 | Which upper bound actually returns? | [Client with holes](../../examples/limit-client/src/proofs.rs) | [Closed proof](../../examples/limit-client/src/direct.rs), [generated evidence](../proofs/limits/direct/proof.rs) and [repacked witness](three/repack.rs) |
 

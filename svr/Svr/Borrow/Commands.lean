@@ -1,10 +1,10 @@
-import Svr.Proof.Effect
+import Svr.Execution.Effect
 import Svr.Borrow.Selector
 
 /-! The primitives available to the scoped client. A name identifies a
 loan, but only the unique live top can use or return it. -/
 namespace Svr.Borrow.Commands
-open Svr.Script
+open Svr.Execution
 open Effect
 
 def loadRun (γ : Name) : Machine Int :=

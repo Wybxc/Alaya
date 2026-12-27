@@ -33,19 +33,28 @@ def identity (name : String) (lhs rhs : Raw) : Claim where
   target := all envTy (equality (.con "Int") lhs rhs)
   allowed := ["Int.add_zero"]
 
+private def pad (a : Raw) := add a (literal 0)
+
+def singleGoal := identity "single" (pad (variableAt 0)) (variableAt 0)
+
+def polynomialGoal : Claim :=
+  let x := variableAt 0
+  let y := variableAt 1
+  let z := variableAt 2
+  let m := literal (-3)
+  let p := add (mul x y) (mul z m)
+  identity "polynomial"
+    (pad (add (mul (pad x) (pad (pad y))) (pad (mul (add z (pad (literal 0))) (pad m))))) p
+
 def suite : List Claim :=
   let x := variableAt 0
   let y := variableAt 1
   let z := variableAt 2
-  let zero := literal 0
-  let pad := fun a => add a zero
   let m := literal (-3)
-  let p := add (mul x y) (mul z m)
-  [identity "single" (pad x) x,
+  [singleGoal,
    identity "addition" (pad (add (pad x) (pad y))) (add x y),
-   identity "product" (mul (add z (pad zero)) (pad m)) (mul z m),
-   identity "polynomial"
-     (pad (add (mul (pad x) (pad (pad y))) (pad (mul (add z (pad zero)) (pad m))))) p]
+   identity "product" (mul (add z (pad (literal 0))) (pad m)) (mul z m),
+   polynomialGoal]
 
 /-- Reverse translation for checking both endpoints of a proposed run. -/
 def reflect : Examples.Expressions.Expr → Raw

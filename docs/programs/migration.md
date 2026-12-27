@@ -11,9 +11,9 @@ resolves concrete types and calls before independent replay.
 | Rust module capture, name resolution, inference, scoped proof programs | [`alaya::language`](../../crates/alaya-core/src/language) |
 | Generic tactics, solver requests, cache keys, certificates and quotation | [Alaya Rust API](../rust.md) |
 | Permissions, obligation generation, independent review and exact source recovery | [`Alaya.Language`](../../Alaya/Language) |
-| Choice of interpreted profile | [SVR entry point](../../svr/ProofMain.lean), [STLC](../../svr/Svr/Stlc/Profile.lean), [trees](../../svr/Svr/Tree/Registry.lean) and implementation laws |
+| Choice of interpreted profile | [SVR entry point](../../svr/Checker/Proofs.lean), [STLC](../../svr/Svr/Stlc/Profile.lean), [trees](../../svr/Svr/Tree/Registry.lean) and implementation laws |
 | Trait selection, value projections and ownership | [SVR specifications](models.md), the [Rust declarations](../../examples/contracts) and [Lean interpretations](../../svr/Svr/Model) |
-| Rust source correspondence, execution, ownership and resources | [Runtime](../../svr/Svr/Runtime), [transform](../../svr/Svr/Transform), [borrowing](../../svr/Svr/Borrow) and [effects](../../svr/Svr/Proof) |
+| Rust source correspondence, execution, ownership and resources | [Runtime](../../svr/Svr/Runtime), [transform](../../svr/Svr/Transform), [borrowing](../../svr/Svr/Borrow) and [effects](../../svr/Svr/Execution) |
 | Cargo public contracts, return operands and verified clients | [Link verifier](../../svr/Svr/Link) and [limits crates](../../examples/limits) |
 
 ## Author model

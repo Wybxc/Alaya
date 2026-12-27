@@ -16,7 +16,7 @@ needs none of these macros.
 | What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../svr/Svr/Model/Value.lean) |
 | What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../svr/Svr/Model/Borrow.lean) |
 | What can a generic caller rely on? | [`#[spec] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../svr/Svr/Model/Selection.lean) and [the caller rule](../../svr/Svr/Model/Contract.lean) |
-| Which implementation supplies the observation? | [`#[spec] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../svr/SafeProvider.lean), [raw](../../svr/RawProvider.lean) and [by-value](../../svr/LimitProvider.lean) providers |
+| Which implementation supplies the observation? | [`#[spec] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../svr/proofs/borrowing/SafeProvider.lean), [raw](../../svr/proofs/borrowing/RawProvider.lean) and [by-value](../../svr/proofs/limits/LimitProvider.lean) providers |
 
 ## Model a value
 

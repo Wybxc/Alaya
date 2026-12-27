@@ -1,7 +1,7 @@
 import Svr.Borrow.Bump
 
 namespace Svr.Borrow.Bump
-open Script Commands Blocks
+open Execution Commands Blocks
 open scoped Noel.Logic
 
 def opened (k : Region) (p : Pair) (i : Side) : State :=

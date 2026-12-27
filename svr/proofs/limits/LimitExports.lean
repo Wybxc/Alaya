@@ -7,12 +7,12 @@ open Svr.Limits
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
-def header := include_str "proofs/limits/public/api.json"
+def header := include_str "public/api.json"
 
 run_meta do
   let _ ← checkedExports header
-    (include_str "proofs/limits/public/program.json")
-    (include_str "proofs/limits/public/evidence.json")
+    (include_str "public/program.json")
+    (include_str "public/evidence.json")
 
 #print axioms Checked.maximum
 #print axioms Checked.through

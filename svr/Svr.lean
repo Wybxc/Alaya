@@ -8,14 +8,13 @@ import Svr.Runtime.Correct
 import Svr.Transform.Interface
 import Svr.Transform.Refinement
 import Svr.Replay.Checker
-import Svr.Replay.Installed
 import Svr.Borrow.Client
 import Svr.Borrow.Traces
-import Svr.Borrow.ScopeTest
+import Svr.Borrow.Scope
 import Svr.Borrow.Pointer
 import Svr.Borrow.Link
-import Svr.Proof.Replacing
-import Svr.Proof.Boundary
+import Svr.Execution.Replacing
+import Svr.Execution.Boundary
 import Svr.Model.Visitors
 import Svr.Model.Borrow
 import Svr.Model.Contract

@@ -144,11 +144,12 @@ def build_rust(repo, out, cache):
 
 def lean_module(name, root, emitted, env):
     target = emitted / (name + ".olean")
-    src = root / (name + ".lean")
-    shutil.copyfile(ROOT / src.name, src)
+    folder = Path("proofs/limits")
+    src = root / folder / (name + ".lean")
+    shutil.copyfile(ROOT / folder / src.name, src)
     lean = Path(os.environ["LEAN_SYSROOT"]) / "bin/lean"
     with tempfile.TemporaryDirectory(prefix="no-solver-", dir=root) as empty:
-        log = run(lean, "-R", root, "-o", target, src, cwd=root, env=dict(env, PATH=empty))
+        log = run(lean, "-R", src.parent, "-o", target, src, cwd=root, env=dict(env, PATH=empty))
     require("depends on axioms:" in log and "sorryAx" not in log, (name, log))
     put(root / (name + ".log"), log)
 
@@ -364,7 +365,7 @@ def main():
     OUT.mkdir(exist_ok=True, parents=True)
     run(LINK, "catalog", save=OUT / "profile.json")
     history = {}
-    with tempfile.TemporaryDirectory(prefix="svr-m4-", dir=OUT) as scratch:
+    with tempfile.TemporaryDirectory(prefix="svr-links-", dir=OUT) as scratch:
         repo = stage_workspace(Path(scratch))
         cache = repo / "cache"
         public = repo / "interface"

@@ -5,7 +5,7 @@ namespace RawProvider
 open Svr.Borrow Svr.Model.Selection
 
 def code := Selector.Program.branch true .ge .left .right
-def source := include_str "../examples/borrowing/src/raw.rs"
+def source := include_str "../../../examples/borrowing/src/raw.rs"
 theorem linked : Selector.render code = source := by decide +kernel
 
 theorem verified : Implements .larger instances.larger (Selector.run code) := by

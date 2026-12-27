@@ -13,7 +13,7 @@ theorem exact_request : frozen = copyGoal := by
   with_unfolding_all rfl
 
 def receipt : Receipt := by_elab
-  let .ok r := (Lean.Json.parse (include_str "proofs/composition/copy.compose.json")).bind decode
+  let .ok r := (Lean.Json.parse (include_str "copy.compose.json")).bind decode
     | throwError "invalid composition evidence"
   return Lean.toExpr r
 

@@ -91,7 +91,7 @@ theorem cannot_reopen {n : Nat} {z : Int} (inv : Tracks k p i s)
     · contradiction
 
 namespace Commands
-open Script
+open Execution
 variable {A : Type} {body : Name → Effect A} {f : Frames} {K : A → State → Prop}
 
 theorem execute_scope {γ : Name} {u w : State} {v : A}

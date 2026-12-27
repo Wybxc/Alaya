@@ -10,19 +10,19 @@ namespace LimitClient
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 
-def source := include_str "../examples/limit-client/src/consumer.rs"
-def dispatch := include_str "../examples/limit-client/src/lib.rs"
+def source := include_str "../../../examples/limit-client/src/consumer.rs"
+def dispatch := include_str "../../../examples/limit-client/src/lib.rs"
 
 run_meta do
-  let _ ← Svr.Limits.clientWP (include_str "proofs/limits/public/api.json")
-    (include_str "proofs/limits/client/program.json")
-    (include_str "proofs/limits/client/evidence.json")
+  let _ ← Svr.Limits.clientWP (include_str "public/api.json")
+    (include_str "client/program.json")
+    (include_str "client/evidence.json")
     source dispatch
 
 run_meta do
-  let _ ← Svr.Limits.closedWP (include_str "proofs/limits/public/api.json")
-    (include_str "proofs/limits/direct/program.json")
-    (include_str "proofs/limits/direct/proof.rs")
+  let _ ← Svr.Limits.closedWP (include_str "public/api.json")
+    (include_str "direct/program.json")
+    (include_str "direct/proof.rs")
     source dispatch
 
 open Svr.Limits
@@ -32,7 +32,7 @@ open Svr.Limits
 run_meta do
   let .ok (h, version) := fromPublic LimitExports.header | throwError "invalid public interface"
   let i := consumer h
-  let p :: _ := (← Alaya.Language.readBook (include_str "proofs/limits/direct/program.json")).programs
+  let p :: _ := (← Alaya.Language.readBook (include_str "direct/program.json")).programs
     | throwError "expected direct client"
   let .invoke s n c hint tail := p.code | throwError "expected a public call"
   let bad := {p with code := .invoke s n c {hint with usingOnly := some []} tail}

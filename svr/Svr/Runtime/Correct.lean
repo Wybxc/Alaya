@@ -15,8 +15,8 @@ run_meta do
   -- The program must fix every leaf. The evidence reader independently
   -- parses canonical Rust text before the ordinary verifier runs.
   let checked ← Alaya.Evidence.Surface.checkClosed {basis := Smart.client}
-    (include_str "../../fixtures/m2/explicit.program.json")
-    (include_str "../../fixtures/m2/explicit.proof.rs")
+    (include_str "../../proofs/simplify_law/program.json")
+    (include_str "../../proofs/simplify_law/proof.rs")
     `Svr.Owned.Checked
   unless checked.exports.map (·.1.id) == ["simplification::eval_simplify"] do
     throwError "expected a single public simplifier law"

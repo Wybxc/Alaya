@@ -1,10 +1,10 @@
 import Alaya.Program
-import Svr.Proof.Effect
+import Svr.Execution.Effect
 
 /-! Replacement for verification, including framed state. No equality of
 executions or private choices is needed. The replacement has its own
 operational adequacy proof in Effect. -/
-namespace Svr.Script.Effect
+namespace Svr.Execution.Effect
 open Alaya.Program
 open Borrow
 open scoped Noel.Logic
@@ -56,4 +56,4 @@ run_meta Alaya.Language.audit [``refl, ``trans, ``provider, ``bind, ``branch, ``
 #print axioms framed
 
 end Refines
-end Svr.Script.Effect
+end Svr.Execution.Effect
