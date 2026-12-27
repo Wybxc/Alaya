@@ -112,12 +112,17 @@ def main():
             if json.loads(output) != json.loads((fixtures / f"{key}.json").read_text()):
                 raise AssertionError(f"mutation changed the erased {key} descriptor")
 
-        def reject(package, reason):
-            result = subprocess.run([CARGO_ALAYA, "check", "--offline", "-p", package, "--lib"],
+        def reject(package, reason, *options):
+            result = subprocess.run([CARGO_ALAYA, "check", "--offline", "-p", package, "--lib", *options],
                                     cwd=repo, env=env, capture_output=True, text=True, timeout=240)
             if result.returncode != 1 or reason not in result.stderr:
                 raise AssertionError((reason, result.returncode, result.stderr[-1200:]))
             print("Rejected", reason, flush=True)
+
+        # Two active modules share a short name only with the comparison
+        # feature. Neither an ambiguous nor an inactive selection may pass.
+        reject("laws", "ambiguous proof module lambda", "--features", "comparison", "--module", "lambda")
+        reject("laws", "no active proof module casts::lambda", "--module", "casts::lambda")
 
         with change(library, ("integer: Declaration<i64>", "integer: Declaration<i32>"),
                     ("word: Declaration<i32>", "word: Declaration<i64>")):

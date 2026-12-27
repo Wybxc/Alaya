@@ -14,6 +14,7 @@ and [structural induction](proofs/src/structural.rs).
 ```sh
 cargo alaya -p proofs
 cargo alaya -p proofs --example definitions --no-search
+cargo alaya -p laws --module addition --no-search
 ```
 
 For larger examples, [laws](laws/src) proves facts about expression

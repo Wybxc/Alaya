@@ -9,14 +9,16 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const HELP: &str = "cargo alaya [check] [--no-search] [-p PACKAGE] [CARGO TARGET OPTIONS]
+const HELP: &str =
+    "cargo alaya [check] [--no-search] [--module PATH] [-p PACKAGE] [CARGO TARGET OPTIONS]
 cargo alaya inspect [-p PACKAGE] [--lib | --example NAME | --bin NAME | --test NAME]
 cargo alaya extract
 cargo alaya verify [proofs | core | links | compiler | comparison | extended]
 
 In this checkout use -p proofs, -p laws, -p contracts, -p limits or
 -p limit-client for one set of examples. With no arguments check them all.
-Specify a Cargo target for direct checking. Use inspect to see the compiler
+Specify a Cargo target or --module for direct checking. A module name must
+select a unique active Rust path. Use inspect to see the compiler
 report, extract for the program inputs, and verify for the acceptance suite.";
 
 pub(crate) fn output(command: &mut Command) -> Check<String> {
@@ -183,6 +185,30 @@ impl Session {
     }
 }
 
+fn module_arg(args: &mut Vec<String>) -> Check<Option<String>> {
+    let mut module = None;
+    let mut cargo_args = Vec::new();
+    let mut it = std::mem::take(args).into_iter();
+    while let Some(arg) = it.next() {
+        let name = if arg == "--module" {
+            it.next().ok_or("--module needs a Rust path")?
+        } else if let Some(path) = arg.strip_prefix("--module=") {
+            path.to_owned()
+        } else {
+            cargo_args.push(arg);
+            continue;
+        };
+        if name.starts_with('-') || name.split("::").any(str::is_empty) {
+            return Err("--module needs a Rust path".into());
+        }
+        if module.replace(name).is_some() {
+            return Err("select one --module per check".into());
+        }
+    }
+    *args = cargo_args;
+    Ok(module)
+}
+
 pub fn run(mut args: Vec<String>) -> Check<()> {
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
         println!("{HELP}");
@@ -199,6 +225,10 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
     };
     let no_search = args.iter().any(|s| s == "--no-search");
     args.retain(|s| s != "--no-search");
+    let module = module_arg(&mut args)?;
+    if module.is_some() && verb != "check" {
+        return Err("--module selects a proof module for check".into());
+    }
     let session = Session::new(&args)?;
     match verb.as_str() {
         "inspect" if !no_search => {
@@ -223,7 +253,7 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
             }
         }
         "check" => {
-            if session.joint() && workspace(&session, &args, no_search)? {
+            if module.is_none() && session.joint() && workspace(&session, &args, no_search)? {
                 return Ok(());
             }
             if session.has_examples()
@@ -245,8 +275,11 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
                     "cargo alaya: found Rust model or trait declarations. Only proof modules have a Lean interpretation for this target."
                 );
             }
-            if !bound || report["books"].as_array().is_some_and(|b| !b.is_empty()) {
-                verify::books(&session, &report, no_search)?;
+            if module.is_some()
+                || !bound
+                || report["books"].as_array().is_some_and(|b| !b.is_empty())
+            {
+                verify::books(&session, &report, module.as_deref(), no_search)?;
             }
         }
         _ => return Err(HELP.into()),

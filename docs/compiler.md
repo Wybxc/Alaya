@@ -10,6 +10,7 @@ cargo alaya
 cargo alaya -p proofs
 cargo alaya -p proofs --example definitions --no-search
 cargo alaya -p laws
+cargo alaya -p laws --module addition --no-search
 cargo alaya -p contracts
 cargo alaya -p limits
 cargo alaya -p limit-client
@@ -27,6 +28,7 @@ The first run builds the driver, the Lean checker and any missing dependencies.
 | `cargo alaya` | Replay the core Alaya examples without search, check the default SVR proof modules, compare executable inputs and build the provider theorems. |
 | `cargo alaya -p proofs` | Check pure proofs against independent statements, without search. |
 | `cargo alaya -p laws` | Check the five default [program proof modules](../examples/laws/src), including typing and tree laws. |
+| `cargo alaya -p laws --module addition --no-search` | Directly replay just the [smart addition proof](../examples/laws/src/smart_add.rs) under its restricted profile. |
 | `cargo alaya -p contracts` | Compare typed models and both provider configurations, then build the model and provider proofs. |
 | `cargo alaya -p limits` | Reconstruct the public predicate and library proofs, check the interface and verify the provider. |
 | `cargo alaya -p limit-client` | Also check both clients against the public interface and link the result to execution. |
@@ -45,6 +47,14 @@ as `-p laws --lib` or `-p proofs --lib` to
 replay directly, including when exploring a new proof. For an explicit
 program target like `-p contracts --lib`, only the selected Rust inputs
 are checked. Omit `--lib` to build the corresponding provider theorems.
+
+Use `--module` for a quick check while editing. Cargo still compiles the
+target. Only the selected proof module is replayed. Give a unique suffix
+such as `addition`, a local path such as `crate::transport::lambda` or
+the full path `laws::transport::lambda`. Enabling `--features comparison`
+activates two modules called `lambda`. An ambiguous name lists the matching
+paths. Run the package shortcut without `--module` to check all reviewed
+statements and installed proofs.
 
 `--no-search` asks Lean to check a fully explicit book. A book with
 `auto()` calls that need evidence, such as [the tree proofs](../examples/laws/src/trees.rs),

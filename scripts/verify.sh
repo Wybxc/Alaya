@@ -12,7 +12,7 @@ proofs() (
     lake build alaya-proof
     cargo build --locked -p alaya -p cargo-alaya
     cargo alaya -p proofs
-    cargo alaya -p proofs --example definitions --no-search
+    cargo alaya -p proofs --example definitions --module bounds --no-search
     for suite in controls derivations placement; do
         lake env python3 "scripts/$suite.py"
     done

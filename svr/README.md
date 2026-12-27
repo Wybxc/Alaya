@@ -61,15 +61,11 @@ A proof of existence can be opened locally. A logical witness alone cannot
 identify a Rust return value.
 
 ```sh
-lake build svr-proof
-cargo build --locked -p alaya -p laws
-mkdir -p out
-.lake/build/bin/svr-proof --profile zero catalog > out/zero.json
-../target/debug/alaya-elab out/zero.json ../examples/laws/src/smart_add.rs > out/add.json
-lake env .lake/build/bin/svr-proof --profile zero check --no-search out/add.json
+cargo alaya -p laws --module addition --no-search
 ```
 
-The CLI checks an elaborated program. The installed theorem also fixes the
+This checks the [smart addition proof](../examples/laws/src/smart_add.rs).
+For all five modules run `cargo alaya -p laws`. The installed theorem also fixes the
 mathematical target independently and uses a canonical evidence reader.
 The [language guide](../docs/language.md)
 covers the syntax and [proof guarantees](../docs/programs/completeness.md) describe

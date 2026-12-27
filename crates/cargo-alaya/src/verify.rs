@@ -157,6 +157,10 @@ impl Checker {
 }
 
 impl Source {
+    fn path(&self) -> &str {
+        self.item.strip_suffix("::BOOK").unwrap_or(&self.item)
+    }
+
     pub fn definitions(&self, report: &Value) -> Check<Vec<Definition>> {
         crate::definitions::resolve(report, &self.definitions)
             .map_err(|e| format!("{} ({}): {e}", self.file, self.item))
@@ -184,15 +188,55 @@ impl Source {
     }
 }
 
-pub fn books(session: &Session, report: &Value, no_search: bool) -> Check<()> {
+fn select<'a>(sources: &'a [Source], module: Option<&str>) -> Check<&'a [Source]> {
+    let Some(path) = module else {
+        return Ok(sources);
+    };
+    let suffix = format!("::{path}");
+    let exact = sources.iter().any(|s| s.path() == path);
+    let mut matches = sources
+        .iter()
+        .filter(|s| {
+            if exact {
+                s.path() == path
+            } else if let Some(local) = path.strip_prefix("crate::") {
+                s.path().split_once("::").is_some_and(|(_, p)| p == local)
+            } else {
+                s.path().ends_with(&suffix)
+            }
+        })
+        .collect::<Vec<_>>();
+    let reason = match matches.as_slice() {
+        [src] => return Ok(std::slice::from_ref(*src)),
+        [] => {
+            matches.extend(sources);
+            "no active proof module"
+        }
+        _ => "ambiguous proof module",
+    };
+    let mut names = matches.into_iter().map(Source::path).collect::<Vec<_>>();
+    names.sort_unstable();
+    Err(format!(
+        "{reason} {path}. Choose one of {}",
+        names.join(", ")
+    ))
+}
+
+pub fn books(
+    session: &Session,
+    report: &Value,
+    module: Option<&str>,
+    no_search: bool,
+) -> Check<()> {
     let sources = sources(session, report)?;
+    let selected = select(&sources, module)?;
     let mut checker = Checker::build(session, session.joint() && report["crate"] == "laws")?;
     let ir = session.scratch.join("book.json");
     let answers = session.scratch.join("answers.json");
-    for src in sources {
-        let flags = checker.flags(session, &src)?;
+    for src in selected {
+        let flags = checker.flags(session, src)?;
         let definitions = src.definitions(report)?;
-        let book = checker.lower(&src, &flags, &definitions)?;
+        let book = checker.lower(src, &flags, &definitions)?;
         write(&ir, &book)?;
         let file = session.scratch.join("definitions.json");
         if !definitions.is_empty() {
@@ -219,11 +263,7 @@ pub fn books(session: &Session, report: &Value, no_search: bool) -> Check<()> {
         replay().map_err(|e| format!("{} ({})\n{e}", src.file, src.item))?;
         let n = book.programs.len();
         let unit = if n == 1 { "proof" } else { "proofs" };
-        println!(
-            "Verified {} in {} ({n} {unit})",
-            src.item.trim_end_matches("::BOOK"),
-            src.file
-        );
+        println!("Verified {} in {} ({n} {unit})", src.path(), src.file);
     }
     Ok(())
 }
@@ -274,7 +314,7 @@ pub fn pure_examples(session: &Session) -> Check<()> {
 pub fn program_examples(session: &Session, no_search: bool) -> Check<()> {
     let report = session.inspect(&["-p", "laws", "--lib"])?;
     if no_search {
-        return books(session, &report, true);
+        return books(session, &report, None, true);
     }
     let sources = sources(session, &report)?;
     let mut checker = Checker::build(session, true)?;
