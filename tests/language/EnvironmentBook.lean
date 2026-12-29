@@ -1,3 +1,4 @@
+import Validation.Math.Profile
 import Alaya.Language.Metatheory.Elaboration.BetaHistory
 import Alaya.Language.Metatheory.Review
 
@@ -5,11 +6,11 @@ import Alaya.Language.Metatheory.Review
 Inspect the actual obligation and require the exact two instructions.
 The whole proof is independently installed with search disabled. -/
 namespace EnvironmentBook
-open Alaya Alaya.Proof Alaya.Examples.Expressions Alaya.Language
+open Alaya Alaya.Proof Validation.Math.Expressions Alaya.Language
 set_option maxRecDepth 32768
 set_option maxHeartbeats 48000000
 
-def input : Input := {basis := Standard.profile}
+def input : Input := {basis := Validation.Math.profile}
 
 run_meta do
   let text := include_str "environment/beta.json"
@@ -37,7 +38,7 @@ def right : Raw := .app mapped (.var 2)
 
 theorem assigned :
     bridge.claim.target = equality (.con "Int") left right ∧
-    Refine.work Standard.profile.env bridge =
+    Refine.work Validation.Math.profile.env bridge =
       .ok (.fixed bridge (Beta.derivation (.con "Int") left right 4096)) := by
   with_unfolding_all exact ⟨rfl, rfl⟩
 

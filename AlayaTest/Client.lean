@@ -1,11 +1,11 @@
 import Alaya.Proof.Replay
-import Alaya.Examples.Arithmetic
+import Validation.Math.Arithmetic
 import AlayaTest.Support
 
 /-! An example client chooses proposals and schedules unrelated requests. -/
 
 namespace AlayaTest.Client
-open Alaya Alaya.Examples
+open Alaya Validation.Math
 
 def facts := [validTrue, addZeroFact]
 def targets : List Raw := [Inputs.addZero, .const "True"]

@@ -5,8 +5,7 @@ keywords = ["logic", "reflection", "formal-verification"]
 homepage = "https://github.com/Wybxc/Alaya"
 license = "Apache-2.0"
 
-defaultTargets = ["Alaya", "Alaya.Language", "Alaya.Language.Metatheory", "LifetimeLogic", "Svr", "Svr.Validation",
-  "alaya-proof", "svr-check", "svr-proof", "svr-link", "BorrowExperiment", "LimitLink", "ComposeBook"]
+defaultTargets = ["Alaya", "Alaya.Language", "Alaya.Language.Metatheory", "LifetimeLogic", "Svr", "alaya-proof"]
 testDriver = "SvrTest"
 
 [[lean_lib]]
@@ -44,9 +43,15 @@ text = true
 name = "registrationBench"
 root = "Bench.Registration"
 
+# The remaining test harnesses depend on the libraries, never conversely.
+[[lean_lib]]
+name = "Validation"
+srcDir = "validation/lean"
+
 [[lean_exe]]
 name = "alaya-check"
-root = "Checker.Main"
+root = "Validation.Checker.Main"
+srcDir = "validation/lean"
 
 [[lean_lib]]
 name = "Bench"
@@ -149,7 +154,8 @@ text = true
 
 [[lean_lib]]
 name = "ModelRegistry"
-roots = ["Svr.Validation.Model.Registry"]
+srcDir = "validation/lean"
+roots = ["Validation.Model.Registry"]
 needs = ["modelInput"]
 
 [[input_file]]
@@ -164,7 +170,8 @@ text = true
 
 [[lean_lib]]
 name = "ModelSelection"
-roots = ["Svr.Validation.Model.Selection"]
+srcDir = "validation/lean"
+roots = ["Validation.Model.Selection"]
 needs = ["selectorInput", "dispatchInput"]
 
 [[input_file]]
@@ -199,22 +206,26 @@ text = true
 
 [[lean_lib]]
 name = "RuntimeSource"
-roots = ["Svr.Validation.Runtime.Source"]
+srcDir = "validation/lean"
+roots = ["Validation.Runtime.Source"]
 needs = ["runtimeSources", "ownedProgram"]
 
 [[lean_lib]]
 name = "TransformSource"
-roots = ["Svr.Validation.Transform.Source"]
+srcDir = "validation/lean"
+roots = ["Validation.Transform.Source"]
 needs = ["transformSource", "transformProgram"]
 
 [[lean_lib]]
 name = "SmartAddition"
-roots = ["Svr.Validation.Runtime.SmartProof"]
+srcDir = "validation/lean"
+roots = ["Validation.Runtime.SmartProof"]
 needs = ["smartAddition"]
 
 [[lean_lib]]
 name = "SimplifierLaw"
-roots = ["Svr.Validation.Runtime.Correct"]
+srcDir = "validation/lean"
+roots = ["Validation.Runtime.Correct"]
 needs = ["simplifierProgram", "simplifierEvidence"]
 
 [[lean_lib]]
@@ -224,7 +235,8 @@ needs = ["polynomialRun", "polynomialRewrite"]
 
 [[lean_exe]]
 name = "svr-check"
-root = "Checker.Replay"
+root = "Validation.Checker.Replay"
+srcDir = "validation/lean"
 
 [[require]]
 name = "noel"
@@ -232,64 +244,38 @@ git = "https://github.com/Wybxc/Noel.git"
 rev = "a428b5eda14a506cb78e5a7831d5d46c6a8f973b"
 
 [[input_file]]
-name = "borrowClient"
-path = "examples/borrowing/src/client.rs"
-text = true
-
-[[input_file]]
-name = "scopedClient"
-path = "examples/borrowing/src/scoped.rs"
-text = true
-
-[[input_file]]
-name = "firstSource"
-path = "examples/borrowing/src/first.rs"
+name = "borrowClients"
+path = "target/alaya/clients/borrowing/lib.json"
 text = true
 
 [[lean_lib]]
-name = "BorrowClient"
-roots = ["Svr.Validation.Borrow.Client"]
-needs = ["borrowClient"]
-
-[[lean_lib]]
-name = "ScopedClient"
-roots = ["Svr.Validation.Borrow.Bump"]
-needs = ["scopedClient"]
-
-[[lean_lib]]
-name = "FirstField"
-roots = ["Svr.Validation.Borrow.Selector"]
-needs = ["firstSource"]
+name = "BorrowClients"
+srcDir = "validation/proofs/borrowing"
+needs = ["borrowClients"]
 
 [[input_file]]
-name = "safeSource"
-path = "examples/borrowing/src/safe.rs"
+name = "safeProgram"
+path = "target/alaya/borrowing/safe.json"
 text = true
 
 [[input_file]]
-name = "rawSource"
-path = "examples/borrowing/src/raw.rs"
+name = "rawProgram"
+path = "target/alaya/borrowing/raw.json"
 text = true
 
 [[lean_lib]]
 name = "SafeProvider"
 srcDir = "validation/proofs/borrowing"
-needs = ["safeSource"]
+needs = ["safeProgram"]
 
 [[lean_lib]]
 name = "RawProvider"
 srcDir = "validation/proofs/borrowing"
-needs = ["rawSource"]
-
-[[input_file]]
-name = "borrowDispatch"
-path = "examples/borrowing/src/lib.rs"
-text = true
+needs = ["rawProgram"]
 
 [[lean_lib]]
 name = "BorrowExperiment"
 srcDir = "validation/proofs/borrowing"
-needs = ["borrowDispatch"]
 
 [[lean_lib]]
 name = "BorrowControls"
@@ -297,7 +283,8 @@ srcDir = "validation/proofs/borrowing"
 
 [[lean_exe]]
 name = "svr-proof"
-root = "Checker.Proofs"
+root = "Validation.Checker.Proofs"
+srcDir = "validation/lean"
 supportInterpreter = true
 
 [[input_dir]]
@@ -312,7 +299,8 @@ needs = ["limitInterface"]
 
 [[lean_exe]]
 name = "svr-link"
-root = "Checker.Links"
+root = "Validation.Checker.Links"
+srcDir = "validation/lean"
 
 [[input_dir]]
 name = "limitClientBook"

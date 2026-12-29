@@ -1,4 +1,4 @@
-import Svr.Validation.Tree.Registry
+import Validation.Tree.Registry
 import Alaya.Language.Checking.Module
 
 namespace TreeBook

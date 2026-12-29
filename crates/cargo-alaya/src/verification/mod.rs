@@ -1,4 +1,5 @@
 //! Construct verification obligations for every selected executable body.
+mod clients;
 mod collect;
 mod inline;
 mod predicates;
@@ -294,14 +295,16 @@ impl<'a> Program<'a> {
         }
         if libraries.build && rejected.is_empty() {
             let kind = report["target"]["kind"][0].as_str().unwrap_or("target");
-            let dest = session
-                .scratch
-                .parent()
-                .unwrap()
-                .join("contracts")
-                .join(report["crate"].as_str().unwrap())
-                .join(format!("{kind}.json"));
-            libraries.outputs.stage(session, dest, &data, true)?;
+            let root = session.scratch.parent().unwrap();
+            let name =
+                PathBuf::from(report["crate"].as_str().unwrap()).join(format!("{kind}.json"));
+            let clients = clients::project(&data);
+            libraries
+                .outputs
+                .stage_clients(session, root.join("clients").join(&name), &clients)?;
+            libraries
+                .outputs
+                .stage(session, root.join("contracts").join(name), &data, true)?;
         }
         Ok(())
     }

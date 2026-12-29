@@ -1,4 +1,4 @@
-import Svr.Validation.Limits.Public
+import Validation.Limits.Public
 
 /-! The client links this checked public module. The Rust implementation,
 its private IR and its proof module are absent from the import graph. -/

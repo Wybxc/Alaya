@@ -8,4 +8,4 @@ import Svr.Verification
 import Svr.Verify
 
 /-! Self-verified Rust. The verifier joins the executable language, program
-semantics and proof language. Concrete experiments live in Svr.Validation. -/
+semantics and proof language. Program certificates are checked against the original control flow. -/

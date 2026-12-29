@@ -1,5 +1,5 @@
 import Alaya.Language.Metatheory.Acceptance
-import Svr.Validation
+import Validation
 import Polynomial
 import ComposeBook
 import BorrowExperiment
@@ -45,15 +45,15 @@ run_meta do
   Svr.DependencyAudit.check [``Svr.Compose.inline_and_simplify]
     [``Svr.Substitution.correct, ``Svr.Substitution.runs_iff, ``Svr.Substitution.linked,
      ``Svr.Substitution.Checked.eval_subst.judgment, ``Svr.Substitution.Checked.eval_with.judgment,
-     ``Alaya.Examples.Expressions.substVar]
+     ``Validation.Math.Expressions.substVar]
     []
   Svr.DependencyAudit.check [``Svr.Replay.polynomial_by_execution] [] [``Svr.Substitution.correct]
   for root in [``Svr.Replay.polynomial_by_execution, ``Svr.Compose.inline_and_simplify] do
     Svr.DependencyAudit.check [root]
       [``Svr.Owned.correct, ``Svr.Owned.Smart.value_sum, ``Svr.Owned.Smart.Checked.value_sum.judgment,
        ``Svr.Owned.Smart.drop_zero, ``Svr.Owned.Smart.keep_add]
-      [``Alaya.Examples.Expressions.evalSmartAdd]
+      [``Validation.Math.Expressions.evalSmartAdd]
   Svr.DependencyAudit.check [``Svr.Replay.polynomial_by_rewrite] []
-    [``Svr.Owned.correct, ``Svr.Owned.Smart.value_sum, ``Alaya.Examples.Expressions.evalSmartAdd]
+    [``Svr.Owned.correct, ``Svr.Owned.Smart.value_sum, ``Validation.Math.Expressions.evalSmartAdd]
   Alaya.Language.audit names
   logInfo "Checked the allowed axioms and implementation dependencies"

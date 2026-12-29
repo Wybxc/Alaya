@@ -8,7 +8,7 @@ build() {
 }
 
 build svr-check svr-proof Alaya.Language.Metatheory.Acceptance
-build Svr.Validation BorrowExperiment ComposeBook Polynomial
+build Validation BorrowExperiment ComposeBook Polynomial
 build TreeBook TransportBook
 # The link test compiles the actual LimitLink root in isolated public and
 # private environments. A plain lake build can also install it offline.

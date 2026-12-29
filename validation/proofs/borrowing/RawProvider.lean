@@ -1,24 +1,37 @@
-import Svr.Validation.Borrow.Link
-import Svr.Validation.Model.Contract
+import Svr.Verification.Check
+import BorrowClients
+import Validation.Model.Contract
 
 namespace RawProvider
-open Svr.Borrow Svr.Model.Selection
 
-def code := Selector.Program.branch true .ge .left .right
-def source := include_str "../../../examples/borrowing/src/raw.rs"
-theorem linked : Selector.render code = source := by decide +kernel
+set_option maxHeartbeats 100000000
+set_option maxRecDepth 16384
 
-theorem verified : Implements .larger instances.larger (Selector.run code) := by
-  apply check_larger
-  intro p _
-  simp only [code, Selector.select, Selector.Cmp.test, decide_eq_true_eq]
-  split <;> simp only [Svr.Borrow.get] <;> omega
+#svr_link "../../../target/alaya/borrowing/raw.json" using BorrowClients
 
-theorem provides : Provides (Selector.run code) larger := as_larger verified
+open Svr.Model.Selection
 
-theorem result : Selector.render code = source ∧ Client.Correct (Selector.run code) :=
-  ⟨linked, Client.correct provides⟩
+theorem verified : Implements .larger instances.larger checked.«borrowing::raw::larger_mut».image :=
+  check_larger checked.«borrowing::raw::larger_mut».view
 
-run_meta Alaya.Language.audit [``linked, ``verified, ``provides, ``result]
-#print axioms RawProvider.result
+theorem first : Implements .first instances.first checked.«borrowing::first::first».image :=
+  first_verified checked.«borrowing::first::first».view
+
+run_meta do
+  Svr.DependencyAudit.check [``verified]
+    [``checked.«borrowing::raw::larger_mut».view, ``checked.«borrowing::raw::larger_mut».refinement,
+     ``Svr.Logic.Spatial.writeRelease, ``larger_meaning] []
+  Svr.DependencyAudit.check [``checked.«borrowing::client::increase_max».total]
+    [``BorrowClients.checked.«borrowing::client::increase_max».cfg,
+     ``checked.«borrowing::client::increase_max».sameSource,
+     ``checked.«borrowing::client::increase_max».binding,
+     ``checked.«borrowing::raw::larger_mut».provides,
+     ``checked.«borrowing::client::increase_max».framed, ``Noel.total_adequacy] []
+  Svr.DependencyAudit.check [``checked.«borrowing::scoped::bump_twice».total]
+    [``BorrowClients.checked.«borrowing::scoped::bump_twice».cfg,
+     ``checked.«borrowing::scoped::bump_twice».sameSource,
+     ``checked.«borrowing::scoped::bump_twice».binding,
+     ``checked.«borrowing::raw::larger_mut».provides,
+     ``checked.«borrowing::scoped::bump_twice».framed, ``Noel.total_adequacy] []
+
 end RawProvider

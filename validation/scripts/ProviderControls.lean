@@ -1,6 +1,6 @@
 import Alaya.Language.Linking.Provider
 import Alaya.Language.Surface.Closed
-import Svr.Validation.Runtime.Smart
+import Validation.Runtime.Smart
 import Svr.DependencyAudit
 
 /-! This fresh process deliberately lacks the verified provider. Keep
@@ -36,7 +36,7 @@ run_meta do
   expect ``Smart.keep_add "/ kernel: proof does not establish the original claim"
   let _ ← check lawBasis `ProviderControls.Baseline
   Svr.DependencyAudit.check [`ProviderControls.Baseline.eval_simplify]
-    [``Alaya.Examples.Expressions.evalSmartAdd] []
+    [``Validation.Math.Expressions.evalSmartAdd] []
   logInfo "identical consumer accepted under the baseline theorem"
 
 end ProviderControls

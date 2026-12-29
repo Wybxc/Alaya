@@ -7,7 +7,7 @@ open Lean Alaya Svr.Semantics Svr.Link Svr.Logic.Spatial Svr.Spec
 /-- Export only after the provider has been closed over real images.
 The total theorem is explicitly derived from the spatial theorem. -/
 def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
-  let api := p.api.spec
+  let api := mkConst (base ++ `spec)
   let run ← defineChecked (base ++ `run) (mkApp (mkConst ``Image.run) p.image)
   let valid ← proveChecked (base ++ `valid)
     (← Meta.mkAppM ``Contract.Valid #[mkApp (mkConst ``PublicSpec.contract) api])
@@ -21,8 +21,8 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
   let totality ← proveChecked (base ++ `total)
     (mkApp2 (mkConst ``Total) p.image api)
     (mkApp3 (mkConst ``total) p.image api frame)
-  if api.isAppOfArity ``selector 3 then
-    let args := api.getAppArgs
+  if p.api.spec.isAppOfArity ``selector 3 then
+    let args := p.api.spec.getAppArgs
     let view := mkAppN (mkConst ``returnedView) #[p.image, args[0]!, args[1]!, args[2]!, p.provides]
     let proof ← proveChecked (base ++ `view) (← Meta.inferType view) view
     Language.audit [proof.constName!]

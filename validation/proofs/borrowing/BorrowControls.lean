@@ -1,7 +1,7 @@
-import Svr.Validation.Borrow.Scope
+import Validation.Borrow.Scope
 
 namespace BorrowControls
-open Svr.Borrow Svr.Validation.Resource Svr.Borrow.Commands
+open Svr.Borrow Validation.Resource Svr.Borrow.Commands
 open scoped Noel.Logic
 
 private def k : Region := ⟨5,7⟩

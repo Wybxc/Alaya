@@ -1,7 +1,7 @@
 import Alaya.Logic
 import Alaya.Language.Audit
 import Alaya.Protocol.Proof
-import Alaya.Examples.Expressions
+import Alaya.Library.Proof
 
 namespace Alaya.Language
 open Alaya Alaya.Proof
@@ -90,14 +90,14 @@ theorem Basis.without_rules (b : Basis) (id : String) (r : Rule) :
   simp [Basis.without, Basis.filtered_rules]
 
 namespace Standard
-open Alaya.Examples.Expressions
+open Integers
 
-def extra : List (Entry model) := [
+def connectives {S : TypeSig} (m : TypeInterp S) : List (Entry m) := [
   ⟨⟨"False", "False", "False", 0, .prop⟩, fun _ => False⟩,
   ⟨⟨"Or", "Or", "Or", 0, .prop ⇒ᵀ .prop ⇒ᵀ .prop⟩, fun _ => Or⟩
 ]
 
-def library : Library model := ⟨extra ++ lib.entries⟩
+def library : Library model := ⟨connectives model ++ Collections.lib.entries⟩
 
 theorem disjunction (P Q G : Prop) (h : Or P Q) (left : P → G) (right : Q → G) : G :=
   h.elim left right
@@ -126,28 +126,21 @@ def coreRules : List Rule := [
   rule%[library] "Nat.le_trans" leTrans
 ]
 
-/-- The append theorem is a goal in this project. Remove it before
-publishing the search catalog or checking author-written proof programs.
-Input.check rejects any rule with the same statement on an independent goal. -/
+/-- Associativity is intentionally derived by clients. Keep its primitive
+rule out of the public search catalog. -/
 def available : List Rule :=
-  (coreRules ++ environment.rules).filter (·.id != "List.append_assoc")
+  (coreRules ++ Proof.Catalog.rules).filter (·.id != "List.append_assoc")
 
 def profile : Basis where
   interpretation := "alaya/standard/1"
   env := ⟨types, model, library, ``library, available⟩
   families := [
     ⟨"List", "List.induction", [⟨"Nil", "List.nil", 0, []⟩, ⟨"Cons", "List.cons", 2, [1]⟩]⟩,
-    ⟨"Bool", "Bool.induction", [⟨"true", "Bool.true", 0, []⟩, ⟨"false", "Bool.false", 0, []⟩]⟩,
-    ⟨"Expr", "Expr.induction", [
-      ⟨"Const", "Expr.const", 1, []⟩, ⟨"Var", "Expr.var", 1, []⟩,
-      ⟨"Add", "Expr.add", 2, [0,1]⟩, ⟨"Mul", "Expr.mul", 2, [0,1]⟩]⟩]
+    ⟨"Bool", "Bool.induction", [⟨"true", "Bool.true", 0, []⟩, ⟨"false", "Bool.false", 0, []⟩]⟩]
   defaults := ["True.intro", "List.nil_append", "List.cons_append", "List.append_nil",
     "List.reverse_nil", "List.reverse_cons", "List.length_nil", "List.length_cons",
     "List.filter_nil", "List.filter_cons", "Bool.cases_true", "Bool.cases_false",
-    "Nat.le_refl", "Nat.succ_le_succ", "Nat.le_step", "Int.le_refl",
-    "Expr.subst_const", "Expr.subst_var", "Expr.subst_add", "Expr.subst_mul",
-    "Expr.eval_const", "Expr.eval_var", "Expr.eval_add", "Expr.eval_mul",
-    "Expr.simplify_const", "Expr.simplify_var", "Expr.simplify_add", "Expr.simplify_mul"]
+    "Nat.le_refl", "Nat.succ_le_succ", "Nat.le_step", "Int.le_refl"]
   covers := [⟨"proof.if", 0, [("case0", 0), ("case1", 0)]⟩,
     ⟨"proof.or", 1, [("Left", 0), ("Right", 0)]⟩,
     ⟨"Int.le_cases", 0, [("Ordered", 0), ("Reversed", 0)]⟩]

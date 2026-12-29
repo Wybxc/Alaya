@@ -3,7 +3,7 @@ import Alaya.Language.Checking.Module
 /-! Standalone structural derivations with no search or previously
 registered target. The private reverse-append helper is proved here. -/
 namespace StructuralBook
-open Alaya.Language Alaya.Examples.Expressions
+open Alaya.Language
 
 set_option maxRecDepth 32768
 set_option maxHeartbeats 40000000
@@ -13,7 +13,7 @@ run_meta do
     | throwError "invalid proof book"
   let [goal] := book.programs.filter (·.law.id == "structural::append_assoc")
     | throwError "expected an independent proof of append associativity"
-  let .ok upstream := lookupRule environment "List.append_assoc"
+  let .ok upstream := lookupRule Alaya.Proof.Catalog.standard "List.append_assoc"
     | throwError "missing upstream baseline"
   unless goal.law.statement == upstream.statement && goal.law.params == upstream.params do
     throwError "different mathematical target"

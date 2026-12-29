@@ -1,5 +1,5 @@
 import Alaya
-import Alaya.Examples.Definitions
+import Validation.Math.Definitions
 import AlayaTest.Support
 import Alaya.Language.Audit
 

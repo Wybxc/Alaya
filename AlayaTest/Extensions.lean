@@ -1,4 +1,4 @@
-import Alaya.Examples
+import Validation.Math
 
 namespace AlayaTest.Extensions
 open Alaya
@@ -20,7 +20,7 @@ example : (Modules.source.promote Modules.intoRight).erase = Modules.source.eras
 example : (Modules.source.promote Modules.intoLeft).erase = Modules.source.erase :=
   erase_promote _ _
 
-def liftedEven := Examples.evenTerm.lift Trees.embedding
+def liftedEven := Validation.Math.evenTerm.lift Trees.embedding
 #guard liftedEven.erase == Inputs.even
 
 def leafIR : Raw := quote%[Trees.lib] (Trees.Tree.leaf 2)

@@ -12,6 +12,7 @@ import AlayaTest.Indexed
 import AlayaTest.Language.AccountTest
 import AlayaTest.Language.ExportTest
 import AlayaTest.Language.PlanTest
+import AlayaTest.Language.Congruence
 import AlayaTest.Library
 import AlayaTest.LocalFacts
 import AlayaTest.Locality

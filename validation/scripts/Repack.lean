@@ -1,5 +1,5 @@
 import LimitExports
-import Svr.Validation.Limits.Consumer
+import Validation.Limits.Consumer
 
 /-! Replay the very same bytes the trace checker rejects. The two
 logical proofs obtain a fresh witness by opening a package or by a

@@ -31,7 +31,7 @@ def linkClient (base : Name) (identity : String) (ids : List String)
   let applied := mkAppN (mkConst ``CFGCorrect.bind)
     #[client.body, client.lib, client.api.spec, client.cfg, id, slots, images, bound]
   let provides ← proveChecked (base ++ `provides)
-    (mkApp2 (mkConst ``Provides) image client.api.spec) (← Meta.mkAppM ``And.left #[applied])
+    (mkApp2 (mkConst ``Provides) image (mkConst (base ++ `spec))) (← Meta.mkAppM ``And.left #[applied])
   Language.audit [provides.constName!]
   return ⟨client.api, image, provides⟩
 

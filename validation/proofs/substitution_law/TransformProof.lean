@@ -1,14 +1,14 @@
 import Svr.Logic.Semantics
 import Alaya.Language.Surface.ModuleClosed
 import Svr.DependencyAudit
-import Svr.Validation.Transform.Law
-import Svr.Validation.Transform.Interface
-import Svr.Validation.Transform.Refinement
+import Validation.Transform.Law
+import Validation.Transform.Interface
+import Validation.Transform.Refinement
 
 /-! Link the separately checked higher-order Rust theorem to the source
 semantics. No simplifier correctness theorem is needed for this part. -/
 namespace Svr.Substitution
-open Alaya.Examples.Expressions
+open Validation.Math.Expressions
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 18000000

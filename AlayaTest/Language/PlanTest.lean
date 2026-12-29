@@ -1,3 +1,4 @@
+import Validation.Math.Profile
 import Alaya.Language.Planning.Plan
 namespace Alaya.Language.Tests
 open Alaya Alaya.Proof Lean
@@ -52,13 +53,13 @@ private def reflexive (o : Obligation) : Except String Answer := do
   return ⟨o.path, oneStep (.refl lhs)⟩
 
 run_meta do
-  let .ok p := plan {basis := Standard.profile} structural
-    | throwError "{repr (plan {basis := Standard.profile} structural)}"
+  let .ok p := plan {basis := Validation.Math.profile} structural
+    | throwError "{repr (plan {basis := Validation.Math.profile} structural)}"
   let .ok answers := p.jobs.toList.mapM reflexive | throwError "non-equation"
-  let _ ← p.check Standard.profile.env answers `Alaya.Language.Tests.traverse
+  let _ ← p.check Validation.Math.profile.env answers `Alaya.Language.Tests.traverse
   unless p.jobs.size == 4 && p.jobs[2]?.map (·.facts.length) == some 2 do
     throwError "wrong induction contexts"
 
-example (n : Int) (e : Alaya.Examples.Expressions.Expr) : e = e := traverse n e
+example (n : Int) (e : Validation.Math.Expressions.Expr) : e = e := traverse n e
 
 end Alaya.Language.Tests

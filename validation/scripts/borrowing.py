@@ -1,21 +1,24 @@
-"""Check both providers against one unchanged, compiled Lean client proof."""
+"""Link two current Cargo builds to one unchanged, compiled client proof."""
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 
-ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "../examples/borrowing/src"
-LEAN = ROOT.parent / ".lake/build/lib/lean/Svr/Validation/Borrow"
-FIXED = [SRC / "client.rs", ROOT.parent / "Svr/Validation/Borrow/Client.lean", ROOT.parent / "Svr/Validation/Borrow/Interface.lean",
-         ROOT.parent / "Svr/Validation/Borrow/Link.lean", LEAN / "Client.olean", LEAN / "Link.olean",
-         SRC / "scoped.rs", ROOT.parent / "Svr/Validation/Borrow/Blocks.lean", ROOT.parent / "Svr/Validation/Borrow/Bump.lean",
-         ROOT.parent / "Svr/Validation/Borrow/BumpProof.lean", LEAN / "Blocks.olean", LEAN / "Bump.olean",
-         LEAN / "BumpProof.olean", ROOT / "../examples/contracts/src/selectors.rs",
-         ROOT / "../examples/contracts/tests/trait_client.rs", LEAN.parent / "Model/Contract.olean"]
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "target/alaya"
+CLIENTS = OUT / "clients/borrowing/lib.json"
+PROGRAM = OUT / "contracts/borrowing/lib.json"
+FIXED = [
+    CLIENTS,
+    ROOT / ".lake/build/lib/lean/BorrowClients.olean",
+    ROOT / "validation/proofs/borrowing/BorrowClients.lean",
+    ROOT / "examples/borrowing/src/client.rs",
+    ROOT / "examples/borrowing/src/scoped.rs",
+]
 
 
 def run(*args):
-    subprocess.run(args, cwd=ROOT.parent, check=True, timeout=600)
+    subprocess.run(args, cwd=ROOT, check=True, timeout=600)
 
 
 def check(cond, what):
@@ -24,29 +27,46 @@ def check(cond, what):
 
 
 def snapshot():
-    return {str(p.relative_to(ROOT.parent)): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
+    return {str(p.relative_to(ROOT)): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
             for p in FIXED}
 
 
-def compile_provider(raw):
-    provider = "RawProvider" if raw else "SafeProvider"
+def build(raw):
     features = ["--features", "borrowing/raw"] if raw else []
     run("cargo", "test", "--locked", "-p", "borrowing", "-p", "contracts", *features)
-    # Recheck only the provider translation and its instantiation of the existing theorem.
-    run("lake", "env", "lean", ROOT / "proofs/borrowing" / f"{provider}.lean")
+    run("cargo", "alaya", "build", "--locked", "-p", "borrowing", "--lib", "--deny-unverified",
+        *features)
+    mode = "raw" if raw else "safe"
+    saved = OUT / f"borrowing/{mode}.json"
+    saved.parent.mkdir(exist_ok=True)
+    saved.write_bytes(PROGRAM.read_bytes())
+    data = json.loads(saved.read_bytes())
+    bodies = {f["name"]: f for f in data["functions"]}
+    provider = bodies[f"borrowing::{mode}::larger_mut"]
+    clients = json.loads(CLIENTS.read_bytes())["clients"]
+    check({c["name"] for c in clients} ==
+          {"borrowing::client::increase_max", "borrowing::scoped::bump_twice"}, "missing client")
+    for c in clients:
+        item = bodies[c["name"]]
+        check(item["imports"] == [provider["identity"]] == item["evidence"]["imports"],
+              "incorrect rustc binding")
+        check(c["slots"] == [provider["evidence"]["public"]], "different public specification")
+        check(not ({"identity", "imports", "evidence"} & c.keys()), "implementation in client")
+    return provider["identity"]
 
 
 def main():
-    run("lake", "build", "Svr.Validation.Borrow.Link", "Svr.Validation.Borrow.Traces", "Svr.Validation.Borrow.BumpProof",
-        "BorrowControls", "Svr.Validation.Model.Contract")
+    safe = build(False)
+    run("lake", "build", "BorrowClients", "BorrowControls")
     initial = snapshot()
-    compile_provider(False)
-    check(snapshot() == initial, "safe provider rebuilt or changed its client")
-    compile_provider(True)
-    check(snapshot() == initial, "raw provider rebuilt or changed its client")
-    run("lake", "build", "BorrowExperiment")
-    check(snapshot() == initial, "joint theorem rebuilt or changed the client")
-    print("Both Rust provider tests shared the same client and compiled proof.")
+    run("lake", "build", "SafeProvider")
+    check(snapshot() == initial, "safe provider rebuilt the client")
+    raw = build(True)
+    check(raw != safe, "both configurations resolved to the same rustc definition")
+    check(snapshot() == initial, "raw provider changed the client interface or compiled proof")
+    run("lake", "build", "RawProvider", "BorrowExperiment")
+    check(snapshot() == initial, "joint proof rebuilt or changed the client")
+    print("Both Cargo builds linked to the same compiled CFG proofs.")
 
 
 if __name__ == "__main__":

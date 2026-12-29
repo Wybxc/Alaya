@@ -1,10 +1,11 @@
+import Validation.Math.Profile
 import EnvironmentBook
 import Alaya.Language.Metatheory.Mixed
 
 /-! Same substitution theorem, with five local requests. The variable
 equation stays fixed. The first request is under the constant binder. -/
 namespace FocusedBook
-open Alaya Alaya.Proof Alaya.Evidence Alaya.Examples.Expressions Alaya.Language
+open Alaya Alaya.Proof Alaya.Evidence Validation.Math.Expressions Alaya.Language
 open EnvironmentBook (input left right)
 set_option maxRecDepth 32768
 set_option maxHeartbeats 48000000

@@ -1,5 +1,5 @@
 import Alaya.Language.Checking.Module
-import Svr.Validation.Stlc.Profile
+import Validation.Stlc.Profile
 import Svr.DependencyAudit
 
 /-! Rebuild the typing judgments with application congruence and

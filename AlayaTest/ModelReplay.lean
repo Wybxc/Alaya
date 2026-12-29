@@ -1,11 +1,11 @@
-import Alaya.Examples.Expressions
+import Validation.Math.Expressions
 import Alaya.Protocol.Proof
 import Lean
 
 /-! Import a saved certificate using an independent statement in Lean.
 No Rust process, serialized claim, or expected search trace is required. -/
 namespace AlayaTest.ModelReplay
-open Alaya Alaya.Proof Alaya.Examples.Expressions
+open Alaya Alaya.Proof Validation.Math.Expressions
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000

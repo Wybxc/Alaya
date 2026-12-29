@@ -1,14 +1,15 @@
+import Validation.Math.Profile
 import Alaya.Language.Checking.Module
 
 /-! Nested data cases, multiple recursive fields and a changed
 environment. Only explicit evidence is available to this module. -/
 namespace InductionBook
-open Alaya.Language Alaya.Examples.Expressions
+open Alaya.Language Validation.Math.Expressions
 set_option maxRecDepth 32768
 set_option maxHeartbeats 48000000
 
 run_meta do
-  let _ ← explicitBook {basis := Standard.profile}
+  let _ ← explicitBook {basis := Validation.Math.profile}
     (include_str "../../target/alaya/books/induction.json") `InductionBook.Checked
 
 theorem filter_length_le (A : Type) (keep : A → Bool) (xs : List A) :

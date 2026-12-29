@@ -27,12 +27,16 @@ def run_suite(folder, books):
     compile_rust(folder, paths)
     profile = folder / "profile.json"
     profile.write_text(run(CHECK, "catalog"))
+    project = [CHECK.with_name("svr-proof"), "--profile", "expressions"]
+    expressions = folder / "expressions.json"
+    expressions.write_text(run(*project, "catalog"))
     env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(folder), os.environ["LEAN_PATH"]]))
     for module, names in books.items():
         for name in names:
             ir = folder / (name + ".json")
             ir.parent.mkdir(parents=True, exist_ok=True)
-            ir.write_text(run(ELAB, profile, source(name)))
+            basis = expressions if name.startswith("environment/") else profile
+            ir.write_text(run(ELAB, basis, source(name)))
             if name == "recursion/closure":
                 # The checker must reject a recursive call on the original input
                 # even when it is hidden under a higher-order argument.
@@ -42,7 +46,7 @@ def run_suite(folder, books):
                 ir.with_name("circular.json").write_text(run(ELAB, profile, circular))
             if name == "environment/focus":
                 jobs = folder / "jobs.json"
-                jobs.write_text(run(CHECK, "plan", ir))
+                jobs.write_text(run(*project, "plan", ir))
                 ir.with_name("answers.json").write_text(run(SOLVE, jobs))
         # Only interdependent modules share Lean imports. No committed JSON
         # or previous .olean is visible in this fresh directory.

@@ -1,5 +1,5 @@
-import Svr.Validation.Replay.Checker
-import Svr.Validation.Runtime.Correct
+import Validation.Replay.Checker
+import Validation.Runtime.Correct
 
 namespace Svr.Replay
 open Alaya Alaya.Proof

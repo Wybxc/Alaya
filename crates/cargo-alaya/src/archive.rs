@@ -204,6 +204,7 @@ impl Archive {
 pub(crate) struct Outputs {
     staged: BTreeMap<PathBuf, (PathBuf, bool)>,
     failed: BTreeSet<PathBuf>,
+    clients: BTreeSet<PathBuf>,
 }
 
 impl Outputs {
@@ -228,6 +229,11 @@ impl Outputs {
         Ok(())
     }
 
+    pub fn stage_clients(&mut self, session: &Session, dest: PathBuf, value: &Value) -> Check<()> {
+        self.clients.insert(dest.clone());
+        self.stage(session, dest, value, true)
+    }
+
     pub fn block(&mut self, dest: PathBuf) {
         self.failed.insert(dest);
     }
@@ -248,15 +254,26 @@ impl Outputs {
             if !publish {
                 continue;
             }
-            fs::create_dir_all(dest.parent().unwrap())
-                .and_then(|_| fs::rename(tmp, &dest))
-                .map_err(|e| format!("{}: {e}", dest.display()))?;
+            let clients = self.clients.contains(&dest);
+            // Keep a compiled client's Lake input byte-for-byte stable when
+            // only the implementation or rustc disambiguator has changed.
+            let unchanged = clients
+                && dest.is_file()
+                && !dest.is_symlink()
+                && fs::read(&dest).is_ok_and(|old| fs::read(&tmp).is_ok_and(|new| old == new));
+            if !unchanged {
+                fs::create_dir_all(dest.parent().unwrap())
+                    .and_then(|_| fs::rename(tmp, &dest))
+                    .map_err(|e| format!("{}: {e}", dest.display()))?;
+            }
             session.status(format_args!("Published {}", dest.display()));
             if session.json {
-                println!(
-                    "{}",
-                    serde_json::json!({"reason":"alaya-artifact","filename":dest})
-                );
+                let reason = if clients {
+                    "alaya-clients"
+                } else {
+                    "alaya-artifact"
+                };
+                println!("{}", serde_json::json!({"reason":reason,"filename":dest}));
             }
         }
         Ok(())

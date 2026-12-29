@@ -2,7 +2,7 @@ import Alaya.Library.Prelude
 import Alaya.Transform.Reduction
 import Alaya.Transform.Strengthen
 import Alaya.Transform.Pattern
-import Alaya.Examples.Inputs
+import Validation.Math.Inputs
 
 namespace AlayaTest.Transform
 open Alaya Alaya.Prelude Alaya.Inputs

@@ -1,7 +1,7 @@
-import Alaya.Examples.Arithmetic
+import Validation.Math.Arithmetic
 import AlayaTest.Support
 
-open Alaya Alaya.Prelude Alaya.Examples
+open Alaya Alaya.Prelude Validation.Math
 
 namespace AlayaTest.Reflection
 

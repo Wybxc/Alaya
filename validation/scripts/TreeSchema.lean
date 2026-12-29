@@ -1,5 +1,5 @@
-import Alaya.Examples.TreeFacts
-import Svr.Validation.Tree.Registry
+import Validation.Math.TreeFacts
+import Validation.Tree.Registry
 
 open Alaya.Trees
 

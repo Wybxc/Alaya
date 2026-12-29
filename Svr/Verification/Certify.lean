@@ -84,7 +84,13 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
         f.cfg.layout.inputs.length plan
     else f.ensures
   let spec ← specification bindings f post
-  let claimed := fun api => mkApp3 (mkConst ``CFGCorrect) body lib api
+  let slots ← defineChecked (base ++ `slots) lib
+  let claimed := fun api => mkApp3 (mkConst ``CFGCorrect) body slots api
+  let finish := fun (api : API) (proof : Lean.Expr) => do
+    let publicSpec ← defineChecked (base ++ `spec) api.spec
+    let cfg ← proveChecked (base ++ `cfg) (claimed publicSpec) proof
+    Language.audit [cfg.constName!]
+    return Certified.mk body lib api cfg plan
   if let some (prior, expected) := reuse then
     let offered ← if expected.view.isSome then
         pure (← API.ofSlot bindings expected).spec
@@ -94,9 +100,7 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     let old := mkConst (prior ++ `source)
     let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
     let proof := mkApp6 (mkConst ``reuseCFG) old source lib api.spec same (mkConst (prior ++ `cfg))
-    let cfg ← proveChecked (base ++ `cfg) (claimed api.spec) proof
-    Language.audit [cfg.constName!]
-    return ⟨body, lib, api, cfg, plan⟩
+    return ← finish api proof
   let g ← generate base source lib plan
   let discharged ← proveChecked (base ++ `discharged)
     (mkApp2 (mkConst ``Discharged) spec g.root.need) (← prove basis imports f spec g)
@@ -111,8 +115,6 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
       let h ← proveChecked (base ++ `refinement) (mkApp2 (mkConst ``Refines) spec view) implication
       pure (← publicAPI f post view (some choice),
         mkApp6 (mkConst ``refineCFG) body lib spec view original h)
-  let cfg ← proveChecked (base ++ `cfg) (claimed api.spec) proof
-  Language.audit [cfg.constName!]
-  return ⟨body, lib, api, cfg, plan⟩
+  finish api proof
 
 end Svr.Verification

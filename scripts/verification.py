@@ -15,7 +15,7 @@ def layers():
     """Keep the proof language, lifetime logic and Rust syntax independently usable."""
     for directory, allowed in [
         ("Alaya", ("Alaya",)),
-        ("AlayaTest", ("Alaya", "AlayaTest")),
+        ("AlayaTest", ("Alaya", "AlayaTest", "Validation.Math")),
         ("LifetimeLogic", ("LifetimeLogic", "Noel")),
         ("Svr/Rust", ("Svr.Rust",)),
         ("Svr/Semantics", ("Svr.Rust", "Svr.Semantics")),
@@ -28,10 +28,8 @@ def layers():
     # Validation is a consumer. A core proof must never acquire an example
     # implementation by way of an umbrella import or a convenience module.
     for source in [ROOT / "Svr.lean", *(ROOT / "Svr").rglob("*.lean")]:
-        if source.relative_to(ROOT).with_suffix("").parts[:2] == ("Svr", "Validation"):
-            continue
         for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", source.read_text(), re.M):
-            require(not item.startswith(("Svr.Validation", "Alaya.Examples")), (source, item))
+            require(not item.startswith(("Validation", "Validation.Math")), (source, item))
     print("Checked import boundaries of Alaya, LifetimeLogic, Rust and SVR validation")
 
 

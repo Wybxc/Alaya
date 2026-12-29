@@ -30,9 +30,13 @@ def main():
             if book["item"] != f"proofs::{key}::BOOK" or book["definitions"]:
                 raise ValueError(f"unexpected proof inputs for {key}")
             flags = ["--without", "Eq.trans"] if key == "compare" else []
-            catalog = Path(tmp) / ("compare.json" if flags else "standard.json")
+            checker = CHECK
+            if key == "induction":
+                checker = CHECK.with_name("svr-proof")
+                flags = ["--profile", "expressions"]
+            catalog = Path(tmp) / (file + ".json" if flags else "standard.json")
             if not catalog.exists():
-                catalog.write_text(run(CHECK, *flags, "catalog"))
+                catalog.write_text(run(checker, *flags, "catalog"))
             src = Path(tmp) / f"{file}.rs"
             src.write_text(book["text"])
             data = run(ELAB, catalog, src)

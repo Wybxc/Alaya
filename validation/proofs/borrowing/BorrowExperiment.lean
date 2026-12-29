@@ -1,101 +1,142 @@
 import SafeProvider
 import RawProvider
-import Svr.Validation.Model.Borrow
-import Svr.Validation.Borrow.Traces
-import Svr.Validation.Borrow.BumpProof
-import Svr.Validation.Resource.Replacing
+import Validation.Model.Borrow
+import Validation.Borrow.Traces
 
+/-! The same client theorems apply to two different linked images. All
+results below are observations of the normalized CFG machine. -/
 namespace BorrowExperiment
-open Svr.Borrow
+open Svr.Borrow Svr.Semantics Svr.Spec
+open Svr.Logic (Execution)
+open Svr.Logic.Spatial (FrameTheorem Total)
+open Svr.Model.Selection (input)
+open Svr.Link (CFGCorrect Provides)
 
-def wrapper := include_str "../../../examples/borrowing/src/lib.rs"
-def expected :=
-  "#![deny(unsafe_op_in_unsafe_fn)]\n\nmod client;\nmod first;\n" ++
-  "#[cfg(feature = \"raw\")]\nmod raw;\n#[cfg(not(feature = \"raw\"))]\nmod safe;\nmod scoped;\n\n" ++
-  "pub use client::increase_max;\npub use first::first;\n" ++
-  "#[cfg(feature = \"raw\")]\npub use raw::larger_mut;\n" ++
-  "#[cfg(not(feature = \"raw\"))]\npub use safe::larger_mut;\npub use scoped::bump_twice;\n"
+abbrev provider (raw : Bool) :=
+  if raw then RawProvider.checked.«borrowing::raw::larger_mut».image
+  else SafeProvider.checked.«borrowing::safe::larger_mut».image
 
-def implementation (raw : Bool) := if raw then RawProvider.code else SafeProvider.code
-def selectedFile (raw : Bool) := if raw then RawProvider.source else SafeProvider.source
+abbrev increment (raw : Bool) :=
+  if raw then RawProvider.checked.«borrowing::client::increase_max».image
+  else SafeProvider.checked.«borrowing::client::increase_max».image
 
-theorem replacement (raw : Bool) :
-    wrapper = expected ∧ Selector.render (implementation raw) = selectedFile raw ∧
-      Client.Correct (Selector.run (implementation raw)) := by
-  refine ⟨by decide +kernel, ?_⟩
+abbrev scopedClient (raw : Bool) :=
+  if raw then RawProvider.checked.«borrowing::scoped::bump_twice».image
+  else SafeProvider.checked.«borrowing::scoped::bump_twice».image
+
+noncomputable abbrev incrementSpec := BorrowClients.checked.«borrowing::client::increase_max».spec
+noncomputable abbrev scopedSpec := BorrowClients.checked.«borrowing::scoped::bump_twice».spec
+
+theorem owned_result (raw : Bool) (p : Pair) (hp : valid p) :
+    Svr.Model.OwnedResult (provider raw) p := by
   cases raw
-  · exact SafeProvider.result
-  · exact RawProvider.result
+  · exact Svr.Model.larger_owned SafeProvider.verified p hp
+  · exact Svr.Model.larger_owned RawProvider.verified p hp
 
-theorem framed (raw : Bool) (l : Layout) (k : Region) (p : Pair)
-    (pre : increase.pre p) (F : Authority.Spatial) :
-    Noel.OrderOps.entails (Noel.Assertion.sep (Authority.own (init k p)) F)
-      (Authority.wp (init k p) (Client.execute Client.code (Selector.run (implementation raw)) l k p)
-        (fun s => Noel.Assertion.sep (Authority.post (Client.Done p) s) F)) := by
+theorem first (raw : Bool) :
+    let image := if raw then RawProvider.checked.«borrowing::first::first».image
+                 else SafeProvider.checked.«borrowing::first::first».image
+    Svr.Model.Selection.Implements .first Svr.Model.Selection.instances.first image ∧
+    ¬ Svr.Model.Selection.Implements .larger Svr.Model.Selection.instances.larger image := by
   cases raw
-  · exact Client.with_frame SafeProvider.provides l k p pre F
-  · exact Client.with_frame RawProvider.provides l k p pre F
+  · exact ⟨SafeProvider.first,
+      Svr.Model.Selection.wrong_instance SafeProvider.checked.«borrowing::first::first».view⟩
+  · exact ⟨RawProvider.first,
+      Svr.Model.Selection.wrong_instance RawProvider.checked.«borrowing::first::first».view⟩
 
-/-- A single deterministic client result function would overspecify the API. -/
-theorem different :
-    let observe := fun raw =>
-      (Client.execute Client.code (Selector.run (implementation raw)) ⟨.left⟩ ⟨0,0⟩ (4,4)).map State.mem
-    observe false = .ok (4,5) ∧ observe true = .ok (5,4) :=
-  ⟨rfl, rfl⟩
+/-- Witness the field projected in the pointer model with the index
+returned by the actual raw CFG. Either physical field order is possible. -/
+theorem projected_field (l : Layout) (k : Region) (p : Pair) (hp : valid p) :
+    ∃ r i, Svr.Model.Selection.Delivered (provider true) p r i ∧
+      rawBorrow l (init k p) i = .ok (loan k p i) ∧
+      ∀ ptr t, deref l (loan k p i) ptr ≠ .ok t := by
+  obtain ⟨r, i, actual, _⟩ := owned_result true p hp
+  refine ⟨r, i, actual, by rw [projected]; rfl, ?_⟩
+  intro ptr t ok
+  have bad := (deref_safe ok).2.2.2.2.2.1
+  contradiction
 
-theorem selector_contract (raw : Bool) : Provides (Selector.run (implementation raw)) larger := by
+/-- Any certified CFG, including either of these clients, can be closed
+under any binding proving the same complete interface. -/
+theorem replace_in_block {b : Body} {lib api} (client : CFGCorrect b lib api)
+    (id : String) {ids images} (binding : Svr.Link.Binding ids lib images) :
+    FrameTheorem (.link id b images) api ∧ Total (.link id b images) api ∧
+      images.map Image.id = ids := by
+  have pair := client.bind id ids images binding
+  have frame : FrameTheorem (.link id b images) api := Svr.Logic.Spatial.frameTheorem pair.1
+  exact ⟨frame, Svr.Logic.Spatial.total frame, pair.2⟩
+
+theorem framed (raw : Bool) : FrameTheorem (increment raw) incrementSpec := by
   cases raw
-  · exact SafeProvider.provides
-  · exact RawProvider.provides
+  · exact SafeProvider.checked.«borrowing::client::increase_max».framed
+  · exact RawProvider.checked.«borrowing::client::increase_max».framed
 
-open scoped Noel.Logic in
-theorem owned_result (raw : Bool) (l : Layout) (k : Region) (p : Pair) (hp : valid p) :
-    Authority.Triple (init k p) (Selector.run (implementation raw) l (init k p)) fun s =>
-      ∃ i, s = loan k p i ∧ (Authority.own s ⊢ₙ Svr.Model.OwnLoan Svr.Model.selected k p i (maximum p)) :=
-  Svr.Model.larger_owned (selector_contract raw) l k p hp
+theorem nested_frame (raw : Bool) : FrameTheorem (scopedClient raw) scopedSpec := by
+  cases raw
+  · exact SafeProvider.checked.«borrowing::scoped::bump_twice».framed
+  · exact RawProvider.checked.«borrowing::scoped::bump_twice».framed
 
-theorem nested (raw : Bool) :
-    wrapper = expected ∧ Selector.render (implementation raw) = selectedFile raw ∧
-      Bump.Correct (Selector.run (implementation raw)) :=
-  ⟨(replacement raw).1, (replacement raw).2.1, Bump.correct (selector_contract raw)⟩
+theorem replacement (raw : Bool) (s : Store) (pre : incrementSpec.contract.pre s) :
+    ∃ r, Execution (increment raw) s r ∧ increase.post (s 0, s 1) (r 0, r 1) := by
+  have certified : Provides (increment raw) incrementSpec := by
+    cases raw
+    · exact SafeProvider.checked.«borrowing::client::increase_max».provides
+    · exact RawProvider.checked.«borrowing::client::increase_max».provides
+  obtain ⟨r, actual, post⟩ := certified.execute s pre
+  refine ⟨r, actual, ?_⟩
+  simp [incrementSpec, BorrowClients.checked.«borrowing::client::increase_max».spec,
+    PublicSpec.contract, PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
+    fits, bit] at post
+  change valid (r 0, r 1) ∧ max (r 0) (r 1) = max (s 0) (s 1) + 1
+  simp only [valid, word]
+  omega
 
-/-- Even for an arbitrary client block and continuation, exchanging
-implementations preserves the WP seen through the selector contract. -/
-theorem replace_in_block (new old : Bool) (l : Layout) (k : Region) (p : Pair)
-    (limit : Int) (body : Blocks.Block) :
-    Svr.Validation.Resource.Effect.Refines
-      (Blocks.execute (selector_contract new) l k p limit body)
-      (Blocks.execute (selector_contract old) l k p limit body) := by
-  unfold Blocks.execute Commands.select
-  exact Svr.Validation.Resource.Effect.Refines.bind (.provider _ _) fun _ => .refl _
+def bump (limit x : Int) := if x < limit then x + 1 else x
 
-open scoped Noel.Logic in
-theorem nested_frame (raw : Bool) (l : Layout) (k : Region) (p : Pair) (limit : Int)
-    (pre : (Bump.spec limit).pre p) (F : Authority.Spatial) :
-    Authority.own (init k p) ∗ₙ F ⊢ₙ
-      Svr.Validation.Resource.Effect.spatial (Blocks.execute (selector_contract raw) l k p limit Bump.code)
-        (init k p) (fun x => Svr.Validation.Resource.Effect.delivered (init k p) (Bump.Done k p limit) x ∗ₙ F) :=
-  (replace_in_block raw false l k p limit Bump.code).framed
-    (Bump.checked (selector_contract false) l k pre) F
+private theorem step_value {x y limit : Int} (h : x < limit ∧ y = x + 1 ∨ limit ≤ x ∧ y = x) :
+    y = bump limit x := by unfold bump; split <;> omega
 
-theorem distinct_finals :
-    let observe := fun raw =>
-      (Blocks.evaluate (Selector.run (implementation raw)) ⟨.left⟩ ⟨0,0⟩ (4,4) 6 Bump.code).map
-        fun (v,t) => (v, t.resolved 1, t.resolved 0, t.mem)
-    observe false = .ok (5,some 5,some 6,(4,6)) ∧
-      observe true = .ok (5,some 5,some 6,(6,4)) :=
-  ⟨rfl, rfl⟩
+theorem nested (raw : Bool) (s : Store) (pre : scopedSpec.contract.pre s) :
+    let p := (s 0, s 1)
+    let child := bump (s 2) (maximum p)
+    let parent := bump (s 2) child
+    ∃ r i, Execution (scopedClient raw) s r ∧ r 0 = child ∧ word (r 0) ∧ valid (r 1,r 2) ∧
+      get p i = maximum p ∧ Final p i parent (r 1,r 2) ∧ maximum (r 1,r 2) = parent := by
+  have certified : Provides (scopedClient raw) scopedSpec := by
+    cases raw
+    · exact SafeProvider.checked.«borrowing::scoped::bump_twice».provides
+    · exact RawProvider.checked.«borrowing::scoped::bump_twice».provides
+  obtain ⟨r, actual, post⟩ := certified.execute s pre
+  simp [scopedSpec, BorrowClients.checked.«borrowing::scoped::bump_twice».spec,
+    PublicSpec.contract, PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
+    fits, bit] at post
+  dsimp only [maximum]
+  rcases post with ⟨bounds, (⟨⟨⟨ge, rest⟩, mid⟩, last⟩ | ⟨⟨⟨ge, rest⟩, mid⟩, last⟩)⟩
+  · refine ⟨r, .left, actual, ?_⟩
+    rw [Int.max_eq_left ge, ← step_value mid, ← step_value last]
+    simp [valid, word, Svr.Borrow.get, Final]
+    omega
+  · refine ⟨r, .right, actual, ?_⟩
+    rw [Int.max_eq_right ge, ← step_value mid, ← step_value last]
+    simp [valid, word, Svr.Borrow.get, Final]
+    omega
 
-theorem first : Selector.render Selector.firstCode = Selector.firstSource ∧
-    Provides (Selector.run Selector.firstCode) Svr.Borrow.first :=
-  ⟨Selector.first_linked, Selector.first_correct⟩
+-- Run the very same linked images on a tie. Fuel is used only by these
+-- executable tests. All theorems above are independent of a test budget.
+private def tie (raw : Bool) : Option Pair := do
+  let .returned r := (increment raw).run 256 (input (4,4)) | none
+  return (r 0, r 1)
 
-run_meta Alaya.Language.audit [``replacement, ``owned_result, ``framed, ``different, ``first, ``nested, ``nested_frame,
-  ``replace_in_block, ``distinct_finals]
-#print axioms replace_in_block
-#print axioms nested_frame
-#print axioms BorrowExperiment.nested
-#print axioms BorrowExperiment.replacement
-#print axioms BorrowExperiment.framed
+private def nestedTie (raw : Bool) : Option (Int × Pair) := do
+  let .returned r := (scopedClient raw).run 256 (fun | 0 | 1 => 4 | _ => 6) | none
+  return (r 0, r 1, r 2)
 
+#guard tie false == some (4,5) && tie true == some (5,4)
+#guard nestedTie false == some (5,4,6) && nestedTie true == some (5,6,4)
+
+run_meta Alaya.Language.audit [``first, ``owned_result, ``projected_field, ``replacement, ``framed,
+  ``nested, ``nested_frame, ``replace_in_block]
+#print axioms nested
+#print axioms replacement
+#print axioms framed
 end BorrowExperiment

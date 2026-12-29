@@ -1,5 +1,5 @@
 import LimitExports
-import Svr.Validation.Limits.Consumer
+import Validation.Limits.Consumer
 import Alaya.Language.Metatheory.Permissions
 import Svr.DependencyAudit
 

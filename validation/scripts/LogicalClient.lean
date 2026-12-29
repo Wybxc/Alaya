@@ -1,5 +1,5 @@
 import LimitExports
-import Svr.Validation.Limits.Consumer
+import Validation.Limits.Consumer
 
 /-! The same artifacts will also be submitted to the runtime linker.
 This check is strictly about the abstract relational statement. -/
