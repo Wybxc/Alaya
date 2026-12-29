@@ -150,4 +150,33 @@ theorem Trace.observe {ops : List Operation} (h : Trace ps ops qs) (k : Region) 
     | recover a b c d e => exact ⟨_, .pending (.recover a b c d e) rfl later⟩
     | move a b c d e f g => exact ⟨_, .pending (.move a b c d e f g) rfl later⟩
 
+namespace Observed
+
+variable {k : Region} {s : Nat → V} {ops : List Operation} {finals : List (FinalValue V)}
+
+theorem trace (h : Observed k s ps ops qs finals) : Trace ps ops qs := by
+  induction h with
+  | nil => exact .nil _
+  | pending step _ _ ih | release step _ _ _ ih => exact .cons step ih
+
+/-- Exactly the releases produce observations, in the order they occur. -/
+theorem ids (h : Observed k s ps ops qs finals) :
+    finals.map FinalValue.id = ops.filterMap releasedId := by
+  induction h with
+  | nil => rfl
+  | pending _ none _ ih => simp [none, ih]
+  | release _ _ _ _ ih => simp [observe, releasedId, ih]
+
+theorem reads (h : Observed k s ps ops qs finals) {v : FinalValue V} (mem : v ∈ finals) :
+    v.region = k ∧ v.data = (List.range v.view.width).map (fun i => s (v.view.base + i)) := by
+  induction h with
+  | nil => contradiction
+  | pending _ _ _ ih => exact ih mem
+  | release _ _ _ _ ih =>
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact ⟨rfl, rfl⟩
+    · exact ih later
+
+end Observed
+
 end LifetimeLogic

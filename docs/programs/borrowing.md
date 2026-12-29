@@ -98,7 +98,13 @@ records the destinations for mutable writeback. A returning loan must
 carry one [ready chain](../../Svr/Logic/Protocol.lean) back to the input
 owner. The caller narrows its usable view while retaining the larger
 protected footprint. The [execution proof](../../Svr/Logic/Execution.lean)
-tracks the active permissions alongside the real call stack.
+tracks the active permissions alongside the real call stack. Each running
+step carries a [proof at that program point](../../Svr/Logic/Protocol.lean)
+that its live references agree with the local store and permission graph.
+When an instruction begins, only loans live on that branch can expire.
+Their [observations](../../LifetimeLogic/Realization.lean) read the current
+view before the instruction writes. Moving or narrowing a reference leaves
+its final value unresolved.
 
 [`increase_max`](../../examples/borrowing/src/client.rs) assumes both
 components are below `i32::MAX`. It increments one maximal field, leaving

@@ -65,7 +65,7 @@ inductive Observations (k : Region) (s : Store) :
       Observations k s ps (e :: es) rs (now ++ later)
 
 theorem Permits.observe {ps qs : Permissions} {es : Events}
-    (h : Permits ps es qs) (k : Region) (s : Store) :
+    (h : Permits ps es qs) (s : Store) (k : Region) :
     ∃ finals, Observations k s ps es qs finals := by
   induction h with
   | nil => exact ⟨[], .nil _⟩
@@ -73,6 +73,46 @@ theorem Permits.observe {ps qs : Permissions} {es : Events}
     obtain ⟨_, left⟩ := h.observe k s
     obtain ⟨_, right⟩ := ih
     exact ⟨_, .cons left right⟩
+
+theorem Observations.permits {ps qs es k s finals} (h : Observations k s ps es qs finals) :
+    Permits ps es qs := by
+  induction h with
+  | nil => exact .nil _
+  | cons step _ ih => exact .cons step.trace ih
+
+theorem Observations.reads {ps qs es k s finals} (h : Observations k s ps es qs finals)
+    {v : FinalValue Int} (mem : v ∈ finals) :
+    v.region = k ∧ v.data = (List.range v.view.width).map (fun i => s (v.view.base + i)) := by
+  induction h with
+  | nil => contradiction
+  | cons step _ ih =>
+    rcases List.mem_append.mp mem with now | later
+    · exact step.reads now
+    · exact ih later
+
+/-- NLL may list loans absent from this branch. Only live loans are
+observed and their children end first, before any other instruction event. -/
+theorem Observations.expiry {ps qs es k s finals ids}
+    (h : Observations k s ps (.expire ids :: es) qs finals) :
+    ∃ now later rs, finals = now ++ later ∧
+      now.map FinalValue.id = Permissions.ending ps ids ∧
+      Trace ps (operations ps (.expire ids)) rs ∧ Observations k s rs es qs later := by
+  cases h with
+  | cons first rest =>
+    refine ⟨_, _, _, rfl, ?_, first.trace, rest⟩
+    rw [first.ids]
+    simp [operations, List.filterMap_map, Function.comp_def, releasedId]
+
+/-- A running instruction is justified in the store at its program point.
+The owner chooses an allocation identity independently of rustc region IDs. -/
+structure AtPoint (b : Body) (c : Control) (s : Store)
+    (ps : Permissions) (es : Events) (qs : Permissions) : Prop where
+  memory : ∀ k, Realizes k b.slots.length (cells k b.slots.length s) s (c.refs.map reference) ps
+  releases : ∀ k, ∃ finals, Observations k s ps es qs finals
+
+theorem Covers.atPoint {b c ps es qs} (h : Covers b c ps) (p : Permits ps es qs) (s : Store) :
+    AtPoint b c s ps es qs :=
+  ⟨fun k => h.realizes k s, p.observe s⟩
 
 /-- A returning reference may retain exactly one chain of ready capabilities,
 ending at the original owner. All siblings must already have been released. -/

@@ -48,12 +48,14 @@ run_meta do
      ``checked.«borrowing::client::increase_max».sameSource,
      ``checked.«borrowing::client::increase_max».binding,
      ``checked.«borrowing::raw::larger_mut».provides,
-     ``checked.«borrowing::client::increase_max».framed, ``Noel.total_adequacy] []
+     ``checked.«borrowing::client::increase_max».framed, ``Noel.total_adequacy,
+     ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe] []
   Svr.DependencyAudit.check [``checked.«borrowing::scoped::bump_twice».total]
     [``BorrowClients.checked.«borrowing::scoped::bump_twice».cfg,
      ``checked.«borrowing::scoped::bump_twice».sameSource,
      ``checked.«borrowing::scoped::bump_twice».binding,
      ``checked.«borrowing::raw::larger_mut».provides,
-     ``checked.«borrowing::scoped::bump_twice».framed, ``Noel.total_adequacy] []
+     ``checked.«borrowing::scoped::bump_twice».framed, ``Noel.total_adequacy,
+     ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe] []
 
 end RawProvider

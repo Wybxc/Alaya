@@ -71,7 +71,7 @@ private theorem localStep {e : Edge} {t : Store}
     (after : Delivers i qs e t K) : Reaches i c ps s K := by
   obtain ⟨rs, more, r, post, tail⟩ := after
   refine ⟨r, post, fun k gs => ?_⟩
-  exact .cons (actual found (move k)) (.localStep cov (allow.append more)) (tail k gs)
+  exact .cons (actual found (move k)) (.localStep (cov.atPoint (allow.append more) s)) (tail k gs)
 
 private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d : Delivery}
     (linked : Linked lib i.targets) (cov : Covers i.body c ps)
@@ -94,9 +94,9 @@ private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d 
     have pop : Step (.returning out (saved :: k)) e.events
         (.running i e.target (publish out s d.writes) k) := by
       simp [Step, step, saved, choice, follow]
-    exact .cons push (.push cov allow execution.initial)
+    exact .cons push (.push (cov.atPoint allow s) execution.initial)
       ((execution.audited (saved :: k) (qs :: gs)).trans
-        (.cons pop (.resume more) (tail k gs)))
+        (.cons pop (.resume (more.observe _)) (tail k gs)))
 
 private theorem action_sound {lib : Interface}
     (linked : Linked lib i.targets) (cov : Covers i.body c ps)
@@ -110,7 +110,7 @@ private theorem action_sound {lib : Interface}
     have good : xs.length = ts.length ∧ fits (values s xs) 0 ts := ⟨h.1, h.2.1⟩
     have step : Step (.running i c s k) es (.returning (values s xs) k) :=
       actual found (by simp [advance, good.1, good.2])
-    exact .cons step (.pop cov allow exit) (.refl _ _)
+    exact .cons step (.pop (cov.atPoint allow s) exit) (.refl _ _)
   | jump e | marker _ _ e =>
     exact localStep cov found allow (fun _ => rfl) (direct ready h)
   | assign base types xs e =>
@@ -164,6 +164,7 @@ theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {rank : Nat} {
   exact ⟨r, ⟨replay_sound initial, trace⟩, post⟩
 
 run_meta Alaya.Language.audit [``ValidPlan.sound, ``certify, ``inspect_sound, ``arrive_sound,
-  ``replayEvents_sound, ``Audited.progress, ``Permits.observe, ``Covers.realizes, ``Provides.implements]
+  ``replayEvents_sound, ``Audited.progress, ``Authorized.running, ``Covers.atPoint,
+  ``Observations.permits, ``Observations.reads, ``Observations.expiry, ``Provides.implements]
 
 end Svr.VC

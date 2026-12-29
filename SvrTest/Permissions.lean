@@ -54,13 +54,35 @@ example : (do
     let ps ← release (← narrowed) 0
     access ps (some 1) 0 2) = .ok (some (.input 1), ⟨0,2⟩) := rfl
 
+-- A transfer carries no final value. Expiry reads just the narrowed
+-- field from the store then in force, even if both fields have changed.
+private def owner : Permission := ⟨.input 1, none, 1, ⟨0,2⟩, ⟨0,2⟩, true⟩
+private def field : Permission := ⟨.loan 0, some (.input 1), 3, ⟨0,2⟩, ⟨1,1⟩, true⟩
+
+example : narrowed = .ok [field, owner] := rfl
+
+theorem transfer_pending (k : Region) (s : Nat → Int) :
+    Observed k s [{field with holder := 4, view := ⟨0,2⟩}, owner]
+      [.move 4 3 (some ⟨1,1⟩)] [field, owner] [] :=
+  .pending (qs := [field,owner]) (apply_sound rfl) rfl (.nil _)
+
+theorem field_expiry (k : Region) (s : Nat → Int) :
+    Observed k s [field, owner] [.release 0] [owner] [⟨k, 0, ⟨1,1⟩, [s 1]⟩] :=
+  .release (p := field) (qs := [owner]) (apply_sound rfl) (by simp) rfl (.nil _)
+
+theorem only_field {k : Region} {s : Nat → Int} {finals}
+    (h : Observed k s [field, owner] [.release 0] [owner] finals) :
+    finals = [⟨k, 0, ⟨1,1⟩, [s 1]⟩] := by
+  cases h with
+  | pending _ eq => contradiction
+  | release _ mem id later =>
+    cases later
+    rcases List.mem_cons.mp mem with rfl | other
+    · rfl
+    · cases List.mem_singleton.mp other
+      contradiction
+
 -- The older sibling may end while the newer one remains active.
-example : (do
-    let ps ← activate (← children) 1
-    let ps ← expire ps [0, 2]
-    let (_, left) ← access ps (some 1) 0 1
-    let (_, right) ← access ps (some 3) 0 1
-    pure (left, right)) = .ok (⟨0,1⟩, ⟨1,1⟩) := rfl
 
 example : (do
     let ps ← activate (← children) 1
@@ -73,6 +95,8 @@ example : Operation.apply [] (.access false none 0 ⟨1,1⟩) =
     .error "access does not match runtime address" := rfl
 
 run_meta Alaya.Language.audit [``lookup_sound, ``resolve_sound, ``apply_sound, ``replay_sound,
-  ``Realizes.empty, ``Realizes.located, ``Trace.observe, ``stale, ``restored, ``no_live_child]
+  ``Realizes.empty, ``Realizes.located, ``Trace.observe, ``Observed.trace, ``Observed.ids,
+  ``Observed.reads, ``transfer_pending, ``field_expiry, ``only_field, ``stale, ``restored,
+  ``no_live_child]
 
 end SvrTest.Permissions

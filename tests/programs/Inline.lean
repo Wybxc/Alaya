@@ -24,7 +24,8 @@ run_meta do
      ``Svr.VC.certify, ``Svr.VC.ValidPlan.sound, ``Noel.twp_frame] []
   Svr.DependencyAudit.check [``checked.«inline::step».total]
     [``checked.«inline::step».framed, ``checked.«inline::step».binding, ``inhabit,
-     ``Noel.total_adequacy, ``Svr.VC.replayEvents_sound] []
+     ``Noel.total_adequacy,
+     ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe, ``Svr.VC.replayEvents_sound] []
   Svr.DependencyAudit.check [``checked.«inline::two».total]
     [``checked.«inline::one».provides, ``checked.«inline::two».cfg] []
   Alaya.Language.audit [``preserves, ``checked.«inline::step».total, ``checked.«inline::cut».total]

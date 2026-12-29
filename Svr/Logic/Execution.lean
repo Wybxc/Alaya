@@ -10,19 +10,25 @@ abbrev Accounts := List Permissions
 
 inductive Authorized : Config → Accounts → Events → Config → Accounts → Prop where
   | localStep {i c s k ps gs es d t qs} :
-      Covers i.body c ps → Permits ps es qs →
+      AtPoint i.body c s ps es qs →
       Authorized (.running i c s k) (ps :: gs) es (.running i d t k) (qs :: gs)
   | push {i c s k ps gs es j x delivery qs} :
-      Covers i.body c ps → Permits ps es qs → Trace [] (acquire j.body) (roots j.body) →
+      AtPoint i.body c s ps es qs → Trace [] (acquire j.body) (roots j.body) →
       Authorized (.running i c s k) (ps :: gs) es
         (start j x (⟨i,s,delivery⟩ :: k)) (roots j.body :: qs :: gs)
   | pop {i c s k ps gs es r qs} :
-      Covers i.body c ps → Permits ps es qs → Returned i.body.cfg.layout qs →
+      AtPoint i.body c s ps es qs → Returned i.body.cfg.layout qs →
       Authorized (.running i c s k) (ps :: gs) es (.returning r k) gs
   | resume {r i s delivery k ps gs es d t qs} :
-      Permits ps es qs →
+      (∀ key, ∃ finals, Observations key t ps es qs finals) →
       Authorized (.returning r (⟨i,s,delivery⟩ :: k)) (ps :: gs) es
         (.running i d t k) (qs :: gs)
+
+theorem Authorized.running {i c s k ps gs es d h}
+    (a : Authorized (.running i c s k) (ps :: gs) es d h) :
+    ∃ qs, AtPoint i.body c s ps es qs := by
+  cases a with
+  | localStep pt | push pt _ | pop pt _ => exact ⟨_, pt⟩
 
 /-- Every entry in the derivation is an actual small step. -/
 inductive Audited : Config → Accounts → Config → Accounts → Prop where
