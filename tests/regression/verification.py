@@ -239,6 +239,14 @@ def mutate(root, data):
     d, one = item("one")
     one["ensures"] = [["deref", 1, 0]]
     replay(root, d, "unknown scalar operation deref")
+    for index, value, reason in [(2, "eq", "invalid arithmetic operation"),
+                                 (5, 0, "invalid MIR statement")]:
+        d, inc = item("only_pre")
+        [op] = [s for b in inc["body"]["blocks"] for s in b["statements"]
+                if s[0] == "arithmetic"]
+        require(op[2] == "add" and op[5] is True, op)
+        op[index] = value
+        replay(root, d, reason)
     d, cut = item("cut")
     block, slot = cut["proofs"][0][1]
     cut["body"]["blocks"][block]["statements"][slot].append(cut["proofs"][0][2])

@@ -123,10 +123,10 @@ private theorem action_sound {lib : Interface}
     exact .cons step (.pop (cov.atPoint allow s) exit) (.refl _ _)
   | jump e | marker _ e =>
     exact localStep cov found allow (fun _ => rfl) (direct ready h)
-  | assign base types xs e =>
+  | assign base types rhs e =>
     rw [actionWP, requireThen, wp_establish, wp_return] at h
-    have fields := materialize_assign (fetch_compatible found) h.1.1 h.1.2
-    exact localStep cov found allow (fun _ => by simp [advance, fields])
+    have fields := assign_exact (rhs := rhs) (fetch_compatible found) h.1.1 h.1.2
+    exact localStep cov found allow (fun _ => by simp [advance, fields, h.1.1])
       (direct ready (h.2 h.1))
   | guard test e =>
     rw [actionWP, requireThen, wp_establish, wp_return] at h
@@ -180,7 +180,7 @@ theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {rank : Nat} {
   obtain ⟨r, post, trace⟩ := p.sound id targets linked slots s _ (h s pre)
   exact ⟨r, ⟨replay_sound initial, u.loans, Source.checkedSchedule checked, trace⟩, post⟩
 
-run_meta Alaya.Language.audit [``ValidPlan.sound, ``certify, ``inspect_sound, ``arrive_sound,
+run_meta Alaya.Language.audit [``assign_exact, ``ValidPlan.sound, ``certify, ``inspect_sound, ``arrive_sound,
   ``replayEvents_sound, ``Audited.progress, ``Authorized.running, ``Covers.atPoint,
   ``Covers.located, ``absent_forbids, ``Observations.permits, ``Observations.reads, ``Observations.expiry, ``Provides.implements]
 

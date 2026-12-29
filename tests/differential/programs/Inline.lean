@@ -25,7 +25,8 @@ run_meta do
   Svr.DependencyAudit.check [``checked.«inline::step».implementsBytes]
     [``checked.«inline::step».cfg, ``Svr.Link.Provides.implementsBytes,
      ``Svr.Semantics.decode_encodeABI, ``Svr.Semantics.materialize_assign,
-     ``Svr.Semantics.materialize_return, ``Svr.Semantics.Radium.int_roundtrip] []
+     ``Svr.Semantics.materialize_return, ``Svr.Semantics.Radium.int_roundtrip,
+     ``Svr.Logic.assign_exact, ``Svr.Semantics.Radium.IntType.overflowing_of_fits] []
   Svr.DependencyAudit.check [``checked.«inline::step».total]
     [``checked.«inline::step».framed, ``checked.«inline::step».binding, ``inhabit,
      ``Noel.total_adequacy,

@@ -13,6 +13,15 @@ inductive Op where
   | add | sub | mul | eq | ne | lt | le | and | or
   deriving ToExpr, BEq
 
+inductive Arithmetic where
+  | add | sub | mul
+  deriving ToExpr, BEq
+
+def Arithmetic.op : Arithmetic → Op
+  | .add => .add
+  | .sub => .sub
+  | .mul => .mul
+
 inductive Scalar where
   | num (v : Int)
   | slot (i : Nat)

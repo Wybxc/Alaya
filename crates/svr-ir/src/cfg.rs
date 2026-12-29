@@ -58,12 +58,21 @@ alaya_ir::tagged! {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Arithmetic {
+    Add,
+    Sub,
+    Mul,
+}
+
 alaya_ir::tagged! {
     pub enum Statement {
         "live" => StorageLive(local: Local),
         "dead" => StorageDead(local: Local),
         "nop" => Nop,
         "assign" => Assign(destination: Place, values: Vec<Operand>),
+        "arithmetic" => Arithmetic(destination: Place, op: Arithmetic, lhs: Operand, rhs: Operand, with_overflow: bool),
         "raw" => Raw(local: usize, from: Place),
         "recover" => Recover(source: usize, destination: usize),
         "borrow" => Borrow(loan: usize, local: usize, from: Place, width: usize),

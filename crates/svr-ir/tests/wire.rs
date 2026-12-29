@@ -69,6 +69,24 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
 }
 
 #[test]
+fn arithmetic_preserves_the_mir_overflow_mode() {
+    for op in ["add", "sub", "mul"] {
+        for flag in [true, false] {
+            let stmt = json!(["arithmetic", 2, op, ["slot", 0], ["int", "1"], flag]);
+            let parsed = from_value::<Statement>(stmt.clone()).unwrap();
+            assert_eq!(to_value(parsed).unwrap(), stmt);
+        }
+    }
+    for bad in [
+        json!(["arithmetic", 2, "eq", ["slot", 0], ["int", "1"], true]),
+        json!(["arithmetic", 2, "add", ["slot", 0], ["int", "1"], 0]),
+        json!(["arithmetic", 2, "mul", ["slot", 0], ["int", "1"]]),
+    ] {
+        assert!(from_value::<Statement>(bad).is_err());
+    }
+}
+
+#[test]
 fn annotations_and_predicates_are_not_executable() {
     for stmt in [
         json!(["live", ["slots", 2, 1]]),

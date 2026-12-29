@@ -79,6 +79,7 @@ Rust types. SVR uses Noel and Lean for these layers.
 | [Logic.Program.Language](../Svr/Logic/Program/Language.lean) | Instantiate the transition system with a finite map and prove the value laws required by Noel. |
 | [Logic.Program.World](../Svr/Logic/Program/World.lean) | Interpret memory as an authoritative heap with exclusive ownership fragments. |
 | [Logic.Program.Lifting](../Svr/Logic/Program/Lifting.lean) and [Adequacy](../Svr/Logic/Program/Adequacy.lean) | Derive weakest preconditions, framing and total execution with a compatible initial heap. |
+| [Logic.Primitive](../Svr/Logic/Primitive.lean) | Connect a machine instruction to its mathematical result under a proved range condition. |
 | [Logic.Borrow](../Svr/Logic/Borrow.lean) | Interpret program events using LifetimeLogic and relate the permission stack to actual execution. |
 | [Logic.MutRef](../Svr/Logic/MutRef.lean) | Derive write and release rules for the selected field of a returned mutable reference. |
 | [Logic.Symbolic](../Svr/Logic/Symbolic.lean) | Compose logical commands and discharge the assertions used by the VC rules. |
@@ -104,6 +105,14 @@ evaluate operands against the old store and reconstruct the destination
 values from bytes. The [VC proof](../Svr/VC/Soundness.lean) uses the
 round-trip theorem for each instruction. Range checks in the proof suffice
 to show the physical reads succeed, including for a callee selected at link time.
+
+For addition, subtraction and multiplication the [machine](../Svr/Semantics/Rvalue.lean)
+wraps the result to the destination word. When MIR requests an overflow bit,
+the machine writes it alongside the result. A later assert can inspect it.
+The [symbolic assignment rule](../Svr/Logic/Primitive.lean) proves that the
+mathematical result fits before using [exact arithmetic](../Svr/Semantics/Radium/Arithmetic.lean)
+and a false overflow bit. Release builds keep this proof obligation even when
+rustc omits the assert.
 
 The [stack](../Svr/Semantics/Storage.lean) tracks which locals are allocated
 and which fields have been initialized. A fresh allocation has no initialized

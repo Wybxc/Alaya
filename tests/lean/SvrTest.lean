@@ -6,4 +6,5 @@ import SvrTest.Semantics
 import SvrTest.Schedule
 import SvrTest.Storage
 import SvrTest.Radium
+import SvrTest.Arithmetic
 import SvrTest.Plan

@@ -1,6 +1,7 @@
 import Svr.VC.Inspect
 import Svr.Link.Provides
 import Svr.Logic.Symbolic.WP
+import Svr.Logic.Primitive
 
 /-! A row is a predicate transformer with references to its immediate
 successors. These propositions have no interpreter. A call universally
@@ -35,7 +36,8 @@ def actionWP (lib : Interface) (ds : List Demand) (s : Store) (K : Store → Pro
     xs.length = ts.length ∧ fits r 0 ts ∧ K r
   | .fault => False
   | .jump _ | .marker .. => first ds s K
-  | .assign base ts xs _ =>
+  | .assign base ts rhs _ =>
+    let xs := exactFields rhs
     let t := update s base xs.length (values s xs)
     requireThen (ts.length = xs.length ∧ fits t base ts) t ds K
   | .guard test _ => requireThen (test.eval s = 1) s ds K

@@ -106,6 +106,13 @@ private def statement (j : Json) : Except String Statement := do
   | [.str "nop"] => return .nop
   | [.str "marker", i] => return .marker (← i.getNat?)
   | [.str "assign", dst, values] => return .assign (← place dst) (← many (operand 128) values)
+  | [.str "arithmetic", dst, .str key, lhs, rhs, .bool flag] =>
+    let op : Arithmetic ← match key with
+      | "add" => pure .add
+      | "sub" => pure .sub
+      | "mul" => pure .mul
+      | _ => throw "invalid arithmetic operation"
+    return .arithmetic (← place dst) op (← operand 128 lhs) (← operand 128 rhs) flag
   | [.str "borrow", i, dst, src, w] =>
     return .borrow (← i.getNat?) (← dst.getNat?) (← place src) (← w.getNat?)
   | [.str "raw", dst, src] => return .raw (← dst.getNat?) (← place src)

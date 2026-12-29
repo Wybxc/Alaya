@@ -62,7 +62,8 @@ private def collect (plan : Plan) (posts : List (Nat × List Clause)) (inputs : 
         let (e, _) ← subst env x
         let eq := Clause.scalar (.bin .eq (.slot (inputs+i)) e)
         return path.foldl (fun c p => .either (.neg p) c) eq
-      | .assign base _ xs _, [j] => next j (replace env base (xs.map (subst env))) path
+      | .assign base _ rhs _, [j] =>
+        next j (replace env base ((Svr.Logic.exactFields rhs).map (subst env))) path
       | .switch p cases _, js =>
         match subst env p with
         | some (test, _) => branches test path (fun j => next j env) (cases.map Prod.fst) js

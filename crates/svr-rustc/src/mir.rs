@@ -22,8 +22,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use svr_ir::{
     annotation::{Annotations, Loan},
     cfg::{
-        Argument, Block, Constant, Destination, ExtractedBody as Graph, Indirect, LoanArgument,
-        LoanResult, Local, Operand, Place as LocationRef, Root, Statement, Terminator, number,
+        Argument, Arithmetic, Block, Constant, Destination, ExtractedBody as Graph, Indirect,
+        LoanArgument, LoanResult, Local, Operand, Place as LocationRef, Root, Statement,
+        Terminator, number,
     },
     contract::Contract,
     extraction::DefinitionId,
@@ -148,31 +149,21 @@ impl<'tcx> Frame<'_, 'tcx> {
             R::UnaryOp(UnOp::Not, op) if *dest == Shape::Bool => {
                 bin(Operand::Eq, one(op)?, number(0))
             }
-            R::UnaryOp(UnOp::Neg, op) => bin(Operand::Sub, number(0), one(op)?),
             R::BinaryOp(op, args) => {
                 use BinOp::*;
                 let a = one(&args.0)?;
                 let b = one(&args.1)?;
-                let result = match op {
+                match op {
                     Eq => bin(Operand::Eq, a, b),
                     Ne => bin(Operand::Ne, a, b),
                     Le => bin(Operand::Le, a, b),
                     Lt => bin(Operand::Lt, a, b),
                     Ge => bin(Operand::Le, b, a),
                     Gt => bin(Operand::Lt, b, a),
-                    Add | AddWithOverflow => bin(Operand::Add, a, b),
-                    Sub | SubWithOverflow => bin(Operand::Sub, a, b),
-                    Mul | MulWithOverflow => bin(Operand::Mul, a, b),
                     BitAnd if *dest == Shape::Bool => bin(Operand::And, a, b),
                     BitOr if *dest == Shape::Bool => bin(Operand::Or, a, b),
                     _ => return Err(format!("unsupported MIR binary operator {op:?}")),
-                };
-                if matches!(op, AddWithOverflow | SubWithOverflow | MulWithOverflow) {
-                    // Lean requires the mathematical result to fit on every
-                    // assignment. Only on those paths is the flag false.
-                    return Ok(vec![result, number(0)]);
                 }
-                result
             }
             R::Aggregate(kind, ops) => match &**kind {
                 AggregateKind::Tuple => {
@@ -385,6 +376,39 @@ impl<'tcx> Frame<'_, 'tcx> {
             return Ok(Statement::Transfer(src.local.index(), dest.local.index()));
         }
         let (base, shape) = self.place(*dest)?;
+        // Keep the overflow flag as an executable result. Only the verified
+        // mathematical summary may conclude that the flag is false.
+        let arithmetic = |op, a, b, checked| {
+            if shape.width() != 1 + usize::from(checked) {
+                return Err("arithmetic destination width mismatch".into());
+            }
+            Ok(Statement::Arithmetic(base.destination(), op, a, b, checked))
+        };
+        if let R::UnaryOp(UnOp::Neg, arg) = r {
+            return arithmetic(
+                Arithmetic::Sub,
+                number(0),
+                scalar(self.operand(arg)?)?,
+                false,
+            );
+        }
+        if let R::BinaryOp(op, args) = r {
+            use BinOp::*;
+            let kind = match op {
+                Add | AddWithOverflow => Some(Arithmetic::Add),
+                Sub | SubWithOverflow => Some(Arithmetic::Sub),
+                Mul | MulWithOverflow => Some(Arithmetic::Mul),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                return arithmetic(
+                    kind,
+                    scalar(self.operand(&args.0)?)?,
+                    scalar(self.operand(&args.1)?)?,
+                    matches!(op, AddWithOverflow | SubWithOverflow | MulWithOverflow),
+                );
+            }
+        }
         let values = self.rhs(r, shape)?;
         if values.len() != shape.width() {
             return Err("assignment width mismatch".into());

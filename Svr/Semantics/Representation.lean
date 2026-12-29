@@ -102,10 +102,12 @@ theorem snapshot_update (s : Store) (base : Nat) (xs : List Int) :
 
 /-- Each assignment and return crosses the scalar representation boundary.
 The next store is reconstructed from the bytes which actually decoded. -/
-def materialize (s : Store) (xs : List Scalar) (types : List Range) : Option Store := do
+def storeValues (xs : List Int) (types : List Range) : Option Store := do
   guard (xs.length = types.length)
-  let data := packFields types (xs.map (Scalar.eval s))
-  return ofFields (← unpackFields types data)
+  return ofFields (← unpackFields types (packFields types xs))
+
+def materialize (s : Store) (xs : List Scalar) (types : List Range) : Option Store :=
+  storeValues (xs.map (Scalar.eval s)) types
 
 theorem materialize_return {s : Store} {xs : List Scalar} {types : List Range}
     (native : Representable types) (width : xs.length = types.length)
@@ -115,7 +117,7 @@ theorem materialize_return {s : Store} {xs : List Scalar} {types : List Range}
     rw [← width]
     simpa only [List.length_map] using! snapshot_fields (xs.map (Scalar.eval s))
   rw [snap] at packed
-  simp only [materialize, guard, width, ↓reduceIte, packed]
+  simp only [materialize, storeValues, List.length_map, guard, width, ↓reduceIte, packed]
   rfl
 
 theorem materialize_assign {s : Store} {xs : List Scalar} {types : List Range} {base : Nat}
@@ -128,7 +130,7 @@ theorem materialize_assign {s : Store} {xs : List Scalar} {types : List Range} {
     rw [width]
     simpa only [List.length_map] using! snapshot_update s base (xs.map (Scalar.eval s))
   rw [snap] at packed
-  simp only [materialize, guard, width, ↓reduceIte, packed]
+  simp only [materialize, storeValues, List.length_map, guard, width, ↓reduceIte, packed]
   rfl
 
 end Svr.Semantics

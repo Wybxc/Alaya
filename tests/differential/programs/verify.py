@@ -486,6 +486,10 @@ def exercise(root, out, env):
     require(len(names) == 6 and set(names) ==
             {"maximum", "three", "step", "sorted", "choose", "one_sided"}, names)
     require(names.index("maximum") < names.index("three"), names)
+    step = data["functions"][names.index("step")]
+    [op] = [s for b in step["body"]["blocks"] for s in b["statements"]
+            if s[0] == "arithmetic"]
+    require(op[2] == "add" and op[5] is False, op)
     replay_contracts(root, data, names.index("maximum"))
     bad = """
 #[alaya::ensures(result == n)]

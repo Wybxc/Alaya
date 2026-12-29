@@ -1,3 +1,4 @@
+import Svr.Semantics.Radium.Arithmetic
 import Svr.Semantics.Radium.Array
 import Svr.Semantics.Radium.Heap
 

@@ -43,6 +43,7 @@ inductive Statement where
   | dead (place : Local)
   | nop
   | assign (dest : Place) (values : List Operand)
+  | arithmetic (dest : Place) (op : Arithmetic) (lhs rhs : Operand) (withOverflow : Bool)
   | borrow (loan holder : Nat) (source : Place) (width : Nat)
   | raw (holder : Nat) (source : Place)
   | recover (src dst : Nat)

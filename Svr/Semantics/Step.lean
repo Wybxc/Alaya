@@ -1,5 +1,4 @@
 import Svr.Semantics.Call
-import Svr.Semantics.Representation
 
 /-! A step fetches exactly one statement or terminator from the indexed
 graph. The trace records the actual locations used by that instruction.
@@ -33,7 +32,15 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
   | .assign dest es =>
     let xs ← es.mapM (operand b refs)
     let base ← locate b refs .write dest xs.length
-    return .assign base ((b.slots.drop base).take xs.length) xs (← nextEdge pc refs)
+    return .assign base ((b.slots.drop base).take xs.length) (.fields xs) (← nextEdge pc refs)
+  | .arithmetic dst op lhs rhs flag =>
+    let a ← operand b refs lhs
+    let b' ← operand b refs rhs
+    let width := if flag then 2 else 1
+    let base ← locate b refs .write dst width
+    let types := (b.slots.drop base).take width
+    if flag && types[1]? != some ⟨0,1⟩ then throw "expected a boolean overflow flag"
+    return .assign base types (.arithmetic op a b' flag) (← nextEdge pc refs)
   | .borrow id h src w =>
     let base ← borrowAddress b refs h src w
     emit (.reserve id h src base w)
@@ -110,9 +117,9 @@ def advance (image : Image) (s : Store) (k : Stack) (events : Events) : Action �
   | .ret xs types => do
     return (events, .returning (← materialize s xs types) k)
   | .jump e | .marker _ e => follow events image s k e
-  | .assign base types xs e => do
-    let fields ← materialize s xs types
-    follow events image (update s base xs.length fields) k e
+  | .assign base types rhs e => do
+    let fields ← rhs.store s types
+    follow events image (update s base types.length fields) k e
   | .guard p e => if p.eval s = 1 then follow events image s k e else none
   | .switch p cases other => (select (p.eval s) cases (some other)).bind (follow events image s k)
   | .call slot args d => do

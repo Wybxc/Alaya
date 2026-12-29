@@ -1,4 +1,4 @@
-import Svr.Semantics.Scalar
+import Svr.Semantics.Rvalue
 import Svr.Semantics.Storage
 import Svr.Rust
 
@@ -154,7 +154,7 @@ inductive Action where
   | fault
   | jump (edge : Edge)
   | marker (site : Nat) (edge : Edge)
-  | assign (base : Nat) (types : List Range) (xs : List Scalar) (edge : Edge)
+  | assign (base : Nat) (types : List Range) (rhs : Rvalue) (edge : Edge)
   | guard (test : Scalar) (edge : Edge)
   | switch (test : Scalar) (cases : List (Int × Edge)) (other : Edge)
   | call (slot : Nat) (args : List Scalar) (delivery : Delivery)
