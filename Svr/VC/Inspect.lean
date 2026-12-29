@@ -21,6 +21,8 @@ private def Source.validateBody (t : Source) : Except String Unit := do
       if n ≥ t.body.cfg.blocks.length then throw s!"unknown basic block bb{n}"
   let sig := t.body.cfg.signature
   unless t.body.cfg.declarations.all RustType.valid do throw "invalid Rust type or physical layout"
+  unless sig.observable && t.body.cfg.locals.all RustType.localType do
+    throw "unsupported type in scalar observation"
   for r in sig.roots do
     unless r.holder > 0 && r.width > 0 && r.base + r.width ≤ sig.inputs.length do
       throw "invalid input loan"

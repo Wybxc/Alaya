@@ -5,6 +5,7 @@ import LifetimeLogicTest
 import SvrTest.Semantics
 import SvrTest.Schedule
 import SvrTest.Storage
+import SvrTest.Pointers
 import SvrTest.Radium
 import SvrTest.Arithmetic
 import SvrTest.MutRef

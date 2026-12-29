@@ -37,6 +37,13 @@ private theorem bounds {id base k pre post} (ha : At h a v)
   simp [Heap.inBounds, tag, ok, Allocation.contains, Allocation.limit, record, pos, ha.size]
   omega
 
+theorem At.live (ha : At h a v) :
+    h.alive a.loc ∧ h.inBounds a.loc a.layout.size := by
+  obtain ⟨id,base,k,pre,post,tag,pos,block⟩ := ha.backing
+  refine ⟨?_,bounds ha tag pos block⟩
+  unfold Block at block
+  simp [Heap.alive,tag,block,record]
+
 theorem At.read (ha : At h a v) : a.read h = some v := by
   obtain ⟨id, base, k, pre, post, tag, pos, ok⟩ := ha.backing
   have fits := bounds ha tag pos ok

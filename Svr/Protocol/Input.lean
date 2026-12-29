@@ -57,7 +57,10 @@ private def rustType : Nat → Json → Except String RustType
 
 private def abi (j : Json) : Except String Svr.Rust.Signature := do
   fields j ["parameters","result"]
-  return ⟨← many (rustType 128) (← j.getObjVal? "parameters"), ← rustType 128 (← j.getObjVal? "result")⟩
+  let s : Svr.Rust.Signature :=
+    ⟨← many (rustType 128) (← j.getObjVal? "parameters"), ← rustType 128 (← j.getObjVal? "result")⟩
+  unless s.observable do throw "unsupported type in scalar observation"
+  return s
 
 private def testOp : String → Except String TestOp
   | "add" | "sub" | "mul" => .error "arithmetic requires a machine instruction"
@@ -208,8 +211,9 @@ private def script (j : Json) : Except String ProofSite := do
 
 private def graph (j : Json) : Except String CFG := do
   fields j ["blocks","signature","locals"]
-  return ⟨← abi (← j.getObjVal? "signature"), ← many (rustType 128) (← j.getObjVal? "locals"),
-    ← many block (← j.getObjVal? "blocks")⟩
+  let locals ← many (rustType 128) (← j.getObjVal? "locals")
+  unless locals.all RustType.localType do throw "unsupported local in scalar observation"
+  return ⟨← abi (← j.getObjVal? "signature"),locals,← many block (← j.getObjVal? "blocks")⟩
 
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/

@@ -1,4 +1,5 @@
 import Svr.Logic.Memory.Frame
+import Svr.Logic.Memory.Pointer
 import Svr.Logic.Derived.Primitive
 import Svr.Logic.Borrow
 import Svr.Logic.Program

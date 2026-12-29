@@ -106,7 +106,7 @@ instance (b r) : Decidable (RegisterFits b r) := by unfold RegisterFits; split <
 def PointsInto (b : Body) (f : Frame) (r : Binding) : Prop :=
   ∃ t p, r.pointee b = some t ∧ Base p t ∧
     f.pointer b r = some (Radium.pointerBytes p) ∧
-    r.deref b (Radium.pointerBytes p) = some (locateFields p t) ∧
+    r.deref b (Radium.pointerBytes p) = some ⟨p,t⟩ ∧
     (f.fields.drop r.base).take r.width = locateFields p t
 
 theorem Placed.pointer {f : Frame} {b : Body} {r : Binding}
@@ -134,20 +134,61 @@ theorem Placed.pointer {f : Frame} {b : Body} {r : Binding}
       have atLeaf : t.leaves[0]? = some leaf := List.getElem?_eq_getElem pos
       have cancel : (p.shift leaf.offset).shift (-(leaf.offset : Int)) = p := by
         simp [Radium.Loc.shift, show p.addr + leaf.offset + -(leaf.offset : Int) = p.addr by omega]
-      simp [Frame.pointer,first,tag,List.head?_eq_getElem?,atLeaf,cancel,enc]
+      simp [Frame.pointer,first,tag,List.head?_eq_getElem?,atLeaf,cancel,enc,equal,guard]
     · obtain ⟨id,provenance⟩ := base.allocated
-      simp [Binding.deref,tag,Radium.pointer_roundtrip enc,provenance,base.positive,base.aligned,len,guard]
+      simp [Binding.deref,tag,len,guard,Address.decode enc id provenance base.positive base.aligned]
 
-theorem Placed.checkPointers {f : Frame} {b : Body} {c : Control}
-    (placed : Placed (frameObjects b) f.fields)
-    (ok : ∀ r ∈ c.registers, RegisterFits b r) :
-    f.checkPointers b c.registers (f.pointers b c) = true := by
+theorem PointsInto.live {f : Frame} {b : Body} {r : Binding} {h : Radium.Heap}
+    (live : Ready h f.fields) (points : PointsInto b f r) :
+    ∃ a, r.deref b ((f.pointer b r).getD []) = some a ∧ h.alive a.loc ∧
+      (f.fields.drop r.base).take r.width = a.fields := by
+  obtain ⟨t,p,tag,base,enc,dec,layout⟩ := points
+  refine ⟨⟨p,t⟩,by simp [enc,dec],?_,layout⟩
+  have nonempty : t.leaves ≠ [] := by
+    intro he
+    simp [Frame.pointer,tag,he] at enc
+  obtain ⟨leaf,rest,head⟩ := List.exists_cons_of_ne_nil nonempty
+  have mem : Field.mk (p.shift leaf.offset) leaf.type ∈ f.fields := by
+    apply List.mem_of_mem_drop (i := r.base)
+    apply List.mem_of_mem_take (i := r.width)
+    rw [layout]
+    simp [locateFields,head]
+  obtain ⟨_,v,atX⟩ := live.valid _ mem
+  obtain ⟨id,addr,k,pre,post,prov,_,block⟩ := atX.backing
+  change p.provenance = .alloc id at prov
+  change h.alive p = true
+  unfold Block at block
+  simp [Radium.Heap.alive,prov,block,record]
+
+theorem Placed.checkPointers {f : Frame} {b : Body} {c : Control} {h : Radium.Heap}
+    (placed : Placed (frameObjects b) f.fields) (live : Ready h f.fields)
+    (ok : ∀ r ∈ c.registers, RegisterFits b r) (es : Events) :
+    f.addresses b h es c.registers (f.pointers b c) = some f.fields := by
   unfold Frame.pointers
   generalize c.registers = regs at *
   induction regs with
   | nil => rfl
   | cons r rs ih =>
-    obtain ⟨t,p,_,_,enc,dec,layout⟩ := placed.pointer (ok r (by simp))
-    simp [Frame.checkPointers,enc,dec,layout,ih (fun y hy => ok y (by simp [hy]))]
+    obtain ⟨a,dec,alive,layout⟩ := (placed.pointer (ok r (by simp))).live live
+    have tail := ih (fun y hy => ok y (by simp [hy]))
+    simp [Frame.addresses,dec,alive,tail,guard,← layout,← List.drop_drop]
+
+private theorem forward_eq (f : Frame) (b : Body) (r : Binding) (rs : Refs) :
+    forward b r ((f.pointer b r).getD []) rs
+      (rs.map fun old => (old.holder,(f.pointer b old).getD [])) = (f.pointer b r).getD [] := by
+  induction rs with
+  | nil => rfl
+  | cons old rs ih =>
+    simp only [List.map_cons,forward]
+    split
+    · rename_i eq
+      simp only [Bool.and_eq_true,beq_iff_eq] at eq
+      rw [Frame.pointer,Frame.pointer,eq.1.2,eq.2]
+    · exact ih
+
+theorem carry_eq (f : Frame) (b : Body) (c : Control) :
+    f.carry b c.registers (f.pointers b c) = f.pointers b := by
+  funext t
+  simp only [Frame.carry,Frame.pointers,forward_eq]
 
 end Svr.Logic.Memory

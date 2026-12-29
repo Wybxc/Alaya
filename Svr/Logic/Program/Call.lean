@@ -32,7 +32,7 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked
   obtain ⟨read,lent,fields,supplies⟩ := a.lend check
-  let saved : Saved := ⟨i,f,d⟩
+  let saved : Saved := ⟨i,f,d,c.registers,f.pointers i.body c,f.fields⟩
   let suspended := (⟨loans,qs⟩ : Account) :: gs
   have sub := import_bound (List.mem_of_getElem? target)
   have free : External F lent :=
@@ -40,7 +40,7 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
   obtain ⟨schedule,m,valid,acquire,begin,safe,invoke⟩ :=
     provider h lent (saved :: k) suspended F supplies (space.mono sub) external.intact free
   have push : Step ⟨running i c f k,h⟩ es m :=
-    p.actual a (by simp [advance,target,fields,read,begin,saved])
+    p.actual a (by unfold saved at begin; simp [advance,target,fields,read,begin])
   refine Triple.step push (.push (p.covers.atPoint p.permits a) valid acquire begin)
     safe (invoke.bind ?_)
   rintro ⟨cfg,t⟩ hs ⟨r,eq,same,result,typed,len,e,choice,rs,more,next⟩
@@ -48,7 +48,7 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
   subst cfg hs
   obtain ⟨u,write,hold,frame,stable⟩ := a.resume check (resume_member choice) fields result typed len
   have resume : Step ⟨.returning r (saved :: k),t⟩ e.events ⟨running i e.target f k,u⟩ := by
-    simp [Step,step,saved,choice,write,follow]
+    simp [Step,step,saved,choice,write,follow,carry_eq,running]
   have protectedFrame := external.step frame stable
   refine Triple.step resume (.resume (more.observe _)) protectedFrame.intact
     ((next f u k gs F hold (space.restore stable) protectedFrame).mono ?_)

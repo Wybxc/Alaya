@@ -1,4 +1,5 @@
 import Svr.Semantics.Rvalue
+import Svr.Semantics.Place
 
 /-! A single physical heap is threaded through every activation. A saved
 caller holds a continuation and addresses into that heap. Reference
@@ -110,6 +111,7 @@ def resolve (b : Body) (storage : Storage) (refs : Refs) (place : Place) : Excep
       storage.require id false
       pure (none,ty,b.cfg.base id,place.projection)
   let (offset,t) ← project ty field projs
+  unless t.observable do throw "place has no scalar value"
   let view := View.mk holder offset
   let base ← address storage refs view t.scalars.length
   unless (b.fields.drop base).take t.scalars.length == t.scalars do
@@ -200,32 +202,57 @@ def Frame.pointer (f : Frame) (b : Body) (r : Binding) : Option Radium.Value := 
   let x ← f.fields[r.base]?
   let t ← r.pointee b
   let leaf ← t.leaves.head?
-  Radium.encodePtr (x.loc.shift (-(leaf.offset : Int)))
+  let p := x.loc.shift (-(leaf.offset : Int))
+  -- Only form a reference when one native object accounts for the view.
+  guard ((f.fields.drop r.base).take t.leaves.length == locateFields p t)
+  Radium.encodePtr p
 
 def Frame.pointers (f : Frame) (b : Body) (c : Control) : Registers :=
   c.registers.map fun r => (r.holder,(f.pointer b r).getD [])
 
-/-- Decode the actual fragments, apply the pointee layout and resolve all
-its fields in declaration order. Losing provenance, mixing allocations or
-changing a single offset invalidates the view even at equal scalar types. -/
-def Binding.deref (r : Binding) (b : Body) (v : Radium.Value) : Option Fields := do
+def Binding.deref (r : Binding) (b : Body) (v : Radium.Value) : Option Address := do
   let t ← r.pointee b
-  let p ← Radium.decodePtr v
-  let .alloc _ := p.provenance | none
-  guard (0 < p.addr && p.aligned t.layout.physical && r.width == t.leaves.length)
-  return locateFields p t
+  guard (r.width == t.leaves.length)
+  Address.ofPointer t v
 
-def Frame.checkPointers (f : Frame) (b : Body) : Refs → Registers → Bool
-  | [], [] => true
-  | r :: rs, (id,v) :: vs =>
-    id == r.holder && r.deref b v == some ((f.fields.drop r.base).take r.width) &&
-      f.checkPointers b rs vs
-  | _, _ => false
+def Event.uses (holder : Nat) : Event → Bool
+  | .access _ p .. | .reserve _ _ p .. | .seal _ p .. => p.holder == some holder
+  | .transfer src .. | .recover src _ => holder == src
+
+/-- Materialize the addresses for this instruction. Only indirect operands
+consult a register. The base index selects the operand's position in the
+instruction, while the decoded pointer determines the physical location. -/
+def Frame.addresses (f : Frame) (b : Body) (h : Radium.Heap) (es : Events) :
+    Refs → Registers → Option Fields
+  | [], [] => some f.fields
+  | r :: rs, (id,v) :: vs => do
+    guard (id == r.holder)
+    let x ← r.deref b v
+    guard (h.alive x.loc)
+    let rest ← f.addresses b h es rs vs
+    if es.any (Event.uses id) then
+      return rest.take r.base ++ x.fields ++ rest.drop (r.base + r.width)
+    return rest
+  | _, _ => none
+
+/-- Preserve the fragments of pointers that are still held or moved.
+Only a new borrow needs to take the address of a source place. -/
+def forward (b : Body) (r : Binding) (fresh : Radium.Value) : Refs → Registers → Radium.Value
+  | old :: rest, (_,v) :: vs =>
+    if old.origin == r.origin && old.base == r.base && old.pointee b == r.pointee b then v
+    else forward b r fresh rest vs
+  | _, _ => fresh
+
+def Frame.carry (f : Frame) (b : Body) (old : Refs) (vs : Registers) (c : Control) : Registers :=
+  c.registers.map fun r => (r.holder,forward b r ((f.pointer b r).getD []) old vs)
 
 structure Saved where
   caller : Image
   frame : Frame
   delivery : Delivery
+  refs : Refs
+  registers : Registers
+  addresses : Fields
 
 abbrev Stack := List Saved
 

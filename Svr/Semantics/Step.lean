@@ -94,50 +94,56 @@ def fetch (b : Body) (c : Control) : Except String (Action × Events) := do
 
 abbrev Transition := Option (Events × Machine)
 
-def follow (es : Events) (i : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (e : Edge) : Transition :=
-  some (es ++ e.events, ⟨running i e.target f k,h⟩)
+def follow (es : Events) (i : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (e : Edge)
+    (next : Control → Registers := f.pointers i.body) : Transition :=
+  some (es ++ e.events, ⟨.running i e.target f (next e.target) k,h⟩)
 
 def chooseFields (xs : Fields) (indices : List Nat) : Option Fields := indices.mapM (xs[·]?)
 
-def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Events) : Action → Transition
+def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Events)
+    (a : Action) (c : Control) (regs : Registers) (addresses : Fields) (next : Control → Registers) :
+    Transition :=
+  match a with
   | .fault => none
   | .ret xs => do
-    let out ← operands h f.fields xs
+    let out ← operands h addresses xs
     return (es,⟨.returning out k,h.close f.first⟩)
-  | .jump e => follow es image f h k e
+  | .jump e => follow es image f h k e next
   | .clear base width e => do
-    let t ← clearFields h ((f.fields.drop base).take width)
-    follow es image f t k e
+    let t ← clearFields h ((addresses.drop base).take width)
+    follow es image f t k e next
   | .assign base types rhs e => do
-    let r ← rhs.eval h f.fields types
-    let t ← storeFields h ((f.fields.drop base).take types.length) r.data
-    follow es image f t k e
+    let r ← rhs.eval h addresses types
+    let t ← storeFields h ((addresses.drop base).take types.length) r.data
+    follow es image f t k e next
   | .guard p e => do
-    guard ((← evaluate h f.fields p) = 1)
-    follow es image f h k e
+    guard ((← evaluate h addresses p) = 1)
+    follow es image f h k e next
   | .switch p cases other => do
-    let key ← evaluate h f.fields p
+    let key ← evaluate h addresses p
     let edge ← select key cases (some other)
-    follow es image f h k edge
+    follow es image f h k edge next
   | .call slot args d => do
     let callee ← image.targets[slot]?
-    let loaned ← chooseFields f.fields d.loans
-    let actual ← operands h f.fields args
-    return (es,← start callee h loaned actual (⟨image,f,d⟩ :: k))
+    let loaned ← chooseFields addresses d.loans
+    let actual ← operands h addresses args
+    return (es,← start callee h loaned actual (⟨image,f,d,c.registers,regs,addresses⟩ :: k))
 
 def step (m : Machine) : Transition :=
   match m.config with
   | .running image c f registers k => do
-    guard (f.checkPointers image.body c.registers registers)
     let (a,es) ← (fetch image.body c).toOption
-    advance image f m.heap k es a
+    let addresses ← f.addresses image.body m.heap es c.registers registers
+    let source := {f with fields := addresses}
+    advance image f m.heap k es a c registers addresses (source.carry image.body c.registers registers)
   | .returning _ [] => none
   | .returning r (saved :: k) => do
     let d := saved.delivery
     let e ← d.resume.choose r
-    let h ← storeFields m.heap ((saved.frame.fields.drop d.dest).take d.result.length)
+    let h ← storeFields m.heap ((saved.addresses.drop d.dest).take d.result.length)
       (r.data.take d.result.length)
-    follow [] saved.caller saved.frame h k e
+    let source := {saved.frame with fields := saved.addresses}
+    follow [] saved.caller saved.frame h k e (source.carry saved.caller.body saved.refs saved.registers)
 
 def Step (m : Machine) (events : Events) (d : Machine) : Prop := step m = some (events,d)
 

@@ -75,14 +75,14 @@ variable {a : Action} {es : Events} {e : Edge}
 
 theorem Instruction.actual (p : Instruction loans i c ps a es qs)
     {f h k events d} (hold : Holds i.body f h c s)
-    (move : advance i f h k es a = some (events,d)) :
+    (move : advance i f h k es a c (f.pointers i.body c) f.fields (f.pointers i.body) = some (events,d)) :
     Step ⟨running i c f k,h⟩ events d := by
-  have ptr := hold.placed.checkPointers (c := c) p.covers.2.2
-  simp [Step,step,running,guard,ptr,p.fetched,Except.toOption,move]
+  have ptr := hold.placed.checkPointers (c := c) hold.ready p.covers.2.2 es
+  simp [Step,step,running,ptr,p.fetched,Except.toOption,carry_eq,move]
 
 theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values}
     (move : ∀ f h k, Holds i.body f h c s →
-      ∃ t, advance i f h k es a = follow es i f t k e ∧
+      ∃ t, advance i f h k es a c (f.pointers i.body c) f.fields (f.pointers i.body) = follow es i f t k e ∧
         Holds i.body f t e.target z ∧ Keeps h t f.fields ∧ t.active = h.active)
     (after : Follows loans i qs e z K) : StmtWP loans i c ps s K := by
   intro f h k gs F hold budget external

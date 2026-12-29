@@ -175,14 +175,36 @@ mutual
     | .enumeration l name n _ => l.valid && !name.isEmpty && 0 < n &&
         ((n == 1 && l.size == 0) || [1,2,4,8,16].contains l.size)
     | .product l name fs => l.valid && name.all (!·.isEmpty) && validFields l fs
-    | .pointer l _ target => l == ⟨8,8⟩ && target.pointee?.isNone && valid target
+    | .pointer l _ target => l == ⟨8,8⟩ && valid target
 
   def validFields (l : Layout) : List (Nat × RustType) → Bool
     | [] => true
     | (off,t) :: fs =>
-      fitsField l (off,t) && t.pointee?.isNone && valid t &&
+      fitsField l (off,t) && valid t &&
       fs.all (apart (off,t)) && validFields l fs
 end
+
+mutual
+  /-- The finite mathematical ABI currently describes products of scalar
+  observations. Physical addresses can also hold pointer-valued fields. -/
+  def observable : RustType → Bool
+    | .product _ _ fs => observableFields fs
+    | .pointer .. | .never .. => false
+    | _ => true
+
+  def observableFields : List (Nat × RustType) → Bool
+    | [] => true
+    | (_,t) :: fs => observable t && observableFields fs
+end
+
+def localType : RustType → Bool
+  | .never _ => true
+  | .pointer _ _ t => t.observable
+  | t => t.observable
+
+def parameter : RustType → Bool
+  | .pointer _ false t => t.observable
+  | t => t.observable
 
 end RustType
 
@@ -198,6 +220,11 @@ structure Signature where
   deriving BEq, ToExpr, Repr
 
 namespace Signature
+
+def observable (l : Signature) : Bool :=
+  l.parameters.all RustType.parameter && (match l.result with
+    | .never _ => true
+    | t => t.parameter)
 
 def inputs (l : Signature) := l.parameters.flatMap (·.target.scalars)
 

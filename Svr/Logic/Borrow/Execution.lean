@@ -19,15 +19,15 @@ inductive Authorized : Machine → Accounts → Events → Machine → Accounts 
   | push {loans callee i c f k ps gs es j lent args delivery qs h m} :
       AtPoint loans i.body c h f ps es qs → validateSchedule j.body callee = .ok () →
       Trace [] (acquire j.body) (roots j.body) →
-      start j h lent args (⟨i,f,delivery⟩ :: k) = some m →
+      start j h lent args (⟨i,f,delivery,c.registers,f.pointers i.body c,f.fields⟩ :: k) = some m →
       Authorized ⟨running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es
         m (⟨callee, roots j.body⟩ :: ⟨loans, qs⟩ :: gs)
   | pop {loans i c f k ps gs es r qs h} :
       AtPoint loans i.body c h f ps es qs → Returned i.body.cfg.signature qs →
       Authorized ⟨running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es ⟨.returning r k,h.close f.first⟩ gs
-  | resume {loans r i f delivery k ps gs es d h t qs} :
+  | resume {loans r i f delivery k ps gs es d h t qs c} :
       (∀ key, ∃ finals, Observations key (observeCells t f) ps (requests loans es) qs finals) →
-      Authorized ⟨.returning r (⟨i,f,delivery⟩ :: k),h⟩ (⟨loans, ps⟩ :: gs) es
+      Authorized ⟨.returning r (⟨i,f,delivery,c.registers,f.pointers i.body c,f.fields⟩ :: k),h⟩ (⟨loans, ps⟩ :: gs) es
         ⟨running i d f k,t⟩ (⟨loans, qs⟩ :: gs)
 
 theorem Authorized.running {loans i c f h k ps gs es d g}

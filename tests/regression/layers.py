@@ -38,6 +38,7 @@ MODULES = {
     "Svr/Logic/Memory/Fields": ("Svr.Logic.Memory.Allocation", "Svr.Semantics.Frame"),
     "Svr/Logic/Memory/Interpretation": ("Svr.Logic.Memory.Fields", "Noel.Ghost", "Noel.Vault"),
     "Svr/Logic/Memory/PointsTo": ("Svr.Logic.Memory.Interpretation",),
+    "Svr/Logic/Memory/Pointer": ("Svr.Logic.Memory.PointsTo", "Svr.Semantics.Place"),
     "Svr/Logic/Memory/Frame": ("Svr.Logic.Typing.Ownership",),
     "Svr/Logic/Typing/Ownership": ("Svr.Logic.Memory.PointsTo", "Svr.Logic.Typing.Entry"),
     "Svr/Logic/Typing/Call": ("Svr.Logic.Memory.Frame",),
