@@ -11,13 +11,14 @@ transitions. The three libraries have separate build targets.
 | --- | --- |
 | [`Alaya.Language`](../Alaya/Language) | Check mathematical proof expressions, rule permissions, definitions and evidence under a selected interpretation. |
 | [`LifetimeLogic`](../LifetimeLogic.lean) | Define permission states, protocol steps, suspension, restoration and observations of released loans. |
-| [`Svr.Rust`](../Svr/Rust/CFG.lean) | Represent typed places, statements, basic blocks, calls, program points and loan facts. |
+| [`Svr.Rust`](../Svr/Rust/CFG.lean) | Represent typed places, statements, basic blocks, calls and program points. |
 | [`Svr.Semantics`](../Svr/Semantics) | Execute the CFG on stores, references and a call stack. Emit events as part of each step. |
-| [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, layouts, public contract relations and returned views. |
+| [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, public contracts, returned views and proof inputs, including [borrow facts](../Svr/Spec/Facts.lean). |
 | [`Svr.Link`](../Svr/Link/Provides.lean) | State what a provider must prove and what a client may assume at each import slot. |
 | [`Svr.Logic`](../Svr/Logic) | Relate executions to permissions and connect logical commands, ownership, weakest preconditions and total correctness. |
 | [`Svr.VC`](../Svr/VC) | Build and check obligations for program points, including all normal successors. |
-| [`Svr.Verification`](../Svr/Verification) | Resolve slots, check proof inputs, certify the original graph, bind providers and export theorems. |
+| [`Svr.Protocol`](../Svr/Protocol) | Decode compiler data, certificates and reuse proposals. Encode receipts for the driver. |
+| [`Svr.Verification`](../Svr/Verification) | Check proof inputs, certify the original graph, bind providers and export theorems. |
 | [`Svr.Verify`](../Svr/Verify.lean) | Run proof and program checks with the host's selected Lean modules and basis. |
 
 The execution machine imports Rust syntax and the Lean libraries it needs

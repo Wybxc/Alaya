@@ -6,15 +6,6 @@ Marking a proof point never changes evaluation. -/
 namespace Svr.Semantics
 open Svr.Rust
 
-def enter (b : Body) (c : Control) : Decode Refs := do
-  let ends := (b.cfg.loans.filter (·.ends.contains c.pc)).map (·.id)
-  if !ends.isEmpty then emit (.expire ends)
-  for loan in b.cfg.loans do
-    if loan.activation == some c.pc then emit (.activate loan.id)
-  return c.refs.filter fun r => match r.origin with
-    | .loan id => !ends.contains id
-    | _ => true
-
 private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Decode Action := do
   let next := fun rs => Edge.mk ⟨⟨p.block, p.statement + 1⟩, rs⟩ []
   match s with
@@ -25,15 +16,13 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let base ← locate b refs .write dest xs.length
     return .assign base ((b.slots.drop base).take xs.length) xs (next refs)
   | .borrow id h src w =>
-    let some loan := b.cfg.loans[id]? | throw "borrow without compiler loan"
-    unless loan.issued == p do throw "borrow at the wrong program point"
     let base ← address refs src w
-    emit (.reserve id h src base w loan.activation.isNone)
-    return .jump (next (⟨.loan id, h, base, w⟩ :: refs))
+    emit (.reserve id h src base w)
+    return .jump (next (install refs ⟨.loan id, h, base, w⟩))
   | .raw h src =>
     let base ← address refs src 1
     emit (.seal h src base)
-    return .jump (next (⟨.projection h, h, base, 1⟩ :: refs))
+    return .jump (next (install refs ⟨.projection h, h, base, 1⟩))
   | .recover src dst =>
     emit (.recover src dst)
     return .jump (next (← relocate refs src dst none))
@@ -55,7 +44,7 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
 def fetch (b : Body) (c : Control) : Except String (Action × Events) :=
   StateT.run (s := []) do
     let some block := b.cfg.blocks[c.pc.block]? | throw s!"unknown basic block bb{c.pc.block}"
-    let refs ← enter b c
+    let refs := c.refs
     if c.pc.statement == block.statements.length then
       terminator b refs block.terminator
     else

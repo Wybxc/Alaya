@@ -45,7 +45,7 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     (base : Name) (f : Input.Procedure) (slots : List API)
     (reuse : Option (Name × Input.Slot) := none) (hint : Option Json := none) :
     Term.TermElabM Certified := do
-  let src : Source := ⟨⟨f.cfg, slots.map API.layout⟩, f.proofs⟩
+  let src : Source := ⟨⟨f.cfg, slots.map API.layout⟩, f.loans, f.proofs⟩
   let plan ← match Plan.build src with
     | .error err => throwError "{err}"
     | .ok plan => pure plan

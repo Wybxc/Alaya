@@ -7,19 +7,11 @@ open Svr.Rust Svr.Semantics Svr.Logic LifetimeLogic
 
 structure Source where
   body : Body
+  loans : Svr.Spec.Schedule
   proofs : List Svr.Spec.ProofSite
   deriving Lean.ToExpr
 
-def Source.pointValid (t : Source) (p : Point) : Bool :=
-  match t.body.cfg.blocks[p.block]? with
-  | some b => p.statement ≤ b.statements.length
-  | none => false
-
-def Source.statement (t : Source) (p : Point) : Option Statement := do
-  let b ← t.body.cfg.blocks[p.block]?
-  b.statements[p.statement]?
-
-def Source.validate (t : Source) : Except String Unit := do
+private def Source.validateBody (t : Source) : Except String Unit := do
   if t.body.cfg.blocks.isEmpty then throw "missing entry block"
   for b in t.body.cfg.blocks, i in [:t.body.cfg.blocks.length] do
     for n in b.terminator.successors do
@@ -30,9 +22,6 @@ def Source.validate (t : Source) : Except String Unit := do
       | .marker k =>
         let some script := t.proofs[k]? | throw "missing proof script"
         unless script.point == p do throw "detached proof marker"
-      | .borrow k .. =>
-        let some loan := t.body.cfg.loans[k]? | throw "borrow without compiler loan"
-        unless loan.issued == p do throw "missing borrow at reservation"
       | _ => pure ()
   let sig := t.body.cfg.layout
   for r in sig.roots do
@@ -49,18 +38,21 @@ def Source.validate (t : Source) : Except String Unit := do
     let owner := (sig.inputs.drop r.base).take r.width
     unless owner.all (fun ty => some ty == owner.head?) do
       throw "incompatible fields in returned owner"
-  for loan in t.body.cfg.loans, i in [:t.body.cfg.loans.length] do
-    unless loan.id == i && loan.ends.all t.pointValid do throw "invalid loan or NLL endpoint"
-    let some (.borrow index ..) := t.statement loan.issued | throw "missing borrow at reservation"
-    unless index == i do throw "reservation does not match loan"
-    unless loan.ends.Nodup do throw "repeated loan endpoint"
-    if let some p := loan.activation then
-      unless t.pointValid p do throw "invalid loan activation"
   for script in t.proofs, i in [:t.proofs.length] do
-    let some (.marker index) := t.statement script.point | throw "detached proof marker"
+    let some (.marker index) := t.body.cfg.statementAt script.point | throw "detached proof marker"
     unless index == i && !script.steps.isEmpty do throw "missing or ambiguous proof script"
   let _ ← replay [] (acquire t.body)
   return ()
+
+def Source.validate (t : Source) : Except String Unit := do
+  validateSchedule t.body t.loans
+  t.validateBody
+
+theorem Source.checkedSchedule {t : Source} (h : t.validate = .ok ()) :
+    validateSchedule t.body t.loans = .ok () := by
+  cases ok : validateSchedule t.body t.loans with
+  | ok => rfl
+  | error => simp [Source.validate, ok, Bind.bind, Except.bind] at h
 
 /-- Successors are in source case order followed by the default, or in
 field order for a returned reference. -/
@@ -91,27 +83,27 @@ def inspect (u : Source) (site : Site) : Except String Inspection := do
   unless Covers u.body site.control site.frame.live do
     throw "runtime references disagree with the capability graph"
   let (a, events) ← fetch u.body site.control
-  let after ← replayEvents u.body.slots.length site.frame events
+  let after ← replayEvents u.body.slots.length site.frame u.loans (some site.control.pc) events
   unless exitOK u.body after.live a do
     throw (if u.body.cfg.layout.returnsRef then "unrelated live loan on return"
       else "unresolved local loan at return")
   let proof ← mark u.proofs u.body after site.control.pc a
   return ⟨a,events,after,proof⟩
 
-structure Matches (b : Body) (site : Site) (row : Inspection) : Prop where
-  covers : Covers b site.control site.frame.live
-  fetched : fetch b site.control = .ok (row.action,row.events)
-  permitted : Permits site.frame.live row.events row.after.live
-  returned : exitOK b row.after.live row.action
+structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
+  covers : Covers u.body site.control site.frame.live
+  fetched : fetch u.body site.control = .ok (row.action,row.events)
+  permitted : Permits site.frame.live (auditStep u.loans site.control.pc row.events) row.after.live
+  returned : exitOK u.body row.after.live row.action
 
 theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
-    (ok : inspect u site = .ok row) : Matches u.body site row := by
+    (ok : inspect u site = .ok row) : Matches u site row := by
   by_cases cov : Covers u.body site.control site.frame.live
   · cases found : fetch u.body site.control with
     | error => simp [inspect, cov, found, Bind.bind, Except.bind] at ok
     | ok pair =>
       rcases pair with ⟨a, es⟩
-      cases replayed : replayEvents u.body.slots.length site.frame es with
+      cases replayed : replayEvents u.body.slots.length site.frame u.loans (some site.control.pc) es with
       | error =>
         simp [inspect, cov, found, replayed, Bind.bind, Except.bind] at ok
       | ok f =>

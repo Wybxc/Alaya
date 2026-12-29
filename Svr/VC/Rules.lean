@@ -60,7 +60,7 @@ mutual
   inductive Successors (u : Source) (lib : Interface) : Frame → List Edge → Nat → List Demand → Prop where
     | nil (f : Frame) : Successors u lib f [] 0 []
     | cons {f e es next k n d ds} :
-        arrive u.body f e = .ok next →
+        arrive u.body u.loans f e = .ok next →
         ValidPlan u lib next k d →
         Successors u lib f es n ds →
         Successors u lib f (e :: es) (max k n) (d :: ds)

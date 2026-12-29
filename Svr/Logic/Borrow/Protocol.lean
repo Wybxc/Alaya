@@ -1,4 +1,5 @@
-import Svr.Semantics
+import Svr.Semantics.Run
+import Svr.Logic.Borrow.Schedule
 import LifetimeLogic.Realization
 
 /-! Connect the physical events of the CFG machine to the language-independent
@@ -13,16 +14,43 @@ def reference (b : Binding) : Reference :=
     | .projection n => Token.projection n
   ⟨id, b.holder, ⟨b.base,b.width⟩⟩
 
+/-- Addresses left in expired registers are physical data. Only holders
+with an outstanding capability appear in the logical view. Retain every
+register for each live holder so a duplicate cannot be hidden. -/
+def liveRefs (c : Control) (ps : Permissions) : List Reference :=
+  (c.refs.filter fun r => ps.any (·.holder == r.holder)).map reference
+
 def Covers (b : Body) (c : Control) (ps : Permissions) :=
-  Agrees b.slots.length (c.refs.map reference) ps
+  Agrees b.slots.length (liveRefs c ps) ps
 
 instance (b : Body) (c : Control) (ps : Permissions) : Decidable (Covers b c ps) := by
   unfold Covers; infer_instance
 
 theorem Covers.realizes {b : Body} {c : Control} {ps : Permissions}
     (h : Covers b c ps) (k : Region) (s : Store) :
-    Realizes k b.slots.length (cells k b.slots.length s) s (c.refs.map reference) ps :=
+    Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs c ps) ps :=
   Agrees.realizes h k s
+
+/-- A permitted indirect access reaches a physical register whose range
+contains the actual cells being read. Dead registers cannot witness it. -/
+theorem Covers.located {b c ps} (h : Covers b c ps) (k : Region) (s : Store)
+    {shared : Bool} {holder offset width : Nat} {owner : Option Token} {span : Span}
+    (access : Permitted ps shared (some holder) offset width owner span) :
+    ∃ r ∈ c.refs, r.holder = holder ∧ owner = some (reference r).token ∧
+      span.Inside ⟨r.base, r.width⟩ ∧
+      ∀ i < width, cells k b.slots.length s ⟨k,span.base+i⟩ = some (s (span.base+i)) := by
+  obtain ⟨r, mem, eq, token, within, read⟩ := (h.realizes k s).located access
+  obtain ⟨reg, active, rfl⟩ := List.mem_map.mp mem
+  exact ⟨reg, (List.mem_filter.mp active).1, eq, token, within, read⟩
+
+/-- Bits left by a previous borrow give no permission to use the register. -/
+theorem absent_forbids {ps : Permissions} {holder offset width : Nat} {shared owner span}
+    (absent : ∀ p ∈ ps, p.holder ≠ holder) :
+    ¬Permitted ps shared (some holder) offset width owner span := by
+  intro permitted
+  rcases permitted.1 with ⟨bad, _⟩ | ⟨p, hp, eq, _⟩
+  · contradiction
+  exact absent p hp (Option.some.inj eq).symm
 
 def roots (b : Body) : Permissions :=
   b.cfg.layout.roots.reverse.map fun r =>
@@ -32,24 +60,14 @@ def acquire (b : Body) : List Operation :=
   b.cfg.layout.roots.map fun r =>
     .borrow (.input r.holder) r.holder none r.base ⟨r.base,r.width⟩ true
 
-def operations (ps : Permissions) : Event → List Operation
-  | .expire ids => (Permissions.ending ps ids).map Operation.release
-  | .activate id => [.activate id]
-  | .access kind p base width => [.access (kind == .read) p.holder p.offset ⟨base,width⟩]
-  | .reserve id h p base width ready =>
-    [.borrow (.loan id) h p.holder p.offset ⟨base,width⟩ ready]
-  | .seal h p base => [.borrow (.projection h) h p.holder p.offset ⟨base,1⟩ false]
-  | .recover src dst => [.recover src dst]
-  | .transfer src dst i => [.move src dst (i.map (⟨·,1⟩))]
-
 /-- A trace must account for every event in order. In particular an end
 request first closes the live children, never the parent of a live child. -/
-inductive Permits : Permissions → Events → Permissions → Prop where
+inductive Permits : Permissions → Notices → Permissions → Prop where
   | nil (ps) : Permits ps [] ps
   | cons {ps qs rs e es} : Trace ps (operations ps e) qs → Permits qs es rs →
       Permits ps (e :: es) rs
 
-theorem Permits.append {ps qs rs : Permissions} {es more : Events}
+theorem Permits.append {ps qs rs : Permissions} {es more : Notices}
     (a : Permits ps es qs) (b : Permits qs more rs) : Permits ps (es ++ more) rs := by
   induction a with
   | nil => exact b
@@ -58,13 +76,13 @@ theorem Permits.append {ps qs rs : Permissions} {es more : Events}
 /-- Observations use the state *at the expiration point*. The input to
 a caller and the return from its callee need not have the same values. -/
 inductive Observations (k : Region) (s : Store) :
-    Permissions → Events → Permissions → List (FinalValue Int) → Prop where
+    Permissions → Notices → Permissions → List (FinalValue Int) → Prop where
   | nil (ps) : Observations k s ps [] ps []
   | cons {ps qs rs e es now later} :
       Observed k s ps (operations ps e) qs now → Observations k s qs es rs later →
       Observations k s ps (e :: es) rs (now ++ later)
 
-theorem Permits.observe {ps qs : Permissions} {es : Events}
+theorem Permits.observe {ps qs : Permissions} {es : Notices}
     (h : Permits ps es qs) (s : Store) (k : Region) :
     ∃ finals, Observations k s ps es qs finals := by
   induction h with
@@ -105,13 +123,14 @@ theorem Observations.expiry {ps qs es k s finals ids}
 
 /-- A running instruction is justified in the store at its program point.
 The owner chooses an allocation identity independently of rustc region IDs. -/
-structure AtPoint (b : Body) (c : Control) (s : Store)
+structure AtPoint (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (s : Store)
     (ps : Permissions) (es : Events) (qs : Permissions) : Prop where
-  memory : ∀ k, Realizes k b.slots.length (cells k b.slots.length s) s (c.refs.map reference) ps
-  releases : ∀ k, ∃ finals, Observations k s ps es qs finals
+  memory : ∀ k, Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs c ps) ps
+  releases : ∀ k, ∃ finals, Observations k s ps (auditStep loans c.pc es) qs finals
 
-theorem Covers.atPoint {b c ps es qs} (h : Covers b c ps) (p : Permits ps es qs) (s : Store) :
-    AtPoint b c s ps es qs :=
+theorem Covers.atPoint {loans b c ps es qs} (h : Covers b c ps)
+    (p : Permits ps (auditStep loans c.pc es) qs) (s : Store) :
+    AtPoint loans b c s ps es qs :=
   ⟨fun k => h.realizes k s, p.observe s⟩
 
 /-- A returning reference may retain exactly one chain of ready capabilities,

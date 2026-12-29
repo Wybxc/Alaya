@@ -29,42 +29,70 @@ private def init (size : Nat) (f : Frame) (e : Event) : Except String (List Nat)
   | .access .write _ base w =>
     return (List.range size).filter fun i =>
       (base ≤ i && i < base + w) || f.initialized.contains i
-  | .access _ _ base w | .reserve _ _ _ base w _ => f.require base w
+  | .access _ _ base w | .reserve _ _ _ base w => f.require base w
   | .seal _ p base =>
     if p.holder.isNone then throw "raw pointer without a source loan"
     f.require base 1
   | _ => pure ()
   return f.initialized
 
-def replayEvents (size : Nat) (f : Frame) : Events → Except String Frame
-  | [] => .ok f
+private def replayNotices (ps : Permissions) : Notices → Except String Permissions
+  | [] => .ok ps
   | e :: es => do
-    let live ← replay f.live (operations f.live e)
-    let initialized ← init size f e
-    replayEvents size ⟨live, initialized⟩ es
+    let next ← replay ps (operations ps e)
+    replayNotices next es
 
-theorem replayEvents_sound {size : Nat} {f g : Frame} {es : Events}
-    (h : replayEvents size f es = .ok g) : Permits f.live es g.live := by
-  induction es generalizing f with
-  | nil => cases h; exact .nil _
+private theorem notices_sound {ps qs : Permissions} {es : Notices}
+    (ok : replayNotices ps es = .ok qs) : Permits ps es qs := by
+  induction es generalizing ps with
+  | nil => cases ok; exact .nil _
   | cons e es ih =>
-    cases check : replay f.live (operations f.live e) with
-    | error => simp [replayEvents, check, Bind.bind, Except.bind] at h
-    | ok ps =>
-      cases initialized : init size f e with
-      | error => simp [replayEvents, check, initialized, Bind.bind, Except.bind] at h
-      | ok slots =>
-        exact .cons (replay_sound check) (ih (f := ⟨ps,slots⟩) (by
-          simpa only [replayEvents, check, initialized, Bind.bind, Except.bind] using h))
+    cases h : replay ps (operations ps e) with
+    | error => simp [replayNotices, h, Bind.bind, Except.bind] at ok
+    | ok rs =>
+      exact .cons (replay_sound h) (ih (by
+        simpa only [replayNotices, h, Bind.bind, Except.bind] using ok))
+
+private def initialization (size : Nat) (f : Frame) : Events → Except String (List Nat)
+  | [] => .ok f.initialized
+  | e :: es => do
+    let slots ← init size f e
+    initialization size {f with initialized := slots} es
+
+def notices (loans : Svr.Spec.Schedule) (pc : Option Svr.Rust.Point) (es : Events) : Notices :=
+  match pc with
+  | some p => auditStep loans p es
+  | none => requests loans es
+
+/-- Physical events alone update initialization. Permission requests also
+include the entry transitions selected by the caller's loan schedule. -/
+def replayEvents (size : Nat) (f : Frame) (loans : Svr.Spec.Schedule)
+    (pc : Option Svr.Rust.Point) (events : Events) : Except String Frame := do
+  let ps ← replayNotices f.live (notices loans pc events)
+  let slots ← initialization size f events
+  return ⟨ps, slots⟩
+
+theorem replayEvents_sound {size : Nat} {f g : Frame} {es : Events} {loans pc}
+    (h : replayEvents size f loans pc es = .ok g) :
+    Permits f.live (notices loans pc es) g.live := by
+  cases checked : replayNotices f.live (notices loans pc es) with
+  | error => simp [replayEvents, checked, Bind.bind, Except.bind] at h
+  | ok ps =>
+    cases slots : initialization size f es with
+    | error => simp [replayEvents, checked, slots, Bind.bind, Except.bind] at h
+    | ok is =>
+      simp [replayEvents, checked, slots, Bind.bind, Except.bind, Pure.pure, Except.pure] at h
+      subst g
+      exact notices_sound checked
 
 /-- A selected return edge can carry a transfer to a narrowed view. -/
-def arrive (b : Body) (f : Frame) (e : Edge) : Except String Site := do
-  return ⟨e.target, ← replayEvents b.slots.length f e.events⟩
+def arrive (b : Body) (loans : Svr.Spec.Schedule) (f : Frame) (e : Edge) : Except String Site := do
+  return ⟨e.target, ← replayEvents b.slots.length f loans none e.events⟩
 
-theorem arrive_sound {b : Body} {f : Frame} {e : Edge} {site : Site}
-    (h : arrive b f e = .ok site) :
-    e.target = site.control ∧ Permits f.live e.events site.frame.live := by
-  cases more : replayEvents b.slots.length f e.events with
+theorem arrive_sound {b : Body} {loans : Svr.Spec.Schedule} {f : Frame} {e : Edge} {site : Site}
+    (h : arrive b loans f e = .ok site) :
+    e.target = site.control ∧ Permits f.live (requests loans e.events) site.frame.live := by
+  cases more : replayEvents b.slots.length f loans none e.events with
   | error => simp [arrive, more, Bind.bind, Except.bind] at h
   | ok g =>
     simp [arrive, more, Bind.bind, Except.bind, Pure.pure, Except.pure] at h

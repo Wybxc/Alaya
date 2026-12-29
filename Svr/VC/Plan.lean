@@ -36,7 +36,7 @@ private def visit (u : Source) : Nat → List Point → Site → Build Nat
     let info ← (inspect u site).mapError fun err => s!"{pc}: {err}"
     let mut children := []
     for e in edges info.action do
-      let target ← (arrive u.body info.after e).mapError fun err => s!"{pc}: {err}"
+      let target ← (arrive u.body u.loans info.after e).mapError fun err => s!"{pc}: {err}"
       children := children ++ [← visit u fuel (pc :: path) target]
     let rows ← get
     set (insert rows site info children)

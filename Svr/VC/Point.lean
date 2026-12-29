@@ -26,7 +26,7 @@ abbrev Steps := List (Method × Option Scalar)
 private def read (b : Body) (f : Frame) (refs : Refs) (visible : List Place) (op : Operand) :
     Except String Scalar := do
   let (expr, events) ← (operand b refs op).run []
-  let _ ← replayEvents b.slots.length f events
+  let _ ← replayEvents b.slots.length f [] none events
   for e in events do
     if let .access _ p .. := e then
       unless visible.contains p do throw "moved or out-of-scope place in proof!"

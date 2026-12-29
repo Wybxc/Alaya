@@ -62,14 +62,6 @@ structure BasicBlock where
   terminator : Terminator
   deriving ToExpr
 
-structure Loan where
-  id : Nat
-  region : Nat
-  issued : Point
-  activation : Option Point
-  ends : List Point
-  deriving ToExpr
-
 structure Root where
   holder : Nat
   base : Nat
@@ -92,7 +84,15 @@ structure CFG where
   layout : Layout
   locals : List Range
   blocks : List BasicBlock
-  loans : List Loan
   deriving ToExpr
+
+def CFG.pointValid (t : CFG) (p : Point) : Bool :=
+  match t.blocks[p.block]? with
+  | some b => p.statement ≤ b.statements.length
+  | none => false
+
+def CFG.statementAt (t : CFG) (p : Point) : Option Statement := do
+  let b ← t.blocks[p.block]?
+  b.statements[p.statement]?
 
 end Svr.Rust

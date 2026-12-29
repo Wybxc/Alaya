@@ -9,7 +9,7 @@ def byte : Range := ⟨0,255⟩
 def s : Store := fun | 0 => 91 | 1 => 12 | _ => 5000
 
 private def single (stmts : List Statement) (last : Terminator) : Image :=
-  .link "test" ⟨⟨⟨[byte,byte], [byte,byte], [], false⟩, [], [⟨stmts,last⟩], []⟩, []⟩ []
+  .link "test" ⟨⟨⟨[byte,byte], [byte,byte], [], false⟩, [], [⟨stmts,last⟩]⟩, []⟩ []
 
 private def swap := single [
   .assign ⟨none,0⟩ [.read ⟨none,1⟩, .read ⟨none,0⟩],
@@ -30,7 +30,7 @@ private def callSwap : Image :=
   let callee := swap.body.cfg.layout
   let block := BasicBlock.mk [] (.call 0 [.value (.read ⟨none,0⟩), .value (.read ⟨none,1⟩)]
     (.value ⟨none,2⟩) 1)
-  .link "caller" ⟨⟨callee, [], [block, ⟨[], .ret⟩], []⟩, [callee]⟩ [swap]
+  .link "caller" ⟨⟨callee, [], [block, ⟨[], .ret⟩]⟩, [callee]⟩ [swap]
 
 -- The shared budget counts callee instructions, return and resume.
 example : callSwap.run 6 s = .timeout := rfl

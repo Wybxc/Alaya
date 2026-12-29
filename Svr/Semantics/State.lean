@@ -58,25 +58,29 @@ def address (refs : Refs) (place : Place) (width : Nat) : Except String Nat := d
   if r.width < place.offset + width then throw "access outside borrowed place"
   return r.base + place.offset
 
+/-- Installing a pointer overwrites the previous contents of that register.
+Compiler liveness never clears or otherwise changes physical registers. -/
+def install (refs : Refs) (r : Binding) : Refs :=
+  r :: refs.filter (·.holder != r.holder)
+
 def relocate (refs : Refs) (src dst : Nat) (index : Option Nat) : Except String Refs := do
   let some r := refs.find? (·.holder == src) | throw s!"no live loan for _{src}"
   let offset := index.getD 0
   let width := if index.isSome then 1 else r.width
   let base ← address refs ⟨some src, offset⟩ width
-  return refs.map fun b =>
+  let kept := if src == dst then refs else refs.filter (·.holder != dst)
+  return kept.map fun b =>
     if b.holder == src then {b with holder := dst, base, width} else b
 
 inductive Access where
   | read | write | lend
   deriving DecidableEq, ToExpr, Repr
 
-/-- Events identify both the source place and the resolved physical range.
-End requests can mention loans from the other arm of a branch. -/
+/-- A trace describes actual place accesses and reference instructions.
+The caller of the machine supplies any logical interpretation. -/
 inductive Event where
-  | expire (ids : List Nat)
-  | activate (id : Nat)
   | access (kind : Access) (place : Place) (base width : Nat)
-  | reserve (id holder : Nat) (src : Place) (base width : Nat) (active : Bool)
+  | reserve (id holder : Nat) (src : Place) (base width : Nat)
   | seal (holder : Nat) (src : Place) (base : Nat)
   | recover (src dst : Nat)
   | transfer (src dst : Nat) (index : Option Nat)

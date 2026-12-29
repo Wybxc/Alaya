@@ -1,4 +1,5 @@
 import Svr.Spec.Annotation
+import Svr.Spec.Facts
 import Svr.Protocol.Certificate
 import Svr.Spec.Predicate
 
@@ -157,13 +158,14 @@ private def graph (inputs outputs locals : List Range) (j : Json) : Except Strin
   fields j ["blocks","loans","roots","returns_ref"]
   let layout : Layout := ⟨inputs, outputs, ← many root (← j.getObjVal? "roots"),
     ← (← j.getObjVal? "returns_ref").getBool?⟩
-  return ⟨layout, locals, ← many block (← j.getObjVal? "blocks"), ← many loan (← j.getObjVal? "loans")⟩
+  return ⟨layout, locals, ← many block (← j.getObjVal? "blocks")⟩
 
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/
 structure Procedure where
   label : String
   cfg : CFG
+  loans : Schedule
   proofs : List ProofSite
   requires : List Clause
   ensures : List Clause
@@ -220,13 +222,14 @@ private def procedure (f : Json) : Except String Procedure := do
   let uses ← many (application inputs.length) apps
   let body ← f.getObjVal? "body"
   let cfg ← graph inputs outputs locals body
+  let loans ← many loan (← body.getObjVal? "loans")
   let scripts ← many script (← f.getObjVal? "proofs")
   let contract := Json.mkObj [
     ("inputs", ← f.getObjVal? "inputs"), ("outputs", ← f.getObjVal? "outputs"),
     ("roots", ← body.getObjVal? "roots"), ("returns_ref", ← body.getObjVal? "returns_ref"),
     ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
   let code := Json.arr #[← f.getObjVal? "locals", body, ← f.getObjVal? "proofs"]
-  return ⟨name, cfg, scripts, pre, post, uses, contract, apps, code⟩
+  return ⟨name, cfg, loans, scripts, pre, post, uses, contract, apps, code⟩
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]

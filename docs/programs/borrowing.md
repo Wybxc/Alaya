@@ -101,6 +101,14 @@ protected footprint. The [execution proof](../../Svr/Logic/Borrow/Execution.lean
 tracks the active permissions alongside the real call stack. Each running
 step carries a [proof at that program point](../../Svr/Logic/Borrow/Protocol.lean)
 that its live references agree with the local store and permission graph.
+The [schedule](../../Svr/Logic/Borrow/Schedule.lean) lives in the proof
+of the activation. The runtime CFG has no loan table. An expiry drops
+the corresponding permission while the register can still contain its
+old address. A later dereference must have a live capability for that
+holder and range. A later assignment overwrites the register.
+[Regression checks](../../tests/lean/SvrTest/Schedule.lean) run one
+body under three proposed schedules. Only the schedule that ends the
+loan after the last dereference and before direct access verifies.
 When an instruction begins, only loans live on that branch can expire.
 Their [observations](../../LifetimeLogic/Realization.lean) read the current
 view before the instruction writes. Moving or narrowing a reference leaves
