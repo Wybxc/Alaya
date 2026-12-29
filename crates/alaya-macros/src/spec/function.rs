@@ -90,10 +90,16 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
             "expected a safe monomorphic Rust function",
         ));
     }
-    for param in &sig.inputs {
+    // Reassignments affect the executable binding. The contract parameter
+    // denotes its immutable entry value, including for `mut n: u8`.
+    let mut inputs = sig.inputs.clone();
+    for param in &mut inputs {
         let FnArg::Typed(arg) = param else {
             return Err(Error::new_spanned(param, "expected a free function"));
         };
+        if let syn::Pat::Ident(pat) = arg.pat.as_mut() {
+            pat.mutability = None;
+        }
         if !arg.attrs.is_empty() || binding(&arg.pat)? == "result" {
             return Err(Error::new_spanned(
                 param,
@@ -124,7 +130,6 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
         }
     }
     let (pre, post) = (requires.len(), ensures.len());
-    let mut inputs = sig.inputs.clone();
     inputs.push(parse_quote!(result: #result));
     let evidence = (!uses.is_empty()).then(|| {
         quote! {

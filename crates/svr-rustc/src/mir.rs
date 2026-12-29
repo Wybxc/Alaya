@@ -579,35 +579,8 @@ pub(super) fn capture<'tcx>(
             terminator,
         });
     }
-    // Detect cycles on normal edges, ignoring borrowck-only imaginary
-    // edges and cleanup edges whose success conditions become VCs.
-    let mut state = vec![0; blocks.len()];
-    let mut work = vec![(mir::START_BLOCK, false)];
-    while let Some((bb, exit)) = work.pop() {
-        let i = bb.index();
-        if exit {
-            state[i] = 2;
-            continue;
-        }
-        match state[i] {
-            1 => return Err("loops are not supported without an invariant".into()),
-            2 => continue,
-            _ => (),
-        }
-        state[i] = 1;
-        work.push((bb, true));
-        let t = &body.basic_blocks[bb].terminator;
-        match t.kind {
-            T::FalseEdge { real_target, .. } | T::FalseUnwind { real_target, .. } => {
-                work.push((real_target, false))
-            }
-            _ => work.extend(
-                t.successors()
-                    .filter(|&b| !body.basic_blocks[b].is_cleanup)
-                    .map(|b| (b, false)),
-            ),
-        }
-    }
+    // Keep back edges in the extracted graph. Invariants and termination
+    // belong to the verifier, after place and permission resolution.
     frame.visible_places(&mut markers)?;
     let function = ExtractedProcedure {
         name: super::label(tcx, id.to_def_id()),

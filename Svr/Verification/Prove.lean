@@ -68,6 +68,7 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
       Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses, allowedResult,
       exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, resumed, get_patch,
       get_snapshot, get_gather, read_drop, read_take, read_list, data_list,
+      cycleCondition, LoopHint.invariant, LoopHint.bounded, LoopHint.stable, LoopHint.holds, LoopHint.reached, LoopHint.variant,
       List.range'_succ, List.idxOf_cons, values, Contract.call] at facts h ⊢
     <;> (repeat' first | apply And.intro | intro) <;> svr_discharge [$ids:str,*] [$names:ident,*])
   let (facts, evidence) ← factsFor imports f.uses

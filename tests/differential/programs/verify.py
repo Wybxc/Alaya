@@ -118,7 +118,9 @@ pub fn spin(x:i32)->i32 { let mut n=x; while n<0 {n+=1;} n }
     reason = "contract verification failed for extrema::maximum"
     diagnostic(check(client, *args, reject=reason), reason, source, b"maximum")
     require(path.read_bytes() == published, "failed dependency replaced the client's proof")
-    check(client, "-p", "extrema", reject="loops are not supported")
+    # The loop terminates, but its claim is false for negative inputs.
+    source.write_text(library)
+    check(client, "-p", "extrema", reject="contract verification failed for extrema::spin")
     source.write_text(library + "\npub fn opaque(a:i32,b:i32)->i32 { maximum(a,b) }\n")
     check(client.replace("maximum as higher", "opaque as higher"), *args,
           reject="contract verification failed for downstream::peak")
@@ -481,6 +483,47 @@ def borrowing_differential(root, out, env):
         print(run("lake", "-d", "tests", "exe", "compare-borrow", program, expected).strip())
 
 
+def loops(root, out, check):
+    source = (ROOT / "tests/differential/programs/loops.rs").read_text()
+    path = out / "alaya/contracts/downstream/lib.json"
+    for profile in [[], ["--release"]]:
+        check(source, "build", "--lib", "--no-search", "--deny-unverified", *profile)
+        data = json.loads(path.read_bytes())
+        require(len(data["functions"]) == 7, data["functions"])
+        for f in data["functions"]:
+            plan = f["evidence"]["plan"]
+            backs = [row for i, row in enumerate(plan) if any(j >= i for j in row[3])]
+            require(backs, f["name"])
+            if f["name"].endswith("::nested"):
+                require(len(backs) >= 2, plan)
+
+    # The checked implementation must still agree with the recorded back edge.
+    f = data["functions"][0]
+    plan = f["evidence"]["plan"]
+    back = next(row for i, row in enumerate(plan) if any(j >= i for j in row[3]))
+    back[3] = []
+    altered = root / "altered-loop.json"
+    altered.write_text(json.dumps(data))
+    run("lake", "env", CHECK, "check-program", altered, reject="stale or altered CFG plan")
+
+    # One branch decreases, the other gets stuck at 1. The sampled path
+    # is insufficient to discharge the second induction hypothesis.
+    check("""#[alaya::ensures(result == 0)]
+pub fn stalls(mut n: u8) -> u8 {
+    while n != 0 {
+        n -= 1;
+        if n == 0 { n = 1; }
+    }
+    n
+}
+""", "build", "--release", "--no-search", reject="unproved verification condition")
+    # A true initial claim still has to be proved after an iteration.
+    transfer = source[source.rindex("#[alaya::ensures"):]
+    check(transfer.replace("assert!(a + b", "assert!(a == 0, auto()); assert!(a + b"),
+          "--release", "--no-search", reject="contract verification failed for downstream::transfer")
+    print("Verified loop invariants and termination in debug and release", flush=True)
+
+
 def exercise(root, out, env):
     source = root / "src/lib.rs"
 
@@ -548,6 +591,7 @@ pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
     ]:
         check("#[alaya::ensures(result == 0)] " + body, reject=reason)
 
+    loops(root, out, check)
     base = (root / "Cargo.toml").read_text()
     for scenario in (workspace_calls, model_projection, use_proofs, predicates, associated_laws):
         (root / "Cargo.toml").write_text(base)

@@ -8,19 +8,7 @@ can use them. No precondition is inferred from a failing path. -/
 namespace Svr.VC.Infer
 open Svr.Rust Svr.Semantics Svr.Spec
 
-private abbrev Env := Nat → Option (Scalar × Nat)
-
-private def subst (env : Env) : Scalar → Option (Scalar × Nat)
-  | .num n => some (.num n, 1)
-  | .slot i => env i
-  | .bin op a b => do
-    let (left, l) ← subst env a
-    let (right, r) ← subst env b
-    guard (l + r < 64)
-    return (.bin op left right, l + r + 1)
-
-private def replace (env : Env) (base : Nat) (xs : List (Option (Scalar × Nat))) : Env :=
-  fun i => if base ≤ i && i < base + xs.length then xs[i-base]?.join else env i
+open Symbolic
 
 /-- Read only unconditional result equations from a callee's public clauses.
 Substitution with the argument environment also rejects equations which
@@ -88,6 +76,8 @@ private def collect (plan : Plan) (posts : List (Signature × List Clause)) (inp
 
 def infer (posts : List (Signature × List Clause)) (sg : Signature) (plan : Plan) : List Clause :=
   let env := fun i => sg.order[i]?.map (fun j => (Scalar.slot j, 1))
-  collect plan posts sg.inputs.length plan.rows.size (plan.rows.size - 1) env []
+  -- A single traversal cannot infer a relation at a back edge.
+  if plan.rows.any (·.loop.isSome) then []
+  else collect plan posts sg.inputs.length plan.rows.size (plan.rows.size - 1) env []
 
 end Svr.VC.Infer

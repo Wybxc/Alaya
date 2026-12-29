@@ -1,4 +1,5 @@
 import Svr.Verification.Generate
+import SvrTest.ControlFlow
 
 namespace SvrTest.Plan
 open Svr.Semantics Svr.Rust Svr.VC Svr.Verification Lean
@@ -49,5 +50,25 @@ run_meta do
   reject `SvrTest.Plan.suffix s (Plan.mk p.rows.pop)
   let wrong := {root.info with action := .jump ⟨⟨⟨1,0⟩,[],Storage.entry s.body.cfg⟩,[]⟩}
   reject `SvrTest.Plan.omitted s (replace {root with info := wrong, children := root.children.take 1})
+
+-- A genuine loop must close its abstract back edge at the verified
+-- header. Dropping that row's induction or redirecting the back edge
+-- must fail even if all acyclic rows are unchanged.
+set_option maxHeartbeats 8000000 in
+set_option maxRecDepth 8192 in
+run_meta do
+  let u : Source := ⟨SvrTest.ControlFlow.countdown,[],[]⟩
+  let .ok p := Plan.build u | throwError "failed to plan countdown"
+  let some i := p.rows.findIdx? (·.loop.isSome) | throwError "missing loop annotation"
+  let some head := p.rows[i]? | throwError "missing loop header"
+  let some j := p.rows.findIdx? (·.children.contains i) | throwError "missing back edge"
+  let some back := p.rows[j]? | throwError "missing loop body"
+  let source ← defineChecked `SvrTest.Plan.cyclicSource (toExpr u)
+  let lib ← Meta.mkListLit (mkConst `Svr.Spec.PublicSpec) []
+  let result ← generate `SvrTest.Plan.loop source lib u.body p
+  Alaya.Language.audit [result.root.proof.constName!]
+  reject `SvrTest.Plan.openLoop u ⟨p.rows.set! i {head with loop := none}⟩
+  reject `SvrTest.Plan.redirectLoop u ⟨p.rows.set! j {back with children := [0]}⟩
+  reject `SvrTest.Plan.forgedLoop u ⟨p.rows.set! j {back with site := head.site}⟩
 
 end SvrTest.Plan
