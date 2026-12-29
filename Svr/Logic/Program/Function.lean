@@ -72,9 +72,11 @@ structure Instruction (loans : Schedule) (i : Image) (c : Control) (ps : Permiss
 variable {a : Action} {es : Events} {e : Edge}
 
 theorem Instruction.actual (p : Instruction loans i c ps a es qs)
-    {f h k events d} (move : advance i f h k es a = some (events,d)) :
+    {f h k events d} (hold : Holds i.body f h c s)
+    (move : advance i f h k es a = some (events,d)) :
     Step ⟨running i c f k,h⟩ events d := by
-  simp [Step,step,running,guard,p.fetched,Except.toOption,move]
+  have ptr := hold.placed.checkPointers (c := c) p.covers.2.2
+  simp [Step,step,running,guard,ptr,p.fetched,Except.toOption,move]
 
 theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values}
     (move : ∀ f h k, Holds i.body f h c s →
@@ -87,7 +89,7 @@ theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values
   have combined : Permits ps (auditStep loans c.pc (es ++ e.events)) rs := by
     rw [auditStep_append]
     exact p.permits.append more
-  refine Triple.step (p.actual action) (.localStep (p.covers.atPoint combined hold))
+  refine Triple.step (p.actual hold action) (.localStep (p.covers.atPoint combined hold))
     ((next f t k gs ready (space.restore stable)).mono ?_)
   rintro _ _ ⟨r,eq,same,out,post⟩
   exact ⟨r,eq,same,out.before frame stable,post⟩
@@ -98,7 +100,7 @@ theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret x
   intro f h k gs hold _
   obtain ⟨read,out⟩ := hold.exit p.checked
   have step : Step ⟨running i c f k,h⟩ es ⟨.returning (values s xs) k,h.close f.first⟩ :=
-    p.actual (by simp [advance,read])
+    p.actual hold (by simp [advance,read])
   exact Triple.step step (.pop (p.covers.atPoint p.permits hold) allowed)
     (Triple.done ⟨_,rfl,rfl,out,ok⟩)
 

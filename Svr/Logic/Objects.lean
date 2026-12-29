@@ -23,19 +23,23 @@ instance (ty : RustType) : Decidable (Native ty) := by
 
 variable {h t u : Radium.Heap} {p : Radium.Loc} {ty : RustType} {xs : Fields}
 
+theorem aligned_shift {l : Radium.Layout} (base : p.aligned l)
+    {i : Nat} {d : Radium.Layout} (offset : d.align ∣ i) (align : d.align ∣ l.align) :
+    (p.shift i).aligned d := by
+  have baseAligned : (l.align : Int) ∣ p.addr := Int.dvd_of_emod_eq_zero
+    (by simpa [Radium.Loc.aligned] using base)
+  have off : (d.align : Int) ∣ (i : Int) := by exact_mod_cast offset
+  have al : (d.align : Int) ∣ (l.align : Int) := by exact_mod_cast align
+  have div := Int.dvd_add (Int.dvd_trans al baseAligned) off
+  simpa [Radium.Loc.aligned,Radium.Loc.shift] using Int.emod_eq_zero_of_dvd div
+
 private theorem subregion {l : Radium.Layout} {v : Radium.Value} (own : At h ⟨p,l⟩ v)
     (i : Nat) (d : Radium.Layout) (bound : i + d.size ≤ l.size)
     (offset : d.align ∣ i) (align : d.align ∣ l.align) :
     ∃ w, At h ⟨p.shift i,d⟩ w := by
   obtain ⟨id,base,k,pre,post,tag,pos,block⟩ := own.backing
   have hv : v.length = l.size := own.size
-  have aligned : (p.shift i).aligned d := by
-    have baseAligned : (l.align : Int) ∣ p.addr := Int.dvd_of_emod_eq_zero
-      (by simpa [Radium.Loc.aligned] using own.aligned)
-    have off : (d.align : Int) ∣ (i : Int) := by exact_mod_cast offset
-    have al : (d.align : Int) ∣ (l.align : Int) := by exact_mod_cast align
-    have div := Int.dvd_add (Int.dvd_trans al baseAligned) off
-    simpa [Radium.Loc.aligned,Radium.Loc.shift] using Int.emod_eq_zero_of_dvd div
+  have aligned := aligned_shift own.aligned offset align
   let w := (v.drop i).take d.size
   have sz : w.length = d.size := by simp [w]; omega
   have eq : v.take i ++ w ++ v.drop (i + d.size) = v := by
@@ -62,6 +66,25 @@ theorem fields_ready {v : Radium.Value} (n : Native ty) (own : At h ⟨p,ty.layo
     simp only [Apart, Field.region, Radium.Region.Apart, Radium.Loc.shift, Layout.physical]
     omega
 
+/-- A group of projections has one base pointer with the required
+extent and alignment. The byte contents are described separately by Ready. -/
+structure Base (p : Radium.Loc) (ty : RustType) : Prop where
+  allocated : ∃ id, p.provenance = .alloc id
+  positive : 0 < p.addr
+  limit : p.addr + ty.layout.size < Radium.IntType.usize.max
+  aligned : p.aligned ty.layout.physical
+
+inductive Placed : List RustType → Fields → Prop where
+  | nil : Placed [] []
+  | cons {p ty os xs} : Base p ty → Placed os xs →
+      Placed (ty :: os) (locateFields p ty ++ xs)
+
+theorem Placed.append {os ts : List RustType} {ys : Fields} (left : Placed os xs)
+    (right : Placed ts ys) : Placed (os ++ ts) (xs ++ ys) := by
+  induction left with
+  | nil => exact right
+  | cons base _ ih => rw [List.cons_append,List.append_assoc]; exact .cons base ih
+
 /-- Regions in a stack frame point only to new allocations. -/
 def Above (old : Nat) (xs : Fields) : Prop :=
   ∀ x ∈ xs, ∃ id ≥ old, x.loc.provenance = .alloc id
@@ -85,13 +108,14 @@ structure Reserved (h t : Radium.Heap) (os : List RustType) (xs : Fields) : Prop
   spent : t.high ≤ h.high + objectCost os
   grew : h.blocks.length ≤ t.blocks.length
   restore : (t.close h.blocks.length).active = h.active
+  placed : Placed os xs
 
 theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     (space : Room h (objectCost os)) :
     ∃ xs t, reserveObjects h os = some (xs,t) ∧ Reserved h t os xs := by
   induction os generalizing h with
   | nil =>
-    refine ⟨[],h,rfl,⟨rfl,Ready.nil _,by simp [Above],Keeps.refl _ _,Nat.le_refl _,Nat.le_refl _,?_⟩⟩
+    refine ⟨[],h,rfl,⟨rfl,Ready.nil _,by simp [Above],Keeps.refl _ _,Nat.le_refl _,Nat.le_refl _,?_,.nil⟩⟩
     funext i
     by_cases lt : i < h.blocks.length
     · unfold Radium.Heap.active
@@ -114,7 +138,7 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     have sep := ok.above.disjoint root
     have keep : Keeps h t [] := fun a _ => fresh.frame a
     refine ⟨locateFields p ty ++ ys, u,?_, ⟨?_, ready_append.mpr ⟨head,ok.ready,sep.symm⟩,
-      ?_, keep.trans ok.keeps, ?_, ?_, ?_⟩⟩
+      ?_, keep.trans ok.keeps, ?_, ?_, ?_,?_⟩⟩
     · simp [reserveObjects,Radium.Heap.reserve,Layout.physical] at alloc ⊢
       simp [alloc,rest]
     · simp [ok.types,objectTypes,locateFields,RustType.scalars,Function.comp_def]
@@ -133,5 +157,6 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
       omega
     · have le : h.blocks.length ≤ t.blocks.length := by rw [fresh.length]; omega
       rw [← Radium.Heap.close_nested u le,Radium.Heap.close_congr ok.restore,fresh.restore rfl]
+    · exact .cons ⟨⟨_,fresh.id⟩,fresh.positive,fresh.limit,fresh.owned.aligned⟩ ok.placed
 
 end Svr.Logic.Memory

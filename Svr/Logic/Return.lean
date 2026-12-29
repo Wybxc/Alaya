@@ -85,10 +85,10 @@ theorem Holds.lend {c : Control} {sg : Signature} {args : List Scalar} {d : Deli
     (a : Holds b f h c s) (check : CallFits b c sg args d) :
     operands h f.fields args = some (values s args) ∧
       ∃ lent, chooseFields f.fields d.loans = some lent ∧ Supplies sg h lent (values s args) := by
-  obtain ⟨used,unique,all,typed,assoc,_⟩ := check
+  obtain ⟨used,unique,all,typed,views,assoc,_⟩ := check
   obtain ⟨lent,sel,types⟩ := selectTypes a.types typed
   refine ⟨Knows.operands a.known (fun i hi => used i hi),lent, choose_iff.mpr sel,
-    ⟨sel.ready a.ready unique,types,?_⟩⟩
+    ⟨sel.ready a.ready unique,types,?_,a.placed.lend views (choose_iff.mpr sel)⟩⟩
   rw [select_inputs assoc]
   exact Knows.select a.known sel (fun i hi => all i hi)
 
@@ -114,12 +114,12 @@ theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
         (r.data.take d.result.length) = some u ∧
       Holds b f u e.target (resumed b.fields.length s d image.body.cfg.signature.resultWidth r) ∧
       Keeps h u f.fields ∧ u.active = h.active := by
-  obtain ⟨_,_,_,_,_,wt,layout,arms⟩ := check
+  obtain ⟨_,_,_,_,_,_,wt,layout,arms⟩ := check
   have sel := choose_iff.mp fields
   have ready := sel.restore a.ready result.retained.ready result.kept
   have known := Knows.changed a.known a.ready sel result.kept result.retained.contents
     (next := c.storage.initialized) (fun _ hi => .inl hi) a.length
-  have after : Holds b f t c _ := ⟨a.types,ready,known,a.old⟩
+  have after : Holds b f t c _ := ⟨a.types,ready,known,a.old,a.placed⟩
   have count : (r.data.take d.result.length).length = d.result.length := by
     have size := congrArg List.length layout
     simp only [List.length_take] at size ⊢

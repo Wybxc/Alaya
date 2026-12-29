@@ -33,6 +33,7 @@ def CallFits (b : Body) (c : Control) (sg : Signature) (args : List Scalar) (d :
   (∀ i ∈ args.flatMap reads, i ∈ c.storage.initialized) ∧
   d.loans.Nodup ∧ (∀ i ∈ d.loans, i ∈ c.storage.initialized) ∧
   Selects b.fields d.loans sg.ownedTypes ∧
+  lends (frameObjects b) d.loans sg.owners = true ∧
   Selects args sg.tail (d.loans.map Scalar.slot) ∧
   Writes b d.dest d.result ∧ sg.outputs.take d.result.length = d.result ∧
   ∀ e ∈ continuations d.resume, InitializedAfter c d.dest d.result.length e
@@ -114,7 +115,7 @@ theorem Holds.length (a : Holds b f h c s) : f.fields.length = b.fields.length :
   simpa using congrArg List.length a.types
 
 theorem Holds.same (a : Holds b f h c s) {e : Edge} (eq : Same c e) : Holds b f h e.target s :=
-  ⟨a.types,a.ready,by rw [show e.target.storage.initialized = _ from eq]; exact a.known,a.old⟩
+  ⟨a.types,a.ready,by rw [show e.target.storage.initialized = _ from eq]; exact a.known,a.old,a.placed⟩
 
 theorem Holds.clear (a : Holds b f h c s) {base width : Nat} {e : Edge}
     (ok : Checked b c (.clear base width e)) :
@@ -123,7 +124,7 @@ theorem Holds.clear (a : Holds b f h c s) {base width : Nat} {e : Edge}
   have sel := slice f.fields base width (a.length.symm ▸ ok.1)
   obtain ⟨t,zero,ready,kept,shape⟩ := clearFields_rule (sel.ready a.ready List.nodup_range')
   exact ⟨t,zero,⟨a.types,sel.restore a.ready ready kept,
-    Knows.cleared a.known a.ready sel kept ok.2,a.old⟩,kept.weaken sel.subset,shape_active shape⟩
+    Knows.cleared a.known a.ready sel kept ok.2,a.old,a.placed⟩,kept.weaken sel.subset,shape_active shape⟩
 
 theorem Holds.store (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {e : Edge} {vs : List Int}
     (wt : Writes b base ts) (len : vs.length = ts.length) (ok : fits (ofFields vs) 0 ts)
@@ -138,7 +139,7 @@ theorem Holds.store (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {e
   obtain ⟨t,write,ready,reads,kept,shape⟩ := storeFields_rule (sel.ready a.ready List.nodup_range')
     count (by rw [types]; exact ok)
   exact ⟨t,write,⟨a.types,sel.restore a.ready ready kept,
-    Knows.changed a.known a.ready sel kept reads after a.length,a.old⟩,
+    Knows.changed a.known a.ready sel kept reads after a.length,a.old,a.placed⟩,
     kept.weaken sel.subset,shape_active shape⟩
 
 theorem Holds.assign (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {rhs : Rvalue} {e : Edge}

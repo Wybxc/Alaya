@@ -128,7 +128,7 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
 def step (m : Machine) : Transition :=
   match m.config with
   | .running image c f registers k => do
-    guard (registers = f.pointers image.body c)
+    guard (f.checkPointers image.body c.registers registers)
     let (a,es) ← (fetch image.body c).toOption
     advance image f m.heap k es a
   | .returning _ [] => none

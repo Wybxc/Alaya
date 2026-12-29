@@ -1,5 +1,4 @@
-import Svr.Logic.Selection
-import Svr.Logic.Objects
+import Svr.Logic.Placement
 
 /-! Logical projections are finite observations of a frame. An observation
 is usable only at initialized locations and must agree with physical
@@ -46,6 +45,7 @@ structure Holds (b : Body) (f : Frame) (h : Radium.Heap) (c : Control) (s : Valu
   ready : Ready h f.fields
   known : Knows h f.fields c.storage.initialized s
   old : ∀ x ∈ f.fields.take b.cfg.signature.ownedTypes.length, Before f.first x.region
+  placed : Placed (frameObjects b) f.fields
 
 theorem Knows.subset (k : Knows h xs init s) (sub : ids ⊆ init) :
     Knows h xs ids s := fun i hi => k i (sub hi)

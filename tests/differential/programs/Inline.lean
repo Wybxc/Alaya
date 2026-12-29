@@ -25,7 +25,8 @@ run_meta do
   Svr.DependencyAudit.check [``checked.«inline::step».implementsBytes]
     [``checked.«inline::step».cfg, ``Svr.Logic.Provides.implementsBytes,
      ``Svr.Semantics.decode_encodeABI, ``Svr.Logic.Memory.Holds.assign,
-     ``Svr.Logic.Memory.Entered.finish, ``Svr.Logic.Memory.active_high,
+     ``Svr.Logic.Memory.Placed.project, ``Svr.Logic.Memory.Placed.lend, ``Svr.Logic.Memory.Placed.checkPointers,
+     ``Svr.Semantics.Radium.pointer_roundtrip, ``Svr.Logic.Memory.Entered.finish, ``Svr.Logic.Memory.active_high,
      ``Svr.Logic.Memory.Holds.exit, ``Svr.Semantics.Radium.int_roundtrip,
      ``Svr.Logic.Memory.At.read, ``Svr.Logic.Memory.At.write, ``Svr.Logic.Memory.allocate,
      ``Svr.Logic.Spatial.Total.result, ``Noel.total_adequacy, ``Svr.Logic.Memory.assign_exact, ``Svr.Semantics.Radium.IntType.overflowing_of_fits] []

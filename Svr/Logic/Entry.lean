@@ -10,6 +10,7 @@ structure Supplies (sg : Signature) (h : Radium.Heap) (loans : Fields) (s : Valu
   ready : Ready h loans
   types : loans.map Field.type = sg.ownedTypes
   contents : loadFields h loans = some (sg.tail.map s.get)
+  placed : Placed sg.owners loans
 
 def Preserved (first : Nat) (xs : Fields) (h t : Radium.Heap) : Prop :=
   ∀ {r v}, Before first r → At h r v → (∀ x ∈ xs, x.region.Apart r) → At t r v
@@ -86,7 +87,7 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
   have pre : f.fields.take sg.ownedTypes.length = loans := by
     change (loans ++ locals).take _ = loans
     rw [← loanlen,List.take_left]
-  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg], ⟨⟨?_,frame,init,?_⟩,pre,?_,?_,?_⟩⟩
+  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg], ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,?_⟩⟩
   · change (loans ++ locals).map Field.type = _
     rw [List.map_append,args.types,r.types]
     rfl
@@ -116,7 +117,7 @@ theorem prepare {image : Image} (ok : WellFormed image.body) (enough : Enough im
     exact (eq.trans ok.2.2.1.1).symm
   obtain ⟨t,w,ready,read,_,shape⟩ := storeFields_rule r.ready count
     (by rw [r.types]; exact ok.2.2.1.fits valid)
-  refine ⟨⟨xs,t⟩,by simp [ownInputs,a,w,sg,guard,arity],⟨ready,r.types,read⟩,?_⟩
+  refine ⟨⟨xs,t⟩,by simp [ownInputs,a,w,sg,guard,arity],⟨ready,r.types,read,r.placed⟩,?_⟩
   exact Room.after enough (by rw [shape_high shape]; exact r.spent)
 
 end Svr.Logic.Memory

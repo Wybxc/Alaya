@@ -25,7 +25,8 @@ def Initialized (c : Control) (ps : Permissions) :=
   ∀ p ∈ ps, ∀ i ∈ List.range p.view.width, p.view.base + i ∈ c.storage.initialized
 
 def Covers (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (ps : Permissions) :=
-  Agrees b.fields.length (liveRefs loans c ps) ps ∧ Initialized c ps
+  Agrees b.fields.length (liveRefs loans c ps) ps ∧ Initialized c ps ∧
+    ∀ r ∈ c.registers, Memory.RegisterFits b r
 
 instance (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (ps : Permissions) : Decidable (Covers loans b c ps) := by
   unfold Covers Initialized
@@ -43,11 +44,12 @@ structure Realization (loans : Svr.Spec.Schedule) (b : Body) (c : Control)
     (h : Radium.Heap) (f : Frame) (ps : Permissions) : Prop where
   covers : Covers loans b c ps
   ready : Svr.Logic.Memory.Ready h f.fields
+  pointers : ∀ r ∈ c.registers, Memory.PointsInto b f r
   contents : ∀ i ∈ c.storage.initialized, Resident h f i (observeCells h f i)
 
 theorem Covers.realizes {loans b c ps f h s} (cov : Covers loans b c ps)
     (physical : Svr.Logic.Memory.Holds b f h c s) : Realization loans b c h f ps := by
-  refine ⟨cov, physical.ready, ?_⟩
+  refine ⟨cov,physical.ready,fun r hr => physical.placed.pointer (cov.2.2 r hr),?_⟩
   intro i hi
   obtain ⟨x,hx,r⟩ := Svr.Logic.Memory.Knows.field physical.known hi
   obtain ⟨_,v,a⟩ := physical.ready.valid _ (List.mem_of_getElem? hx)
@@ -60,7 +62,7 @@ theorem Covers.located {loans b c ps f h} (p : Realization loans b c h f ps)
     (physical : address c.storage c.refs ⟨some holder, offset⟩ width = .ok span.base)
     (access : Permitted ps shared (some holder) offset width owner span) :
     ∃ r ∈ c.refs, r.holder = holder ∧ holder ∉ c.storage.vacant ∧
-      owner = some (reference loans r).token ∧ span.Inside ⟨r.base, r.width⟩ ∧
+      Memory.PointsInto b f r ∧ owner = some (reference loans r).token ∧ span.Inside ⟨r.base, r.width⟩ ∧
       ∀ i < width, span.base+i ∈ c.storage.initialized ∧
         Resident h f (span.base+i) (observeCells h f (span.base+i)) := by
   rcases access.1 with ⟨bad, _⟩ | ⟨perm, hp, eq, _, token, le, rfl⟩
@@ -72,14 +74,17 @@ theorem Covers.located {loans b c ps f h} (p : Realization loans b c h f ps)
     congrArg Reference.view same
   have holderEq : reg.holder = holder :=
     (congrArg Reference.holder same).trans (Option.some.inj eq).symm
-  refine ⟨reg,(List.mem_filter.mp active).1, holderEq,?_,?_,?_,?_⟩
-  · intro dead
+  have present : holder ∉ c.storage.vacant := by
+    intro dead
     rw [retired_register dead] at physical
     contradiction
+  have regMem := (List.mem_filter.mp active).1
+  refine ⟨reg,regMem,holderEq,present,p.pointers reg ?_,?_,?_,?_⟩
+  · simp [Control.registers,regMem,holderEq,present]
   · rw [same]; exact token
   · rw [view]; simp only [Span.Inside]; constructor <;> omega
   · intro i lt
-    have init := p.covers.2 perm hp (offset+i) (List.mem_range.mpr (by omega))
+    have init := p.covers.2.1 perm hp (offset+i) (List.mem_range.mpr (by omega))
     rw [← Nat.add_assoc] at init
     exact ⟨init,p.contents _ init⟩
 
@@ -223,7 +228,7 @@ theorem AtPoint.reads {loans b c h f ps es qs k finals}
   intro i hi
   refine ⟨_,by rw [data]; simp [hi], a.memory.contents _ ?_⟩
   rw [eq] at hi ⊢
-  exact a.memory.covers.2 p hp i (List.mem_range.mpr hi)
+  exact a.memory.covers.2.1 p hp i (List.mem_range.mpr hi)
 
 theorem Covers.atPoint {loans b c ps es qs f h s} (cov : Covers loans b c ps)
     (p : Permits ps (auditStep loans c.pc es) qs) (physical : Svr.Logic.Memory.Holds b f h c s) :

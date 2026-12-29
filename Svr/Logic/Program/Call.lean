@@ -38,7 +38,7 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
   obtain ⟨schedule,m,valid,acquire,begin,invoke⟩ :=
     provider h lent (saved :: k) suspended supplies (space.mono sub)
   have push : Step ⟨running i c f k,h⟩ es m :=
-    p.actual (by simp [advance,target,fields,read,begin,saved])
+    p.actual a (by simp [advance,target,fields,read,begin,saved])
   refine Triple.step push (.push (p.covers.atPoint p.permits a) valid acquire begin)
     (invoke.bind ?_)
   rintro ⟨cfg,t⟩ hs ⟨r,eq,same,result,typed,len,e,choice,rs,more,next⟩

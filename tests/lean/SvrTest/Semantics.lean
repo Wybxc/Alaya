@@ -56,6 +56,21 @@ example : (match callSwap.run 7 s with
 #guard swap.run 4 (ofFields [91,12,5000]) == .fault
 #guard swap.run 4 s == .returned (ofFields [12,91])
 
+-- A single mutable reference must point to the complete native object.
+-- Supply arbitrary fields directly at a nested call boundary. All three
+-- inputs have two readable bytes with the expected values and types.
+private def testView (shapes : List RustType) : Option Result := do
+  let sig : Signature := ⟨[.pointer ⟨8,8⟩ false pair],.product ⟨0,1⟩ none []⟩
+  let image := Image.link "read" ⟨⟨sig,[],[⟨[],.ret⟩]⟩,[]⟩ []
+  let (fields,h) ← reserveObjects .empty shapes
+  let t ← storeFields h fields s.data
+  guard (loadFields t fields == some s.data)
+  return run 2 (← start image t fields s)
+
+#guard testView [pair] == some (.returned s)
+#guard testView [byte,byte] == some .fault
+#guard testView [.product ⟨3,1⟩ none [(0,byte),(2,byte)]] == some .fault
+
 run_meta Alaya.Language.audit [``deterministic, ``marker_skip, ``Path.progress, ``Path.returns,
   ``Runs.unique, ``Image.invalid_input, ``decode_encodeABI, ``Svr.Rust.RustType.same_iff]
 

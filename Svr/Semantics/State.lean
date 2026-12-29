@@ -190,13 +190,37 @@ addresses cannot be taken. Registers hold pointer fragments, including the
 original allocation identity. Field zero need not start at byte zero. -/
 abbrev Registers := List (Nat × Radium.Value)
 
+def Control.registers (c : Control) : Refs :=
+  c.refs.filter fun r => !c.storage.vacant.contains r.holder
+
+def Binding.pointee (r : Binding) (b : Body) : Option RustType :=
+  b.cfg.declarations[r.holder]?.bind RustType.pointee?
+
+def Frame.pointer (f : Frame) (b : Body) (r : Binding) : Option Radium.Value := do
+  let x ← f.fields[r.base]?
+  let t ← r.pointee b
+  let leaf ← t.leaves.head?
+  Radium.encodePtr (x.loc.shift (-(leaf.offset : Int)))
+
 def Frame.pointers (f : Frame) (b : Body) (c : Control) : Registers :=
-  c.refs.filterMap fun r => do
-    guard (!c.storage.vacant.contains r.holder)
-    let x ← f.fields[r.base]?
-    let t ← b.cfg.declarations[r.holder]?
-    let leaf ← t.target.leaves.head?
-    return (r.holder,Radium.pointerBytes (x.loc.shift (-(leaf.offset : Int))))
+  c.registers.map fun r => (r.holder,(f.pointer b r).getD [])
+
+/-- Decode the actual fragments, apply the pointee layout and resolve all
+its fields in declaration order. Losing provenance, mixing allocations or
+changing a single offset invalidates the view even at equal scalar types. -/
+def Binding.deref (r : Binding) (b : Body) (v : Radium.Value) : Option Fields := do
+  let t ← r.pointee b
+  let p ← Radium.decodePtr v
+  let .alloc _ := p.provenance | none
+  guard (0 < p.addr && p.aligned t.layout.physical && r.width == t.leaves.length)
+  return locateFields p t
+
+def Frame.checkPointers (f : Frame) (b : Body) : Refs → Registers → Bool
+  | [], [] => true
+  | r :: rs, (id,v) :: vs =>
+    id == r.holder && r.deref b v == some ((f.fields.drop r.base).take r.width) &&
+      f.checkPointers b rs vs
+  | _, _ => false
 
 structure Saved where
   caller : Image
