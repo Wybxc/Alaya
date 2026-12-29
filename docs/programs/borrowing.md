@@ -35,24 +35,25 @@ checks availability and initialization. The [loan schedule](../../Svr/Logic/Borr
 controls access to a borrowed place. These events need not coincide. For
 instance, a temporary holding a parent reference may go out of scope while
 a reborrow still refers to a live input. [Storage tests](../../tests/lean/SvrTest/Storage.lean)
-check that the child can read, the dead register cannot, and a new allocation
-at the original offset cannot restore access through a stale binding.
+check that the child can read, the dead register cannot, and reactivating the
+same local cannot restore a stale binding. A storage marker resets the
+local within its reserved frame. It does not issue fresh provenance.
 
 The [Noel account stack](../../Svr/Logic/Borrow/Noel.lean) represents
 each activation by exclusive ownership of its permission graph. A call
 updates the caller's account and allocates a fresh one for the callee.
 A return checks the callee's final state and consumes its account.
-Resumption checks the transfer on the caller's actual post-call store.
-[The lifting proof](../../Svr/Logic/Program/Lifting.lean) follows this
-sequence for every step of the same CFG execution.
+Resumption checks the transferred pointer bytes and the post-call fields.
+[The call rule](../../Svr/Logic/Program/Call.lean) combines these updates
+with the continuation of the caller on the same heap.
 
 Inline proofs can read initialized places still in scope and accessible
 through the current permissions. A proof marker cannot extend a Rust loan.
 
 ## What the client knows
 
-A returned `&mut` selects one scalar in a nonempty owner with uniform
-machine bounds. A [public contract](../../Svr/Spec/Public.lean) describes
+A returned `&mut` selects a scalar subobject of the declared Rust type.
+The owner can contain other types. A [public contract](../../Svr/Spec/Public.lean) describes
 the owner and selected value at return. The owner can already have changed
 inside the function. `old(p.0)` denotes the original first field, `p.0`
 the field at return, and `*result` the value at the selected place.
@@ -74,24 +75,27 @@ pub fn larger_mut(p: &mut (i32, i32)) -> &mut i32 {
 The [raw implementation](../../examples/borrowing/src/raw.rs) chooses
 the other field on a tie. Both satisfy this contract. The
 [returned reference rules](../../Svr/Spec/ReturnedView.lean) work for
-other homogeneous owners too. The [integration tests](../../tests/regression/verification.py)
-also use a three-field owner that changes before returning the third field.
+heterogeneous owners too. The [layout tests](../../tests/differential/programs/layout.py)
+check field offsets in native Rust products. The [integration tests](../../tests/regression/verification.py)
+use a three-field owner that changes before returning the third field.
 
 The spatial [`.view` theorem](../../Svr/Logic/MutRef/View.lean) supplies a
 `SelectedField` at a fixed index. It starts from the contents the callee
 actually returned. A client can choose how to use the loan.
 
-* `read` loads the selected field and keeps the loan. `release` returns the
-  owner without changing it.
+* `location` identifies the corresponding typed field. [`Memory.lend`](../../Svr/Logic/MutRef/Field.lean)
+  splits the field from the remaining ownership and supplies a restoration
+  wand. [`Spatial.read`](../../Svr/Logic/Program/Access.lean) preserves the field.
 * `writeRelease` accepts any representable write at the selected index.
 * `modifyRelease` first reads the field, uses that value to compute a
   representable replacement, then writes and releases it. The proof
   preserves the caller's frame and identifies the final observation.
 
 The [rules](../../Svr/Logic/MutRef/Rules.lean) preserve every other field.
-The [physical checks](../../tests/lean/SvrTest/MutRef.lean) reject reads
-from a released loan, the wrong field, a stale allocation generation or
-unreadable bytes.
+The [physical checks](../../tests/lean/SvrTest/MutRef.lean) use two disjoint
+bytes within a block. They reject closed allocations and unreadable bytes.
+The [pointer tests](../../tests/lean/SvrTest/Pointers.lean) check provenance
+and independent runtime pointer values.
 
 ## Check the concrete provider proofs
 
@@ -126,14 +130,17 @@ and an explicit Lean separate-compilation experiment.
 
 ## How the proof reaches the Rust code
 
-The [call step](../../Svr/Semantics/Call.lean) binds actual places and
-records the destinations for mutable writeback. A returning loan must
+The [call step](../../Svr/Semantics/Call.lean) binds actual places.
+The callee receives the lent addresses in the same heap. On return,
+[resumption](../../Svr/Semantics/State.lean) matches actual pointer bytes
+to a continuation. The [result proof](../../Svr/Logic/Typing/Result.lean)
+connects that value to the field index used in mathematical observations. A returning loan must
 carry one [ready chain](../../Svr/Logic/Borrow/Protocol.lean) back to the input
 owner. The caller narrows its usable view while retaining the larger
 protected footprint. The [execution proof](../../Svr/Logic/Borrow/Execution.lean)
 tracks the active permissions alongside the real call stack. Each running
 step carries a [proof at that program point](../../Svr/Logic/Borrow/Protocol.lean)
-that its live references agree with the local store and permission graph.
+that its live references agree with the frame and permission graph.
 The [schedule](../../Svr/Logic/Borrow/Schedule.lean) lives in the proof
 of the activation. The runtime CFG has no loan table. An expiry drops
 the corresponding permission while the register can still contain its
@@ -169,9 +176,10 @@ the result is `b(m)` and the new maximum is `b(b(m))`.
 
 ## Scope
 
-The [heap interpretation](../../Svr/Logic/Program/World.lean) holds one exclusive
-resource for the mutable owner. Internal permissions can distinguish
-disjoint views. The raw fragment permits sealing an exclusive typed
+The [heap interpretation](../../Svr/Logic/Memory/Interpretation.lean) gives
+allocation metadata and disjoint byte regions independent resources.
+The [borrow rules](../../LifetimeLogic/Noel/Borrow.lean) can restore
+arbitrary assertions. The current automatic interface uses typed fields. The raw fragment permits sealing an exclusive typed
 projection and recovering it once. General pointer arithmetic, shared
 borrowing, arbitrary allocation and concurrency remain outside the fragment.
 

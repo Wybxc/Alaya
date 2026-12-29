@@ -42,7 +42,7 @@ pub fn cut(x: u8) -> u8 {
 - `proof! { _ }` reports the open verification condition at the macro
   invocation and fails the check. The context includes the branch test.
 - `proof! { auto() }` asks Lean to discharge the verification condition for the continuation
-  in the current store. Here that includes the range of `y + 1`.
+  under the current branch assumptions. Here that includes the range of `y + 1`.
 - `proof!(y < 255, { auto() });` proves a local assertion. The rest of
   the function must still verify. The block form can name such facts and
   apply an authorized monomorphic rule to integer operands and earlier
@@ -288,7 +288,8 @@ its loan and receives the final contents alongside the result.
 
 - The driver discovers free functions and methods with bodies. The
   finite interpreter accepts safe monomorphic bodies with supported
-  types and operations. Unit results and requirements without an explicit
+  types and operations. A mutable value parameter such as `mut n: u8`
+  still denotes its entry value in the contract. Unit results and requirements without an explicit
   postcondition are valid. `result` is reserved in contract clauses.
 - The scalar layout supports machine integers, booleans, tuples,
   fieldless enums with consecutive discriminants from zero and
@@ -300,9 +301,10 @@ its loan and receives the final contents alongside the result.
 - Local assignments, `if`, simple `match`, direct calls, exclusive loans,
   reborrows and certain returned scalar projections are supported. A
   diverging call such as a failed assertion requires an impossible path.
-  Cycles, recursive calls, general pointer operations, shared loans and
-  generic bodies require further semantics. The [planner](../../Svr/VC/Plan.lean)
-  bounds a simple path by the number of points and shares compatible joins.
+  The [planner](../../Svr/VC/Plan.lean) handles loops when it can find
+  a stable header, an invariant and a decreasing integer expression.
+  Recursive Rust calls, unrestricted pointer operations, shared loans and
+  generic bodies remain outside this automated path.
 - Arithmetic includes `+`, `-`, negation and multiplication. Every
   intermediate write must fit its machine range in debug and release
   builds. `x + 1` for an arbitrary `u8` needs a guard or a precondition.
@@ -314,6 +316,22 @@ its loan and receives the final contents alongside the result.
 contract or an inline script fails the check. Use `--deny-unverified` or
 `build` to reject **any** unsupported body, uninterpreted declaration or
 empty selection. A supported body with an unproved VC always fails.
+
+## Loops
+
+The [downstream loop tests](../../tests/differential/programs/loops.rs)
+include a countdown, increasing counters, a mutable reference and a
+nested loop. In `transfer` the first `proof!` inside `loop` states
+`a + b == n` before testing the exit condition. The verifier can propose
+such an unconditional assertion as a loop invariant. An assertion in
+only one conditional arm need hold only when that arm is taken.
+
+The [induction rule](../../Svr/VC/Loop.lean) requires the initial state
+to satisfy the invariant. Every return to the header must preserve it and
+strictly decrease the proposed natural number. The verifier checks the
+exit against the requested postcondition. The choice of a counter is
+heuristic. An unsupported loop or a failed proof does not establish
+nontermination. The runtime interpreter's fuel is separate from this proof.
 
 ## Replay from Lean
 
@@ -331,10 +349,11 @@ set_option maxRecDepth 16384
 #check checked.«pure::three».binding
 #check checked.«pure::three».valid
 #check checked.«pure::three».implements
+#check checked.«pure::three».spatial
 #check checked.«pure::three».framed
 #check checked.«pure::three».total
 
-#guard (match checked.«pure::three».run 1024 (fun | 0 => -8 | 1 => 12 | _ => 3) with
+#guard (match checked.«pure::three».run 1024 (Svr.Semantics.ofFields [-8,12,3]) with
     | .returned out => some (out 0)
     | _ => none) == some 12
 ```
@@ -361,17 +380,16 @@ open Svr.Semantics Svr.Rust Svr.Spec
 theorem span_result (a b c : Int) (ha : a ≤ 4294967295) (hab : b ≤ a)
     (hbc : c ≤ b) (hc : 0 ≤ c) :
     ∃ r, (∃ n, ∀ fuel ≥ n,
-      checked.«ordered::span».run fuel (fun | 0 => a | 1 => b | _ => c) = .returned r)
+      checked.«ordered::span».run fuel (ofFields [a,b,c]) = .returned r)
       ∧ r 0 + c = a := by
   obtain ⟨r, actual, post⟩ := checked.«ordered::span».implements
-    (fun | 0 => a | 1 => b | _ => c) (by
-      simp [checked.«ordered::span».spec, PublicSpec.contract, PublicSpec.clauses,
-        fits, Scalar.eval, Op.apply, bit]
-      <;> repeat' first | apply And.intro | assumption | omega)
-  refine ⟨r, actual, ?_⟩
-  simp [checked.«ordered::span».spec, PublicSpec.contract, PublicSpec.clauses,
-    fits, Scalar.eval, Op.apply, bit] at post
-  omega
+    (ofFields [a,b,c]) (by
+      refine ⟨?_, rfl, hab, hbc, trivial⟩
+      change 0 ≤ a ∧ a ≤ 4294967295 ∧ 0 ≤ b ∧ b ≤ 4294967295 ∧
+        0 ≤ c ∧ c ≤ 4294967295 ∧ True
+      exact ⟨by omega, ha, by omega, by omega, hc, by omega, trivial⟩)
+  have eq : bit (r 0 + c = a) = 1 := post.2.2.2.1
+  exact ⟨r, actual, by simpa [bit] using eq⟩
 ```
 
 ## Reuse a client proof
@@ -397,7 +415,8 @@ also supports linking the exact same compiled client theorem to two providers.
 1. The [attributes](../../crates/alaya-macros/src/spec/function.rs) let rustc
    typecheck clauses. The driver reads their [HIR](../../crates/svr-rustc/src/spec/contract.rs)
    and the [MIR](../../crates/svr-rustc/src/mir.rs) of executable code
-   in one session. Products occupy consecutive scalar slots.
+   in one session. The IR retains physical field offsets and projections.
+   Contracts use mathematical observations in declaration order.
 2. [Verification](../../Svr/Verification/Check.lean) checks the contract,
    script table, loan transitions and every edge of the [plan](../../Svr/VC/Plan.lean).
    The [soundness theorem](../../Svr/VC/Soundness.lean) establishes `.cfg`
@@ -405,7 +424,9 @@ also supports linking the exact same compiled client theorem to two providers.
 3. `.binding` connects each slot to the actual provider. `.valid` gives
    existence of a permitted result, and `.implements` connects that contract
    to the [interpreter](../../Svr/Semantics/Run.lean) on linked bodies.
-4. `.framed` preserves arbitrary external resources. `.total` uses
+4. `.spatial` gives the [typed spatial contract](../../Svr/Logic/Program/Contract.lean).
+   Its postcondition can supply another call on the same heap. `.framed`
+   carries the additional evidence used by `.total`, which applies
    [Noel adequacy](../../Svr/Logic/Program/Adequacy.lean) to establish progress,
    termination and the result on a compatible initial heap.
 

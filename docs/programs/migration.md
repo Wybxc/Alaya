@@ -3,12 +3,12 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/5`. The full program retains the original control flow,
+`svr/program/6`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Regenerate old artifacts from Rust before replay.
 Each procedure carries a `loans` table next to `proofs`. The `live` and
-`dead` instructions identify the local value slots or pointer register
-whose storage changes. The instruction
+`dead` instructions identify a complete MIR local. Its type and layout
+determine the affected fields. The instruction
 `["arithmetic", destination, op, lhs, rhs, with_overflow]` writes one machine
 word and optionally a boolean overflow flag. Supported operators are
 `add`, `sub` and `mul`.
@@ -16,7 +16,10 @@ word and optionally a boolean overflow flag. Supported operators are
 Earlier versions nested the loan schedule in `body`. The replay key now has named `source`
 and `signature` fields. Changing a loan endpoint or a proof invalidates
 the old candidate even if every executable instruction stays the same.
-Version 5 uses `["borrow", holder, source, width]` and `["marker"]`.
+Version 6 uses `["borrow", holder, source]` and `["marker"]`.
+A place includes a local and projections. The type determines the width.
+Preserve the [compiler layouts](../../crates/svr-rustc/src/layout.rs),
+including native field offsets, alignments and enum representations.
 Loan IDs and script indices have been removed from instructions. Each
 loan names its `issued` point and each script names its marker. The
 [site check](../../Svr/Spec/Sites.lean) rejects duplicates, missing
@@ -34,17 +37,27 @@ accepts local call slots and resolved predicates. Use
 | Define ghost members and associated laws | Put `#[alaya::model]` on the [trait and implementation](models.md). |
 | Write proof expressions | Use [Alaya's proof modules](../language.md), supported by [`Alaya.Proof`](../../Alaya/Proof) and [`Alaya.Language`](../../Alaya/Language). |
 | Use cut, existential elimination or a proof plan | Import [`Alaya.Logic`](../../Alaya/Logic.lean) or [`Alaya.Proof.Context`](../../Alaya/Proof/Context.lean). |
-| Compose contracts | Import [`Svr.Spec.Contract`](../../Svr/Spec/Contract.lean) for `call`, `andThen` and `call_run`. |
-| Compute or prove program conditions | Use [`Svr.VC.Rules`](../../Svr/VC/Rules.lean) for CFG rows and [`Svr.Logic.Program.Lifting`](../../Svr/Logic/Program/Lifting.lean) for Noel total weakest preconditions. |
+| Compose contracts | Use [`Satisfies.sequence`](../../Svr/Logic/Program/Spec.lean) for spatial assertions and [`Contract.andThen`](../../Svr/Spec/Contract.lean) for relations. |
+| Inspect the proof mode design | See [the proposed resource interface](../proof-mode.md). Current inline scripts prove mathematical goals. |
+| Compute or prove program conditions | Use [`Svr.VC.Rules`](../../Svr/VC/Rules.lean) for CFG rows and [`StmtWP`](../../Svr/Logic/Program/Function.lean) for the derived statement judgment. Noel defines `twp`. |
 | Reason about permissions | Use [`LifetimeLogic`](../../LifetimeLogic.lean) for the protocol, [`LifetimeLogic.Noel`](../../LifetimeLogic/Noel.lean) for ownership and [`Svr.Logic.Borrow`](../../Svr/Logic/Borrow) for Rust event interpretation. |
 | Add a MIR operation | Extend the [extractor](../../crates/svr-rustc/src), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |
 | Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Main.lean). |
 | Execute a graph | Start from [`Svr.Semantics`](../../Svr/Semantics.lean) and use [`Image.run`](../../Svr/Semantics/Run.lean) or [`Image.runBytes`](../../Svr/Semantics/ABI.lean). |
 | Reuse an automatic client proof | Run [`cargo alaya build`](pure.md#reuse-a-client-proof) and then `cargo alaya check` with the same target directory. |
-| Use a returned `&mut` | Unpack the exported `.view` result into an index and a [`SelectedField`](../../Svr/Logic/MutRef/View.lean). Use `read`, `release`, `writeRelease` or `modifyRelease` on that proof. |
-| Prove an ownership or frame rule | Use [`Svr.Logic.Program.Lifting`](../../Svr/Logic/Program/Lifting.lean) with [`Svr.Logic.Program.World`](../../Svr/Logic/Program/World.lean). |
+| Use a returned `&mut` | Unpack the exported `.view` result into an index and a [`SelectedField`](../../Svr/Logic/MutRef/View.lean). Use `location`, `writeRelease` or `modifyRelease`. |
+| Prove an ownership or frame rule | Use [`Svr.Logic.Memory`](../../Svr/Logic/Memory) and [`Svr.Logic.Program.Rules`](../../Svr/Logic/Program/Rules.lean). |
 | Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Substitution`](../../experiments/expression-transforms/lean/Transforms/Substitution). |
 | Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |
+
+Use `ofFields [a,b,c]` to pass a finite observation to `Image.run`.
+`Image` pairs an entry with a [shared program](../../Svr/Semantics/Program.lean).
+The physical state is a Radium heap. [Ownership](../../Svr/Logic/Memory/Interpretation.lean)
+distinguishes allocation headers and byte ranges. Replace dependencies on
+the old arena boundary with [typed specs](../../Svr/Logic/Program/Contract.lean)
+or a `FunctionSpec` whose precondition and postcondition are Noel assertions.
+The [induction rule](../../Svr/VC/Loop.lean) can close a MIR back edge
+with a preserved invariant and strict decrease.
 
 The former `Svr.Logic.Symbolic` modules and their `Block`, `Run` and
 `wp` definitions have been removed. Write mathematical derivations with

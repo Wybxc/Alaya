@@ -28,7 +28,7 @@ JSON reports a failed build for rejected contracts.
 The [discovery tests](../tests/integration/examples/test_examples.py) create both
 a virtual workspace and one whose root is a package. The examples group
 checks that the runner finds each member and rejects an empty library,
-a loop and a failed assertion even when the other library verifies.
+a loop with no exit and a failed assertion even when the other library verifies.
 It also tests the rejection of a Cargo alias pointing at the development
 runner and direct Rust or Lean includes from outside the examples tree.
 The regression group checks that an error in a downstream crate highlights the exact
@@ -50,7 +50,12 @@ subcommand in a new package, mutate implementations and preconditions,
 then replay and corrupt an exported program independently.
 The cross-crate call test shares a callee through two paths. A weaker
 guarantee must fail in the client and a changed implementation must fail
-in the library. An unrelated loop is rejected when the library is selected.
+in the library. Selecting the library also checks an unrelated loop with
+a false postcondition. [Further loops](../tests/differential/programs/loops.rs)
+exercise both Cargo profiles, nested control flow, borrowed counters and
+a user assertion at a header. Negative cases alter a back edge, invalidate
+an invariant or stop decreasing on one branch. The [layout comparison](../tests/differential/programs/layout.py)
+checks generated Rust products, native offsets, byte transport and malformed layouts.
 A separate client increments a counter with a private field twice.
 The checks reject missing overflow bounds, a substituted model and a
 same-named runtime method in place of the ghost projection.

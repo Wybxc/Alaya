@@ -12,9 +12,9 @@ transitions. The three libraries have separate build targets.
 | [`Alaya.Language`](../Alaya/Language) | Check mathematical proof expressions, rule permissions, definitions and evidence under a selected interpretation. |
 | [`LifetimeLogic`](../LifetimeLogic.lean) | Define permission states, protocol steps, suspension, restoration and observations of released loans. |
 | [`Svr.Rust`](../Svr/Rust/CFG.lean) | Represent typed places, statements, basic blocks, calls and program points. |
-| [`Svr.Semantics`](../Svr/Semantics) | Execute the CFG on stores, references and a call stack. Emit events as part of each step. |
+| [`Svr.Semantics`](../Svr/Semantics) | Execute the CFG on a Radium heap with a shared code table, frames and a call stack. Emit events as part of each step. |
 | [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, public contracts, returned views and proof inputs, including [borrow facts](../Svr/Spec/Facts.lean). |
-| [`Svr.Link`](../Svr/Link/Provides.lean) | State what a provider must prove and what a client may assume at each import slot. |
+| [`Svr.Link`](../Svr/Link/Binding.lean) | State what a provider must prove and what a client may assume at each import slot. |
 | [`Svr.Logic`](../Svr/Logic) | Connect machine steps to permissions, ownership, total weakest preconditions and adequacy. |
 | [`Svr.VC`](../Svr/VC) | Build and check obligations for program points, including all normal successors. |
 | [`Svr.Protocol`](../Svr/Protocol) | Decode compiler data, certificates and reuse proposals. Encode receipts for the driver. |
@@ -32,7 +32,7 @@ Both systems have to justify what a borrower may access and what the lender
 recovers. For example, writing through a reborrow can change the value that
 the parent observes when access resumes.
 
-[RefinedRust §5.4 and §6](https://plv.mpi-sws.org/refinedrust/paper-refinedrust.pdf#page=18)
+[RefinedRust `5.4 and `6](https://plv.mpi-sws.org/refinedrust/paper-refinedrust.pdf#page=18)
 interpret a refined type system in Iris. Its front end translates Polonius
 information into lifetime operations. RustBelt's full borrow splits ownership
 of a separation logic assertion across time. A live token permits access and
@@ -58,15 +58,15 @@ In SVR the corresponding responsibilities live at three boundaries.
   cell to hold the permission graph and generation of each activation.
   [The stack rules](../Svr/Logic/Borrow/Noel.lean) follow the checked
   transitions and the values observed at expiration. A separate
-  [heap role](../Svr/Logic/Program/World.lean) describes physical bytes,
-  writeback and [returned views](programs/borrowing.md). It keeps the
-  owner locked until release.
+  [heap role](../Svr/Logic/Memory/Interpretation.lean) describes the
+  authoritative state and the resources owned by each client.
 
-The proved connection here is between SVR executions and the concrete
-permission protocol. General borrowing of arbitrary assertions, the pinned
-borrow rules and a correspondence theorem with RefinedRust are outside
-these results. Such rules would need a separate interpretation of the
-lender's obligation and proofs that access, reborrowing and release preserve it.
+[Borrowing an assertion](../LifetimeLogic/Noel/Borrow.lean) exposes
+`P x` and a wand that consumes a ticket and `P y` to restore `Q y`.
+The rule supports reborrowing and a final value supplied by the client.
+The [returned field rules](programs/borrowing.md) instantiate it for
+memory. A general correspondence between this protocol and RefinedRust's
+pinned borrow, or a translation from every Rust lifetime, remains open.
 
 ## How is the logic organized?
 
@@ -78,24 +78,39 @@ Rust types. SVR uses Noel and Lean for these layers.
 | Module | Responsibility |
 | --- | --- |
 | [Semantics.Radium](../Svr/Semantics/Radium.lean) | Describe scalar layouts, bytes, pointer provenance, locks and allocation history independently of the Rust CFG and the logic. |
-| [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Outer calls publish owner fields. A returned reference permits reads and writes until release. The relation is parameterized by heap lookup and update. |
-| [Logic.Program.Language](../Svr/Logic/Program/Language.lean) | Instantiate the transition system with a finite map and prove the value laws required by Noel. |
-| [Logic.Program.World](../Svr/Logic/Program/World.lean) | Combine the physical heap and the lifetime authority in one Noel ghost signature. |
-| [Logic.Program.Lifting](../Svr/Logic/Program/Lifting.lean) and [Adequacy](../Svr/Logic/Program/Adequacy.lean) | Derive weakest preconditions, framing and total execution with a compatible initial heap. |
-| [Logic.Primitive](../Svr/Logic/Primitive.lean) | Connect a machine instruction to its mathematical result under a proved range condition. |
-| [Logic.Borrow](../Svr/Logic/Borrow.lean) | Match the permission stack to actual execution and derive Noel updates for local steps, calls, returns and resume steps. |
-| [Logic.MutRef](../Svr/Logic/MutRef.lean) | Derive read, write and release rules for the selected field of a returned mutable reference. |
-| [VC.Rules](../Svr/VC/Rules.lean) and [VC.Soundness](../Svr/VC/Soundness.lean) | Generate conditions directly from fetched instructions and prove they suffice for an audited execution. |
+| [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Define calls on a supplied heap, active machines, client reads and writes, observations and sequences. |
+| [Logic.Memory](../Svr/Logic/Memory) | Interpret authoritative heaps, allocation metadata and independent regions. Prove lookup, update, exclusivity and preservation. |
+| [Logic.Typing](../Svr/Logic/Typing) | Relate Rust layouts, typed fields, pointer results and observations to the supplied and returned ownership. |
+| [Program.Language](../Svr/Logic/Program/Language.lean) and [World](../Svr/Logic/Program/World.lean) | Instantiate Noel with the physical heap and combine the memory and lifetime roles. |
+| [Program.Rules](../Svr/Logic/Program/Rules.lean) | Prove open fragments by composing a physical step, authorization, frame preservation and the remaining proof. |
+| [Program.Function](../Svr/Logic/Program/Function.lean) and [Call](../Svr/Logic/Program/Call.lean) | Derive statement, invocation and call rules under the actual caller stack. |
+| [Program.Spec](../Svr/Logic/Program/Spec.lean) and [Contract](../Svr/Logic/Program/Contract.lean) | Define arbitrary spatial preconditions and postconditions and derive the standard typed contract. |
+| [Logic.Derived](../Svr/Logic/Derived) | Relate observations and arithmetic side conditions to physical execution. |
+| [Logic.Borrow](../Svr/Logic/Borrow.lean) and [MutRef](../Svr/Logic/MutRef.lean) | Interpret the permission stack, reborrows and restoration of a returned field. |
+| [VC.Rules](../Svr/VC/Rules.lean) and [VC.Soundness](../Svr/VC/Soundness.lean) | Check that local side conditions suffice to apply the statement rules at each fetched instruction. |
 
-Both a plain function and a function with mutable arguments use the same
-machine and the same framing theorem. `liftAudited` consumes a physical step
-and its authorization together. It allocates a fresh permission account
-on entry, frames the caller's account during a call and discharges the
-callee's account on return. For a plain interface the boundary owns no
-external heap cells. The proof of `pureFrame` specializes the general rule.
-The [pure](../tests/differential/programs/Inline.lean) and
-[borrowed](../tests/integration/borrowing/proofs/SafeProvider.lean) proof
-audits check that generated theorems depend on this same derivation.
+Noel supplies the total weakest precondition `twp`. The derived judgment
+`StmtWP` covers a Rust instruction and the continuation through return to
+its caller. `Triple.step` proves a step with its audit record and preservation
+of every admitted frame. `Invoke` allows an arbitrary caller and supplies
+a new activation. Its proof uses a stack reservation. The sequential
+machine keeps a single reservation while independent heap fragments
+can be passed separately.
+
+A [`FunctionSpec`](../Svr/Logic/Program/Spec.lean) assigns Noel assertions
+to the arguments and to the arguments together with the returned output.
+`Satisfies` proves the call rule. Frame, consequence and sequence let a
+client keep unrelated ownership and feed one result into the next call
+on the same heap. A [`PublicSpec`](../Svr/Spec/Public.lean) records the
+signature and mathematical clauses exchanged by Cargo. `typedSpec`
+derives its spatial interface with the appropriate borrowed fields and
+stack capacity. `pureFrame` specializes this rule when there are no borrowed
+inputs. The [client proof](../tests/differential/programs/Inline.lean)
+uses a generated mutable contract twice with an arbitrary frame.
+
+The [proof mode proposal](proof-mode.md) describes how authors could use
+these assertions from Alaya. Currently user-defined spatial predicates
+are available to Lean clients, while inline scripts see mathematical goals.
 
 ## How are executable values stored?
 
@@ -116,44 +131,52 @@ step finishes the operation and releases the locks. A competing writer
 cannot enter between those steps. [Memory tests](../tests/lean/SvrTest/Radium.lean)
 cover conflicting operations, stale aliases and invalid encodings.
 
-The [normalized ABI](../Svr/Semantics/Representation.lean) chooses an
-8-, 16-, 32-, 64- or 128-bit word for each scalar range and uses
-little-endian order. [Assignment, call and return](../Svr/Semantics/Step.lean)
-evaluate operands against the old store and reconstruct the destination
-values from bytes. The [VC proof](../Svr/VC/Soundness.lean) uses the
-round-trip theorem for each instruction. Range checks in the proof suffice
-to show the physical reads succeed, including for a callee selected at link time.
+The [compiler adapter](../crates/svr-rustc/src/layout.rs) asks rustc for
+sizes, alignments, physical field offsets and enum representations on
+supported 64-bit little-endian targets. [Places](../Svr/Semantics/Place.lean)
+carry a native location and a Rust type. Pointer values can be stored
+and loaded in memory and checked against the live allocation. During
+[execution](../Svr/Semantics/State.lean), an indirect access follows the
+pointer bytes in the register. Bindings track the correspondence to
+logical places. The [pointer tests](../tests/lean/SvrTest/Pointers.lean)
+check the independence of the actual address and the observation.
+
+[`Values`](../Svr/Semantics/Scalar.lean) records mathematical observations.
+A product has a declaration order for these observations and potentially
+a different physical order in memory. The [packed byte interface](../Svr/Semantics/ABI.lean)
+transports the observations without Rust padding. The
+[layout comparison](../tests/differential/programs/layout.py) checks
+generated Rust programs, their results, bytes and frame placement.
 
 For addition, subtraction and multiplication the [machine](../Svr/Semantics/Rvalue.lean)
 wraps the result to the destination word. When MIR requests an overflow bit,
 the machine writes it alongside the result. A later assert can inspect it.
-The [symbolic assignment rule](../Svr/Logic/Primitive.lean) proves that the
+The [symbolic assignment rule](../Svr/Logic/Derived/Primitive.lean) proves that the
 mathematical result fits before using [exact arithmetic](../Svr/Semantics/Radium/Arithmetic.lean)
 and a false overflow bit. Release builds keep this proof obligation even when
 rustc omits the assert.
 
-The [stack](../Svr/Semantics/Storage.lean) tracks which locals are allocated
-and which fields have been initialized. A fresh allocation has no initialized
-fields. Freeing storage invalidates references into it. Freeing a pointer
-register prevents the program from using that register, while an existing
-reborrow can continue to refer to the original allocation. Ordinary reads
-and proof expressions both go through the same [place lookup](../Svr/Semantics/Call.lean).
-The NLL schedule affects the separate permission proof.
+The [stack](../Svr/Semantics/Storage.lean) tracks storage availability
+separately from initialization. Storage markers clear the appropriate
+fields and retire affected references. The current frame reserves its
+objects for the call. Repeated storage lifetimes within that frame do
+not each create a fresh allocation identity. A temporary holding a
+parent reference can die while its child still addresses live data.
+The separate NLL schedule determines when permissions end.
 
-The [boundary](../Svr/Semantics/Boundary.lean) packs mutable fields into
-byte cells. A returned mutable reference designates one field in
-a homogeneous array. [Reading](../Svr/Logic/MutRef/Rules.lean) loads the selected
-word and preserves the loan. The client may choose a write based on that
-value. A write changes exactly that word. Release reads the complete owner and publishes the
-value actually stored in the selected field. The [array proofs](../Svr/Semantics/Radium/Array.lean)
-relate those operations to list lookup and update in the client contract.
+A returned reference carries actual pointer bytes in the output.
+[Resumption](../Svr/Semantics/State.lean) checks the address against
+candidate places. The [result rule](../Svr/Logic/Typing/Result.lean)
+connects the pointer to the selected index used by contracts. Candidates
+must have the declared pointee type. Other fields of the owner may have
+different types. [Lending a field](../Svr/Logic/MutRef/Field.lean) produces
+its resource and a continuation which can restore the containing fields
+at the final value. The ordinary [access rules](../Svr/Logic/Program/Access.lean)
+perform reads and writes.
 
-The model fixes 64-bit pointers. The compiler adapter flattens tuples and
-exports ranges, so these offsets describe SVR's normalized fields. Native
-Rust layout, arbitrary pointer arithmetic in source programs and a
-concurrent scheduler are outside the current CFG translation. The Noel
-world owns whole allocations by key and generation. It uses the same byte
-operations as the finite allocation model.
+The automated fragment still restricts pointer-containing data, general
+pointer arithmetic, allocation and concurrency. The lower-level memory
+model supports more operations than the compiler and typed automation.
 
 ## Follow a Rust body
 
@@ -174,19 +197,22 @@ operations as the finite allocation model.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/5` artifact retains the corresponding definition IDs.
+   The full `svr/program/6` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
    reference bindings, permissions and initialization facts agree.
    [Inspection](../Svr/VC/Inspect.lean) reads the original operation and its
    events. [Generation](../Svr/Verification/Generate.lean) constructs a checked
-   proof of the row from earlier successors. Decreasing ranks exclude cycles.
+   proof of the row from its successors. Back edges introduce hypotheses
+   discharged by [well-founded induction](../Svr/VC/Loop.lean). The row
+   rank describes the acyclic part of the plan.
 5. The [prover](../Svr/Verification/Prove.lean) discharges the entry obligation
    using public contracts, mathematical lemmas and inline evidence.
    [Certification](../Svr/Verification/Certify.lean) combines the checked plan
    and the proof into `CFGCorrect`. [Linking](../Svr/Verification/Link.lean)
-   requires a `Provides` proof and the actual compiler identity for every slot.
+   uses one [program table](../Svr/Semantics/Program.lean) and checks
+   a `Provides` proof and the actual compiler identity for every slot.
    [Export](../Svr/Verification/Export.lean) installs the results after kernel and
    axiom checks. Cargo publishes staged artifacts only after a successful build.
 
@@ -209,10 +235,10 @@ value of a Rust word. An executable `Operand` cannot encode this addition.
 The CFG must specify an arithmetic instruction and a destination. The
 annotation layer also owns the loan schedule. [Client replay](../crates/svr-ir/src/certificate.rs)
 binds the complete source and annotations to the public signature, proof
-libraries and imported contracts. The only
-reference to this table in the executable instruction stream is a marker
-index. Changing a script can affect whether a proof succeeds. The
-interpreter has no script parameter.
+libraries and imported contracts. The instruction stream contains a
+zero-argument marker. Its MIR location identifies the script. Changing
+a script can affect whether a proof succeeds. The interpreter has no
+script parameter.
 
 The mathematical path has a similar boundary. [Source descriptors](../crates/alaya-ir/src/source.rs)
 go to the [resolver](../crates/alaya-elab/src/language/resolution.rs).
@@ -223,22 +249,22 @@ checker replays the resulting certificate in the selected environment.
 
 ## What does a VC mean?
 
-Each [VC row](../Svr/VC/Rules.lean) computes a predicate `demand s K`
+Each [VC row](../Svr/VC/Rules.lean) computes a predicate `need s K`
 from the instruction fetched at its program point and the demands of its
 successors. It is sufficient for the machine to reach a return satisfying
 `K`. A [contract](../Svr/Spec/Contract.lean) describes a public call by
-`pre x ∧ ∀ y, post x y → K y`. [Provides.call](../Svr/Link/Provides.lean)
+`pre x ∧ ∀ y, post x y → K y`. [Provides.call](../Svr/Logic/Program/Provides.lean)
 specializes that continuation to the linked execution's result.
 
 At `proof! { ... }` the [goal](../Svr/VC/Point.lean) is the remaining
 condition at that statement under the current path assumptions.
 An assertion of `P` requires `P ∧ (P → rest)`. The verifier checks visibility,
 initialization and loan permissions for each read. The [machine](../Svr/Semantics/Step.lean)
-steps past the marker without reading a proof or changing the store.
+steps past the marker without reading a proof or changing physical memory.
 
 The [soundness theorem](../Svr/VC/Soundness.lean) proves `CFGCorrect` for
-the original body. It uses the checked successors to establish progress and
-termination of the deterministic machine with each provider linked. The
+the original body. It derives a [provider rule](../Svr/Logic/Program/Provides.lean)
+from the statement rules under the assumed public slots. The
 [executable interpreter](../Svr/Semantics/Run.lean) distinguishes a return,
 a fault and exhaustion of its test budget.
 
@@ -281,24 +307,28 @@ for the separate tests, experiments and benchmarks.
 ## What has been proved?
 
 For each accepted graph, `.cfg` quantifies over providers that satisfy
-its slots. The linked `.framed` theorem preserves an arbitrary external
-resource frame in [Noel](../Svr/Logic/Program/Lifting.lean). For a pure interface
-`pureFrame` exposes just the mathematical postcondition and the original
-frame. For mutable arguments the physical heap owns the entire allocation.
-A [returned view](../Svr/Logic/MutRef/View.lean) fixes the selected index before
-the client's first access. The [adequacy proof](../Svr/Logic/Program/Adequacy.lean)
-constructs an initial world and derives `.total` from `.framed`.
+its slots. Each linked `.spatial` theorem gives a typed function spec.
+For a mutable argument the caller supplies the actual fields. It can keep
+ownership of disjoint regions in the same allocation. A
+[returned view](../Svr/Logic/MutRef/View.lean) identifies the selected
+field before the client's first access. The `.framed` theorem retains
+execution evidence. [Noel adequacy](../Svr/Logic/Program/Adequacy.lean)
+derives `.total` for every compatible initial heap. The standalone runner
+can construct such a heap from input observations.
 
 The [byte entry point](../Svr/Semantics/ABI.lean) `.runBytes` decodes
 exactly one input layout and invokes the same CFG runner as `.run`.
-[`.implementsBytes`](../Svr/Link/Provides.lean) relates valid byte inputs
+[`.implementsBytes`](../Svr/Logic/Program/Implementation.lean) relates valid byte inputs
 to the public contract and proves that the output bytes decode to all
 specified result fields, including mutable arguments. Invalid encodings
 fault before the first instruction.
 
-The theorem starts at the normalized, finite CFG. Correct extraction from
+The theorem starts at the decoded, typed CFG. Correct extraction from
 Rust, rustc's region inference and general unsafe Rust semantics remain
-outside it. Cyclic CFGs and recursive calls are rejected on this path.
+outside it. The automated path verifies a subset of loops. The
+[general recursion rules](../Svr/Logic/Program/Recursion.lean) support
+[Lean proofs](../tests/lean/SvrTest/Recursion.lean) with input-dependent
+stack budgets. Cargo still requires an acyclic call graph.
 The recursive [simplifier](programs/runtime.md) and [substitution visitor](programs/substitution.md)
 have separate source-linked ownership proofs. Their results are reported
 separately from ordinary Rust function coverage.

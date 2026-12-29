@@ -55,15 +55,15 @@ certificate suffices and no plan is part of the wire format.
 
 ## Verification conditions on Rust control flow
 
-SVR checks one row per reachable program point and borrow state. The
+SVR checks rows indexed by the control point, storage and live loans. The
 [planner](../Svr/VC/Plan.lean) proposes a finite graph with shared successors.
 The [checker](../Svr/VC/Inspect.lean) fetches the actual instruction and
 checks the permission events at its location. Each edge has to lead to
-the row for the control and permission state it produces. The certificate
-also checks decreasing ranks. Reordering, omitting or inventing a successor
+the row for the control and permission state it produces. The row rank records the depth of acyclic dependencies.
+Loop termination requires a separate checked decrease proof. Reordering, omitting or inventing a successor
 changes the proposition to prove.
 
-A [demand](../Svr/VC/Rules.lean) takes the current store and the function's
+A [condition](../Svr/VC/Rules.lean) takes an observation of the current fields and the function's
 postcondition `K`. Write `D(s)` for the corresponding successor demand
 with `K` fixed. The conditions below abbreviate the checks at each instruction.
 
@@ -72,7 +72,7 @@ with `K` fixed. The conditions below abbreviate the checks at each instruction.
 | Return | The result has the declared width and range, and satisfies `K`. |
 | Fault | `False` |
 | Jump | `D(s)` at the target. A missing successor fails. |
-| Assign | The exact result fits the target slots, then `D` holds for the updated store. |
+| Assign | The exact result fits the target slots, then `D` holds for the updated observation. |
 | Guard `P` | `P ∧ (P → D(s))` |
 | Switch | Each arm under its key equality, then the default under the remaining inequalities. |
 | Call | The public precondition and the continuation for every permitted output, after publishing its writes. |
@@ -84,12 +84,18 @@ The [obligation tests](../tests/lean/SvrTest/Obligations.lean) exercise
 failed assertions, early returns, missing edges and untaken branches.
 The [plan tests](../tests/lean/SvrTest/Plan.lean) also mutate shared rows.
 
-[ValidPlan.sound](../Svr/VC/Soundness.lean) turns the discharged demand
-into an execution of the original graph with a checked loan history.
-The [Noel lifting rules](../Svr/Logic/Program/Lifting.lean) derive a total
-weakest precondition from those machine steps. The VC is a sufficient
-condition. For instance, its range check can reject an operation that
-the machine can execute with a wrapped result.
+[`Proves.row`](../Svr/VC/Soundness.lean) combines checked successor
+proofs using the statement rules. Its conclusion supplies
+[`StmtWP`](../Svr/Logic/Program/Function.lean) whenever the condition
+holds. `certify` uses the entry proof and the discharged condition to
+establish `CFGCorrect`. The [program rules](../Svr/Logic/Program/Rules.lean)
+derive the execution guarantee from Noel's total weakest precondition.
+The condition is sufficient. A range check can reject an operation for
+which the machine would compute a wrapped value.
+
+The current inline goal is mathematical. The
+[resource proof mode proposal](proof-mode.md) explains the additional
+proof needed to expose spatial hypotheses at a marker.
 
 ## Contracts and local replacement
 
@@ -103,12 +109,22 @@ outputs `y` permitted by `post x y`. Three questions matter.
   every permitted result. By itself this formula cannot rule out an empty
   output relation.
 
-The [linker](../Svr/Link/Provides.lean) requires a provider with a successful
-execution on each legal input. `Provides.call` applies the client's proof to
-that execution's own result. A replacement may choose a different result if
+The [linker](../Svr/Link/Binding.lean) checks the identity, available stack
+capacity and [provider proof](../Svr/Logic/Program/Provides.lean) at each
+import. `Provides.call` supplies an invocation rule under an arbitrary
+caller stack. [Total adequacy](../Svr/Logic/Program/Adequacy.lean)
+then supplies an actual return and rules out a vacuous postcondition on
+legal inputs. A replacement may choose a different result if
 it implements the same public interface. The
 [contract tests](../tests/lean/SvrTest/Program.lean) check both an empty
 relation and a client trying to select a particular Boolean.
+
+The [spatial specification](../Svr/Logic/Program/Spec.lean) generalizes
+the precondition and postcondition to Noel assertions. `Satisfies.sequence`
+requires an entailment from the first postcondition to the second
+precondition for each output on the same heap. The caller can keep an
+independent frame. The [typed interpretation](../Svr/Logic/Program/Contract.lean)
+adds field ownership and stack capacity to the mathematical clauses.
 
 `Contract.andThen` composes two relations. The second call must accept
 all intermediate results. [The simplifier](../experiments/expression-transforms/lean/Transforms/Resource/Boundary.lean)
@@ -122,6 +138,21 @@ shows that replacing a subtree retains its sibling tasks. The front end
 is responsible for assigning the right task at each position.
 
 ### Recursion and loops
+
+A [control-flow back edge](../Svr/VC/Loop.lean) may use the header
+hypothesis only with the same postcondition, a preserved invariant and a
+strictly smaller measure. The [planner](../Svr/VC/Plan.lean) samples a
+path to suggest a counter and bounds. The proof checks every reachable
+back edge. The [plan tests](../tests/lean/SvrTest/Plan.lean) reject
+missing induction hypotheses and altered edges. The executable checks
+include [nested loops and an explicit invariant](../tests/differential/programs/loops.rs).
+
+The [code table](../Svr/Semantics/Program.lean) also permits recursive
+calls. [Open recursion rules](../Svr/Logic/Program/Recursion.lean) use a
+well-founded relation on invocations. A separate input-dependent budget
+bounds stack use. The [Lean tests](../tests/lean/SvrTest/Recursion.lean)
+cover total correctness for a loop and a recursive function. Automatic
+client certification in Cargo still orders providers before callers.
 
 The [list proof](../experiments/proof-strategies/src/lists.rs) uses a registered induction
 theorem. The call on `tail` instantiates the current induction hypothesis.
