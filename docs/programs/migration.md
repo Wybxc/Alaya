@@ -29,7 +29,8 @@ accepts local call slots and resolved predicates. Use
 | Define ghost members and associated laws | Put `#[alaya::model]` on the [trait and implementation](models.md). |
 | Write proof expressions | Use [Alaya's proof modules](../language.md), supported by [`Alaya.Proof`](../../Alaya/Proof) and [`Alaya.Language`](../../Alaya/Language). |
 | Use cut, existential elimination or a proof plan | Import [`Alaya.Logic`](../../Alaya/Logic.lean) or [`Alaya.Proof.Context`](../../Alaya/Proof/Context.lean). |
-| Define a contract or compute a WP | Import [`Svr.Spec.Contract`](../../Svr/Spec/Contract.lean) and [`Svr.Logic`](../../Svr/Logic.lean). |
+| Compose contracts | Import [`Svr.Spec.Contract`](../../Svr/Spec/Contract.lean) for `call`, `andThen` and `call_run`. |
+| Compute or prove program conditions | Use [`Svr.VC.Rules`](../../Svr/VC/Rules.lean) for CFG rows and [`Svr.Logic.Program.Lifting`](../../Svr/Logic/Program/Lifting.lean) for Noel total weakest preconditions. |
 | Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`BorrowTest.Borrow`](../../tests/integration/borrowing/lean/BorrowTest/Borrow) for the concrete Rust model. |
 | Add a MIR operation | Extend the [extractor](../../crates/svr-rustc/src), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |
 | Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Main.lean). |
@@ -39,6 +40,12 @@ accepts local call slots and resolved predicates. Use
 | Prove an ownership or frame rule | Use [`Svr.Logic.Program.Lifting`](../../Svr/Logic/Program/Lifting.lean) with [`Svr.Logic.Program.World`](../../Svr/Logic/Program/World.lean). |
 | Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Substitution`](../../experiments/expression-transforms/lean/Transforms/Substitution). |
 | Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |
+
+The former `Svr.Logic.Symbolic` modules and their `Block`, `Run` and
+`wp` definitions have been removed. Write mathematical derivations with
+Alaya, express public calls as contracts and use the execution relation
+of the program being verified. See [proof obligations](../obligations.md)
+for the call rule and its totality premise.
 
 ## Author model
 

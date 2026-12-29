@@ -1,10 +1,10 @@
-import Svr.Logic
+import Svr.Spec.Contract
 import Alaya.Logic
 import Svr.Spec.Predicate
 import Alaya.Language.Audit
 
 namespace SvrTest.Program
-open Svr.Spec Svr.Logic
+open Svr.Spec
 
 -- A native constant with the right type can still implement the wrong
 -- order. The model in the library must determine the contract's meaning.
@@ -26,56 +26,38 @@ run_meta do
   catch _ => pure false
   if accepted then throwError "accepted a different native order in a contract"
 
--- No A, choice function, or decidability assumption is needed.
-theorem abstractResult (A : Type) (r : A → Prop) (h : ∃ a, r a) :
-    wp (conclude r) r := (conclude_post r).mpr h
+-- Only the public relation is available to the client.
+private def anyBool : Contract Unit Bool := ⟨fun _ => True, fun _ _ => True⟩
+private def needsTrue : Contract Bool Unit := ⟨(· = true), fun _ _ => True⟩
+
+example : anyBool.Valid := fun _ _ => ⟨true, trivial⟩
+example : ¬ anyBool.call () (· = true) :=
+  fun h => Bool.false_ne_true (h.2 false trivial)
+
+-- A valid intermediate result can violate the next precondition.
+example : ¬ (anyBool.andThen needsTrue).pre () :=
+  fun h => Bool.false_ne_true (h.2 false trivial)
+
+-- A vacuous implication about all normal results cannot establish totality.
+private def missing : Contract Unit Empty := ⟨fun _ => True, fun _ _ => True⟩
+example : missing.Refines (fun _ _ => False) := fun _ _ _ h => h.elim
+example : ¬ missing.Valid := by
+  intro valid
+  obtain ⟨x, _⟩ := valid () trivial
+  exact nomatch x
+
+-- The actual implementation decides the result, even with a weaker public postcondition.
+theorem actual (K : Bool → Prop) (h : anyBool.call () K) : K false := by
+  have refines : anyBool.Refines (fun _ y => y = false) := fun _ _ _ _ => trivial
+  obtain ⟨_, rfl, post⟩ := anyBool.call_run refines (fun _ _ => ⟨false, rfl⟩) h
+  exact post
 
 theorem client (A : Type) (r s : A → Prop) (h : ∃ a, r a)
-    (step : ∀ a, r a → s a) : wp (bindAt (conclude r) r ret) s :=
-  (wp_bindAt ..).mpr ⟨abstractResult A r h, step⟩
-
-example : ¬ wp (bindAt (establish False (ret ())) (fun _ => True)
-    (fun _ => ret ())) (fun _ => True) := fun h => (mandatory _ _ h).1
-
-example : ¬ wp (conclude (fun _ : Empty => True)) (fun _ => True) :=
-  fun h => (conclude_post _).mp h |>.elim fun e _ => nomatch e
-
--- The generalized accumulator changes while the first coordinate
--- decreases. Only calls with a strictly smaller key are legal.
-private def sum : Contract (Nat × Nat) Nat := ⟨fun _ => True, fun x r => r = x.1 + x.2⟩
-private def measure (x : Nat × Nat) := x.1
-private def step : ∀ x, (below sum Nat.lt measure (measure x)).Valid → Block Nat
-  | (0, acc), _ => ret acc
-  | (n+1, acc), ih => invoke _ ih (n, acc+1) ret
-
-theorem changing_argument : sum.Valid := by
-  apply recursive sum Nat.lt measure Nat.lt_wfRel.wf step
-  rintro ⟨n,acc⟩ _ ih
-  cases n with
-  | zero => exact (Nat.zero_add acc).symm
-  | succ n =>
-    rw [step]
-    apply (wp_rec ..).mpr
-    refine ⟨⟨Nat.lt_succ_self n, trivial⟩, ?_⟩
-    intro r h
-    change r = n + (acc + 1) at h
-    change r = n.succ + acc
-    rw [h, Nat.succ_add, Nat.add_succ]
-
-example (x) : ¬ (below sum Nat.lt measure (measure x)).pre x :=
-  self_call_rejected sum Nat.lt measure Nat.lt_wfRel.wf x
+    (step : ∀ a, r a → s a) : ∃ a, r a ∧ s a :=
+  Alaya.Logic.any_witness A r _ h fun a ha => ⟨a, ha, step a ha⟩
 
 run_meta Alaya.Language.audit [
-  ``Block.reconstruct, ``Block.returns, ``Block.establishes,
-  ``Block.total, ``Block.weakest, ``Block.safe_of_obligations, ``Block.obligations_of_safe,
-  ``Contract.valid_of_total, ``Contract.call_sound, ``weakest, ``valid, ``wp_return, ``wp_let,
-  ``wp_call, ``wp_establish, ``wp_local, ``wp_eliminate, ``wp_branch, ``Alaya.Logic.cut, ``Alaya.Logic.any_witness, ``unpack_wp,
-  ``reject_cherry_pick, ``no_ignored_assertion, ``missing_return, ``plug_obligations, ``wp_bind,
-  ``bad_fallthrough, ``early_return, ``theorem_iff, ``conclude_wp, ``conclude_post, ``conclude_returns,
-  ``conclude_fails, ``checks_iff, ``continuation_iff, ``insufficient_for_existence, ``insufficient_for_runtime,
-  ``asFact, ``asExistential,
-  ``fact_equivalence, ``existential_equivalence, ``wp_bindAt, ``wp_cut, ``mandatory, ``replace,
-  ``replace_under, ``implementation, ``byExistence, ``wp_mono, ``Svr.Logic.inline, ``no_choice_leak,
-  ``recursive, ``wp_rec, ``self_call_rejected, ``abstractResult, ``client, ``changing_argument]
+  ``Contract.valid_of_total, ``Contract.call_sound, ``Contract.call_run, ``Contract.call_mono,
+  ``Contract.call_andThen, ``Alaya.Logic.cut, ``Alaya.Logic.any_witness, ``actual, ``client]
 
 end SvrTest.Program

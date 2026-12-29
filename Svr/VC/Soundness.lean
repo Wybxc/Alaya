@@ -91,9 +91,9 @@ private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d 
     have arity := fetch_compatible found
     simp only [Action.compatible, slots, List.getElem?_map, get, Option.map_some, Option.some.injEq] at arity
     have fields := materialize_return (xs := args) (s := s) provides.inputs arity.symm h.1.1
-    obtain ⟨out, execution, ok⟩ := provides.execute _ h.1
+    obtain ⟨out, execution, resume⟩ := provides.call h
     obtain ⟨e, choice, rs, more, r, post, tail⟩ :=
-      delivery (slot := slot) (args := args) (d := d) ready (h.2 out ok)
+      delivery (slot := slot) (args := args) (d := d) ready resume
     refine ⟨r, post, fun k gs => ?_⟩
     obtain ⟨schedule, checked, trace⟩ := execution.audited
     let saved : Saved := ⟨i,s,d⟩
@@ -124,12 +124,12 @@ private theorem action_sound {lib : Interface}
   | jump e | marker _ e =>
     exact localStep cov found allow (fun _ => rfl) (direct ready h)
   | assign base types rhs e =>
-    rw [actionWP, requireThen, wp_establish, wp_return] at h
+    rw [actionWP, requireThen] at h
     have fields := assign_exact (rhs := rhs) (fetch_compatible found) h.1.1 h.1.2
     exact localStep cov found allow (fun _ => by simp [advance, fields, h.1.1])
       (direct ready (h.2 h.1))
   | guard test e =>
-    rw [actionWP, requireThen, wp_establish, wp_return] at h
+    rw [actionWP, requireThen] at h
     exact localStep cov found allow (fun _ => by rw [advance, ite_eq_left h.1])
       (direct ready (h.2 h.1))
   | switch p cases other =>

@@ -1,4 +1,3 @@
-import Svr.Logic.Symbolic.Interpretation
 import Alaya.Language.Surface.Closed
 import Transforms.Runtime.SmartProof
 import Transforms.Runtime.Interface
@@ -36,10 +35,6 @@ theorem total (e : Expr) : ∃ out, Runs simplify e out :=
 
 theorem deterministic {e a b : Expr} (ha : Runs simplify e a) (hb : Runs simplify e b) :
     a = b := ((runs_iff _ _).mp ha).symm.trans ((runs_iff _ _).mp hb)
-
-def semantics : Svr.Logic.Semantics Expr Expr :=
-  .ofContract spec (Runs simplify) (fun x _ => total x) correct.2
-    (fun _ _ _ => deterministic)
 
 theorem callable : spec.Valid :=
   spec.valid_of_total correct.2 fun e _ => total e

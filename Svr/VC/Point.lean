@@ -1,6 +1,5 @@
 import Svr.VC.Replay
 import Svr.Spec.Annotation
-import Svr.Logic.Symbolic.WP
 
 /-! Proof scripts and local claims are data for checking, outside the
 machine. A marker sees only initialized places visible at this point. -/

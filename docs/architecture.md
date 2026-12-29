@@ -82,7 +82,7 @@ Rust types. SVR uses Noel and Lean for these layers.
 | [Logic.Primitive](../Svr/Logic/Primitive.lean) | Connect a machine instruction to its mathematical result under a proved range condition. |
 | [Logic.Borrow](../Svr/Logic/Borrow.lean) | Interpret program events using LifetimeLogic and relate the permission stack to actual execution. |
 | [Logic.MutRef](../Svr/Logic/MutRef.lean) | Derive read, write and release rules for the selected field of a returned mutable reference. |
-| [Logic.Symbolic](../Svr/Logic/Symbolic.lean) | Compose logical commands and discharge the assertions used by the VC rules. |
+| [VC.Rules](../Svr/VC/Rules.lean) and [VC.Soundness](../Svr/VC/Soundness.lean) | Generate conditions directly from fetched instructions and prove they suffice for an audited execution. |
 
 Both a plain function and a function with mutable arguments use the same
 machine and the same framing theorem. For a plain interface the boundary
@@ -210,16 +210,16 @@ checker replays the resulting certificate in the selected environment.
 
 ## What does a VC mean?
 
-A [`Block`](../Svr/Logic/Symbolic/Block.lean) describes logical commands. A
-[`Contract`](../Svr/Spec/Contract.lean) relates legal inputs to permissible
-outputs. The [weakest precondition](../Svr/Logic/Symbolic/WP.lean) `wp body K` states
-what suffices to return with `K`. For a call the condition is
-`pre x ∧ ∀ y, post x y → K y`. A client must handle every choice the provider
-can make under the public relation.
+Each [VC row](../Svr/VC/Rules.lean) computes a predicate `demand s K`
+from the instruction fetched at its program point and the demands of its
+successors. It is sufficient for the machine to reach a return satisfying
+`K`. A [contract](../Svr/Spec/Contract.lean) describes a public call by
+`pre x ∧ ∀ y, post x y → K y`. [Provides.call](../Svr/Link/Provides.lean)
+specializes that continuation to the linked execution's result.
 
 At `proof! { ... }` the [goal](../Svr/VC/Point.lean) is the remaining
-verification condition at that statement, under the current path assumptions.
-An assertion of `P` requires `P ∧ (P → wp rest K)`. The verifier checks visibility,
+condition at that statement under the current path assumptions.
+An assertion of `P` requires `P ∧ (P → rest)`. The verifier checks visibility,
 initialization and loan permissions for each read. The [machine](../Svr/Semantics/Step.lean)
 steps past the marker without reading a proof or changing the store.
 

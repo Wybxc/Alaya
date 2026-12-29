@@ -67,7 +67,7 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
     simp [$[$defs:ident],*, demand, focus, actionWP, requireThen, Svr.VC.first, casesWP, resumeWP,
       Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses,
       exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, publish,
-      update, values, Contract.call, wp_establish, wp_return] at facts h ⊢
+      update, values, Contract.call] at facts h ⊢
     <;> (repeat' first | apply And.intro | intro) <;> svr_discharge [$ids:str,*] [$names:ident,*])
   let (facts, evidence) ← factsFor imports f.uses
   let goal := mkApp3 (mkConst ``Assisted) api g.root.need facts

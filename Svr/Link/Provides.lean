@@ -13,6 +13,13 @@ structure Provides (image : Image) (api : PublicSpec) : Prop where
   outputs : Representable api.layout.outputs
   execute : ∀ s, api.contract.pre s → ∃ r, Execution image s r ∧ api.contract.post s r
 
+/-- Discharge a client's call on the result of the linked execution. -/
+theorem Provides.call {image : Image} {api : PublicSpec} (p : Provides image api)
+    {s : Store} {K : Store → Prop} (h : api.contract.call s K) :
+    ∃ r, Execution image s r ∧ K r := by
+  obtain ⟨r, ran, ok⟩ := p.execute s h.1
+  exact ⟨r, ran, h.2 r ok⟩
+
 theorem Provides.refine {image : Image} {impl api : PublicSpec}
     (p : Provides image impl) (h : Refines impl api) : Provides image api := by
   refine ⟨p.layout.trans h.layout, h.layout ▸ p.inputs, h.layout ▸ p.outputs, ?_⟩

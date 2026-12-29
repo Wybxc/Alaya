@@ -53,96 +53,73 @@ chosen correctly. It does not verify the parser or assign source locations.
 For a procedure that only promises a proof of the root, the final
 certificate suffices and no plan is part of the wire format.
 
-## A small language with verification conditions
+## Verification conditions on Rust control flow
 
-The [optional Lean model](../Svr/Logic/Symbolic/Block.lean) uses
-two continuations. Let `V(s,K,R)` denote the obligations for a block
-`s`. The proposition `K` applies on normal fallthrough and `R(x)` on
-returning a value. For a theorem with an existential result, set `K` to
-false so that every reachable path must supply a witness.
+SVR checks one row per reachable program point and borrow state. The
+[planner](../Svr/VC/Plan.lean) proposes a finite graph with shared successors.
+The [checker](../Svr/VC/Inspect.lean) fetches the actual instruction and
+checks the permission events at its location. Each edge has to lead to
+the row for the control and permission state it produces. The certificate
+also checks decreasing ranks. Reordering, omitting or inventing a successor
+changes the proposition to prove.
 
-| Block | Obligations |
+A [demand](../Svr/VC/Rules.lean) takes the current store and the function's
+postcondition `K`. Write `D(s)` for the corresponding successor demand
+with `K` fixed. The conditions below abbreviate the checks at each instruction.
+
+| Instruction | Required evidence |
 | --- | --- |
-| Skip | `K` |
-| Run `s`, then `t` | `V(s,V(t,K,R),R)` |
-| Return `x` | `R(x)` |
-| Establish `p` | `p ∧ (p → K)` |
-| Call a proved implication `p → q` | `p ∧ (q → K)` |
-| Split on `p` with a proof of coverage | `(p → V(s,K,R)) ∧ (¬p → V(t,K,R))` |
-| Open a witness satisfying `Q` | `(∃ x, Q(x)) ∧ ∀ x, Q(x) → V(body(x),K,R)` |
+| Return | The result has the declared width and range, and satisfies `K`. |
+| Fault | `False` |
+| Jump | `D(s)` at the target. A missing successor fails. |
+| Assign | The exact result fits the target slots, then `D` holds for the updated store. |
+| Guard `P` | `P ∧ (P → D(s))` |
+| Switch | Each arm under its key equality, then the default under the remaining inequalities. |
+| Call | The public precondition and the continuation for every permitted output, after publishing its writes. |
+| `proof!` | The remaining demand at that point, with every local assertion proved before use. |
 
-A witness is local to its continuation. A theorem promising a value
-greater than `n` can use `n + 1`, yet a caller receiving only the
-existence theorem must work for **every** possible witness. A freely
-chosen assumption is unavailable. Local assumptions come from declared
-premises or a rule such as implication introduction.
+A [proof marker](../Svr/VC/Point.lean) with the local claim `P` adds
+`P ∧ (P → rest)`. A true suffix leaves the first conjunct intact.
+The [obligation tests](../tests/lean/SvrTest/Obligations.lean) exercise
+failed assertions, early returns, missing edges and untaken branches.
+The [plan tests](../tests/lean/SvrTest/Plan.lean) also mutate shared rows.
 
-The [independent big-step semantics](../Svr/Logic/Symbolic/Semantics.lean)
-gives each block possible outcomes of fallthrough, return or failure.
-`Safe` excludes failure and requires the appropriate continuation for every
-outcome. `total` proves there is an outcome, including when there is no
-witness. `safe_of_obligations` proves sufficiency. With classical reasoning,
-`obligations_of_safe` gives the converse. Hence for any precondition `P`,
-
-```text
-(P → Safe s K R) ↔ (P → V(s,K,R)).
-```
-
-This is a weakest-precondition result for the finite symbolic fragment,
-ordered by implication. `Block.reconstruct` separately derives the public
-conclusion. [Tests](../tests/lean/SvrTest/Block.lean) include an unreachable
-assertion after return, a missing witness and a witness choice with both
-good and bad outcomes. The model explains the proof obligations. Canonical source replay has
-a separate [correspondence theorem](../Alaya/Language/Surface/Function.lean).
+[ValidPlan.sound](../Svr/VC/Soundness.lean) turns the discharged demand
+into an execution of the original graph with a checked loan history.
+The [Noel lifting rules](../Svr/Logic/Program/Lifting.lean) derive a total
+weakest precondition from those machine steps. The VC is a sufficient
+condition. For instance, its range check can reject an operation that
+the machine can execute with a wrapped result.
 
 ## Contracts and local replacement
 
-`import Svr.Logic` provides the symbolic block model and the
-[executable semantics](../Svr/Logic/Symbolic/Interpretation.lean). The proof language
-uses [general logical rules](../Alaya/Logic.lean) independently of SVR.
+A [contract](../Svr/Spec/Contract.lean) relates a legal input `x` to the
+outputs `y` permitted by `post x y`. Three questions matter.
 
-A [relational contract](../Svr/Spec/Contract.lean) has precondition
-`pre x` and postcondition `post x y`. A total logical provider owes
-`∀ x, pre x → ∃ y, post x y`. A relation that constrains only normal
-returns also needs a separate totality proof to justify a logical call.
-A call requires `pre x ∧ ∀ y, post x y → K y`. The
-[call and local contract rules](../Svr/Logic/Symbolic/WP.lean) establish
-that obligation from the two-continuation model above.
+* `Valid` requires some such `y` for each legal input.
+* `Refines run` requires each normal result of `run` to satisfy the relation.
+  Using `call_run` additionally takes evidence that the implementation returns.
+* `call x K` requires `pre x ∧ ∀ y, post x y → K y`. A client must handle
+  every permitted result. By itself this formula cannot rule out an empty
+  output relation.
 
-A [logical return](../Svr/Logic/Symbolic/Return.lean) can introduce
-a concrete value by `ret` or use `conclude Q` at an existential goal.
-For a checked provider, [implementation](../Svr/Logic/Symbolic/Composition.lean)
-equates calling through the contract with proving the precondition
-and binding the implementation at its postcondition. `byExistence`
-specializes this result to an abstract existential proof. Neither
-operation provides a way to compute the witness. For example,
+The [linker](../Svr/Link/Provides.lean) requires a provider with a successful
+execution on each legal input. `Provides.call` applies the client's proof to
+that execution's own result. A replacement may choose a different result if
+it implements the same public interface. The
+[contract tests](../tests/lean/SvrTest/Program.lean) check both an empty
+relation and a client trying to select a particular Boolean.
 
-```lean
-import Svr.Logic
-open Svr.Spec Svr.Logic
+`Contract.andThen` composes two relations. The second call must accept
+all intermediate results. [The simplifier](../experiments/expression-transforms/lean/Transforms/Resource/Boundary.lean)
+uses `call_andThen` to prove the composed contract and `call_run` twice
+to exhibit both executions. [The borrowing tests](../tests/integration/borrowing/lean/BorrowTest/Resource/Effect.lean)
+add a protocol transition and a spatial frame to each successful execution.
 
-example (A : Type) (r s : A → Prop) (h : ∃ a, r a)
-    (step : ∀ a, r a → s a) : wp (bindAt (conclude r) r ret) s :=
-  (wp_bindAt ..).mpr ⟨(conclude_post r).mpr h, step⟩
-```
-
-[Sequence](../Svr/Logic/Symbolic/Sequence.lean) gives the substitution law
-for a plain bind. Binding at a declared postcondition additionally hides
-private choices from the continuation. `replace_under` permits a new
-provider at the same postcondition under every valuation of the visible
-context. [Plan.Context.coverage](../Alaya/Proof/Context.lean) separately
-shows that replacing a subtree at any depth retains all sibling tasks.
-The hole index fixes the task, which may carry its local context,
-permitted dependencies and binder interface. Equality is needed only
-to select a branch index. The plan theorem assumes a fixed validity
-predicate and sound refinements. A concrete front end is responsible
-for assigning the right task to each position.
-
-[Recursion](../Svr/Logic/Symbolic/Recursion.lean) admits recursive calls
-only at strictly smaller keys. Its induction motive quantifies over the
-remaining arguments. [Tests](../tests/lean/SvrTest/Program.lean) change an
-accumulator at each call, reject a self-call, check a context with an
-impossible sibling and audit the transitive axioms of the public proofs.
+For mathematical proofs, [Alaya.Logic](../Alaya/Logic.lean) supplies cut
+and existential elimination. [Plan.Context.coverage](../Alaya/Proof/Context.lean)
+shows that replacing a subtree retains its sibling tasks. The front end
+is responsible for assigning the right task at each position.
 
 ### Recursion and loops
 

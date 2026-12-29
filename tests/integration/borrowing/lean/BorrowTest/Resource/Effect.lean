@@ -1,113 +1,94 @@
-import Svr.Logic.Symbolic.Interpretation
+import Svr.Spec.Contract
 import BorrowTest.Borrow.Advance
 
-/-! State in a logical block is a description. The permission to act
-is supplied once, in the Noel assertion at the execution boundary.
-The operational interpretation must follow the actual borrow protocol. -/
+/-! Each contract is justified by an actual protocol transition. The
+spatial rule below supplies the unique authority for that transition. -/
 namespace BorrowTest.Resource
-open Svr
-open Svr.Logic Svr.Spec
+open Svr.Spec
 open BorrowTest.Borrow
 open scoped Noel.Logic
 
 abbrev Machine (A : Type) := State → Except Fault (A × State)
 
+def Effect.Provides {A : Type} (run : Machine A) (spec : Contract State (A × State)) : Prop :=
+  ∀ s, spec.pre s → ∃ v t, run s = .ok (v,t) ∧ Advances s t ∧ spec.post s (v,t)
+
 structure Effect (A : Type) where
   run : Machine A
-  logical : State → Block (A × State)
-  adequate : ∀ s K, wp (logical s) K →
-    ∃ v t, run s = .ok (v,t) ∧ Advances s t ∧ K (v,t)
+  spec : Contract State (A × State)
+  provides : Effect.Provides run spec
 
 namespace Effect
 variable {A B : Type}
 
-def semantics (c : Effect A) : Semantics State (A × State) where
-  runs s r := c.run s = .ok r
-  logical := c.logical
-  advances s r := Advances s r.2
-  deterministic _ _ _ first second := Except.ok.inj (first.symm.trans second)
-  adequate s K h := by
-    obtain ⟨v, t, ok, moved, post⟩ := c.adequate s K h
-    exact ⟨(v,t), ok, moved, post⟩
-
 def checks (c : Effect A) (s : State) (K : A → State → Prop) :=
-  wp (c.logical s) (fun x => K x.1 x.2)
+  c.spec.call s (fun r => K r.1 r.2)
 
 theorem sound {c : Effect A} {s : State} {K : A → State → Prop} (h : checks c s K) :
-    ∃ v t, c.run s = .ok (v,t) ∧ Advances s t ∧ K v t :=
-  by
-    obtain ⟨⟨v, t⟩, ok, moved, post⟩ := c.semantics.adequate s (fun x => K x.1 x.2) h
-    exact ⟨v, t, ok, moved, post⟩
+    ∃ v t, c.run s = .ok (v,t) ∧ Advances s t ∧ K v t := by
+  obtain ⟨v, t, ok, moved, post⟩ := c.provides s h.1
+  exact ⟨v, t, ok, moved, h.2 (v,t) post⟩
 
 def pure (x : A) : Effect A where
   run s := .ok (x,s)
-  logical s := ret (x,s)
-  adequate s _ h := ⟨x, s, rfl, .now, h⟩
+  spec := ⟨fun _ => True, fun s r => r = (x,s)⟩
+  provides s _ := ⟨x, s, rfl, .now, rfl⟩
+
+private def continuation (k : A → Effect B) : Contract (A × State) (B × State) where
+  pre r := (k r.1).spec.pre r.2
+  post r := (k r.1).spec.post r.2
 
 def bind (c : Effect A) (k : A → Effect B) : Effect B where
   run s := c.run s >>= fun (x,t) => (k x).run t
-  logical s := Svr.Logic.bind (c.logical s) fun (x,t) => (k x).logical t
-  adequate s K h := by
-    obtain ⟨v,t,ok,moved,next⟩ := c.adequate s _ ((wp_bind _ _ _).mp h)
-    obtain ⟨w,u,done,more,post⟩ := (k v).adequate t K next
-    exact ⟨w, u, by rw [ok]; exact done, moved.trans more, post⟩
+  spec := c.spec.andThen (continuation k)
+  provides s h := by
+    obtain ⟨v,t,ok,moved,post⟩ := c.provides s h.1
+    obtain ⟨w,u,done,more,last⟩ := (k v).provides t (h.2 (v,t) post)
+    refine ⟨w, u, ?_, moved.trans more, (v,t), post, last⟩
+    dsimp only
+    rw [ok]
+    exact done
 
 theorem checks_bind (c : Effect A) (k : A → Effect B) (s : State) (K : B → State → Prop) :
     checks (bind c k) s K ↔ checks c s (fun v t => checks (k v) t K) :=
-  wp_bind _ _ _
+  c.spec.call_andThen (continuation k) s (fun r => K r.1 r.2)
 
 theorem checks_pure (x : A) (s : State) (K : A → State → Prop) :
-    checks (pure x) s K ↔ K x s := Iff.rfl
+    checks (pure x) s K ↔ K x s := by
+  simp [checks, pure, Contract.call]
 
-/-- The assertion is erased from execution, and mandatory for verification. -/
+/-- The assertion is erased from execution and mandatory for verification. -/
 def establish (p : Prop) : Effect Unit where
   run s := .ok ((),s)
-  logical s := Svr.Logic.establish p (ret ((),s))
-  adequate s _ h := ⟨(), s, rfl, .now, h.2 h.1⟩
+  spec := ⟨fun _ => p, fun s r => p ∧ r = ((),s)⟩
+  provides s hp := ⟨(), s, rfl, .now, hp, rfl⟩
 
 theorem checks_assert (p : Prop) (s : State) (K : Unit → State → Prop) :
-    checks (establish p) s K ↔ p ∧ (p → K () s) := Iff.rfl
+    checks (establish p) s K ↔ p ∧ (p → K () s) := by
+  constructor
+  · intro h
+    exact ⟨h.1, fun hp => h.2 ((),s) ⟨hp, rfl⟩⟩
+  · rintro ⟨hp, h⟩
+    refine ⟨hp, ?_⟩
+    rintro _ ⟨_, rfl⟩
+    exact h hp
 
-/-- Both alternatives receive the same input *description*. Only the
-selected branch executes. The continuation receives its resulting state. -/
-def branch (p : Prop) [Decidable p] (yes no : Effect A) : Effect A where
-  run s := if p then yes.run s else no.run s
-  logical s := Svr.Logic.branch p (Decidable.em p) (yes.logical s) (no.logical s)
-  adequate s K h := by
-    split
-    · rename_i pos; exact yes.adequate s K (h.1 pos)
-    · rename_i neg; exact no.adequate s K (h.2 neg)
+def branch (p : Prop) [Decidable p] (yes no : Effect A) : Effect A :=
+  if p then yes else no
 
 theorem checks_branch (p : Prop) [Decidable p] (yes no : Effect A) (s : State)
     (K : A → State → Prop) :
-    checks (branch p yes no) s K ↔ (p → checks yes s K) ∧ (¬p → checks no s K) :=
-  Iff.rfl
-
-/-- The contract postcondition can hide all private choices. Its
-implementation separately owes an actual, protocol-respecting result. -/
-def Provides (run : Machine A) (spec : Contract State (A × State)) : Prop :=
-  ∀ s, spec.pre s → ∃ v t, run s = .ok (v,t) ∧ Advances s t ∧ spec.post s (v,t)
-
-theorem Provides.valid {run : Machine A} {spec : Contract State (A × State)}
-    (h : Provides run spec) : spec.Valid := by
-  intro s pre
-  obtain ⟨v, t, _, _, post⟩ := h s pre
-  exact ⟨(v,t), post⟩
+    checks (branch p yes no) s K ↔ (p → checks yes s K) ∧ (¬p → checks no s K) := by
+  by_cases h : p <;> simp [branch, h]
 
 def call (run : Machine A) (spec : Contract State (A × State))
-    (provider : Provides run spec) : Effect A where
-  run := run
-  logical s := invoke spec provider.valid s ret
-  adequate s K checked := by
-    have h := (wp_call _ _ _ _).mp checked
-    obtain ⟨v, t, ok, moved, post⟩ := provider s h.1
-    exact ⟨v, t, ok, moved, h.2 _ post⟩
+    (provider : Provides run spec) : Effect A :=
+  ⟨run, spec, provider⟩
 
 theorem checks_call (run : Machine A) (spec : Contract State (A × State))
     (h : Provides run spec) (s : State) (K : A → State → Prop) :
     checks (call run spec h) s K ↔ spec.pre s ∧ ∀ v t, spec.post s (v,t) → K v t := by
-  unfold checks call
-  simp only [wp_call, Contract.call, wp_return, Prod.forall]
+  simp only [checks, call, Contract.call, Prod.forall]
 
 /-- An exact contract for a primitive operation. Faults fail the precondition. -/
 def exactSpec (run : Machine A) : Contract State (A × State) where

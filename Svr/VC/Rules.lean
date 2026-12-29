@@ -1,6 +1,5 @@
 import Svr.VC.Inspect
 import Svr.Link.Provides
-import Svr.Logic.Symbolic.WP
 import Svr.Logic.Primitive
 
 /-! A row is a predicate transformer with references to its immediate
@@ -28,7 +27,7 @@ def resumeWP (d : Delivery) (ds : List Demand) (s : Store) (K : Store → Prop) 
   | .select choices => casesWP (out 0) (choices.map Prod.fst) ds after K
 
 def requireThen (p : Prop) (s : Store) (ds : List Demand) (K : Store → Prop) :=
-  wp (establish p (ret s)) (fun t => first ds t K)
+  p ∧ (p → first ds s K)
 
 def actionWP (lib : Interface) (ds : List Demand) (s : Store) (K : Store → Prop) : Action → Prop
   | .ret xs ts =>

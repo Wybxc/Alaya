@@ -24,6 +24,9 @@ set_option maxHeartbeats 8000000 in
 set_option maxRecDepth 8192 in
 run_meta do
   let s := diamonds 16
+  let loop := {s with body.cfg.blocks := [⟨[], .jump 0⟩]}
+  let .error why := Plan.build loop | throwError "accepted a back edge with no invariant"
+  unless why.startsWith "cyclic MIR" do throwError "unexpected rejection {why}"
   for invalid in [Range.mk 0 (2^128), Range.mk (-(2^127)-1) 0, Range.mk 1 0] do
     let bad := {s with body.cfg.locals := [invalid]}
     let .error "invalid or unrepresentable scalar range" := Plan.build bad

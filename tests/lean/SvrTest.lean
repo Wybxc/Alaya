@@ -1,5 +1,5 @@
 import AlayaTest
-import SvrTest.Block
+import SvrTest.Obligations
 import SvrTest.Program
 import LifetimeLogicTest
 import SvrTest.Semantics

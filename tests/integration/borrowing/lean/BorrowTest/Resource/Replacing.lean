@@ -1,12 +1,10 @@
-import Svr.Logic.Symbolic.Composition
 import BorrowTest.Resource.Effect
 
 /-! Replacement for verification, including framed state. No equality of
 executions or private choices is needed. The replacement has its own
 operational adequacy proof in Effect. -/
 namespace BorrowTest.Resource.Effect
-open Svr
-open Svr.Logic Svr.Spec
+open Svr.Spec
 open BorrowTest.Borrow
 open scoped Noel.Logic
 
@@ -36,7 +34,7 @@ theorem bind {a b : Effect A} {k l : A → Effect B}
   intro s K h
   rw [checks_bind] at h ⊢
   apply first
-  exact wp_mono _ h fun ⟨v,t⟩ => rest v t K
+  exact b.spec.call_mono h fun r => rest r.1 r.2 K
 
 theorem branch (p : Prop) [Decidable p] {a b c d : Effect A}
     (yes : Refines a b) (no : Refines c d) :

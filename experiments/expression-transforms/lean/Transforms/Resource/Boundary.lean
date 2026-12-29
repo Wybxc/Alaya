@@ -1,24 +1,19 @@
-import Svr.Logic.Symbolic.Interpretation
+import Svr.Spec.Contract
 import Transforms.Runtime.Correct
 
-/-! Project runtime theorems into proof programs. Runtime state and
-observations enter the pure world only through a proved interface. -/
+/-! Compose the public relation, then discharge both calls against the
+simplifier's own execution relation. -/
 namespace Transforms.Resource
-open Svr
-open Svr.Logic Svr.Spec
+open Svr.Spec
 open Laws.Math.Expressions
 
-def twice (e : Expr) : Block Expr :=
-  invoke Runtime.spec Runtime.callable e fun a =>
-  invoke Runtime.spec Runtime.callable a ret
+def twice : Contract Expr Expr := Runtime.spec.andThen Runtime.spec
 
-theorem twice_checked : Checks Runtime.spec twice := by
-  intro e he
-  unfold twice
-  apply (wp_call _ _ _ _).mpr
+theorem twice_checked (e : Expr) (he : Runtime.spec.pre e) :
+    twice.call e (Runtime.spec.post e) := by
+  apply (Contract.call_andThen ..).mpr
   refine ⟨he, ?_⟩
   rintro a ⟨ha, ea⟩
-  apply (wp_call _ _ _ _).mpr
   refine ⟨ha, ?_⟩
   rintro b ⟨hb, ab⟩
   exact ⟨hb, fun ρ => (ea ρ).trans (ab ρ)⟩
@@ -26,10 +21,10 @@ theorem twice_checked : Checks Runtime.spec twice := by
 theorem twice_runs (e : Expr) (h : Runtime.spec.pre e) :
     ∃ out, (∃ mid, Runtime.Runs Runtime.simplify e mid ∧ Runtime.Runs Runtime.simplify mid out) ∧
       Runtime.spec.post e out := by
-  apply (Runtime.semantics.thenDo Runtime.semantics).implements (c := Runtime.spec) _ e h
-  intro x pre
-  rw [Semantics.thenDo, wp_bind]
-  exact twice_checked x pre
+  have first := (Contract.call_andThen ..).mp (twice_checked e h)
+  obtain ⟨mid, ran, next⟩ := Runtime.spec.call_run Runtime.correct.2 (fun x _ => Runtime.total x) first
+  obtain ⟨out, done, post⟩ := Runtime.spec.call_run Runtime.correct.2 (fun x _ => Runtime.total x) next
+  exact ⟨out, ⟨mid, ran, done⟩, post⟩
 
 run_meta Alaya.Language.audit [``twice_checked, ``twice_runs]
 

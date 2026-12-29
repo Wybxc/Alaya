@@ -1,4 +1,3 @@
-import Svr.Logic.Symbolic.Interpretation
 import Alaya.Language.Surface.ModuleClosed
 import Svr.DependencyAudit
 import Laws.Transform.Law
@@ -36,10 +35,6 @@ theorem correct : Implements source code spec := by
   apply congrArg (Expr.eval r.input)
   funext i
   by_cases h : i = r.slot <;> simp [update, replace, h, Expr.eval]
-
-def semantics : Svr.Logic.Semantics Request Expr :=
-  .ofContract spec (Runs code) (fun x _ => total x) correct.2
-    (fun _ _ _ => deterministic _)
 
 theorem callable : spec.Valid := spec.valid_of_total correct.2 fun r _ => total r
 
