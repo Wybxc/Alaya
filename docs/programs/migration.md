@@ -38,7 +38,7 @@ accepts local call slots and resolved predicates. Use
 | Write proof expressions | Use [Alaya's proof modules](../language.md), supported by [`Alaya.Proof`](../../Alaya/Proof) and [`Alaya.Language`](../../Alaya/Language). |
 | Use cut, existential elimination or a proof plan | Import [`Alaya.Logic`](../../Alaya/Logic.lean) or [`Alaya.Proof.Context`](../../Alaya/Proof/Context.lean). |
 | Compose contracts | Use [`Satisfies.sequence`](../../Svr/Logic/Program/Spec.lean) for spatial assertions and [`Contract.andThen`](../../Svr/Spec/Contract.lean) for relations. |
-| Inspect the proof mode design | See [the proposed resource interface](../proof-mode.md). Current inline scripts prove mathematical goals. |
+| Prove a spatial goal | Use the [`bi` proof module](../proof-mode.md#keep-one-resource-while-using-another) for reusable entailments or [`apply_spec`](../proof-mode.md#frame-a-rust-call) at a call. |
 | Compute or prove program conditions | Use [`Svr.VC.Rules`](../../Svr/VC/Rules.lean) for CFG rows and [`StmtWP`](../../Svr/Logic/Program/Function.lean) for the derived statement judgment. Noel defines `twp`. |
 | Reason about permissions | Use [`LifetimeLogic`](../../LifetimeLogic.lean) for the protocol, [`LifetimeLogic.Noel`](../../LifetimeLogic/Noel.lean) for ownership and [`Svr.Logic.Borrow`](../../Svr/Logic/Borrow) for Rust event interpretation. |
 | Add a MIR operation | Extend the [extractor](../../crates/svr-rustc/src), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |

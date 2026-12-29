@@ -57,6 +57,12 @@ dereferences. A proof cannot write program state or create a loan.
 It does not count as a runtime use for Rust's unused-variable lint or
 extend a borrow. The [execution step](../../Svr/Semantics/Step.lean) skips the marker.
 
+For a call that borrows a field, a block can also end in
+[`resources`, `apply_spec` and `frame`](../proof-mode.md#frame-a-rust-call).
+The [field example](../../examples/proof-mode/examples/fields.rs)
+combines a mathematical assertion with a proof that a neighboring
+field is preserved. The function needs no special verification attribute.
+
 ## State a contract
 
 The default API features include `spec`. Put any combination of

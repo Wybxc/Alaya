@@ -12,6 +12,7 @@ cargo alaya --manifest-path examples/getting-started/Cargo.toml --all-targets --
 cargo alaya --manifest-path examples/borrowing/Cargo.toml --lib --features raw --deny-unverified
 cargo alaya --manifest-path examples/contracts/Cargo.toml --lib --deny-unverified
 cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --no-search
+cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --all-targets --no-search --deny-unverified --locked
 cargo alaya --manifest-path examples/laws/Cargo.toml --module addition --no-search
 cargo alaya build --manifest-path examples/limits/Cargo.toml --workspace --all-features --all-targets
 cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --no-search
@@ -22,6 +23,7 @@ cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --
 | [Getting started](getting-started) | Ordinary functions, [inline verification conditions](getting-started/examples/inline.rs), [models](getting-started/examples/counter.rs), [associated laws](getting-started/examples/ordered.rs) and [calls](getting-started/examples/peak.rs) |
 | [Borrowing](borrowing/src) | The same client with safe and raw-pointer implementations of a returned borrow |
 | [Contracts](contracts/src/selectors.rs) | Trait methods forwarding to verified functions in local dependencies |
+| [Proof mode](proof-mode) | [Spatial proofs](proof-mode/src/lib.rs) for framing, restoration and reborrowing, plus [inline field calls](proof-mode/examples/fields.rs) |
 | [Proofs](proofs/src) | Proof functions, explicit derivations and structural induction in the standard profile |
 | [Laws](laws) | Project-owned [logic environments](laws/lean/Laws/Main.lean) for expressions, typing and trees |
 | [Limits](limits) | A [provider](limits/provider) and a [client](limits/client) in a separate Cargo workspace |

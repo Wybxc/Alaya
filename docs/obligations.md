@@ -93,9 +93,15 @@ derive the execution guarantee from Noel's total weakest precondition.
 The condition is sufficient. A range check can reject an operation for
 which the machine would compute a wrapped value.
 
-The current inline goal is mathematical. The
-[resource proof mode proposal](proof-mode.md) explains the additional
-proof needed to expose spatial hypotheses at a marker.
+An [inline call proof](proof-mode.md#frame-a-rust-call) also requests
+a spatial partition. [Inspection](../Svr/VC/Inspect.lean) checks its
+inputs against the actual loan list in argument order. Every retained
+occurrence and every fresh result must be returned exactly once.
+[`Partition.frame`](../Svr/Logic/Program/Frame.lean) takes the
+retained fields out of the execution guard and carries them separately
+through the provider's computation. The [call rule](../Svr/Logic/Program/Call.lean)
+then collects them and restores the lent fields with their returned
+values. This step still requires the same mathematical condition above.
 
 ## Contracts and local replacement
 

@@ -18,6 +18,7 @@ function meets its contract.
 | --- | --- |
 | Check a function without a contract | [Ordinary Rust and inline proofs](examples/getting-started/examples/inline.rs) and the [verification guide](docs/programs/pure.md) |
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
+| Prove a borrow or frame a call | [Resource proof mode](docs/proof-mode.md), [generic proofs](examples/proof-mode/src/lib.rs) and [inline calls](examples/proof-mode/examples/fields.rs) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
 | Verify a Rust function | [A maximum with three postconditions](examples/getting-started/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
 | Call a verified workspace function | [A client and two library calls](examples/getting-started/examples/peak.rs) and [cross-crate verification](docs/programs/pure.md#call-a-workspace-library) |

@@ -126,6 +126,54 @@ pub fn spin(x:i32)->i32 { let mut n=x; while n<0 {n+=1;} n }
           reject="contract verification failed for downstream::peak")
 
 
+def call_provider(root, out, check):
+    # A different crate exports the function and a user-defined proof
+    # shorthand. Resolution must follow both Rust and Cargo renaming.
+    provider = """
+#[alaya::requires(*x < u8::MAX)]
+#[alaya::ensures(*x == old(*x) + 1)]
+pub fn inc(x: &mut u8) {
+    *x += 1;
+}
+#[macro_export]
+macro_rules! frame_left {
+    ($op:ident, $pair:ident) => {
+        alaya::proof! {
+            let (left, right) = resources($pair.0, $pair.1);
+            let new = apply_spec($op, left);
+            frame()
+        }
+    };
+}
+"""
+    source = package(root, "counterlib", "cells", provider)
+    with (root / "Cargo.toml").open("a") as f:
+        f.write('counter = { package = "cells", path = "counterlib" }\n')
+    client = """use counter::inc as advance;
+#[alaya::requires(pair.0 < u8::MAX)]
+#[alaya::ensures(pair.0 == old(pair.0) + 1 && result == old(pair.1))]
+pub fn bump_left(pair: &mut (u8, u8)) -> u8 {
+    counter::frame_left!(advance, pair);
+    advance(&mut pair.0);
+    pair.1
+}
+"""
+    args = ("build", "--release", "--lib", "--no-search", "--deny-unverified")
+    check(client, *args)
+    path = out / "alaya/contracts/downstream/lib.json"
+    saved = path.read_bytes()
+    data = json.loads(saved)
+    callee, caller = data["functions"]
+    require(callee["name"] == "cells::inc" and caller["name"] == "downstream::bump_left", data)
+    require(caller["proofs"][0][0] == "apply_spec", caller["proofs"])
+    source.write_text(provider.replace("*x += 1;", "*x = 0;"))
+    check(client, *args, reject="contract verification failed for cells::inc")
+    source.write_text(provider.replace("#[alaya::ensures(*x == old(*x) + 1)]", ""))
+    check(client, *args, reject="contract verification failed for downstream::bump_left")
+    require(path.read_bytes() == saved, "failed provider replaced the checked call")
+    print("Checked a downstream proof macro on a renamed workspace call", flush=True)
+
+
 def use_proofs(root, out, check):
     # Resolve both a Cargo dependency rename and a Rust module alias. This
     # client has no published inputs on a fresh run.
@@ -665,7 +713,7 @@ pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
     call_proofs(root, out, check)
     loops(root, out, check)
     base = (root / "Cargo.toml").read_text()
-    for scenario in (workspace_calls, model_projection, use_proofs, predicates, associated_laws):
+    for scenario in (workspace_calls, call_provider, model_projection, use_proofs, predicates, associated_laws):
         (root / "Cargo.toml").write_text(base)
         scenario(root, out, check)
 

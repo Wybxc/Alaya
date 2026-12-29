@@ -7,7 +7,7 @@ with the pinned toolchains, Bash and Python 3.11 or later.
 | Command | Checks |
 | --- | --- |
 | `cargo xtask test-examples` | Every target under `examples/` and the [Rust guide snippets](../tests/integration/examples/guides.py) |
-| `cargo xtask test proofs` | Kernel, release-mode inline VCs, proof modules, source recovery and solver boundary |
+| `cargo xtask test proofs` | Kernel, release-mode inline VCs, proof modules including BI, source recovery and solver boundary |
 | `cargo xtask test core` | SVR extraction, Rust and Lean integration, source-linked recursive models, borrowing and replay |
 | `cargo xtask test links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
 | `cargo xtask test compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
@@ -42,6 +42,14 @@ Rust provider behind a stable interface, corrupt a cached proof and
 attempt to link a different client body to a compiled theorem. The proofs group also
 requires strict coverage of the release-mode inline example. The regression group checks
 both borrowing providers.
+The [BI tests](../tests/integration/language/spatial.py) import a proof
+library into an unrelated Rust crate, check its laws against
+[Lean statements](../tests/integration/language/SpatialBook.lean)
+and use the Rust restoration proof after a physical store. They reject
+missing rules, a changed dependency, stale values and repeated resources.
+The [call tests](../tests/differential/programs/verify.py) check field
+order, resolved function identity, marker placement, restoration and the
+caller’s remaining postcondition in a fresh Cargo project.
 The [permission tests](../tests/lean/LifetimeLogicTest/Permissions.lean) check exclusive
 reborrows, release order, disjoint fields and sealed projections in Lean.
 

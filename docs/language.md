@@ -35,6 +35,12 @@ The [mathematical front end](../crates/alaya-elab/src/math.rs) also serves
 resolution, binders and term elaboration. The [feature list](rust.md#what-the-attributes-generate)
 explains how to use only descriptors or only the typed Rust API.
 
+The [resource proof mode](proof-mode.md) adds an optional `bi` profile.
+It supports spatial entailments, wands, quantified assertions and scoped
+proofs that consume particular resource occurrences. In executable Rust,
+[`proof!`](proof-mode.md#frame-a-rust-call) can also frame a concrete
+call without selecting this profile.
+
 ## Connectives
 
 Write `proof!(a < c && b < c)`, `proof!(p || q)` and `proof!(!p ==> r)`.

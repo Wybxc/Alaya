@@ -48,6 +48,11 @@ def sources(root):
     library("field", *rust("docs/programs/borrowing.md"))
     excerpt(select, "examples/contracts/src/selectors.rs")
 
+    map_frame, finish, call = rust("docs/proof-mode.md")
+    library("spatial", map_frame, "#[alaya::module] pub mod loans {", finish, "}",
+            deps='alaya.workspace = true\n[package.metadata.alaya.logic]\nprofile = "bi"')
+    library("framed-call", call)
+
     parity, _ = rust("docs/rust.md")
     chain, bounds, local, typing, replace, calculation, use = rust("docs/language.md")
     library("proofs", chain, bounds, parity, "#[alaya::module] pub mod derived {",
@@ -64,7 +69,7 @@ def main():
     target.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target, prefix="guides-") as directory:
         root = Path(directory)
-        print("Checking Rust guides with the standard profile and search disabled", flush=True)
+        print("Checking Rust guides with the standard and bi profiles and search disabled", flush=True)
         alaya = json.dumps(str(ROOT / "crates/alaya"))
         (root / "Cargo.toml").write_text(
             '[workspace]\nresolver = "3"\nmembers = ["packages/*"]\n'

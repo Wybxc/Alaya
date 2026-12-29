@@ -16,6 +16,7 @@ transitions. The three libraries have separate build targets.
 | [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, public contracts, returned views and proof inputs, including [borrow facts](../Svr/Spec/Facts.lean). |
 | [`Svr.Link`](../Svr/Link/Binding.lean) | State what a provider must prove and what a client may assume at each import slot. |
 | [`Svr.Logic`](../Svr/Logic) | Connect machine steps to permissions, ownership, total weakest preconditions and adequacy. |
+| [`Svr.ProofMode`](../Svr/ProofMode/Basis.lean) | Interpret Alaya resource propositions and native inference rules in Noel BI. |
 | [`Svr.VC`](../Svr/VC) | Build and check obligations for program points, including all normal successors. |
 | [`Svr.Protocol`](../Svr/Protocol) | Decode compiler data, certificates and reuse proposals. Encode receipts for the driver. |
 | [`Svr.Verification`](../Svr/Verification) | Check proof inputs, certify the original graph, bind providers and export theorems. |
@@ -32,7 +33,7 @@ Both systems have to justify what a borrower may access and what the lender
 recovers. For example, writing through a reborrow can change the value that
 the parent observes when access resumes.
 
-[RefinedRust `5.4 and `6](https://plv.mpi-sws.org/refinedrust/paper-refinedrust.pdf#page=18)
+[RefinedRust §5.4 and §6](https://plv.mpi-sws.org/refinedrust/paper-refinedrust.pdf#page=18)
 interpret a refined type system in Iris. Its front end translates Polonius
 information into lifetime operations. RustBelt's full borrow splits ownership
 of a separation logic assertion across time. A live token permits access and
@@ -83,6 +84,7 @@ Rust types. SVR uses Noel and Lean for these layers.
 | [Logic.Typing](../Svr/Logic/Typing) | Relate Rust layouts, typed fields, pointer results and observations to the supplied and returned ownership. |
 | [Program.Language](../Svr/Logic/Program/Language.lean) and [World](../Svr/Logic/Program/World.lean) | Instantiate Noel with the physical heap and combine the memory and lifetime roles. |
 | [Program.Rules](../Svr/Logic/Program/Rules.lean) | Prove open fragments by composing a physical step, authorization, frame preservation and the remaining proof. |
+| [Program.Frame](../Svr/Logic/Program/Frame.lean) | Expose and recover exclusive field ownership while preserving the caller's external frame. |
 | [Program.Function](../Svr/Logic/Program/Function.lean) and [Call](../Svr/Logic/Program/Call.lean) | Derive statement, invocation and call rules under the actual caller stack. |
 | [Program.Spec](../Svr/Logic/Program/Spec.lean) and [Contract](../Svr/Logic/Program/Contract.lean) | Define arbitrary spatial preconditions and postconditions and derive the standard typed contract. |
 | [Logic.Derived](../Svr/Logic/Derived) | Relate observations and arithmetic side conditions to physical execution. |
@@ -108,9 +110,12 @@ stack capacity. `pureFrame` specializes this rule when there are no borrowed
 inputs. The [client proof](../tests/differential/programs/Inline.lean)
 uses a generated mutable contract twice with an arbitrary frame.
 
-The [proof mode proposal](proof-mode.md) describes how authors could use
-these assertions from Alaya. Currently user-defined spatial predicates
-are available to Lean clients, while inline scripts see mathematical goals.
+The [proof mode](proof-mode.md) gives Rust authors two entry points.
+In a proof module the `bi` profile elaborates `IProp` and `entails`
+into the existing Alaya type and proof language. Its public lemmas are
+polymorphic in the host BI. At an executable call an inline script names
+the fields lent to a provider and the fields to retain. SVR checks the
+actual partition and resumes the caller's continuation on return.
 
 ## How are executable values stored?
 
@@ -261,6 +266,10 @@ condition at that statement under the current path assumptions.
 An assertion of `P` requires `P ∧ (P → rest)`. The verifier checks visibility,
 initialization and loan permissions for each read. The [machine](../Svr/Semantics/Step.lean)
 steps past the marker without reading a proof or changing physical memory.
+An [inline call proof](proof-mode.md#frame-a-rust-call) also selects a
+view of the call at the end of that block. The verifier resolves the
+target and places again at the call. The ordinary precondition, loan
+schedule, return rule and all successor demands still apply.
 
 The [soundness theorem](../Svr/VC/Soundness.lean) proves `CFGCorrect` for
 the original body. It derives a [provider rule](../Svr/Logic/Program/Provides.lean)
@@ -274,6 +283,8 @@ a fault and exhaustion of its test budget.
 | --- | --- |
 | Verify an ordinary function | [Pure Rust](../examples/getting-started/src/lib.rs) with optional preconditions and postconditions |
 | Inspect or prove a local VC | [Inline proofs](../examples/getting-started/examples/inline.rs) using `proof!` |
+| Prove a spatial entailment | [Borrow and frame proofs](../examples/proof-mode/src/lib.rs) in a `bi` module |
+| Retain an owned field across a call | [Inline call proofs](../examples/proof-mode/examples/fields.rs) using `apply_spec` |
 | Prove mathematical facts | [Proof values](../examples/proofs/src/values.rs) inside `#[alaya::module]` |
 | Apply a lemma in executable code | [A client](../examples/search-tree/client/src/lib.rs) with `#[alaya::using(...)]` |
 | Specify an escaping mutable reference | [Actual Rust contracts](../examples/borrowing/src) and [returned views](programs/borrowing.md) |
