@@ -47,7 +47,7 @@ private theorem delivery {d : Delivery} {out : Values} {width : Nat}
     exact selected (key := out 0) ready' h
 
 theorem action_sound {lib : Interface} {c es a qs}
-    (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.signature)
+    (linked : Imports i lib) (slots : i.body.imports = lib.map PublicSpec.signature)
     (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
     (ready : Alternatives loans i qs (edges a) ds)
     (h : actionVC lib i.body.fields.length ds s K a) : StmtWP loans i c ps s K := by
@@ -68,10 +68,10 @@ theorem action_sound {lib : Interface} {c es a qs}
     | none => rw [get] at h; exact False.elim h
     | some api =>
       rw [get] at h
-      obtain ⟨callee,target,provider⟩ := linked.lookup get
+      obtain ⟨callee,target,capacity,provider⟩ := linked slot api get
       have sig : i.body.imports[slot]? = some callee.body.cfg.signature := by
         simp [slots,get,provider.signature]
-      refine p.call target sig ((provider.call (K := resumeVC i.body.fields.length
+      refine p.call target capacity sig ((provider.call (K := resumeVC i.body.fields.length
         api.signature.resultWidth d ds s K) h).mono ?_)
       rintro r ⟨valid,len,resume⟩
       refine ⟨valid,len,?_⟩
@@ -82,10 +82,12 @@ theorem Proves.row (u : Source) (lib : Interface) (site : Site) (row : Inspectio
     (ds : List Condition) (check : inspect u site = .ok row)
     (successors : Successors u lib row.after (edges row.action) ds) :
     Proves u lib site (condition lib u.body.fields.length site.control.pc row ds) := by
-  intro id targets linked slots s K ok
+  intro i body linked slots s K ok
   have p := inspect_sound check
-  exact action_sound linked slots (p.instruction id targets) p.returned
-    (successors id targets linked slots) (focus_next ok)
+  refine action_sound linked (body.symm ▸ slots) (p.instruction i body) ?_
+    (successors i body linked slots) ?_
+  · rw [body]; exact p.returned
+  · rw [body]; exact focus_next ok
 
 theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condition}
     (checked : u.validate = .ok ()) (abi : u.body.cfg.signature = api.signature)
@@ -93,14 +95,14 @@ theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condit
     (initial : replay [] (acquire u.body) = .ok (roots u.body))
     (p : Proves u lib (entry u.body) need) (h : Discharged api need) :
     CFGCorrect u.body lib api := by
-  intro id targets linked space
+  intro i body linked space
   have valid := Source.checkedLayout checked
-  refine ⟨abi,valid,space,?_⟩
+  refine ⟨by rw [body,abi],by rw [body]; exact valid,space,?_⟩
   intro s pre
-  have stmt := p id targets linked slots _ _ (h s pre)
-  rw [← abi] at stmt
-  exact StmtWP.invoke valid (by rw [Image.body,abi]; exact pre.1) (Source.checkedSchedule checked)
-    (replay_sound initial) stmt
+  have stmt := p i body linked slots _ _ (h s pre)
+  rw [← abi,← body] at stmt
+  exact StmtWP.invoke (by rw [body]; exact valid) (by rw [body,abi]; exact pre.1)
+    (by rw [body]; exact Source.checkedSchedule checked) (by rw [body]; exact replay_sound initial) stmt
 
 run_meta Alaya.Language.audit [``Svr.Logic.Memory.assign_exact, ``Proves.row, ``action_sound, ``certify,
   ``inspect_sound, ``arrive_sound, ``Source.scriptAt, ``reservation_sound, ``replayEvents_sound,

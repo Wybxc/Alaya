@@ -41,10 +41,10 @@ private def indirect : Option Int := do
 
 #guard indirect == some 17
 
-private def image := Image.link "writeThenRead"
+private def image := Image.root ⟨"writeThenRead",
   ⟨⟨⟨[refTo byte],byte⟩,[],[⟨[
     .assign (.indirect 1) [.num 71],
-    .assign (.direct 0) [.read (.indirect 1)]],.ret⟩]⟩,[]⟩ []
+    .assign (.direct 0) [.read (.indirect 1)]],.ret⟩]⟩,[]⟩,[]⟩
 
 -- Keep the CFG, control state, frame and heap identical. Replace only
 -- the register. An unchecked machine follows the new pointer on both
@@ -67,11 +67,11 @@ private def execute (change : Radium.Value → Radium.Loc → Radium.Value) : Op
 private def projectLeft : Body :=
   ⟨⟨⟨[refTo pair],refTo byte⟩,[],[⟨[.borrow 0 ((Place.indirect 1).field 0)],.ret⟩]⟩,[]⟩
 
-private def caller := Image.link "caller"
+private def caller := Image.root ⟨"caller",
   ⟨⟨⟨[refTo pair],byte⟩,[refTo byte],[
      ⟨[],.call 0 [.mutable 1] (.reference 2) 1⟩,
      ⟨[.assign (.indirect 2) [.num 99], .assign (.direct 0) [.read (.indirect 2)]],.ret⟩]⟩,
-    [projectLeft.cfg.signature]⟩ [.link "projectLeft" projectLeft []]
+    [projectLeft.cfg.signature]⟩,["projectLeft"]⟩ [⟨"projectLeft",projectLeft,[]⟩]
 
 -- Mutate the native result or the ABI observation independently. A new
 -- pointer redirects the write. An inconsistent numeric tag cannot do so.

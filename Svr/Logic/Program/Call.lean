@@ -18,23 +18,22 @@ theorem resume_member {r : Values} {d : Delivery} {e : Edge} (choice : continuat
     simpa [continuations] using chosen choice
 
 theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
-    {slot : Nat} {s : Values} {K : Values → Prop} {args : List Scalar} {d : Delivery} {es : Events}
+    {slot n m : Nat} {s : Values} {K : Values → Prop} {args : List Scalar} {d : Delivery} {es : Events}
     (p : Instruction loans i c ps (.call slot args d) es qs)
-    (target : i.targets[slot]? = some callee)
+    (target : i.target slot = some callee) (sub : m ≤ n)
     (sig : i.body.imports[slot]? = some callee.body.cfg.signature)
-    (provider : Invoke callee (values s args) fun r =>
+    (provider : Invoke callee (values s args) (fun r =>
       fits r 0 callee.body.cfg.signature.outputs ∧
       r.data.length = callee.body.cfg.signature.outputs.length ∧
       ∃ e, continuation r d.resume = some e ∧ Follows loans i qs e
-        (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K) :
-    StmtWP loans i c ps s K := by
+        (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K n) m) :
+    StmtWP loans i c ps s K n := by
   intro f h k gs F a space external
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked
   obtain ⟨read,lent,fields,supplies⟩ := a.lend check
   let saved : Saved := ⟨i,f,d,c.registers,f.pointers i.body c,f.fields⟩
   let suspended := (⟨loans,qs⟩ : Account) :: gs
-  have sub := import_bound (List.mem_of_getElem? target)
   have free : External F lent :=
     fun x hx => (external.free x hx).smaller (choose_iff.mp fields).subset
   obtain ⟨schedule,m,valid,acquire,begin,safe,invoke⟩ :=

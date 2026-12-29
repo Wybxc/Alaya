@@ -1,5 +1,6 @@
 import Svr.Logic.Derived.Observation
 import Svr.Semantics.Run
+import Svr.Logic.Typing.Budget
 
 /-! A checked call interface relates the input positions of the public
 signature to the by-value and borrowed parts of a physical frame. -/
@@ -70,10 +71,6 @@ def Enough (image : Image) : Prop :=
   Room .empty (objectCost image.body.cfg.signature.owners + image.cost)
 
 instance (image : Image) : Decidable (Enough image) := by unfold Enough Room; infer_instance
-
-theorem cost_eq (image : Image) :
-    image.cost = objectCost image.body.cfg.objects + importsCost image.targets := by
-  cases image; rw [Image.cost]; rfl
 
 theorem import_bound {image : Image} {targets : List Image} (mem : image ∈ targets) :
     image.cost ≤ importsCost targets := by

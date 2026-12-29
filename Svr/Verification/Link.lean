@@ -8,9 +8,18 @@ structure Provider where
   image : Expr
   provides : Expr
 
+def definition (f : Svr.Protocol.Input.Item) (client : Certified) : Expr :=
+  mkApp3 (mkConst ``FunctionDef.mk) (toExpr f.identity) client.body (toExpr f.imports)
+
+def programName (ns : Name) := ns ++ `svrProgram
+
+def defineProgram (ns : Name) (entries : List Expr) : MetaM Expr := do
+  defineChecked (programName ns) (mkApp (mkConst ``Svr.Semantics.Program.mk)
+    (← Meta.mkListLit (mkConst ``FunctionDef) entries))
+
 /-- Actual providers must realize exactly the public slots used to build
 the client certificate. Identity is checked on the linked images themselves. -/
-def linkClient (base : Name) (identity : String) (ids : List String)
+def linkClient (base : Name) (program entry : Expr)
     (client : Certified) (providers : List Provider) : MetaM Provider := do
   let mut linked := mkConst ``Linked.nil
   let mut lib := []
@@ -22,14 +31,16 @@ def linkClient (base : Name) (identity : String) (ids : List String)
     lib := p.api.spec :: lib
     targets := p.image :: targets
   let images ← Meta.mkListLit (mkConst ``Image) targets
-  let slots := toExpr ids
+  let image ← defineChecked (base ++ `image) (mkApp2 (mkConst ``Image.mk) program entry)
+  let capacity ← Meta.mkLe (mkApp (mkConst ``importsCost) images)
+    (mkApp (mkConst ``Image.reserve) image)
   let bound ← proveChecked (base ++ `binding)
-    (mkApp3 (mkConst ``Svr.Link.Binding) slots client.lib images)
-    (mkApp5 (mkConst ``Svr.Link.Binding.mk) slots client.lib images (← Meta.mkEqRefl slots) linked)
-  let id := toExpr identity
-  let image ← defineChecked (base ++ `image) (mkApp3 (mkConst ``Image.link) id client.body images)
+    (mkApp3 (mkConst ``Svr.Link.Binding) image client.lib images)
+    (mkAppN (mkConst ``Svr.Link.Binding.mk) #[image,client.lib,images,
+      ← Meta.mkEqRefl (← Meta.mkSome (← Meta.inferType images) images),linked,← Meta.mkDecideProof capacity])
   let applied := mkAppN (mkConst ``CFGCorrect.bind)
-    #[client.body, client.lib, client.api.spec, client.cfg, id, slots, images, bound,
+    #[client.lib, client.body, client.api.spec, client.cfg, image, images,
+      ← Meta.mkEqRefl client.body, bound,
       ← Meta.mkDecideProof (mkApp (mkConst ``Svr.Logic.Memory.Enough) image)]
   let provides ← proveChecked (base ++ `provides)
     (mkApp2 (mkConst ``Provides) image (mkConst (base ++ `spec))) (← Meta.mkAppM ``And.left #[applied])

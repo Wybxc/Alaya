@@ -18,7 +18,7 @@ private def execute (ty : RustType) (op : Svr.Rust.Arithmetic) (inputs : Value)
     | some b => RustType.product ⟨2,1⟩ none [(0,ty),(1,b)]
   let layout := Svr.Rust.Signature.mk [ty,ty] ret
   let b := Body.mk ⟨layout, [], [⟨[ins],endBlock⟩, ⟨[], .ret⟩]⟩ []
-  (Image.link "arithmetic" b []).runBytes 3 inputs
+  (Image.root ⟨"arithmetic",b,[]⟩).runBytes 3 inputs
 
 -- Read back both fields before any assertion observes the overflow bit.
 #guard execute byte .add [.plain 254,.plain 1] == .returned [.plain 255,.plain 0]

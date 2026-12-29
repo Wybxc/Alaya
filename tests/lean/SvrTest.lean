@@ -3,6 +3,7 @@ import SvrTest.Obligations
 import SvrTest.Program
 import LifetimeLogicTest
 import SvrTest.Semantics
+import SvrTest.ControlFlow
 import SvrTest.Schedule
 import SvrTest.Storage
 import SvrTest.Pointers

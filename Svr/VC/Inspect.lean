@@ -156,7 +156,7 @@ def inspect (u : Source) (site : Site) : Except String Inspection := do
   return row
 
 structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
-  instruction : ∀ id images, Instruction u.loans (.link id u.body images) site.control site.live
+  instruction : ∀ i : Image, i.body = u.body → Instruction u.loans i site.control site.live
     row.action row.events row.after
   returned : exitOK u.body row.after row.action
 
@@ -169,7 +169,10 @@ theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
     · simp [inspect,found,check,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
       subst row
       have a := point_sound found
-      exact ⟨fun _ _ => ⟨a.covers,a.fetched,a.permitted,check⟩,a.returned⟩
+      refine ⟨?_,a.returned⟩
+      intro i body
+      exact ⟨by rw [body]; exact a.covers, by rw [body]; exact a.fetched,
+        a.permitted, by rw [body]; exact check⟩
     · simp [inspect,found,check,Bind.bind,Except.bind] at ok
 
 end Svr.VC

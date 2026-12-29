@@ -17,14 +17,14 @@ def Returns (b : Body) (f : Frame) (h : Radium.Heap) (k : Stack) (gs : Accounts)
 It covers the current MIR statement or terminator through return to the
 saved stack. `Triple` passes the remaining execution to Noel's `twp`. -/
 def StmtWP (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
-    (s : Values) (K : Values → Prop) : Prop :=
-  ∀ f h k gs F, Holds i.body f h c s → Room h (importsCost i.targets) →
+    (s : Values) (K : Values → Prop) (credit : Nat := i.reserve) : Prop :=
+  ∀ f h k gs F, Holds i.body f h c s → Room h credit →
     Memory.Framed F h f → Triple F ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs)
       (Returns i.body f h k gs K)
 
 def Follows (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge)
-    (s : Values) (K : Values → Prop) : Prop :=
-  ∃ qs, Permits ps (requests loans e.events) qs ∧ StmtWP loans i e.target qs s K
+    (s : Values) (K : Values → Prop) (credit : Nat := i.reserve) : Prop :=
+  ∃ qs, Permits ps (requests loans e.events) qs ∧ StmtWP loans i e.target qs s K credit
 
 def ReturnedTo (image : Image) (h : Radium.Heap) (lent : Fields)
     (k : Stack) (gs : Accounts) (K : Values → Prop) : Outcome := fun m hs =>
@@ -33,8 +33,8 @@ def ReturnedTo (image : Image) (h : Radium.Heap) (lent : Fields)
 
 /-- A spatial contract can be instantiated under any existing call
 stack with any disjoint private data in the caller. -/
-def Invoke (image : Image) (s : Values) (K : Values → Prop) : Prop :=
-  ∀ h lent k gs F, Supplies image.body.cfg.signature h lent s → Room h image.cost →
+def Invoke (image : Image) (s : Values) (K : Values → Prop) (budget : Nat := image.cost) : Prop :=
+  ∀ h lent k gs F, Supplies image.body.cfg.signature h lent s → Room h budget →
     Intact F h → External F lent →
     ∃ loans m, validateSchedule image.body loans = .ok () ∧
       Trace [] (acquire image.body) (roots image.body) ∧
@@ -42,9 +42,9 @@ def Invoke (image : Image) (s : Values) (K : Values → Prop) : Prop :=
       Intact F m.heap ∧ Triple F m (⟨loans,roots image.body⟩ :: gs) (ReturnedTo image h lent k gs K)
 
 variable {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissions}
-  {s : Values} {K Q : Values → Prop}
+  {s : Values} {K Q : Values → Prop} {n : Nat}
 
-theorem Invoke.mono (p : Invoke i s K) (f : ∀ r, K r → Q r) : Invoke i s Q := by
+theorem Invoke.mono (p : Invoke i s K n) (f : ∀ r, K r → Q r) : Invoke i s Q n := by
   intro h lent k gs F supplies budget intact free
   obtain ⟨schedule,x,checked,initial,begin,safe,rule⟩ := p h lent k gs F supplies budget intact free
   refine ⟨schedule,x,checked,initial,begin,safe,rule.mono ?_⟩
@@ -54,10 +54,9 @@ theorem Invoke.mono (p : Invoke i s K) (f : ∀ r, K r → Q r) : Invoke i s Q :
 theorem StmtWP.invoke (ok : WellFormed i.body) (pre : fits s 0 i.body.cfg.signature.inputs)
     (schedule : validateSchedule i.body loans = .ok ())
     (initial : Trace [] (acquire i.body) (roots i.body))
-    (p : StmtWP loans i i.body.entry (roots i.body) (gather s i.body.cfg.signature.order) K) :
-    Invoke i s K := by
+    (p : StmtWP loans i i.body.entry (roots i.body) (gather s i.body.cfg.signature.order) K n) :
+    Invoke i s K (objectCost i.body.cfg.objects + n) := by
   intro h lent k gs F supplies budget intact free
-  rw [cost_eq] at budget
   obtain ⟨f,t,entry,ready⟩ := Memory.enter ok (budget.mono (Nat.le_add_right ..)) supplies pre
   refine ⟨loans,⟨running i i.body.entry f k,t⟩,schedule,initial,by simp [start,entry],
     (ready.protect intact free).intact,
@@ -86,7 +85,7 @@ theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values
     (move : ∀ f h k, Holds i.body f h c s →
       ∃ t, advance i f h k es a c (f.pointers i.body c) f.fields (f.pointers i.body) = follow es i f t k e ∧
         Holds i.body f t e.target z ∧ Keeps h t f.fields ∧ t.active = h.active)
-    (after : Follows loans i qs e z K) : StmtWP loans i c ps s K := by
+    (after : Follows loans i qs e z K n) : StmtWP loans i c ps s K n := by
   intro f h k gs F hold budget external
   obtain ⟨rs,more,next⟩ := after
   obtain ⟨t,action,ready,frame,stable⟩ := move f h k hold
@@ -101,7 +100,7 @@ theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values
 
 theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret xs) es qs)
     (allowed : Returned i.body.cfg.signature qs) (ok : K (values s xs)) :
-    StmtWP loans i c ps s K := by
+    StmtWP loans i c ps s K n := by
   intro f h k gs F hold _ external
   obtain ⟨read,ptr,out⟩ := hold.exit p.checked
   let r := output i.body.cfg.signature (f.pointers i.body c) (values s xs)
@@ -111,11 +110,11 @@ theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret x
     external.close (Triple.done ⟨_,rfl,rfl,out,ptr,ok⟩)
 
 theorem Instruction.jump (p : Instruction loans i c ps (.jump e) es qs)
-    (after : Follows loans i qs e s K) : StmtWP loans i c ps s K :=
+    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
   p.localStep (fun _ h _ hold => ⟨h,rfl,hold.same p.checked,Keeps.refl _ _,rfl⟩) after
 
 theorem Instruction.clear {base width} (p : Instruction loans i c ps (.clear base width e) es qs)
-    (after : Follows loans i qs e s K) : StmtWP loans i c ps s K := by
+    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n := by
   refine p.localStep ?_ after
   intro f h k hold
   obtain ⟨t,write,rest⟩ := hold.clear p.checked
@@ -124,8 +123,8 @@ theorem Instruction.clear {base width} (p : Instruction loans i c ps (.clear bas
 theorem Instruction.assign {base ts rhs} (p : Instruction loans i c ps (.assign base ts rhs e) es qs)
     (ok : fits (values s (exactFields rhs)) 0 ts)
     (after : Follows loans i qs e
-      (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) K) :
-    StmtWP loans i c ps s K := by
+      (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) K n) :
+    StmtWP loans i c ps s K n := by
   refine p.localStep ?_ after
   intro f h k hold
   obtain ⟨t,write,rest⟩ := hold.assign p.checked ok
@@ -133,7 +132,7 @@ theorem Instruction.assign {base ts rhs} (p : Instruction loans i c ps (.assign 
   exact ⟨t,by simp [advance,eval,store], rest⟩
 
 theorem Instruction.guard {test} (p : Instruction loans i c ps (.guard test e) es qs)
-    (ok : test.eval s = 1) (after : Follows loans i qs e s K) : StmtWP loans i c ps s K := by
+    (ok : test.eval s = 1) (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n := by
   refine p.localStep ?_ after
   intro f h k hold
   have read := Knows.eval hold.known (e := test) (fun i hi => p.checked.1 i hi)
@@ -153,7 +152,7 @@ theorem chosen {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
 
 theorem Instruction.switch {test cases other} (p : Instruction loans i c ps (.switch test cases other) es qs)
     (choice : Semantics.select (test.eval s) cases (some other) = some e)
-    (after : Follows loans i qs e s K) : StmtWP loans i c ps s K := by
+    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n := by
   refine p.localStep ?_ after
   intro f h k hold
   have read := Knows.eval hold.known (e := test) (fun i hi => p.checked.1 i hi)

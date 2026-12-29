@@ -28,7 +28,8 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
   let imports ← checkImports basis (ns ++ `AlayaProof) bundle.libraries
   let bindings ← Clause.bind basis (ns ++ `AlayaPredicate)
     (bundle.functions.flatMap fun f => f.requires ++ f.ensures)
-  let mut prior : List (String × Provider) := []
+  let mut interfaces : List (String × API) := []
+  let mut clients := #[]
   let mut evidence := #[]
   let mut saved := []
   let mut reused := #[]
@@ -37,10 +38,9 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     -- an implementation, a Lean declaration or a solver tactic.
     let base := checkedName ns f.label
     try
-      let providers ← match Svr.Link.resolve f prior with
+      let slots ← match Svr.Link.resolve f interfaces with
         | .ok ps => pure ps
         | .error err => throwError "{err}"
-      let slots := providers.map Provider.api
       let existing ← reuseFor compiled f.toProcedure slots bundle.libraries
       let hint := eligibleHint cache f.toProcedure slots bundle.libraries
       let client ← certifyClient basis imports bindings base f.toProcedure slots existing
@@ -52,10 +52,24 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
       let record := receipt f client slots
       unless f.evidence.all (· == record) do
         throwError "stale or altered CFG plan, public interface or compiler binding"
-      let linked ← linkClient base f.identity f.imports client providers
+      interfaces := (f.identity,client.api) :: interfaces
+      clients := clients.push (f,client,definition f client)
+      evidence := evidence.push record
+    catch e =>
+      throwError "contract verification failed for {f.label}\n{e.toMessageData}"
+  -- All images use one program. Resolve each public slot again against
+  -- that program and check its independently proved provider.
+  let program ← defineProgram ns (clients.toList.map (·.2.2))
+  let mut prior : List (String × Provider) := []
+  for (f,client,entry) in clients do
+    try
+      let providers ← match Svr.Link.resolve f prior with
+        | .ok ps => pure ps
+        | .error err => throwError "{err}"
+      let base := checkedName ns f.label
+      let linked ← linkClient base program entry client providers
       exportProvider base linked
       prior := (f.identity,linked) :: prior
-      evidence := evidence.push record
     catch e =>
       throwError "contract verification failed for {f.label}\n{e.toMessageData}"
   return ⟨bundle.functions.map (·.label), evidence, cache.map fun _ => saved, reused⟩
@@ -79,7 +93,7 @@ def checkFile (basis : Language.Basis) (file : String) (reuse : Option Name := n
   let declarations := program.functions.flatMap fun f =>
     let base := checkedName ns f.label
     [base ++ `source, base ++ `image, base ++ `run, base ++ `runBytes]
-  Command.liftCoreM <| compileDecls declarations.toArray
+  Command.liftCoreM <| compileDecls (programName ns :: declarations).toArray
   IO.println (toJson result.checked).compress
 
 elab "#alaya_program " file:str : command =>

@@ -10,7 +10,7 @@ def pair : RustType := .product ⟨2,1⟩ none [(0,byte),(1,byte)]
 def s : Values := ofFields [91,12]
 
 private def single (stmts : List Statement) (last : Terminator) : Image :=
-  .link "test" ⟨⟨⟨[pair], pair⟩, [byte], [⟨stmts,last⟩]⟩, []⟩ []
+  .root ⟨"test",⟨⟨⟨[pair], pair⟩, [byte], [⟨stmts,last⟩]⟩, []⟩,[]⟩
 
 private def swap := single [
   .assign (.direct 1) [.read ⟨1,[.field 1]⟩, .read ⟨1,[.field 0]⟩],
@@ -33,7 +33,7 @@ example : (match swap.run 4 s with
 private def callSwap : Image :=
   let callee := swap.body.cfg.signature
   let block := BasicBlock.mk [] (.call 0 [.value (.read (.direct 1))] (.value (.direct 0)) 1)
-  .link "caller" ⟨⟨callee, [], [block, ⟨[], .ret⟩]⟩, [callee]⟩ [swap]
+  .root ⟨"caller",⟨⟨callee, [], [block, ⟨[], .ret⟩]⟩, [callee]⟩,[swap.id]⟩ [swap.entry]
 
 -- The shared budget counts callee instructions, return and resume.
 example : callSwap.run 6 s = .timeout := rfl
@@ -61,7 +61,7 @@ example : (match callSwap.run 7 s with
 -- inputs have two readable bytes with the expected values and types.
 private def testView (shapes : List RustType) : Option Result := do
   let sig : Signature := ⟨[.pointer ⟨8,8⟩ false pair],.product ⟨0,1⟩ none []⟩
-  let image := Image.link "read" ⟨⟨sig,[],[⟨[],.ret⟩]⟩,[]⟩ []
+  let image := Image.root ⟨"read",⟨⟨sig,[],[⟨[],.ret⟩]⟩,[]⟩,[]⟩
   let (fields,h) ← reserveObjects .empty shapes
   let t ← storeFields h fields s.data
   guard (loadFields t fields == some s.data)

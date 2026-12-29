@@ -124,7 +124,7 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
     let edge ← select key cases (some other)
     follow es image f h k edge next
   | .call slot args d => do
-    let callee ← image.targets[slot]?
+    let callee ← image.target slot
     let loaned ← chooseFields addresses d.loans
     let actual ← operands h addresses args
     return (es,← start callee h loaned actual (⟨image,f,d,c.registers,regs,addresses⟩ :: k))

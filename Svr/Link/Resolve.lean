@@ -20,18 +20,23 @@ def resolve {α : Type} (f : Input.Item) (prior : List (String × α)) : Except 
     let some (_, value) := prior.find? (·.1 == id) | throw "unknown, recursive or forward call"
     return value
 
-/-- Unverified execution for differential tests. This function does no
-planning or contract inference. The verified linker also requires a
-Provides proof at every slot. -/
+/-- Unverified execution uses the whole definition table. Forward
+references and recursive calls require no ordering here. Only the proof
+generator needs providers to be certified before using their contracts. -/
+def program (data : Input.Bundle) : Except String Program := do
+  unless (data.functions.map Input.Item.identity).Nodup do throw "duplicate rustc definition identity"
+  let entries ← data.functions.mapM fun f => do
+    checkSlots f.toProcedure f.imports.length
+    let signatures ← f.imports.mapM fun id => do
+      let some callee := data.functions.find? (·.identity == id) | throw "unknown call target"
+      return callee.cfg.signature
+    return FunctionDef.mk f.identity ⟨f.cfg,signatures⟩ f.imports
+  return ⟨entries⟩
+
 def images (data : Input.Bundle) : Except String (List (String × Image)) := do
-  let mut prior : List (String × Image) := []
-  let mut result := []
-  for f in data.functions do
-    let imports ← resolve f prior
-    let b : Body := ⟨f.cfg,imports.map (·.body.cfg.signature)⟩
-    let image := Image.link f.identity b imports
-    prior := (f.identity,image) :: prior
-    result := (f.label,image) :: result
-  return result.reverse
+  let p ← program data
+  data.functions.mapM fun f => do
+    let some i := p.image f.identity | throw "missing entry point"
+    return (f.label,i)
 
 end Svr.Link

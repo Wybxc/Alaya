@@ -22,7 +22,7 @@ private def code (ss : List Statement) : Body :=
   ⟨⟨⟨[],byte⟩,[pair,pointer,pointer],[⟨ss,.ret⟩]⟩,[]⟩
 
 private def execute (ss : List Statement) : ByteResult :=
-  (Image.link "stack" (code ss) []).runBytes (ss.length + 1) []
+  (Image.root ⟨"stack",code ss,[]⟩).runBytes (ss.length + 1) []
 
 private def check (ss : List Statement) : Option String :=
   match Plan.build ⟨code ss,[],[]⟩ with
@@ -58,7 +58,7 @@ private def nested : Source :=
 -- Parent register storage ends first. The child still reads its original
 -- allocation. The NLL schedule later releases child and then parent.
 #guard (Plan.build nested).toOption.isSome
-#guard (Image.link "child" nested.body []).runBytes 11 [] == .returned [.plain 4]
+#guard (Image.root ⟨"child",nested.body,[]⟩).runBytes 11 [] == .returned [.plain 4]
 #guard execute [.live localPair, writePair, borrow, .dead localPair,
   .live localPair, writePair, deref] == .fault
 

@@ -24,7 +24,7 @@ private def error? (t : Source) :=
   | .ok _ => none
   | .error msg => some msg
 
-private def image (t : Source) : Image := .link "borrow" t.body []
+private def image (t : Source) : Image := .root ⟨"borrow",t.body,[]⟩
 
 -- A mistimed expiry never changes execution, even when the trace is rejected.
 example (i j fuel : Nat) (s : Values) :

@@ -55,7 +55,7 @@ enumerated for the public mathematical relation. The implementation lends
 addresses for the reference arguments. -/
 def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     (dest : Destination) (next : Nat) : Decode Action := do
-  let some abi := b.imports[slot]? | throw "unknown, recursive or forward call"
+  let some abi := b.imports[slot]? | throw "unknown call slot"
   unless args.length == abi.parameters.length do throw "incompatible call arity"
   let mut xs := []
   let mut lent := []

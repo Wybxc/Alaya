@@ -52,8 +52,8 @@ def condition (lib : Interface) (size : Nat) (pc : Point) (i : Inspection)
 /-- Clients are parametric in the linked implementations. Each proof
 is an entailment into the statement judgment, independent of the plan generator. -/
 def Proves (u : Source) (lib : Interface) (site : Site) (need : Condition) : Prop :=
-  ∀ id targets, Linked lib targets → u.body.imports = lib.map PublicSpec.signature →
-    ∀ s K, need s K → StmtWP u.loans (.link id u.body targets) site.control site.live s K
+  ∀ i : Image, i.body = u.body → Imports i lib → u.body.imports = lib.map PublicSpec.signature →
+    ∀ s K, need s K → StmtWP u.loans i site.control site.live s K
 
 inductive Alternatives (loans : Schedule) (i : Image) (ps : Permissions) :
     List Edge → List Condition → Prop where
@@ -64,8 +64,8 @@ inductive Alternatives (loans : Schedule) (i : Image) (ps : Permissions) :
 
 def Successors (u : Source) (lib : Interface) (ps : Permissions) (es : List Edge)
     (ds : List Condition) : Prop :=
-  ∀ id targets, Linked lib targets → u.body.imports = lib.map PublicSpec.signature →
-    Alternatives u.loans (.link id u.body targets) ps es ds
+  ∀ i : Image, i.body = u.body → Imports i lib → u.body.imports = lib.map PublicSpec.signature →
+    Alternatives u.loans i ps es ds
 
 theorem Successors.nil (u : Source) (lib : Interface) (f : Permissions) :
     Successors u lib f [] [] := fun _ _ _ _ => .nil
@@ -73,13 +73,13 @@ theorem Successors.nil (u : Source) (lib : Interface) (f : Permissions) :
 theorem Successors.cons (u : Source) (lib : Interface) {f e es next d ds}
     (arrival : arrive u.loans f e = .ok next) (proof : Proves u lib next d)
     (rest : Successors u lib f es ds) : Successors u lib f (e :: es) (d :: ds) := by
-  intro id targets linked slots
+  intro i body linked slots
   obtain ⟨target,perm⟩ := arrive_sound arrival
-  refine .cons ?_ (rest id targets linked slots)
+  refine .cons ?_ (rest i body linked slots)
   intro s K ok
   refine ⟨_,perm,?_⟩
   rw [target]
-  exact proof id targets linked slots s K ok
+  exact proof i body linked slots s K ok
 
 def Discharged (api : PublicSpec) (need : Condition) : Prop :=
   ∀ s, api.contract.pre s → need (gather s api.signature.order) (api.contract.post s)

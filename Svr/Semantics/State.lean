@@ -1,37 +1,12 @@
 import Svr.Semantics.Rvalue
 import Svr.Semantics.Place
+import Svr.Semantics.Program
 
 /-! A single physical heap is threaded through every activation. A saved
 caller holds a continuation and addresses into that heap. Reference
 registers are non-addressable values with allocation provenance. -/
 namespace Svr.Semantics
 open Svr.Rust Lean
-
-structure Body where
-  cfg : CFG
-  imports : List Svr.Rust.Signature
-  deriving ToExpr
-
-def Body.fields (b : Body) := b.cfg.fieldTypes
-def Body.height (b : Body) := b.cfg.blocks.foldl (fun n block => n + block.statements.length + 1) 0
-
-inductive Image where
-  | link (identity : String) (code : Body) (imports : List Image)
-
-def Image.body : Image → Body | .link _ b _ => b
-def Image.id : Image → String | .link id _ _ => id
-def Image.targets : Image → List Image | .link _ _ ts => ts
-
-/- Peak stack space follows the deepest live callee. The body can call
-several providers in sequence with the same available stack space. -/
-mutual
-  def Image.cost : Image → Nat
-    | .link _ b targets => objectCost b.cfg.objects + importsCost targets
-
-  def importsCost : List Image → Nat
-    | [] => 0
-    | i :: is => max i.cost (importsCost is)
-end
 
 inductive Origin where
   | input (holder : Nat)

@@ -59,12 +59,11 @@ theorem projected_field (l : Layout) (k : Region) (p : Pair) (hp : valid p) :
 /-- Any certified CFG, including either of these clients, can be closed
 under any binding proving the same complete interface. -/
 theorem replace_in_block {b : Body} {lib api} (client : CFGCorrect b lib api)
-    (id : String) {ids images} (binding : Svr.Link.Binding ids lib images)
-    (room : Svr.Logic.Memory.Enough (.link id b images)) :
-    FrameTheorem (.link id b images) api ∧ Total (.link id b images) api ∧
-      images.map Image.id = ids := by
-  have pair := client.bind id ids images binding room
-  have frame : FrameTheorem (.link id b images) api := Svr.Logic.Spatial.frameTheorem pair.1
+    (i : Image) {images} (code : i.body = b) (binding : Svr.Link.Binding i lib images)
+    (room : Svr.Logic.Memory.Enough i) :
+    FrameTheorem i api ∧ Total i api ∧ images.map Image.id = i.entry.imports := by
+  have pair := client.bind i images code binding room
+  have frame : FrameTheorem i api := Svr.Logic.Spatial.frameTheorem pair.1
   exact ⟨frame, Svr.Logic.Spatial.total frame, pair.2⟩
 
 theorem framed (raw : Bool) : FrameTheorem (increment raw) incrementSpec := by
