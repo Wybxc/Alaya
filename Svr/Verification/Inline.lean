@@ -4,21 +4,41 @@ import Alaya.Language.Basis
 /-! Focus an inline script *after* reducing its prefix, under its branch
 hypotheses. A hole remains an error even for a trivially true continuation. -/
 namespace Svr.Verification
-open Svr.Semantics
+open Svr.Semantics Svr.Logic
 open Svr.Rust Svr.VC Lean Elab Tactic
 
-private theorem supply {p : Point} {m : Method} {s : Store} {goal : Prop} (h : goal) :
+@[simp] theorem observe_data (r : Values) : ofFields r.data = r := rfl
+
+@[simp] theorem read_tail (r : Values) (i : Nat) :
+    ofFields r.data.tail i = r (i+1) := by simp [ofFields,Values.get]
+
+theorem read_drop (r : Values) (n i : Nat) :
+    ofFields (r.data.drop n) i = r (n+i) := by simp [ofFields,Values.get]
+
+theorem read_take (r : Values) (n i : Nat) :
+    ofFields (r.data.take n) i = if i < n then r i else 0 := by
+  by_cases h : i < n
+  · simp [ofFields,Values.get,h]
+  · have none : (r.data.take n)[i]? = none := List.getElem?_eq_none (by simp; omega)
+    simp [ofFields,Values.get,none,h]
+
+theorem read_list (v : Int) (vs : List Int) (i : Nat) :
+    ofFields (v :: vs) i = (v :: vs)[i]?.getD 0 := rfl
+
+theorem data_list (vs : List Int) : (ofFields vs).data = vs := rfl
+
+private theorem supply {p : Point} {m : Method} {s : Values} {goal : Prop} (h : goal) :
     Svr.VC.Goal p m s goal := by unfold Svr.VC.Goal; exact h
 
-private theorem byLe {s : Store} {a b : Scalar} (h : Int.le (a.eval s) (b.eval s)) :
+private theorem byLe {s : Values} {a b : Scalar} (h : Int.le (a.eval s) (b.eval s)) :
     Assertion s (.bin .le a b) := by
   simp only [Assertion, Scalar.eval, Op.apply, bit, ite_eq_left (show a.eval s ≤ b.eval s from h)]
 
-private theorem byLt {s : Store} {a b : Scalar} (h : Int.lt (a.eval s) (b.eval s)) :
+private theorem byLt {s : Values} {a b : Scalar} (h : Int.lt (a.eval s) (b.eval s)) :
     Assertion s (.bin .lt a b) := by
   simp only [Assertion, Scalar.eval, Op.apply, bit, ite_eq_left (show a.eval s < b.eval s from h)]
 
-private theorem byEq {s : Store} {a b : Scalar} (h : a.eval s = b.eval s) :
+private theorem byEq {s : Values} {a b : Scalar} (h : a.eval s = b.eval s) :
     Assertion s (.bin .eq a b) := by
   simp [Assertion, Scalar.eval, Op.apply, bit, h]
 
@@ -78,9 +98,9 @@ private def applyRule (rules : Rules) (how s : Lean.Expr) : TacticM Unit := do
       let claim ← relation s premise.appArg!
       unless ← Meta.isDefEq claim (← g.getType) do
         throwError "local proof has the wrong statement for {id}"
-      evalTactic (← `(tactic| first | assumption | simp [Scalar.eval, Op.apply, bit, values, update]))
+      evalTactic (← `(tactic| first | assumption | simp [Scalar.eval, Op.apply, bit, values, get_patch, get_gather, read_list, read_drop, read_take, List.idxOf_cons, List.range'_succ]))
     else
-      evalTactic (← `(tactic| (try simp [Scalar.eval, Op.apply, bit, values, update]); all_goals omega))
+      evalTactic (← `(tactic| (try simp [Scalar.eval, Op.apply, bit, values, get_patch, get_gather, read_list, read_drop, read_take, List.idxOf_cons, List.range'_succ]); all_goals omega))
     unless (← getGoals).isEmpty do throwError "unproved premise of {id}"
 
 private partial def discharge (rules : Rules) : TacticM Unit := withMainContext do
@@ -98,7 +118,7 @@ private partial def discharge (rules : Rules) : TacticM Unit := withMainContext 
   evalTactic (← `(tactic| apply supply))
   let localClaim := args[3]!.isAppOfArity ``Assertion 2
   if localClaim && !how.isAppOf ``Method.rule then
-    evalTactic (← `(tactic| simp [Assertion, Scalar.eval, Op.apply, bit, values, update]))
+    evalTactic (← `(tactic| simp [Assertion, Scalar.eval, Op.apply, bit, values, get_patch, get_gather, read_list, read_drop, read_take, List.idxOf_cons, List.range'_succ]))
     if (← getGoals).isEmpty then
       if how.isConstOf ``Method.hole then throwError "proof! at {pos} has an open VC\n⊢ True"
       return

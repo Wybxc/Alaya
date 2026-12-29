@@ -1,4 +1,5 @@
 import Svr.VC.Point
+import Svr.Logic.Program.Function
 import Svr.Spec.Sites
 
 /-! Each row checks one instruction at its actual program point. No other
@@ -18,7 +19,8 @@ private def Source.validateBody (t : Source) : Except String Unit := do
   for b in t.body.cfg.blocks do
     for n in b.terminator.successors do
       if n ≥ t.body.cfg.blocks.length then throw s!"unknown basic block bb{n}"
-  let sig := t.body.cfg.layout
+  let sig := t.body.cfg.signature
+  unless t.body.cfg.declarations.all RustType.valid do throw "invalid Rust type or physical layout"
   for r in sig.roots do
     unless r.holder > 0 && r.width > 0 && r.base + r.width ≤ sig.inputs.length do
       throw "invalid input loan"
@@ -28,10 +30,10 @@ private def Source.validateBody (t : Source) : Except String Unit := do
     throw "invalid final-value layout"
   if sig.returnsRef then
     let [r] := sig.roots | throw "expected a unique returned owner"
-    unless sig.resultWidth == 1 && sig.outputs.head? == some ⟨0, r.width - 1⟩ do
+    unless sig.resultWidth == 1 && sig.outputs.head? == some (.index r.width) do
       throw "invalid returned projection"
     let owner := (sig.inputs.drop r.base).take r.width
-    unless owner.all (fun ty => some ty == owner.head?) do
+    unless owner.all (fun ty => some ty == owner.head?) && sig.result.target.scalars == owner.take 1 do
       throw "incompatible fields in returned owner"
   for script in t.proofs do
     if script.steps.isEmpty then throw "missing proof script"
@@ -48,7 +50,7 @@ private def Source.markers (t : Source) :=
 
 def Source.validate (t : Source) : Except String Unit := do
   validateSchedule t.body t.loans
-  unless Representable t.body.slots do throw "invalid or unrepresentable scalar range"
+  unless Svr.Logic.Memory.WellFormed t.body do throw "invalid or unrepresentable Rust layout"
   t.markers
   t.validateBody
 
@@ -58,10 +60,10 @@ theorem Source.checkedSchedule {t : Source} (h : t.validate = .ok ()) :
   | ok => rfl
   | error => simp [Source.validate, ok, Bind.bind, Except.bind] at h
 
-theorem Source.checkedSlots {t : Source} (h : t.validate = .ok ()) :
-    Representable t.body.slots := by
+theorem Source.checkedLayout {t : Source} (h : t.validate = .ok ()) :
+    Svr.Logic.Memory.WellFormed t.body := by
   have valid := Source.checkedSchedule h
-  by_cases native : Representable t.body.slots
+  by_cases native : Svr.Logic.Memory.WellFormed t.body
   · exact native
   · simp [Source.validate, valid, native, Bind.bind, Except.bind] at h
 
@@ -74,7 +76,7 @@ theorem Source.scriptAt {t : Source} {p : Point} (h : t.validate = .ok ())
     cases ok : t.markers with
     | ok => rfl
     | error =>
-      simp [Source.validate, Source.checkedSchedule h, ite_eq_left (Source.checkedSlots h), ok,
+      simp [Source.validate, Source.checkedSchedule h, ite_eq_left (Source.checkedLayout h), ok,
         Bind.bind, Except.bind] at h
   obtain ⟨unique, covers⟩ := Sites.coverage checked
   exact Sites.lookup unique ((covers p).mp (Sites.mem_points.mpr ⟨_, atPoint, rfl⟩))
@@ -83,12 +85,9 @@ theorem Source.scriptAt {t : Source} {p : Point} (h : t.validate = .ok ())
 field order for a returned reference. -/
 def edges : Action → List Edge
   | .fault | .ret .. => []
-  | .assign _ _ _ e | .guard _ e | .jump e => [e]
+  | .assign _ _ _ e | .clear _ _ e | .guard _ e | .jump e => [e]
   | .switch _ cases other => cases.map Prod.snd ++ [other]
-  | .call _ _ d =>
-    match d.resume with
-    | .direct e => [e]
-    | .select cases => cases.map Prod.snd
+  | .call _ _ d => continuations d.resume
 
 structure Inspection where
   action : Action
@@ -98,51 +97,74 @@ structure Inspection where
   deriving Lean.ToExpr
 
 def exitOK (b : Body) (ps : Permissions) : Action → Prop
-  | .ret .. => Returned b.cfg.layout ps
+  | .ret .. => Returned b.cfg.signature ps
   | _ => True
 
 instance (b : Body) (ps : Permissions) (a : Action) : Decidable (exitOK b ps a) := by
   cases a <;> simp only [exitOK] <;> infer_instance
 
-def inspect (u : Source) (site : Site) : Except String Inspection := do
+private def inspectPoint (u : Source) (site : Site) : Except String Inspection := do
   unless Covers u.loans u.body site.control site.live do
     throw "runtime references disagree with the capability graph"
   let (a, events) ← fetch u.body site.control
   let after ← replayEvents site.live (auditStep u.loans site.control.pc events)
   unless exitOK u.body after a do
-    throw (if u.body.cfg.layout.returnsRef then "unrelated live loan on return"
+    throw (if u.body.cfg.signature.returnsRef then "unrelated live loan on return"
       else "unresolved local loan at return")
   let proof ← mark u.proofs u.body after site.control
   return ⟨a,events,after,proof⟩
 
-structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
+private structure CheckedPoint (u : Source) (site : Site) (row : Inspection) : Prop where
   covers : Covers u.loans u.body site.control site.live
   fetched : fetch u.body site.control = .ok (row.action,row.events)
   permitted : Permits site.live (auditStep u.loans site.control.pc row.events) row.after
   returned : exitOK u.body row.after row.action
 
-theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
-    (ok : inspect u site = .ok row) : Matches u site row := by
+private theorem point_sound {u : Source} {site : Site} {row : Inspection}
+    (ok : inspectPoint u site = .ok row) : CheckedPoint u site row := by
   by_cases cov : Covers u.loans u.body site.control site.live
   · cases found : fetch u.body site.control with
-    | error => simp [inspect, cov, found, Bind.bind, Except.bind] at ok
+    | error => simp [inspectPoint, cov, found, Bind.bind, Except.bind] at ok
     | ok pair =>
       rcases pair with ⟨a, es⟩
       cases replayed : replayEvents site.live (auditStep u.loans site.control.pc es) with
       | error =>
-        simp [inspect, cov, found, replayed, Bind.bind, Except.bind] at ok
+        simp [inspectPoint, cov, found, replayed, Bind.bind, Except.bind] at ok
       | ok f =>
         by_cases returned : exitOK u.body f a
         · cases marked : mark u.proofs u.body f site.control with
           | error =>
-            simp [inspect, cov, found, replayed, returned, marked, Bind.bind, Except.bind] at ok
+            simp [inspectPoint, cov, found, replayed, returned, marked, Bind.bind, Except.bind] at ok
           | ok steps =>
-            simp [inspect, cov, found, replayed, returned, marked, Bind.bind, Except.bind,
+            simp [inspectPoint, cov, found, replayed, returned, marked, Bind.bind, Except.bind,
               Pure.pure, Except.pure] at ok
             subst row
             exact ⟨cov, found, replayEvents_sound replayed, returned⟩
-        · simp [inspect, cov, found, replayed, returned, Bind.bind, Except.bind, Pure.pure,
+        · simp [inspectPoint, cov, found, replayed, returned, Bind.bind, Except.bind, Pure.pure,
             Except.pure] at ok
-  · simp [inspect, cov, Bind.bind, Except.bind] at ok
+  · simp [inspectPoint, cov, Bind.bind, Except.bind] at ok
+
+def inspect (u : Source) (site : Site) : Except String Inspection := do
+  let row ← inspectPoint u site
+  unless Checked u.body site.control row.action do
+    throw "invalid field access, storage transition or call signature"
+  return row
+
+structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
+  instruction : ∀ id images, Instruction u.loans (.link id u.body images) site.control site.live
+    row.action row.events row.after
+  returned : exitOK u.body row.after row.action
+
+theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
+    (ok : inspect u site = .ok row) : Matches u site row := by
+  cases found : inspectPoint u site with
+  | error => simp [inspect, found, Bind.bind, Except.bind] at ok
+  | ok info =>
+    by_cases check : Checked u.body site.control info.action
+    · simp [inspect,found,check,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
+      subst row
+      have a := point_sound found
+      exact ⟨fun _ _ => ⟨a.covers,a.fetched,a.permitted,check⟩,a.returned⟩
+    · simp [inspect,found,check,Bind.bind,Except.bind] at ok
 
 end Svr.VC

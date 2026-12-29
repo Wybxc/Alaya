@@ -1,34 +1,24 @@
 import Svr.VC.Rules
 import Alaya.Language.Audit
 
-/-! Adequacy of a plan is proved by induction over its dependency order.
-Switch arms and returned projections have the same coverage rule. Calls
-push an actual frame and splice in the provider's checked steps. -/
+/-! Proof-producing compilation of one row. Each case discharges the
+premises of a spatial rule. A client only needs the provider's open
+contract, never a replay of its implementation. -/
 namespace Svr.VC
 open Svr.Rust Svr.Semantics Svr.Logic Svr.Spec Svr.Link LifetimeLogic
 
-private def Reaches (loans : Schedule) (i : Image) (c : Control) (ps : Permissions) (s : Store) (K : Store → Prop) :=
-  ∃ r, K r ∧ ∀ k gs, Audited (.running i c s k) (⟨loans,ps⟩ :: gs) (.returning r k) gs
+variable {loans : Schedule} {i : Image} {ps : Permissions} {ds : List Condition}
+  {n : Nat} {s : Values} {K : Values → Prop}
 
-private def Delivers (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge) (s : Store) (K : Store → Prop) :=
-  ∃ qs, Permits ps (requests loans e.events) qs ∧ Reaches loans i e.target qs s K
-
-private inductive Ready (loans : Schedule) (i : Image) (ps : Permissions) : List Edge → List Demand → Prop where
-  | nil : Ready loans i ps [] []
-  | cons {e es d ds} :
-      (∀ s K, d s K → Delivers loans i ps e s K) → Ready loans i ps es ds → Ready loans i ps (e :: es) (d :: ds)
-
-variable {loans : Schedule} {i : Image} {ps : Permissions} {ds : List Demand} {s : Store} {K : Store → Prop}
-
-private theorem direct {e : Edge} (ready : Ready loans i ps [e] ds) (h : first ds s K) :
-    Delivers loans i ps e s K := by
+private theorem direct {e : Edge} (ready : Alternatives loans i ps n [e] ds) (h : first ds s K) :
+    Follows loans i ps n e s K := by
   cases ready with
   | cons go _ => exact go s K h
 
 private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
-    (ready : Ready loans i ps (cases.map Prod.snd ++ other.toList) ds)
+    (ready : Alternatives loans i ps n (cases.map Prod.snd ++ other.toList) ds)
     (h : casesWP key (cases.map Prod.fst) ds s K) :
-    ∃ e, Semantics.select key cases other = some e ∧ Delivers loans i ps e s K := by
+    ∃ e, Semantics.select key cases other = some e ∧ Follows loans i ps n e s K := by
   induction cases generalizing ds with
   | nil =>
     cases other with
@@ -43,145 +33,79 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Optio
       · obtain ⟨next, chosen, after⟩ := ih rest (h.2 equal)
         exact ⟨next, by simpa [Semantics.select, equal] using chosen, after⟩
 
-private theorem delivery {slot : Nat} {args : List Scalar} {d : Delivery} {out : Store}
-    (ready : Ready loans i ps (edges (.call slot args d)) ds)
-    (h : resumeWP d ds s K out) :
-    ∃ e, d.resume.choose out = some e ∧ Delivers loans i ps e (publish out s d.writes) K := by
-  rcases d with ⟨writes, resume⟩
+private theorem delivery {d : Delivery} {out : Values} {width : Nat}
+    (ready : Alternatives loans i ps n (continuations d.resume) ds)
+    (h : resumeWP i.body.fields.length width d ds s K out) :
+    ∃ e, d.resume.choose out = some e ∧ Follows loans i ps n e
+      (resumed i.body.fields.length s d width out) K := by
+  rcases d with ⟨lent,dest,result,resume⟩
   cases resume with
-  | direct e => exact ⟨e, rfl, direct ready h⟩
+  | direct e => exact ⟨e,rfl,direct ready h⟩
   | select cases =>
-    have ready' : Ready loans i ps (cases.map Prod.snd ++ (none : Option Edge).toList) ds := by
-      simpa only [edges, Option.toList, List.append_nil] using ready
+    have ready' : Alternatives loans i ps n (cases.map Prod.snd ++ (none : Option Edge).toList) ds := by
+      simpa only [continuations, Option.toList, List.append_nil] using ready
     exact selected (key := out 0) ready' h
 
-variable {c : Control} {es : Events} {a : Action} {qs : Permissions}
-
-private theorem actual {k : Stack} {next : Config} {events : Events}
-    (found : fetch i.body c = .ok (a,es))
-    (move : advance i s k es a = some (events,next)) :
-    Step (.running i c s k) events next := by
-  simp only [Step, step, found, Except.toOption]
-  exact move
-
-private theorem localStep {e : Edge} {t : Store}
-    (cov : Covers loans i.body c ps) (found : fetch i.body c = .ok (a,es))
-    (allow : Permits ps (auditStep loans c.pc es) qs)
-    (move : ∀ k, advance i s k es a = follow es i t k e)
-    (after : Delivers loans i qs e t K) : Reaches loans i c ps s K := by
-  obtain ⟨rs, more, r, post, tail⟩ := after
-  refine ⟨r, post, fun k gs => ?_⟩
-  have combined : Permits ps (auditStep loans c.pc (es ++ e.events)) rs := by
-    rw [auditStep_append]
-    exact allow.append more
-  exact .cons (actual found (move k)) (.localStep (cov.atPoint combined s)) (tail k gs)
-
-private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d : Delivery}
-    (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.layout)
-    (cov : Covers loans i.body c ps)
-    (found : fetch i.body c = .ok (.call slot args d,es))
-    (allow : Permits ps (auditStep loans c.pc es) qs) (ready : Ready loans i qs (edges (.call slot args d)) ds)
-    (h : actionWP lib ds s K (.call slot args d)) : Reaches loans i c ps s K := by
-  rw [actionWP] at h
-  cases get : lib[slot]? with
-  | none => rw [get] at h; exact False.elim h
-  | some api =>
-    rw [get] at h
-    obtain ⟨callee, target, provides⟩ := linked.lookup get
-    have arity := fetch_compatible found
-    simp only [Action.compatible, slots, List.getElem?_map, get, Option.map_some, Option.some.injEq] at arity
-    have fields := materialize_return (xs := args) (s := s) provides.inputs arity.symm h.1.1
-    obtain ⟨out, execution, resume⟩ := provides.call h
-    obtain ⟨e, choice, rs, more, r, post, tail⟩ :=
-      delivery (slot := slot) (args := args) (d := d) ready resume
-    refine ⟨r, post, fun k gs => ?_⟩
-    obtain ⟨schedule, checked, trace⟩ := execution.audited
-    let saved : Saved := ⟨i,s,d⟩
-    have push : Step (.running i c s k) es (start callee (values s args) (saved :: k)) :=
-      actual found (by simp [advance, target, saved, provides.layout, fields])
-    have pop : Step (.returning out (saved :: k)) e.events
-        (.running i e.target (publish out s d.writes) k) := by
-      simp [Step, step, saved, choice, follow]
-    exact .cons push (.push (cov.atPoint allow s) checked execution.initial)
-      ((trace (saved :: k) (⟨loans,qs⟩ :: gs)).trans
-        (.cons pop (.resume (more.observe _)) (tail k gs)))
-
-private theorem action_sound {lib : Interface}
-    (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.layout)
-    (cov : Covers loans i.body c ps)
-    (found : fetch i.body c = .ok (a,es)) (allow : Permits ps (auditStep loans c.pc es) qs)
-    (exit : exitOK i.body qs a)
-    (ready : Ready loans i qs (edges a) ds) (h : actionWP lib ds s K a) : Reaches loans i c ps s K := by
+theorem action_sound {lib : Interface} {c es a qs}
+    (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.signature)
+    (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
+    (ready : Alternatives loans i qs n (edges a) ds)
+    (h : actionWP lib i.body.fields.length ds s K a) : WP loans i c ps (n+1) s K := by
   cases a with
   | fault => exact False.elim h
-  | ret xs ts =>
-    refine ⟨values s xs, h.2.2, fun k gs => ?_⟩
-    have good : xs.length = ts.length ∧ fits (values s xs) 0 ts := ⟨h.1, h.2.1⟩
-    have fields := materialize_return (fetch_compatible found) good.1 good.2
-    have step : Step (.running i c s k) es (.returning (values s xs) k) :=
-      actual found (by simp [advance, fields])
-    exact .cons step (.pop (cov.atPoint allow s) exit) (.refl _ _)
-  | jump e =>
-    exact localStep cov found allow (fun _ => rfl) (direct ready h)
-  | assign base types rhs e =>
-    rw [actionWP, requireThen] at h
-    have fields := assign_exact (rhs := rhs) (fetch_compatible found) h.1.1 h.1.2
-    exact localStep cov found allow (fun _ => by simp [advance, fields, h.1.1])
-      (direct ready (h.2 h.1))
-  | guard test e =>
-    rw [actionWP, requireThen] at h
-    exact localStep cov found allow (fun _ => by rw [advance, ite_eq_left h.1])
-      (direct ready (h.2 h.1))
-  | switch p cases other =>
-    obtain ⟨e, choice, after⟩ := selected (cases := cases) (key := p.eval s)
-      (other := some other) (ds := ds) (s := s) (K := K) ready h
-    exact localStep cov found allow (fun _ => by simp [advance, choice]) after
-  | call => exact callStep linked slots cov found allow ready h
+  | ret xs => exact p.ret exit h
+  | jump e => exact p.jump (direct ready h)
+  | clear base width e => exact p.clear (direct ready h)
+  | assign base ts rhs e => exact p.assign h.1 (direct ready (h.2 h.1))
+  | guard test e => exact p.guard h.1 (direct ready (h.2 h.1))
+  | switch test cases other =>
+    obtain ⟨e,choice,after⟩ := selected (key := test.eval s) (cases := cases)
+      (other := some other) (s := s) (K := K) ready h
+    exact p.switch choice after
+  | call slot args d =>
+    rw [actionWP] at h
+    cases get : lib[slot]? with
+    | none => rw [get] at h; exact False.elim h
+    | some api =>
+      rw [get] at h
+      obtain ⟨callee,target,provider⟩ := linked.lookup get
+      have sig : i.body.imports[slot]? = some callee.body.cfg.signature := by
+        simp [slots,get,provider.signature]
+      refine p.call target sig ((provider.call (K := resumeWP i.body.fields.length
+        api.signature.resultWidth d ds s K) h).mono ?_)
+      rintro r ⟨valid,len,resume⟩
+      refine ⟨valid,len,?_⟩
+      rw [provider.signature]
+      exact delivery ready resume
 
-/-- No state exploration, case selection or permission transfer is trusted
-to the plan generator. Every successor premise is indexed by its real site. -/
-theorem ValidPlan.sound {u : Source} {lib : Interface} {site : Site} {rank : Nat} {need : Demand}
-    (plan : ValidPlan u lib site rank need) (id : String) (images : List Image)
-    (linked : Linked lib images) (slots : u.body.imports = lib.map PublicSpec.layout)
-    (s : Store) (K : Store → Prop) (ok : need s K) :
-    ∃ r, K r ∧ ∀ k gs, Audited (.running (.link id u.body images) site.control s k)
-      (⟨u.loans,site.live⟩ :: gs) (.returning r k) gs := by
-  let image := Image.link id u.body images
-  have sound : ∀ t Q, need t Q → Reaches u.loans image site.control site.live t Q := by
-    refine ValidPlan.rec
-      (motive_1 := fun site _ d _ => ∀ t Q, d t Q → Reaches u.loans image site.control site.live t Q)
-      (motive_2 := fun f es _ ds _ => Ready u.loans image f es ds) ?_ ?_ ?_ plan
-    · intro site row n ds check _ ih t Q h
-      have m := inspect_sound check
-      exact action_sound (i := image) linked slots m.covers m.fetched m.permitted m.returned ih
-        (focus_next h)
-    · exact fun _ => .nil
-    · intro f e es next k n d ds arrival _ _ ih rest
-      obtain ⟨target, perm⟩ := arrive_sound arrival
-      refine .cons (fun t Q h => ⟨_, perm, ?_⟩) rest
-      rw [target]
-      exact ih t Q h
-  exact sound s K ok
+theorem Proves.row (u : Source) (lib : Interface) (site : Site) (row : Inspection)
+    (n : Nat) (ds : List Condition) (check : inspect u site = .ok row)
+    (successors : Successors u lib row.after (edges row.action) n ds) :
+    Proves u lib site (n+1) (condition lib u.body.fields.length site.control.pc row ds) := by
+  intro id targets linked slots s K ok
+  have p := inspect_sound check
+  exact action_sound linked slots (p.instruction id targets) p.returned
+    (successors id targets linked slots) (focus_next ok)
 
-theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {rank : Nat} {need : Demand}
-    (checked : u.validate = .ok ()) (abi : u.body.cfg.layout = api.layout)
-    (slots : u.body.imports = lib.map PublicSpec.layout)
+theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {rank : Nat} {need : Condition}
+    (checked : u.validate = .ok ()) (abi : u.body.cfg.signature = api.signature)
+    (slots : u.body.imports = lib.map PublicSpec.signature)
     (initial : replay [] (acquire u.body) = .ok (roots u.body))
-    (p : ValidPlan u lib (entry u.body) rank need) (h : Discharged api need) :
+    (bound : rank ≤ u.body.height)
+    (p : Proves u lib (entry u.body) rank need) (h : Discharged api need) :
     CFGCorrect u.body lib api := by
-  intro id targets linked
-  have native := Source.checkedSlots checked
-  refine ⟨abi, ?_, ?_, ?_⟩
-  · rw [← abi]
-    exact fun r h => native r (by simp [Body.slots, h])
-  · rw [← abi]
-    exact fun r h => native r (by simp [Body.slots, h])
+  intro id targets linked space
+  have valid := Source.checkedLayout checked
+  refine ⟨abi,valid,space,?_⟩
   intro s pre
-  obtain ⟨r, post, trace⟩ := p.sound id targets linked slots s _ (h s pre)
-  exact ⟨r, ⟨replay_sound initial, u.loans, Source.checkedSchedule checked, trace⟩, post⟩
+  have wp := p id targets linked slots _ _ (h s pre)
+  rw [← abi] at wp
+  exact WP.invoke valid (by rw [Image.body,abi]; exact pre.1) (Source.checkedSchedule checked)
+    (replay_sound initial) (wp.weaken bound)
 
-run_meta Alaya.Language.audit [``assign_exact, ``ValidPlan.sound, ``certify, ``inspect_sound, ``arrive_sound,
-  ``Source.scriptAt, ``reservation_sound, ``replayEvents_sound, ``Audited.progress, ``Authorized.running, ``Covers.atPoint,
-  ``Covers.located, ``absent_forbids, ``Observations.permits, ``Observations.reads, ``Observations.expiry, ``Provides.implements]
+run_meta Alaya.Language.audit [``Svr.Logic.Memory.assign_exact, ``Proves.row, ``action_sound, ``certify,
+  ``inspect_sound, ``arrive_sound, ``Source.scriptAt, ``reservation_sound, ``replayEvents_sound,
+  ``Audited.progress, ``Authorized.running, ``Covers.atPoint, ``AtPoint.reads, ``Covers.located,
+  ``absent_forbids, ``Observations.permits, ``Observations.reads, ``Observations.expiry]
 
 end Svr.VC

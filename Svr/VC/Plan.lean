@@ -2,7 +2,7 @@ import Svr.VC.Rules
 
 /-! The planner is untrusted. Each edge is an index into the already built
 prefix. A row is keyed by a program point and the complete borrow state.
-The truth of its annotation is established later by ValidPlan.row. -/
+The truth of its annotation is established later by Proves.row. -/
 namespace Svr.VC
 open Svr.Rust Svr.Semantics
 
@@ -44,7 +44,7 @@ private def visit (u : Source) : Nat → List Point → Site → Build Nat
 
 def build (u : Source) : Except String Plan := do
   u.validate
-  let height := u.body.cfg.blocks.foldl (fun n b => n + b.statements.length + 1) 0
+  let height := u.body.height
   let (_, rows) ← (visit u height [] (entry u.body)).run #[]
   for script in u.proofs do
     unless rows.any (·.site.control.pc == script.point) do

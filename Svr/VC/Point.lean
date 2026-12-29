@@ -13,22 +13,25 @@ inductive Method where
   | rule (name : String) (args : List Scalar) (premises : List (Option Scalar))
   deriving ToExpr
 
-@[irreducible] def Goal (_ : Point) (_ : Method) (_ : Store) (p : Prop) : Prop := p
+@[irreducible] def Goal (_ : Point) (_ : Method) (_ : Values) (p : Prop) : Prop := p
 
 /-- Keep the author's local claim intact until its evidence has been
 matched. In particular simplification must not erase both sides of a
 reflexive comparison before applying the requested rule. -/
-@[irreducible] def Assertion (s : Store) (test : Scalar) : Prop := test.eval s = 1
+@[irreducible] def Assertion (s : Values) (test : Scalar) : Prop := test.eval s = 1
 
 abbrev Steps := List (Method × Option Scalar)
+
+private def places : Svr.Spec.ProofTerm → List Place
+  | .unit | .num _ => []
+  | .read p => [p]
+  | .bin _ a b => places a ++ places b
 
 private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visible : List Place) (op : Svr.Spec.ProofTerm) :
     Except String Scalar := do
   let (expr, state) ← (readExpr id b c.refs op).run {storage := c.storage}
   let _ ← replayEvents f (requests [] state.events)
-  for e in state.events do
-    if let .access _ p .. := e then
-      unless visible.contains p do throw "moved or out-of-scope place in proof!"
+  unless (places op).all visible.contains do throw "moved or out-of-scope place in proof!"
   return expr
 
 def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permissions)
@@ -57,13 +60,13 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
 
 /-- The local claim is protected from simplification until the Alaya
 rule has been selected. Its proof can then be used in the suffix. -/
-def focus (pc : Point) (s : Store) (rest : Prop) : Steps → Prop
+def focus (pc : Point) (s : Values) (rest : Prop) : Steps → Prop
   | [] => rest
   | (how, none) :: more => Goal pc how s (focus pc s rest more)
   | (how, some cut) :: more =>
     Goal pc how s (Assertion s cut) ∧ (cut.eval s = 1 → focus pc s rest more)
 
-theorem focus_next {pc : Point} {s : Store} {rest : Prop} {steps : Steps}
+theorem focus_next {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
     (checked : focus pc s rest steps) : rest := by
   induction steps with
   | nil => exact checked

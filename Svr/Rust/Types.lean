@@ -54,9 +54,52 @@ inductive RustType where
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
   | pointer (layout : Layout) (raw : Bool) (pointee : RustType)
-  deriving Repr, BEq, ToExpr
+  deriving Repr, ToExpr
 
 namespace RustType
+
+/- The derived equality for a nested inductive is opaque to reduction
+in the kernel. Structural recursion keeps type checks in fetch computable. -/
+mutual
+  def same : RustType → RustType → Bool
+    | .int a i, .int b j => a == b && i == j
+    | .bool a, .bool b | .never a, .never b => a == b
+    | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
+    | .pointer a r x, .pointer b s y => a == b && r == s && same x y
+    | .product a p xs, .product b q ys => a == b && p == q && sameFields xs ys
+    | _, _ => false
+
+  def sameFields : List (Nat × RustType) → List (Nat × RustType) → Bool
+    | [], [] => true
+    | (i,x) :: xs, (j,y) :: ys => i == j && same x y && sameFields xs ys
+    | _, _ => false
+end
+
+instance : BEq RustType := ⟨same⟩
+
+mutual
+  theorem same_iff (x y : RustType) : same x y = true ↔ x = y := by
+    cases x <;> cases y <;> simp [same,and_assoc]
+    · rw [sameFields_iff]; simp
+    · rw [same_iff]; simp
+
+  theorem sameFields_iff (xs ys : List (Nat × RustType)) :
+      sameFields xs ys = true ↔ xs = ys := by
+    cases xs with
+    | nil => cases ys <;> simp [sameFields]
+    | cons x xs =>
+      cases x
+      cases ys with
+      | nil => simp [sameFields]
+      | cons y ys =>
+        cases y
+        simp only [sameFields,Bool.and_eq_true,beq_iff_eq,List.cons.injEq,Prod.mk.injEq]
+        rw [same_iff,sameFields_iff]
+end
+
+instance : LawfulBEq RustType where
+  eq_of_beq := (same_iff _ _).mp
+  rfl := (same_iff _ _).mpr rfl
 
 def layout : RustType → Layout
   | .int l _ | .bool l | .never l | .enumeration l .. | .product l .. | .pointer l .. => l

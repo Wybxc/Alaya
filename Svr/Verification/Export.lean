@@ -1,4 +1,5 @@
 import Svr.Verification.Link
+import Svr.Link.Implementation
 import Svr.Logic.MutRef.View
 
 namespace Svr.Verification
@@ -25,9 +26,9 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
   let totality ← proveChecked (base ++ `total)
     (mkApp2 (mkConst ``Total) p.image api)
     (mkApp3 (mkConst ``total) p.image api frame)
-  if p.api.layout.returnsRef then
-    let some ty := p.api.layout.outputs[1]? | throwError "missing returned owner"
-    let abi := mkApp2 (mkConst ``ReturnedView) (mkApp (mkConst ``PublicSpec.layout) api) (toExpr ty)
+  if p.api.signature.returnsRef then
+    let some ty := p.api.signature.outputs[1]? | throwError "missing returned owner"
+    let abi := mkApp2 (mkConst ``ReturnedView) (mkApp (mkConst ``PublicSpec.signature) api) (toExpr ty)
     let view := mkAppN (mkConst ``returnedView) #[p.image, api, toExpr ty, p.provides,
       ← Meta.mkDecideProof abi]
     let proof ← proveChecked (base ++ `view) (← Meta.inferType view) view

@@ -29,7 +29,8 @@ def linkClient (base : Name) (identity : String) (ids : List String)
   let id := toExpr identity
   let image ← defineChecked (base ++ `image) (mkApp3 (mkConst ``Image.link) id client.body images)
   let applied := mkAppN (mkConst ``CFGCorrect.bind)
-    #[client.body, client.lib, client.api.spec, client.cfg, id, slots, images, bound]
+    #[client.body, client.lib, client.api.spec, client.cfg, id, slots, images, bound,
+      ← Meta.mkDecideProof (mkApp (mkConst ``Svr.Logic.Memory.Enough) image)]
   let provides ← proveChecked (base ++ `provides)
     (mkApp2 (mkConst ``Provides) image (mkConst (base ++ `spec))) (← Meta.mkAppM ``And.left #[applied])
   Language.audit [provides.constName!]

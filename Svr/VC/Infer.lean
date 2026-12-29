@@ -34,9 +34,10 @@ private def instantiate (env : Env) (args : List Scalar) (width : Nat)
         if j == args.length + i then subst (fun k => actual[k]?.join) rhs else none
       | _ => none
 
-private def deliver (env : Env) (result : List (Option (Scalar × Nat))) : List Copy → Env
-  | [] => env
-  | c :: cs => deliver (replace env c.dst ((result.drop c.src).take c.width)) result cs
+private def deliver (env : Env) (result : List (Option (Scalar × Nat))) (d : Delivery)
+    (width : Nat) : Env :=
+  let lent := fun i => if i ∈ d.loans then result[width + d.loans.idxOf i]?.join else env i
+  replace lent d.dest (result.take d.result.length)
 
 /-- Collect a bounded number of candidate implications. The budget affects
 only inferred equalities, never the plan or the proofs of safety. -/
@@ -49,7 +50,7 @@ private def branches (test : Scalar) (path : List Clause) (go : Nat → List Cla
       go i (eq :: path) ++ branches test (.neg eq :: path) go vs is
   | _, _ => []
 
-private def collect (plan : Plan) (posts : List (Nat × List Clause)) (inputs : Nat) :
+private def collect (plan : Plan) (posts : List (Signature × List Clause)) (inputs : Nat) :
     Nat → Nat → Env → List Clause → List Clause
   | 0, _, _, _ => []
   | fuel+1, index, env, path =>
@@ -58,10 +59,11 @@ private def collect (plan : Plan) (posts : List (Nat × List Clause)) (inputs : 
     | some row =>
       let next := fun j => collect plan posts inputs fuel j
       match row.info.action, row.children with
-      | .ret xs _, _ => xs.zipIdx.filterMap fun (x,i) => do
+      | .ret xs, _ => xs.zipIdx.filterMap fun (x,i) => do
         let (e, _) ← subst env x
         let eq := Clause.scalar (.bin .eq (.slot (inputs+i)) e)
         return path.foldl (fun c p => .either (.neg p) c) eq
+      | .clear base width _, [j] => next j (replace env base (List.replicate width none)) path
       | .assign base _ rhs _, [j] =>
         next j (replace env base ((Svr.Logic.exactFields rhs).map (subst env))) path
       | .switch p cases _, js =>
@@ -69,21 +71,23 @@ private def collect (plan : Plan) (posts : List (Nat × List Clause)) (inputs : 
         | some (test, _) => branches test path (fun j => next j env) (cases.map Prod.fst) js
         | none => []
       | .call target args delivery, js =>
-        let (width, clauses) := posts[target]?.getD (0,[])
-        let out := instantiate env args width clauses
-        let after := deliver env out delivery.writes
-        match delivery.resume, js with
-        | .direct _, [j] => next j after path
-        | .select choices, _ =>
-          match out.head?.join with
-          | some (test, _) => branches test path (fun j => next j after) (choices.map Prod.fst) js
-          | none => []
-        | _, _ => []
+        match posts[target]? with
+        | none => []
+        | some (sg,clauses) =>
+          let out := instantiate env args sg.outputs.length clauses
+          let after := deliver env out delivery sg.resultWidth
+          match delivery.resume, js with
+          | .direct _, [j] => next j after path
+          | .select choices, _ =>
+            match out.head?.join with
+            | some (test, _) => branches test path (fun j => next j after) (choices.map Prod.fst) js
+            | none => []
+          | _, _ => []
       | _, [j] => next j env path
       | _, _ => []
 
-def infer (posts : List (Nat × List Clause)) (inputs : Nat) (plan : Plan) : List Clause :=
-  let env := fun i => if i < inputs then some (Scalar.slot i, 1) else none
-  collect plan posts inputs plan.rows.size (plan.rows.size - 1) env []
+def infer (posts : List (Signature × List Clause)) (sg : Signature) (plan : Plan) : List Clause :=
+  let env := fun i => sg.order[i]?.map (fun j => (Scalar.slot j, 1))
+  collect plan posts sg.inputs.length plan.rows.size (plan.rows.size - 1) env []
 
 end Svr.VC.Infer

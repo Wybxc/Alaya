@@ -8,14 +8,14 @@ open Lean Lean.Elab Alaya Svr.Rust Svr.Semantics Svr.Spec Svr.VC Svr.Link
 relation used by the kernel. -/
 structure API where
   spec : Lean.Expr
-  layout : Layout
+  signature : Svr.Rust.Signature
   equations : List Clause
   description : Json
 
 def API.ofSlot (bindings : Clause.Bindings) (slot : Input.Slot) : MetaM API := do
-  let spec := mkApp3 (mkConst ``PublicSpec.clauses) (toExpr slot.layout)
+  let spec := mkApp3 (mkConst ``PublicSpec.clauses) (toExpr slot.signature)
     (← Clause.conjunction bindings slot.requires) (← Clause.conjunction bindings slot.ensures)
-  return ⟨spec, slot.layout, slot.ensures, slot.description⟩
+  return ⟨spec, slot.signature, slot.ensures, slot.description⟩
 
 structure Certified where
   body : Lean.Expr
@@ -37,7 +37,7 @@ theorem reuseCFG (old current : Source) (lib : Interface) (api : PublicSpec)
 private def publicAPI (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr) : MetaM API := do
   let inferred := if f.ensures.isEmpty then some post else none
   let .ok desc := publicDescription f.contract inferred | throwError "cannot reify postcondition"
-  return ⟨spec, f.cfg.layout, post, desc⟩
+  return ⟨spec, f.cfg.signature, post, desc⟩
 
 /-- Certify a *client* under public slots. No Image, compiler identity
 or proof of a callee is available to the prover in this stage. -/
@@ -45,7 +45,7 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     (base : Name) (f : Input.Procedure) (slots : List API)
     (reuse : Option (Name × Input.Slot) := none) (hint : Option Json := none) :
     Term.TermElabM Certified := do
-  let src : Source := ⟨⟨f.cfg, slots.map API.layout⟩, f.loans, f.proofs⟩
+  let src : Source := ⟨⟨f.cfg, slots.map API.signature⟩, f.loans, f.proofs⟩
   let plan ← match Plan.build src with
     | .error err => throwError "{err}"
     | .ok plan => pure plan
@@ -53,8 +53,8 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
   let body := mkApp (mkConst ``Source.body) source
   let lib ← Meta.mkListLit (mkConst ``PublicSpec) (slots.map API.spec)
   let post := if f.requires.isEmpty && f.ensures.isEmpty then
-      Infer.infer (slots.map fun a => (a.layout.outputs.length, a.equations))
-        f.cfg.layout.inputs.length plan
+      Infer.infer (slots.map fun a => (a.signature, a.equations))
+        f.cfg.signature plan
     else f.ensures
   let spec ← specification bindings f post
   let slots ← defineChecked (base ++ `slots) lib
@@ -71,14 +71,15 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
     let proof := mkApp6 (mkConst ``reuseCFG) old source lib api.spec same (mkConst (prior ++ `cfg))
     return ← finish api proof .null false
-  let g ← generate base source lib plan
+  let g ← generate base source lib src.body plan
   let solution ← prove basis imports f spec g hint
   let discharged ← proveChecked (base ++ `discharged)
     (mkApp2 (mkConst ``Discharged) spec g.root.need) solution.proof
   let evidence := mkAppN (mkConst ``Svr.VC.certify)
     #[source, lib, spec, toExpr g.root.rank, g.root.need, ← okRefl (toExpr ()),
-      ← Meta.mkEqRefl (toExpr f.cfg.layout), ← Meta.mkEqRefl (toExpr src.body.imports),
-      ← okRefl (toExpr (Svr.Logic.roots src.body)), g.root.proof, discharged]
+      ← Meta.mkEqRefl (toExpr f.cfg.signature), ← Meta.mkEqRefl (toExpr src.body.imports),
+      ← okRefl (toExpr (Svr.Logic.roots src.body)), ← Meta.mkDecideProof (← Meta.mkLe (toExpr g.root.rank) (toExpr src.body.height)),
+      g.root.proof, discharged]
   finish api evidence solution.candidate solution.reused
 
 end Svr.Verification

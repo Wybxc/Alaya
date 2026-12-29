@@ -10,10 +10,10 @@ open Svr.Protocol
 open Lean Lean.Elab Alaya
 open Svr.Rust Svr.Semantics Svr.Logic Svr.Spec Svr.VC
 
-def Assisted (api : PublicSpec) (need : Demand) (facts : Store → Prop) : Prop :=
-  ∀ s, facts s → api.contract.pre s → need s (api.contract.post s)
+def Assisted (api : PublicSpec) (need : Condition) (facts : Values → Prop) : Prop :=
+  ∀ s, facts s → api.contract.pre s → need (gather s api.signature.order) (api.contract.post s)
 
-theorem close (api : PublicSpec) (need : Demand) (facts : Store → Prop)
+theorem close (api : PublicSpec) (need : Condition) (facts : Values → Prop)
     (evidence : ∀ s, facts s) (proof : Assisted api need facts) : Discharged api need :=
   fun s pre => proof s (evidence s) pre
 
@@ -32,7 +32,7 @@ def solve (term : Term) (goal : Lean.Expr) : Term.TermElabM Lean.Expr := do
 
 def specification (bindings : Clause.Bindings) (f : Input.Procedure) (post : List Clause) :
     MetaM Lean.Expr := do
-  return mkApp3 (mkConst ``PublicSpec.clauses) (toExpr f.cfg.layout)
+  return mkApp3 (mkConst ``PublicSpec.clauses) (toExpr f.cfg.signature)
     (← Clause.conjunction bindings f.requires) (← Clause.conjunction bindings post)
 
 structure Solution where
@@ -56,7 +56,7 @@ private def replay (name : Name) (target : Lean.Expr) (rows : Array Name) (hint 
     return none
 
 /-- The solver receives only the public interface, input facts and the
-shared demands. Proof language names are resolved against the chosen basis. -/
+shared side conditions. Proof language names are resolved against the chosen basis. -/
 def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (api : Lean.Expr)
     (g : Generated) (hint : Option Json) : Term.TermElabM Solution := do
   let (ids, names) ← rulesFor basis f.proofs
@@ -64,10 +64,11 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
   let term ← `(by
     unfold Assisted
     intro s facts h
-    simp [$[$defs:ident],*, demand, focus, actionWP, requireThen, Svr.VC.first, casesWP, resumeWP,
+    simp [$[$defs:ident],*, condition, focus, actionWP, requireThen, Svr.VC.first, casesWP, resumeWP,
       Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses,
-      exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, publish,
-      update, values, Contract.call] at facts h ⊢
+      exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, resumed, get_patch,
+      get_snapshot, get_gather, read_drop, read_take, read_list, data_list,
+      List.range'_succ, List.idxOf_cons, values, Contract.call] at facts h ⊢
     <;> (repeat' first | apply And.intro | intro) <;> svr_discharge [$ids:str,*] [$names:ident,*])
   let (facts, evidence) ← factsFor imports f.uses
   let goal := mkApp3 (mkConst ``Assisted) api g.root.need facts
