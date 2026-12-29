@@ -43,6 +43,21 @@ def driver(root, text, *args, reject=None):
     return proc
 
 
+def check_increase(root):
+    """Either tie-breaking policy is legal. Both choosing the smaller field
+    and leaving the pair unchanged violate the same client contract."""
+    src = ROOT / "examples/borrowing/src"
+    client = (src / "client.rs").read_text().split("use crate::larger_mut;", 1)[1]
+    safe = (src / "safe.rs").read_text()
+    raw = (src / "raw.rs").read_text()
+    left = (src / "first.rs").read_text().replace("fn first(", "fn larger_mut(")
+    strict = ("check", "--lib", "--deny-unverified")
+    for provider in (safe, raw):
+        driver(root, provider + client, *strict)
+    for broken in (left + client, safe + client.replace("+= 1", "+= 0")):
+        driver(root, broken, *strict, reject="contract verification failed for consumer::increase_max")
+
+
 def replay(root, data, reason):
     file = root / "proposal.json"
     file.write_text(json.dumps(data))
@@ -171,6 +186,7 @@ pub fn ordinary() {
     require(detail.stderr.count("Unsupported consumer::spin") == 6, detail.stderr)
     with manifest.open("a") as f:
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
+    check_increase(root)
     inline = (ROOT / "examples/pure/examples/inline.rs").read_text().split("fn main()")[0]
     valid = inline + """
 pub fn three() -> u8 { two() + 1 }
