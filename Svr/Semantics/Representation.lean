@@ -58,8 +58,7 @@ def unpackFields : List Range → Radium.Chunk → Option (List Int)
   | [], data => if data.isEmpty then some [] else none
   | ty :: types, data => do
     guard ty.Representable
-    let (v, _) ← Radium.load data .sc 0 ty.word.width.bytes
-    let z ← Radium.decodeInt ty.word v
+    let z ← ty.word.readAt data 0
     guard (ty.lo ≤ z ∧ z ≤ ty.hi)
     return z :: (← unpackFields types (data.drop ty.word.width.bytes))
 
@@ -74,9 +73,8 @@ theorem unpack_snapshot {s : Store} {base : Nat} {types : List Range}
     have word := native ty (by simp)
     have tail := ih (fun t h => native t (by simp [h])) valid
     let rest := packFields types (snapshot s (base + 1) types.length)
-    have loaded := Radium.load_at [] rest (ty.word.encode (s base))
-    simp only [List.length_nil, List.nil_append, Radium.IntType.encode_length] at loaded
-    have read := (Radium.int_roundtrip (Radium.IntType.encode_ok (word.encoded ⟨lo,hi⟩))).2
+    have loaded := ty.word.readAt_bytes [] rest 0 (by simp) (s base) (word.encoded ⟨lo,hi⟩)
+    simp only [List.nil_append] at loaded
     have drop : (Radium.bytes (ty.word.encode (s base)) ++ rest).drop ty.word.width.bytes = rest := by
       simp
     have snap : snapshot s base (ty :: types).length =
@@ -85,7 +83,7 @@ theorem unpack_snapshot {s : Store} {base : Nat} {types : List Range}
     rw [snap, packFields, unpackFields]
     change unpackFields types rest = _ at tail
     unfold rest at loaded drop tail
-    simp [guard, word, loaded, drop, read, lo, hi, tail]
+    simp [guard, word, loaded, drop, lo, hi, tail]
 
 theorem snapshot_fields (xs : List Int) : snapshot (ofFields xs) 0 xs.length = xs := by
   apply List.ext_getElem

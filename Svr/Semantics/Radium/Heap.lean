@@ -1,4 +1,4 @@
-import Svr.Semantics.Radium.Memory
+import Svr.Semantics.Radium.Typed
 
 /-! A finite allocation history. An allocation identity is the index of its
 record. Each live record owns disjoint consecutive byte cells. Retiring a
@@ -107,12 +107,38 @@ def write (h : Heap) (p : Loc) (l : Layout) (o : Order) (v : Value) : Option Hea
   let (_, h') ← h.access p l fun c i => do return ((), ← store c o i v)
   return h'
 
+/-- The address is decoded independently of the value being loaded or stored. -/
+def perform (h : Heap) (a : MemoryAccess) : Option (AccessResult × Heap) := do
+  let p ← decodeRawPtr a.address
+  h.access p a.type.layout a.apply
+
+/-- An integer address, a function pointer or damaged pointer fragments
+cannot grant access to a nonempty region. Zero-byte operations have a
+separate rule for provenance-free addresses. -/
+theorem perform_provenance {h h' : Heap} {a : MemoryAccess} {result}
+    (positive : a.type.layout.size ≠ 0) (ok : h.perform a = some (result,h')) :
+    ∃ p id, decodePtr a.address = some p ∧ p.provenance = .alloc id := by
+  obtain ⟨p, raw, accessOk⟩ := Option.bind_eq_some_iff.mp ok
+  have allocated : ∃ id, p.provenance = .alloc id := by
+    cases tag : p.provenance with
+    | alloc id => exact ⟨id, rfl⟩
+    | none | function =>
+      simp [access, inBounds, tag, positive, guard] at accessOk <;> contradiction
+  obtain ⟨id, tag⟩ := allocated
+  cases decoded : decodePtr a.address with
+  | none => simp [detached decoded raw] at tag
+  | some q =>
+    simp [decodeRawPtr, decoded] at raw
+    exact ⟨q, id, rfl, raw.symm ▸ tag⟩
+
 /-- Retired allocations stay in the history, including when their old
 addresses are reused. All pointers into the dead block become unusable. -/
 def Retired (h : Heap) (p : Loc) : Prop :=
   ∃ id a, p.provenance = .alloc id ∧ h.blocks[id]? = some a ∧ a.contents = none
 
-theorem free_retired {h h' : Heap} {k p l} (freed : h.free k p l = some h') : h'.Retired p := by
+private theorem free_block {h h' : Heap} {k p l} (freed : h.free k p l = some h') :
+    ∃ id a v, p.provenance = .alloc id ∧ h.blocks[id]? = some a ∧ a.contents = some v ∧
+      h' = ⟨h.blocks.set id {a with contents := none}⟩ := by
   unfold free at freed
   cases tag : p.provenance <;> simp [tag] at freed
   case alloc id =>
@@ -120,11 +146,15 @@ theorem free_retired {h h' : Heap} {k p l} (freed : h.free k p l = some h') : h'
     case some a =>
       cases data : a.contents <;> simp [data] at freed
       case some v =>
-        obtain ⟨bound,_⟩ := List.getElem?_eq_some_iff.mp get
         simp [guard] at freed
         repeat' first | contradiction | split at freed
         cases freed
-        exact ⟨id, {a with contents := none}, tag, by simp [bound], rfl⟩
+        exact ⟨id, a, v, rfl, get, data, rfl⟩
+
+theorem free_retired {h h' : Heap} {k p l} (freed : h.free k p l = some h') : h'.Retired p := by
+  obtain ⟨id, a, _, tag, get, _, rfl⟩ := free_block freed
+  obtain ⟨bound,_⟩ := List.getElem?_eq_some_iff.mp get
+  exact ⟨id, {a with contents := none}, tag, by simp [bound], rfl⟩
 
 theorem Retired.allocateAt {h h' : Heap} {p q k addr l v} (dead : h.Retired p)
     (fresh : h.allocateAt k addr l v = some (q,h')) : h'.Retired p := by
@@ -136,6 +166,69 @@ theorem Retired.allocateAt {h h' : Heap} {p q k addr l v} (dead : h.Retired p)
   cases fresh
   exact ⟨id, a, tag, by simpa only [List.getElem?_append_left bound] using get, absent⟩
 
+/-- Retirement applies to the entire provenance, including derived pointers. -/
+theorem Retired.alias {h : Heap} {p q : Loc} (dead : h.Retired p)
+    (same : q.provenance = p.provenance) : h.Retired q := by
+  obtain ⟨id, a, tag, get, absent⟩ := dead
+  exact ⟨id, a, same.trans tag, get, absent⟩
+
+private theorem Retired.replaceLive {h : Heap} {p : Loc} {j : Nat} {b : Allocation} {v : Chunk}
+    (dead : h.Retired p) (found : h.blocks[j]? = some b) (live : b.contents = some v)
+    (next : Option Chunk) : Retired ⟨h.blocks.set j {b with contents := next}⟩ p := by
+  obtain ⟨i, a, tag, get, absent⟩ := dead
+  have ne : j ≠ i := by
+    intro eq
+    subst j
+    rw [get] at found
+    cases found
+    simp [absent] at live
+  exact ⟨i, a, tag, by simpa only [List.getElem?_set_ne ne] using get, absent⟩
+
+theorem Retired.free {h h' : Heap} {p q : Loc} {k l} (dead : h.Retired p)
+    (freed : h.free k q l = some h') : h'.Retired p := by
+  obtain ⟨_, _, _, _, get, data, rfl⟩ := free_block freed
+  exact dead.replaceLive get data none
+
+private theorem Retired.afterAccess {α : Type} {h h' : Heap} {p q : Loc} {l : Layout}
+    {f : Chunk → Nat → Option (α × Chunk)} {result : α} (dead : h.Retired p)
+    (ok : h.access q l f = some (result,h')) : h'.Retired p := by
+  unfold access at ok
+  simp [guard] at ok
+  split at ok <;> try contradiction
+  cases tag : q.provenance <;> simp [tag] at ok
+  case none =>
+    cases get : f [] 0 <;> simp [get] at ok
+    exact ok.2 ▸ dead
+  case alloc id =>
+    cases get : h.blocks[id]? <;> simp [get] at ok
+    case some a =>
+      cases data : a.contents <;> simp [data] at ok
+      case some v =>
+        cases out : f v (q.addr - a.base).toNat <;> simp [out] at ok
+        case some pair =>
+          rw [← ok.2]
+          exact dead.replaceLive get data (some pair.2)
+
+theorem Retired.read {h h' : Heap} {p q : Loc} {l o v} (dead : h.Retired p)
+    (ok : h.read q l o = some (v,h')) : h'.Retired p :=
+  dead.afterAccess ok
+
+theorem Retired.write {h h' : Heap} {p q : Loc} {l o v} (dead : h.Retired p)
+    (ok : h.write q l o v = some h') : h'.Retired p := by
+  unfold Heap.write at ok
+  simp [guard] at ok
+  split at ok <;> try contradiction
+  cases got : h.access q l (fun c i => (store c o i v).bind fun next => some ((), next)) <;>
+    simp [got] at ok
+  case some pair =>
+    rw [← ok]
+    exact dead.afterAccess got
+
+theorem Retired.perform {h h' : Heap} {p : Loc} {a result} (dead : h.Retired p)
+    (ok : h.perform a = some (result,h')) : h'.Retired p := by
+  obtain ⟨q, _, operation⟩ := Option.bind_eq_some_iff.mp ok
+  exact dead.afterAccess operation
+
 private theorem Retired.noAccess {h : Heap} {p : Loc} (dead : h.Retired p) (l : Layout)
     {α : Type} (f : Chunk → Nat → Option (α × Chunk)) : h.access p l f = none := by
   obtain ⟨id,a,tag,get,absent⟩ := dead
@@ -146,7 +239,11 @@ theorem Retired.noRead {h : Heap} {p : Loc} (dead : h.Retired p) (l : Layout) (o
 
 theorem Retired.noWrite {h : Heap} {p : Loc} (dead : h.Retired p)
     (l : Layout) (o : Order) (v : Value) : h.write p l o v = none := by
-  simp [write, dead.noAccess]
+  simp [Heap.write, dead.noAccess]
+
+theorem Retired.noPerform {h : Heap} {p : Loc} (dead : h.Retired p)
+    (a : MemoryAccess) (address : decodePtr a.address = some p) : h.perform a = none := by
+  simp [Heap.perform, decodeRawPtr, address, dead.noAccess]
 
 end Heap
 end Svr.Semantics.Radium

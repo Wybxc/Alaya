@@ -44,7 +44,8 @@ run_meta do
     [``checked.«borrowing::raw::larger_mut».view, ``checked.«borrowing::raw::larger_mut».discharged,
      ``Svr.Logic.Spatial.SelectedField.modifyRelease, ``Svr.Logic.Spatial.readModifyRelease,
      ``Svr.Logic.Spatial.read, ``Svr.Logic.Spatial.writeRelease, ``Svr.Semantics.Radium.IntType.readAt_pack,
-     ``Svr.Semantics.Radium.IntType.writeAt_pack, ``Svr.Semantics.Radium.load_at,
+     ``Svr.Semantics.Radium.IntType.writeAt_pack, ``Svr.Semantics.Radium.OpType.load_at,
+     ``Svr.Semantics.Radium.OpType.store_at, ``Svr.Semantics.Radium.load_at,
      ``Svr.Semantics.Radium.store_at, ``larger_meaning] []
   Svr.DependencyAudit.check [``checked.«borrowing::client::increase_max».total]
     [``BorrowClients.checked.«borrowing::client::increase_max».cfg,

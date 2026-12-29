@@ -1,4 +1,4 @@
-import Svr.Semantics.Radium.Memory
+import Svr.Semantics.Radium.Typed
 
 /-! A homogeneous owner occupies successive, equally sized scalar fields.
 Reads and writes use the same byte operations as the general heap. -/
@@ -31,32 +31,33 @@ theorem pack_append (ty : IntType) (a b : List Int) :
     ty.pack (a ++ b) = ty.pack a ++ ty.pack b := by simp [pack]
 
 def readAt (ty : IntType) (data : Chunk) (i : Nat) : Option Int := do
-  let (v, _) ← load data .sc (i * ty.width.bytes) ty.width.bytes
-  decodeInt ty v
+  let (z,_) ← (OpType.int ty).load data .sc (i * ty.width.bytes)
+  return z
 
-def writeAt (ty : IntType) (data : Chunk) (i : Nat) (z : Int) : Option Chunk := do
-  let v ← encodeInt ty z
-  store data .sc (i * ty.width.bytes) v
+def writeAt (ty : IntType) (data : Chunk) (i : Nat) (z : Int) : Option Chunk :=
+  (OpType.int ty).store data .sc (i * ty.width.bytes) z
+
+theorem readAt_bytes (ty : IntType) (pre post : Chunk) (i : Nat)
+    (pos : pre.length = i * ty.width.bytes) (z : Int) (fits : ty.contains z) :
+    ty.readAt (pre ++ bytes (ty.encode z) ++ post) i = some z := by
+  have loaded := OpType.load_at (.int ty) pre post z (encode_ok fits) (ty.encode_length z)
+  rw [readAt, ← pos, loaded]
+  rfl
 
 theorem readAt_field (ty : IntType) (pre post : List Int) (v : Int) (fits : ty.contains v) :
     ty.readAt (ty.pack (pre ++ v :: post)) pre.length = some v := by
-  have loaded := load_at (ty.pack pre) (ty.pack post) (ty.encode v)
-  rw [pack_length, encode_length, List.append_assoc] at loaded
-  unfold readAt
+  have loaded := ty.readAt_bytes (ty.pack pre) (ty.pack post) pre.length (ty.pack_length pre) v fits
+  rw [List.append_assoc] at loaded
   rw [pack_append]
-  change (do
-    let (value, _) ← load (ty.pack pre ++ (bytes (ty.encode v) ++ ty.pack post)) .sc
-      (pre.length * ty.width.bytes) ty.width.bytes
-    decodeInt ty value) = some v
-  rw [loaded]
-  exact (int_roundtrip (encode_ok fits)).2
+  exact loaded
 
 theorem writeAt_field (ty : IntType) (pre post : List Int) (v z : Int) (fits : ty.contains z) :
     ty.writeAt (ty.pack (pre ++ v :: post)) pre.length z =
       some (ty.pack (pre ++ z :: post)) := by
-  have written := store_at (ty.pack pre) (ty.pack post) (ty.encode v) (ty.encode z) (by simp)
+  have written := OpType.store_at (.int ty) (ty.pack pre) (ty.pack post) (ty.encode v) z
+    (encode_ok fits) (by simp)
   rw [pack_length, List.append_assoc, List.append_assoc] at written
-  rw [writeAt, encode_ok fits, pack_append, pack_append]
+  rw [pack_append, pack_append]
   exact written
 
 private theorem split_field {xs : List Int} {i : Nat} (h : i < xs.length) :
@@ -80,7 +81,7 @@ theorem readAt_pack (ty : IntType) (xs : List Int) (i : Nat)
     have outside : ¬i * ty.width.bytes + ty.width.bytes ≤ (ty.pack xs).length := by
       rw [pack_length]
       omega
-    simp only [readAt, load, guard, outside, ↓reduceIte, List.getElem?_eq_none (by omega : xs.length ≤ i)]
+    simp only [readAt, OpType.load, OpType.layout, layout, Width.layout, load, guard, outside, ↓reduceIte, List.getElem?_eq_none (by omega : xs.length ≤ i)]
     rfl
 
 theorem writeAt_pack (ty : IntType) (xs : List Int) (i : Nat) (bound : i < xs.length)

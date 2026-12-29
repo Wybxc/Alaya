@@ -93,10 +93,19 @@ owns no heap cells. The proof of `pureFrame` specializes the general rule.
 [Radium's operational rules](https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev/-/blob/16087d8b56d59b745c459b4b2583a366f667af9c/theories/refinedrust/radium/lang.v)
 guide the [Lean memory operations](../Svr/Semantics/Radium/Memory.lean).
 A byte contains data, a fragment of a pointer with its provenance, or
-uninitialized storage. Reading an integer requires plain bytes. Decoding a
-pointer requires all eight fragments in order. An outstanding non-atomic
-write blocks a competing read or write. The [allocation history](../Svr/Semantics/Radium/Heap.lean)
-distinguishes a freed pointer from a new one with the same address.
+uninitialized storage. [Typed memory operations](../Svr/Semantics/Radium/Typed.lean)
+require plain bytes for an integer. All eight pointer fragments must match
+in order to retain provenance. Raw pointer decoding can also recover a
+numerical address without provenance. A reference additionally excludes null.
+The [heap](../Svr/Semantics/Radium/Heap.lean) requires allocation provenance
+for every nonempty access. Freeing an allocation invalidates all derived
+pointers, including after another allocation reuses its address.
+
+A non-atomic load or store first validates and locks the bytes. It returns
+a continuation with the original address, type and operand. The second
+step finishes the operation and releases the locks. A competing writer
+cannot enter between those steps. [Memory tests](../tests/lean/SvrTest/Radium.lean)
+cover conflicting operations, stale aliases and invalid encodings.
 
 The [normalized ABI](../Svr/Semantics/Representation.lean) chooses an
 8-, 16-, 32-, 64- or 128-bit word for each scalar range and uses

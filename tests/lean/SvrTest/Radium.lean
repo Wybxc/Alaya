@@ -39,6 +39,69 @@ private def p : Loc := ⟨.alloc 3, 4096⟩
 #guard decodePtr ((pointerBytes p).reverse) == none
 #guard decodeInt .usize (pointerBytes p) == none
 
+private def plainAddr := encodeNat 8 16
+private def damaged := (pointerBytes p).set 3 (.fragment ⟨.alloc 2,4096⟩ 4)
+#guard decodeRawPtr (pointerBytes p) == some p
+#guard decodeRawPtr plainAddr == some ⟨.none,16⟩
+#guard decodeRawPtr (encodeNat 8 0) == some Loc.null
+#guard decodeRef (encodeNat 8 0) == none
+#guard decodeRef (pointerBytes Loc.null) == none
+#guard decodeRef plainAddr == some ⟨.none,16⟩
+#guard (decodeRawPtr damaged).map Loc.provenance == some .none
+#guard decodeRawPtr (plainAddr.set 1 .poison) == none
+#guard decodeRawPtr (plainAddr.drop 1) == none
+#guard (OpType.fnPtr.decode plainAddr).isNone
+#guard (OpType.fnPtr.decode damaged).isNone
+
+private def typed : Option Bool := do
+  let l := signed.layout
+  let (a,uninit) ← Heap.empty.reserve .stack l
+  let ptr := pointerBytes a
+  let read : MemoryAccess := {address := ptr, type := .int signed, op := .deref}
+  let write := {read with op := .assign start, order := .first}
+  guard (uninit.perform read).isNone
+  guard (uninit.perform {read with order := .first}).isNone
+  guard (uninit.perform {write with op := .assign [.poison,.plain 0]}).isNone
+  guard (uninit.perform {write with type := .bool, op := .assign [.plain 2]}).isNone
+  let (.resume finish,locked) ← uninit.perform write | none
+  guard (finish == {write with order := .second})
+  guard (locked.perform read).isNone
+  guard (locked.perform write).isNone
+  guard (locked.free .stack a l).isNone
+  let (.done [],ready) ← locked.perform finish | none
+  let (.resume release,shared) ← ready.perform {read with order := .first} | none
+  guard (release == {read with order := .second})
+  guard (shared.perform write).isNone
+  let (.done observed,restored) ← shared.perform release | none
+  guard (observed == start && restored == ready)
+  guard (ready.perform release).isNone
+  guard (ready.perform {read with address := encodeNat 8 a.addr.toNat}).isNone
+  let dead ← ready.free .stack a l
+  let (_,fresh) ← dead.allocateAt .stack a.addr l next
+  guard (fresh.perform read).isNone
+  guard (fresh.perform write).isNone
+  let alias := pointerBytes (a.shift 1)
+  return (fresh.perform {read with address := alias, type := .bool}).isNone
+
+#guard typed == some true
+
+private def pointers : Option Bool := do
+  let (a,h) ← Heap.empty.reserve .stack IntType.usize.layout
+  let ptr := pointerBytes a
+  let init : MemoryAccess := {address := ptr, type := .ref, op := .assign ptr}
+  guard (h.perform {init with op := .assign (pointerBytes Loc.null)}).isNone
+  let (.done [],written) ← h.perform init | none
+  let read := {init with op := .deref}
+  let (.done v,_) ← written.perform read | none
+  guard (v == ptr)
+  guard (written.perform {read with type := .int .usize}).isNone
+  let (.done [],cleared) ← written.perform {init with type := .ptr, op := .assign (encodeNat 8 0)} | none
+  guard (cleared.perform read).isNone
+  let (.done raw,_) ← cleared.perform {read with type := .ptr} | none
+  return raw == pointerBytes Loc.null
+
+#guard pointers == some true
+
 private def exercise : Option Bool := do
   let l := signed.layout
   let (a, h) ← Heap.empty.allocateAt .heap 16 l start
@@ -86,6 +149,9 @@ private def zero : Layout := ⟨0,2⟩
 
 run_meta Alaya.Language.audit [``pointer_roundtrip, ``int_roundtrip, ``bool_roundtrip,
   ``IntType.readAt_pack, ``IntType.writeAt_pack, ``IntType.readAll_pack, ``Heap.free_retired,
-  ``Heap.Retired.allocateAt, ``Heap.Retired.noRead, ``Heap.Retired.noWrite]
+  ``OpType.roundtrip, ``OpType.load_at, ``OpType.store_at, ``detached, ``nonnull,
+  ``Heap.perform_provenance, ``Heap.Retired.alias, ``Heap.Retired.allocateAt,
+  ``Heap.Retired.free, ``Heap.Retired.read, ``Heap.Retired.write, ``Heap.Retired.perform,
+  ``Heap.Retired.noRead, ``Heap.Retired.noWrite, ``Heap.Retired.noPerform]
 
 end SvrTest.Radium
