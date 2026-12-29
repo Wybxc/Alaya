@@ -15,8 +15,11 @@ cargo alaya inspect -p contracts --lib -F borrowing/raw
 cargo alaya --workspace --all-targets --all-features
 ```
 
-The [local alias](../.cargo/config.toml) builds the command from this
-checkout. It works at the root and in workspace packages.
+The [local alias](../.cargo/config.toml) builds the [workspace driver](../validation/driver)
+on top of [`cargo-alaya`](../crates/cargo-alaya). It adds repository checks
+through `verify`, `extract` and extended `inspect` reports. The installed
+plugin provides the same ordinary `check` and `build` path independently
+of this repository's models.
 Use `cargo alaya --help` for an overview, `cargo alaya help check` for
 Cargo options and `cargo alaya -vV` for the toolchain versions.
 
@@ -142,6 +145,11 @@ For verified and rejected functions, `svr-function` events carry `name`,
 contract. `Unsupported` reports a missing interpretation, `Unproved` an
 open goal, and `Failed` a verification error. `inspect` only collects
 obligations and can report `Pending` before verification runs.
+An `alaya-proof` event names the checked module and theorems.
+A `svr-client-replay` event names a caller whose proof the kernel rechecked
+from stored data. It always accompanies a fresh function verification.
+Successful publication emits `alaya-artifact`, `alaya-clients` and, when
+available, `alaya-client-proofs` events with the corresponding filenames.
 A single `build-finished` reports the final result, including Lean failures.
 A failed check exits with status 101.
 
@@ -203,7 +211,7 @@ when it was previously a dependency. For selected program units the
 [callback](../crates/cargo-alaya/src/rust/borrowck.rs) disables incremental
 query reuse so that even a warm build captures the current loan facts.
 
-The [HIR reader](../crates/cargo-alaya/src/main.rs) sees the actual
+The [HIR reader](../crates/cargo-alaya/src/lib.rs) sees the actual
 edition, features, module graph and external crates. It collects expanded
 descriptors in
 [`after_analysis`](https://doc.rust-lang.org/nightly/nightly-rustc/rustc_driver_impl/trait.Callbacks.html).
@@ -224,8 +232,10 @@ When a callee is missing, the driver asks for it in a further pass over
 the same Cargo selection, including any local helpers it calls.
 A crate name identifies candidate Cargo units. A definition must match
 the complete rustc identity in the final pass before its body can be
-linked. The driver ignores previously published program files and
-replaces the identities with checked dependency slots for Lean replay.
+linked. The driver creates slots for the caller's public assumptions,
+retaining the actual identities in the full program and the link receipts.
+[Client proof data](programs/pure.md#reuse-a-client-proof) can save search.
+Every verification still checks the current bodies and compiler bindings.
 `inspect` reports only the original selection. `--module` follows proof
 imports from the chosen module and skips lowering unrelated MIR.
 

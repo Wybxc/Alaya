@@ -53,7 +53,7 @@ refer to the same native interpretation. The [client](../examples/search-tree/cl
 can call `t.insert(x).insert(y)` without registering another parser.
 
 The array names the compiled Lean modules needed by the kernel. For several
-profiles in one project, use [`Svr.Verify.libraries`](../Checker/Proofs.lean).
+profiles in one project, use [`Svr.Verify.libraries`](../validation/lean/Validation/Checker/Proofs.lean).
 The package profile checks the program and every proof it uses. A host
 dedicated to mathematical modules can use `Alaya.Language.Cli.library`
 without interpreter support.

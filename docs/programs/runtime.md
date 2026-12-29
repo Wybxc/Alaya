@@ -34,10 +34,10 @@ The checked chain is
   equality proofs under the same rule ceiling.
   The [addition helper](../../examples/laws/src/smart_add.rs) proves
   the key evaluation rule by a separate split on the shape of the
-  right tree. [Its verifier](../../Svr/Validation/Runtime/SmartProof.lean) excludes
+  right tree. [Its verifier](../../validation/lean/Validation/Runtime/SmartProof.lean) excludes
   the existing evaluation rule. The [provider comparison](replay.md#replacing-the-proof-of-the-smart-constructor)
   holds the caller and its evidence fixed.
-  [Correct.lean](../../Svr/Validation/Runtime/Correct.lean) checks this proof against the
+  [Correct.lean](../../validation/lean/Validation/Runtime/Correct.lean) checks this proof against the
   independently written target `model_sound` and inspects actual proof terms
   along the path to `correct`. The original model derivation has its
   own [independent upstream replay](../../AlayaTest/ModelReplay.lean).
@@ -60,7 +60,7 @@ semantic preservation.
 ## Driver
 
 [The driver](compiler.md) checks the target width and the entry signature
-of the actual compiled crate. The [HIR projector](../../crates/cargo-alaya/src/validation/trees.rs)
+of the actual compiled crate. The [HIR projector](../../validation/driver/src/trees.rs)
 uses resolved local bindings, variants and calls to build the program.
 Lean decodes the saved JSON as a typed `Program`,
 uses that value directly in `run` and checks the renderer and crate root.

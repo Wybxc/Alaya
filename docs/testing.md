@@ -28,7 +28,9 @@ The [verification controls](../scripts/verification.py) start with a
 plain library without Alaya dependencies. They check release-mode overflow,
 unannotated methods and callees, moves and reinitialization at proof sites,
 two-phase borrows, precise diagnostics and published artifacts. They reject
-malformed graphs, loan facts and proof references. The proofs group also
+malformed graphs, loan facts and proof references. They also change the
+Rust provider behind a stable interface, corrupt a cached proof and
+attempt to link a different client body to a compiled theorem. The proofs group also
 requires strict coverage of the release-mode inline example and both
 borrowing providers.
 The [permission tests](../SvrTest/Permissions.lean) check exclusive
@@ -97,6 +99,8 @@ in release mode and verifies its annotated function without search.
 An [independent runner](../tests/programs/Dispatch.lean) executes the
 exported IR for all 393,216 inputs (two `i8` values, a boolean and a
 three-way enum). It compares both outputs with the release binary.
+A [second runner](../tests/programs/Borrow.lean) checks the selected field,
+visible writeback and nested results for 729 inputs per provider.
 This exercises the translation of signed match values, branches,
 tuple fields and an integer newtype with a named field. It tests this compiler boundary on one complete finite
 domain and leaves the general correctness of MIR extraction open.

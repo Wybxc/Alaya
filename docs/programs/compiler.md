@@ -1,7 +1,6 @@
 # Rust input to the verification boundary
 
-Run [`cargo alaya`](../compiler.md) from the repository root or
-the SVR directory. Rustup selects the [pinned driver](../../rust-toolchain.toml).
+Run [`cargo alaya`](../compiler.md) from the repository root. Rustup selects the [pinned driver](../../rust-toolchain.toml).
 The compiler and Lean are separate processes. A successful compilation
 alone does not establish any contract.
 
@@ -17,7 +16,9 @@ cargo alaya verify compiler
 
 `cargo alaya check` collects [MIR and borrow facts](../../crates/cargo-alaya/src/rust)
 for ordinary executable functions. [The program verifier](pure.md) checks
-the supported bodies without a registration table. The rest of this page
+the supported bodies without a registration table. On each concrete
+implementation of a `#[alaya::model]` trait it checks the declared
+promises with the resolved ghost definitions. The rest of this page
 describes the additional, experiment-specific checks run by `extract`.
 
 ## What the compiler contributes
@@ -26,16 +27,16 @@ describes the additional, experiment-specific checks run by `extract`.
   predicates and bind Rust observations to mathematical parameters. They
   pass the parsed member and clause trees to [Alaya math](../../crates/alaya-core/src/math.rs).
   The macro uses one typed definition for the Rust constructor and
-  compiler descriptor. The [dictionary reader](../../crates/cargo-alaya/src/validation/dictionary.rs)
+  compiler descriptor. The [dictionary reader](../../crates/cargo-alaya/src/declarations/dictionary.rs)
   gets promises from the trait and ghost definitions from the selected
   implementation. It checks the definitions in declaration order. A
   dictionary cannot choose the executable target.
-* [Type selection](../../crates/cargo-alaya/src/validation/selection.rs) resolves the original `T`
+* [Type selection](../../validation/driver/src/selection.rs) resolves the original `T`
   of each `Declaration<T>` in the [registry](../../examples/contracts/src/lib.rs).
   Rustc normalizes `<T as Model>::Value`, including for generic pairs,
-  boxes and loans. The [comparison](../../crates/cargo-alaya/src/validation/check.rs) checks both the
+  boxes and loans. The [comparison](../../validation/driver/src/check.rs) checks both the
   machine width and the mathematical sort.
-* The [registry reader](../../crates/cargo-alaya/src/validation/registry.rs)
+* The [registry reader](../../validation/driver/src/registry.rs)
   uses rustc constant evaluation for `MODELS`. `Sort::SHAPE`, `Model::VIEW`
   and `Ownable::OWN` are constants. The active Cargo target supplies every
   projection and resource. Checking a library compiles no sibling exporter.
@@ -52,9 +53,9 @@ describes the additional, experiment-specific checks run by `extract`.
   builds must agree on the [public dispatch](../../validation/fixtures/dispatch.json)
   and differ in the selected provider. Session-local identifiers stay
   inside rustc.
-* [The visitor projector](../../crates/cargo-alaya/src/validation/trees.rs) reads typed HIR and
+* [The visitor projector](../../validation/driver/src/trees.rs) reads typed HIR and
   resolves patterns, local bindings, recursive calls, `Box::new` and
-  `Clone::clone`. [The borrowing check](../../crates/cargo-alaya/src/validation/borrow.rs) compares
+  `Clone::clone`. [The borrowing check](../../validation/driver/src/borrow.rs) compares
   client operands and control flow across both providers. Neither
   depends on rustc's text dump of MIR. The two MIR readers use optimization
   level zero for MIR. The [Cargo release profile](../../Cargo.toml) keeps
@@ -63,7 +64,7 @@ describes the additional, experiment-specific checks run by `extract`.
 
 ## Independent checks
 
-[Lean](../../Svr/Validation/Model/Selection.lean) matches the
+[Lean](../../validation/lean/Validation/Model/Selection.lean) matches the
 [logical declarations](../../validation/fixtures/selectors.json) against the dispatch
 table by trait, implementation and method. It checks the signature,
 public symbol and the meanings of all member definitions. Missing,

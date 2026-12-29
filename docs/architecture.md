@@ -1,163 +1,124 @@
 # How SVR verifies Rust
 
-[Self-verified Rust](../Svr.lean) is the host. [Alaya](../Alaya) checks
-mathematical proofs and [LifetimeLogic](../LifetimeLogic) tracks exclusive
-permissions. Each library builds on its own. SVR combines their results
-at program points in the graph selected by rustc.
+[Self-verified Rust](../Svr.lean) (SVR) verifies a function against the
+control-flow graph (CFG) extracted from rustc. [Alaya](../Alaya) supplies
+the proof language. [LifetimeLogic](../LifetimeLogic) defines legal loan
+transitions. The three libraries have separate build targets.
 
 ## What depends on what?
 
-| Module | Owns | Inputs |
-| --- | --- | --- |
-| [`Alaya.Logic`](../Alaya/Logic.lean), [`Alaya.Proof`](../Alaya/Proof), [`Alaya.Language`](../Alaya/Language) | Proof terms, scope, plans, evidence and checked mathematical rules | A verifier-selected interpretation |
-| [`LifetimeLogic`](../LifetimeLogic.lean) | Loan names, nested permissions, suspension, restoration and observations | Abstract tokens and storage ranges. [Noel](../LifetimeLogic/Noel.lean) is a separate import. |
-| [`Svr.Rust`](../Svr/Rust/CFG.lean) | Machine ranges, places, statements, basic blocks, calls, program points and loan facts | Data from the pinned Rust compiler |
-| [`Svr.Spec`](../Svr/Spec) | Relational contracts, ghost predicates and candidate summaries | Input and output layouts, mathematical interpretation and normalized program |
-| [`Svr.Program`](../Svr/Program) | Symbolic blocks, WP, permission replay, executable semantics and adequacy | Rust data, the elementary [contract relation](../Svr/Spec/Contract.lean) and lifetime logic |
-| [`Svr.Link`](../Svr/Link) | Checked call environments and runtime traces | Previously verified providers |
-| [`Svr.Verification`](../Svr/Verification) | Input validation, theorem application, pointwise VCs and checked declarations | Program semantics, checked facts and proof scripts |
-| [`Svr.Verify`](../Svr/Verify.lean) | Project-specific entry point for proofs and programs | A fixed basis and the project's compiled Lean modules |
+| Module | Responsibility |
+| --- | --- |
+| [`Alaya.Language`](../Alaya/Language) | Check mathematical proof expressions, rule permissions, definitions and evidence under a selected interpretation. |
+| [`LifetimeLogic`](../LifetimeLogic.lean) | Define permission states, protocol steps, suspension, restoration and observations of released loans. |
+| [`Svr.Rust`](../Svr/Rust/CFG.lean) | Represent typed places, statements, basic blocks, calls, program points and loan facts. |
+| [`Svr.Semantics`](../Svr/Semantics) | Execute the CFG on stores, references and a call stack. Emit events as part of each step. |
+| [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, layouts, public contract relations and returned views. |
+| [`Svr.Link`](../Svr/Link/Provides.lean) | State what a provider must prove and what a client may assume at each import slot. |
+| [`Svr.Logic`](../Svr/Logic) | Relate executions to permissions and connect logical commands, ownership, weakest preconditions and total correctness. |
+| [`Svr.VC`](../Svr/VC) | Build and check obligations for program points, including all normal successors. |
+| [`Svr.Verification`](../Svr/Verification) | Resolve slots, check proof inputs, certify the original graph, bind providers and export theorems. |
+| [`Svr.Verify`](../Svr/Verify.lean) | Run proof and program checks with the host's selected Lean modules and basis. |
 
-The basic contract relation has no program imports. Predicate binding and
-summary inference use the scalar semantics. The program logic can therefore
-depend on the relation without depending on the verifier. Alaya has no
-dependency on SVR. Its mathematical [cut and witness rules](../Alaya/Logic.lean)
-work without an executable block, a Rust type or a borrow checker.
+The execution machine imports Rust syntax and the Lean libraries it needs
+for data and computation. It can run a faulty program independently of a
+proof search or a permission check. Alaya's [logical rules](../Alaya/Logic.lean)
+work independently of executable blocks, Rust types and the borrow checker.
 
 ## Follow a Rust body
 
 1. The [Cargo driver](../crates/cargo-alaya/src/verification/collect.rs)
-   discovers function and method bodies in the selected units. It records
-   an obligation for each executable definition, including those with
-   no attributes. [Optional contracts](../crates/cargo-alaya/src/spec)
-   are typechecked separately in HIR.
+   discovers selected functions and methods. Every executable definition
+   gets an obligation. HIR provides types and [optional contracts](../crates/cargo-alaya/src/spec).
+   A plain function gets safety obligations and can acquire a
+   [checked summary](../Svr/VC/Infer.lean) used by its callers.
 2. The [borrow checker callback](../crates/cargo-alaya/src/rust/borrowck.rs)
-   runs rustc's normal query and obtains MIR with its own borrow set
-   and region inference context. The [extractor](../crates/cargo-alaya/src/rust/mir.rs)
-   assigns each statement and terminator a point `(basic block, index)`.
-   Reservations, two-phase activations and NLL endpoints use those points.
-   At each proof marker, rustc's move paths and initialization analysis
-   determine which fields in scope the proof may read.
-   [Inline scripts](../crates/cargo-alaya/src/verification/inline.rs) have a
-   separate table, keyed to the marker's compiler identity.
-3. The [linker](../crates/cargo-alaya/src/link.rs) closes workspace calls
-   by rustc definition identity. The artifact carries the graph, loan facts,
-   clauses, scripts and proof libraries. A stale provider artifact cannot
-   stand in for the current Rust definition.
-4. [Translation](../Svr/Program/Lower.lean) explores normal control flow
-   from entry. Each path tracks initialization and a [permission state](../LifetimeLogic/Permissions.lean).
-   A two-phase reservation still permits reads through the parent until
-   activation. Active loans exclude overlapping parent access. A requested
-   end can release a loan only after all children end. At a join each
-   incoming path retains its own state. An inline read must pass both
-   the marker's visibility check and the current permission check.
-5. The [checker](../Svr/Verification/Check.lean) proves each function against
-   its specification. A provider contributes only its verified contract to
-   logical callers. [Execution](../Svr/Program/Run.lean) invokes the actual
-   linked body. A kernel equality connects the decoded graph to the code
-   used for both operations.
+   obtains MIR, the borrow set and region inference context for the same
+   definition. The [extractor](../crates/cargo-alaya/src/rust/mir.rs) records
+   reservations, activations, NLL endpoints and visible initialized places
+   at each proof marker. [Proof expressions](../crates/cargo-alaya/src/verification/inline.rs)
+   have their own table keyed to those points.
+3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
+   rustc definition identity. Each call in the caller's CFG uses a local slot.
+   The full `svr/program/2` artifact retains the corresponding definition IDs.
+   [Decode](../Svr/Verification/Input.lean) checks the data format and
+   [resolve](../Svr/Verification/Resolve.lean) checks which providers fill the slots.
+4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
+   reference bindings, permissions and initialization facts agree.
+   [Inspection](../Svr/VC/Inspect.lean) reads the original operation and its
+   events. [Generation](../Svr/Verification/Generate.lean) constructs a checked
+   proof of the row from earlier successors. Decreasing ranks exclude cycles.
+5. The [prover](../Svr/Verification/Prove.lean) discharges the entry obligation
+   using public contracts, mathematical lemmas and inline evidence.
+   [Certification](../Svr/Verification/Certify.lean) combines the checked plan
+   and the proof into `CFGCorrect`. [Linking](../Svr/Verification/Link.lean)
+   requires a `Provides` proof and the actual compiler identity for every slot.
+   [Export](../Svr/Verification/Export.lean) installs the results after kernel and
+   axiom checks. Cargo publishes staged artifacts only after a successful build.
 
 ## What does a VC mean?
 
-A [`Block`](../Svr/Logic/Block.lean) describes logical steps, including
-branching, local evidence and return. A [`Contract`](../Svr/Spec/Contract.lean)
-relates an input to permissible outputs. The [weakest precondition](../Svr/Logic/WP.lean)
-`wp body K` says what must hold to return with `K`. A call requires
-`pre x ∧ ∀ y, post x y → K y`. The checker must handle every permitted
-return. Its caller cannot depend on a private implementation choice.
+A [`Block`](../Svr/Logic/Block.lean) describes logical commands. A
+[`Contract`](../Svr/Spec/Contract.lean) relates legal inputs to permissible
+outputs. The [weakest precondition](../Svr/Logic/WP.lean) `wp body K` states
+what suffices to return with `K`. For a call the condition is
+`pre x ∧ ∀ y, post x y → K y`. A client must handle every choice the provider
+can make under the public relation.
 
-At `proof! { ... }` the goal is the WP of the remaining body under
-the path assumptions and current store. A local assertion of `P`
-requires `P ∧ (P → wp rest K)`. The [proof rule](../Svr/Program/Point.lean)
-leaves the executable state unchanged. [Erasure](../Svr/Program/Run.lean)
-preserves execution. The [examples](programs/pure.md#prove-a-condition-at-a-statement)
-show how to inspect the VC and prove facts by name.
+At `proof! { ... }` the [goal](../Svr/VC/Point.lean) is the remaining
+verification condition at that statement, under the current path assumptions.
+An assertion of `P` requires `P ∧ (P → wp rest K)`. The verifier checks visibility,
+initialization and loan permissions for each read. The [machine](../Svr/Semantics/Step.lean)
+steps past the marker without reading a proof or changing the store.
 
-The common [`Semantics`](../Svr/Logic/Semantics.lean) relates a logical
-block to actual runs, any required protocol transition and a determinism
-proof. Its adequacy theorem yields a successful run whenever the WP holds.
-The [scalar interpreter](../Svr/Program/Run.lean), [owned visitor](../Svr/Validation/Runtime/Correct.lean)
-and [resource effects](../Svr/Validation/Resource/Effect.lean) implement this
-interface. Each supplies its own execution relation.
+The [soundness theorem](../Svr/VC/Soundness.lean) proves `CFGCorrect` for
+the original body. It uses the checked successors to establish progress and
+termination of the deterministic machine with each provider linked. The
+[executable interpreter](../Svr/Semantics/Run.lean) distinguishes a return,
+a fault and exhaustion of its test budget.
 
 ## What do I write?
 
-| Goal | Write | Example |
-| --- | --- | --- |
-| State and prove a fact | A function in `#[alaya::module]` that takes and returns proof values | [Forward an existential without choosing a witness](../examples/proofs/src/values.rs) |
-| Verify a pure function | Ordinary Rust, optionally with `#[alaya::requires(...)]` and `#[alaya::ensures(...)]` | [Maximum and its caller](../examples/pure/src/lib.rs) |
-| Use mathematical evidence for a Rust operation | `#[using(module::lemma(arguments))]` on a specified function | [Scaling a key and its bounds](../examples/search-tree/client/src/lib.rs) |
-| Give a predicate a reusable name | `#[alaya::logic]` and an explicit `definitions(...)` list | [Two bounds and their conjunction](../examples/proofs/examples/definitions.rs) |
-| Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../validation/programs/expressions/src/model.rs) |
-| Describe an extra resource | `impl Ownable` with a `#[predicate]` | [Boxes and exclusive loans](../crates/alaya/src/spec/instances.rs) |
-| Give several implementations the same contract | A `#[alaya::model]` trait with ghost members and shared method clauses | [Select and Combine](../examples/contracts/src/selectors.rs) |
-| Use another crate's theorem | Import the public mathematical interface and supply the required evidence | [A client with explicit arguments](../examples/limit-client/src/direct.rs) |
-| Write a custom proof search procedure | Implement `Solver` and return evidence for the requested statement | [Bounds](../examples/limits/src/verification.rs) |
-
-A proof parameter is a value. A caller supplies the proof it intends to
-use. The same convention applies to a local lemma and an imported one.
-Destructuring an existential introduces a scoped witness. A Rust call
-returns an actual operand. To relate the two, the verifier must check the
-[execution trace and the provider](programs/cross-crate.md).
-A field projection needs the corresponding [loan authority](programs/borrowing.md)
-before it can be used to justify a write.
-
-Keep mathematical names near the type or proof that gives them meaning.
-The [module attribute](language.md#name-a-predicate) chooses which
-definitions are in scope. A definition contributes its checked body.
-A lemma also needs a derivation. A program contract additionally needs
-a proof that the implementation meets it. Keeping those checks separate
-lets a client use a law without reading a provider's private code.
+| Goal | Source |
+| --- | --- |
+| Verify an ordinary function | [Pure Rust](../examples/pure/src/lib.rs) with optional preconditions and postconditions |
+| Inspect or prove a local VC | [Inline proofs](../examples/pure/examples/inline.rs) using `proof!` |
+| Prove mathematical facts | [Proof values](../examples/proofs/src/values.rs) inside `#[alaya::module]` |
+| Apply a lemma in executable code | [A client](../examples/search-tree/client/src/lib.rs) with `#[alaya::using(...)]` |
+| Specify an escaping mutable reference | [Actual Rust contracts](../examples/borrowing/src) and [returned views](programs/borrowing.md) |
+| Describe a trait's mathematical operations | [Shared method contracts](../examples/contracts/src/selectors.rs) and ghost members |
+| Supply a solver | [Bounds](../validation/tools/limit-tools/src/lib.rs) proposes evidence for a fixed statement |
 
 ## What is shared?
 
-- [`alaya`](../crates/alaya) is the public Rust API. Its `language` and
-  `spec` features can be enabled independently. Disabling default features
-  keeps the certificate and tactic API.
-- [`alaya-core`](../crates/alaya-core) provides the catalog, terms,
-  proof programs, elaboration, search and evidence. A ghost member and
-  a proof term use the same mathematical resolver. This crate does not
-  import the compiler, example programs or resource semantics.
-- [`alaya-macros`](../crates/alaya-macros) captures the selected module
-  and declaration tokens. Trait specifications reuse the core resolver.
-  Free function clauses use a separate, never called Rust function so
-  rustc can resolve constants and check operand types.
-- [`cargo-alaya`](../crates/cargo-alaya) is the only Rust crate linked
-  to rustc internals. The driver sees the target selected by Cargo,
-  including its feature flags, expanded modules and resolved types.
-  [Proof archives](modules.md) separate public signatures from the evidence
-  a client must replay. Cargo package metadata selects the Lean interpretation.
-  [Rust extraction](../crates/cargo-alaya/src/rust) preserves typed
-  control flow for any selected package. Reviewed SVR
-  [program adapters](../crates/cargo-alaya/src/validation) connect the
-  supported examples to typed operations and concrete callees.
+[`alaya`](../crates/alaya) exposes Rust APIs, [`alaya-core`](../crates/alaya-core)
+implements elaboration and proof search, and [`alaya-macros`](../crates/alaya-macros)
+captures declarations. [`cargo-alaya`](../crates/cargo-alaya) drives Cargo,
+rustc and the Lean checker. None of these crates depends on the example packages.
 
-The [extension guide](extending.md) maps language changes to the Rust and
-Lean modules involved. `Alaya.Language` exposes verification and linking.
-`Alaya.Language.Metatheory` collects the results about the verifier.
+The [repository driver](../validation/driver) adds `extract`, `verify` and
+project-specific inspection to the local Cargo alias. Ordinary `check` and
+`build` use the public verification path. Run `cargo alaya verify examples`
+to discover and strictly check the [example packages](../examples). Test
+fixtures, experimental models, proof producers and test assertions live
+[outside the tools](programs/repositories.md).
 
 ## What has been proved?
 
-[Alaya.Language](../Alaya/Language) checks authored mathematical steps
-against the selected basis and permissions. See [source recovery and its
-scope](programs/completeness.md). A [project host](../Svr/Verify.lean)
-replays named proof archives under that same interpretation.
-[Predicate binding](../Svr/Spec/Predicate.lean) checks a ghost predicate
-against the denotation of its complete definition in the kernel.
+For each accepted graph, `.cfg` quantifies over providers that satisfy
+its slots. The linked `.framed` theorem preserves an arbitrary external
+resource frame in [Noel](../Svr/Logic/Spatial.lean). For a pure interface
+`pureFrame` exposes just the mathematical postcondition and the original
+frame. For mutable arguments the physical heap owns the entire allocation.
+A [returned view](../Svr/Logic/View.lean) fixes the selected index before
+the client's write. The [adequacy proof](../Svr/Logic/Adequacy.lean)
+constructs an initial world and derives `.total` from `.framed`.
 
-For a [supported Rust function](programs/pure.md#what-is-supported),
-[`Translation.implements`](../Svr/Program/Adequacy.lean) proves that the
-decoded and linked program returns and satisfies the postcondition on
-every legal input. The correspondence between the Rust source and this
-graph depends on rustc and the driver. Loan events are compiler inputs.
-Lean checks their permission transitions. It does not derive rustc's
-region inference from Rust source.
-
-[Concrete models](../Svr/Validation.lean) add theorems for particular
-representations and providers. The [borrowing experiment](programs/borrowing.md)
-adds a spatial interpretation with frame rules. Its guarantees go beyond
-the finite scalar graph and apply to the linked implementations it checks.
-[Fixtures](../validation/fixtures) and [worked proofs](../validation/proofs)
-are inputs to these checks.
+The theorem starts at the normalized, finite CFG. Correct extraction from
+Rust, rustc's region inference and general unsafe Rust semantics remain
+outside it. Cyclic CFGs and recursive calls are rejected on this path.
+The recursive [simplifier](programs/runtime.md) and [substitution visitor](programs/substitution.md)
+have separate source-linked ownership proofs. Their results are reported
+separately from ordinary Rust function coverage.
 
 [Example index](../examples) · [Test guide](testing.md) · [Repository layout](programs/repositories.md)

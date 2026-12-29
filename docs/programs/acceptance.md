@@ -7,7 +7,7 @@ for changes across the execution and public API boundary. Run the commands on th
 | --- | --- | --- |
 | [Models or trait methods](models.md) | `cargo alaya extract -p contracts --lib`, then `cargo alaya extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
 | Rust type or trait binding | [`cargo alaya verify compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
-| Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Svr.Validation.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
+| Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Validation.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 validation/scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
 | Borrowing | `python3 validation/scripts/borrowing.py` | The client changed across providers, or an execution or resource law failed |
 | Cross-crate dependency | `cargo alaya verify links` | Stale evidence, public dependency, or return operand |
@@ -15,18 +15,25 @@ for changes across the execution and public API boundary. Run the commands on th
 
 ## Default checks
 
-The [workflow](../../.github/workflows/ci.yml) runs four independent jobs.
+The [workflow](../../.github/workflows/ci.yml) runs five independent jobs.
 `cargo alaya verify` runs the same groups locally in sequence.
 
+* `examples` discovers packages in [both example workspaces](../../examples)
+  and requires verified functions or checked mathematical proofs on every
+  selected target. It also rebuilds the two separate source-linked ownership
+  proofs. The [runner](../../validation/scripts/examples.py) uses Cargo
+  metadata and the public command.
 * `proofs` checks the Alaya library and language, including exact source
   recovery and the independent proof checker. It also checks default Rust
-  coverage, inline VCs, graph validation and loan mutations.
+  coverage, inline VCs, graph validation and loan mutations. The
+  [inline theorem audit](../../tests/programs/Inline.lean) traces a
+  release-mode Rust function to the CFG proof and Noel adequacy.
 * `core` builds the Rust tools, checks the source and model projections, installs the
   runtime and borrowing theorems and checks fresh author input. It audits
   proof dependencies and axioms, tests missing and wrong providers and
   replays the simplifier, visitor composition and provider replacement.
   The same generic trait client runs under both borrowing configurations.
-  [Loan controls](../../validation/proofs/borrowing/BorrowControls.lean) and the
+  [Loan controls](../../validation/tests/BorrowControls.lean) and the
   [polynomial](../../validation/proofs/replay/Polynomial.lean) are separate build
   targets. Importing `Svr` does not run them.
 * `links` builds the linker, tests private and public changes in separate
@@ -42,7 +49,7 @@ The [workflow](../../.github/workflows/ci.yml) runs four independent jobs.
   builds without Lean.
 
 On a new checkout the focused commands use binaries from `core`. To prepare
-just the proof tools, run `cargo build --locked -p alaya -p laws` and
+just the proof tools, run `cargo build --locked -p alaya -p cargo-alaya -p expression-search` and
 `lake build svr-proof`. After an intentional source change, regenerate the
 review inputs with `lake env python3 validation/scripts/books.py --write` or
 `lake env python3 validation/scripts/links.py --write` for the limits crates. Inspect the

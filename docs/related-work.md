@@ -22,7 +22,7 @@ Alaya works independently of the Rust compiler.
 | `uninterp` | A declaration in a `Signature` | Reasoning can quantify over interpretations. A concrete denotation requires an implementation. |
 | `recommends`, choice and solver triggers | No direct general counterpart | These concern diagnostics, witness selection and solver behavior respectively. |
 
-The [tree example](../Alaya/Examples/Definitions.lean) illustrates the
+The [tree example](../validation/lean/Validation/Math/Definitions.lean) illustrates the
 recursion boundary. A user can write a recursive call on each child in a
 branch. Lowering replaces those calls with values supplied by the fold.
 A branch that also needs the original children would require a different

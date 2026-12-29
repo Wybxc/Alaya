@@ -156,12 +156,12 @@ the registered handlers.
 
 ## Recurse over a tree
 
-The [tree library](../Alaya/Examples/Tree.lean) supplies a datatype, two
-constructors and a fold. The [size equations](../Alaya/Examples/Definitions.lean)
+The [tree library](../validation/lean/Validation/Math/Tree.lean) supplies a datatype, two
+constructors and a fold. The [size equations](../validation/lean/Validation/Math/Definitions.lean)
 assign one to a leaf and one plus the sizes of the two children to a node.
 
 ```lean
-import Alaya.Examples.Definitions
+import Validation.Math.Definitions
 
 open Alaya Alaya.Trees
 

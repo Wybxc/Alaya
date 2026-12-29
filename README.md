@@ -37,6 +37,8 @@ expression, a library or an execution model, see [Extending Alaya](docs/extendin
 
 Run `cargo alaya verify examples` to check [every example](examples) in
 both Cargo workspaces. Each example target must pass strict verification.
+The [repository guide](docs/programs/repositories.md) separates the tool
+libraries, runnable examples, test programs and proof producers.
 
 Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
 Run these commands from the checkout. The [Cargo command](docs/compiler.md)
@@ -66,7 +68,9 @@ obligations of pure programs.
 `cargo alaya check` reports unsupported bodies and fails on an unproved
 verification condition. Use `--deny-unverified` to require coverage of
 the whole selection. [Publishing](docs/modules.md) with `cargo alaya build`
-also requires strict coverage. For the full acceptance suite use
+also requires strict coverage. It records the checked CFG and public
+slots, and can [reuse client proofs](docs/programs/pure.md#reuse-a-client-proof)
+across changes in the provider. For the default acceptance suite use
 `cargo alaya verify`. The [test guide](docs/testing.md) lists smaller groups.
 
 ## Verify a Rust function
@@ -194,7 +198,7 @@ proofs without the standard libraries, reflection notation or JSON support.
 
 Alaya supports simply typed functions with explicit type arguments on
 polymorphic declarations. It includes logic, booleans, natural numbers and
-lists. The checker also includes integers. The [tree example](Alaya/Examples/Tree.lean)
+lists. The checker also includes integers. The [tree example](validation/lean/Validation/Math/Tree.lean)
 shows how to add another datatype. The [validation suite](validation/README.md)
 relates selected executable fragments to their mathematical models, with
 [explicit assumptions](docs/programs/compiler.md). The current theorems
@@ -209,8 +213,9 @@ and how to inspect them in Lean.
 ## Contributing
 
 Run the relevant checks from the repository root. Add program tests to
-[SvrTest.lean](SvrTest.lean) and proof-language tests to [AlayaTest.lean](AlayaTest.lean). The Rust tests include the
-guide examples and cross-process replay. For changes to the checker,
+[SvrTest.lean](SvrTest.lean) and proof-language tests to [AlayaTest.lean](AlayaTest.lean).
+Place new runnable examples in [examples/](examples), crate tests in each
+crate's `tests/` directory and experiment-specific controls in [validation/tests/](validation/tests). For changes to the checker,
 include a small accepted input and an example of the error it should reject.
 
 ```sh

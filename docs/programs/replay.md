@@ -1,6 +1,6 @@
 # Independent replay
 
-The [verifier](../../Svr/Validation/Replay/Targets.lean) chooses arithmetic equalities
+The [verifier](../../validation/lean/Validation/Replay/Targets.lean) chooses arithmetic equalities
 under an arbitrary environment. It writes the claims before the Rust tool
 runs. Each proof route has its own obligations.
 
@@ -40,20 +40,20 @@ hypotheses and folds evaluation back up. [The helper](../../examples/laws/src/sm
 proves the smart addition equation by cases. Its catalog excludes the
 very law it is proving.
 
-[The implementation theorem](../../Svr/Validation/Runtime/Correct.lean) checks the
+[The implementation theorem](../../validation/lean/Validation/Runtime/Correct.lean) checks the
 [program](../../validation/proofs/simplify_law/program.json) and [evidence text](../../validation/proofs/simplify_law/proof.rs)
 against an independent mathematical statement. Its dependency audit traces
 both branches of the verified helper and excludes the upstream shortcut.
-[Provider controls](../../validation/scripts/ProviderControls.lean) keep the consumer
+[Provider controls](../../validation/tests/ProviderControls.lean) keep the consumer
 and permissions fixed. An unavailable provider fails lookup. A provider
 with a different statement fails kernel checking. The upstream theorem
 can discharge the same assignment in the separate comparison environment.
 
 ```sh
-lake build svr-proof Svr.Validation.Runtime.Correct
+lake build svr-proof Validation.Runtime.Correct
 cargo build --locked -p alaya -p laws
 lake env python3 validation/scripts/books.py
-lake env lean validation/scripts/ProviderControls.lean
+lake env lean validation/tests/ProviderControls.lean
 ```
 
 ## Measuring the routes

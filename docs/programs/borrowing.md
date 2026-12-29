@@ -9,134 +9,128 @@ cargo alaya inspect -p pure --example inline
 ```
 
 The [compiler callback](../../crates/cargo-alaya/src/rust/borrowck.rs)
-runs rustc's normal borrow check. Its consumer supplies the matching MIR
-body, borrow set and region inference context. A [loan](../../Svr/Rust/CFG.lean)
-carries the borrow and region indices, reservation, optional activation and
-NLL end points. A point identifies a statement or the terminator at
+runs rustc's normal borrow check. Its consumer obtains MIR, the borrow
+set and the corresponding region inference context. A [loan](../../Svr/Rust/CFG.lean)
+records compiler indices, reservation, optional activation and NLL end
+points. A point identifies a statement or the terminator at
 `statements.len()`. End points can occur before the closing brace.
 
-[Translation](../../Svr/Program/Lower.lean) uses
-[LifetimeLogic permissions](../../LifetimeLogic/Permissions.lean) on
-each path. A two-phase reservation allows a parent read while evaluating
-arguments, as in `cell.set(cell.value)`. Activation suspends overlapping
-access through the parent. Disjoint fields remain available. A call
-cannot receive overlapping mutable arguments. An end event removes a
-live loan only after its children end.
+[Machine steps](../../Svr/Semantics/Step.lean) emit the operations used
+by the current instruction. [Replay](../../Svr/VC/Replay.lean) checks them
+against [LifetimeLogic](../../LifetimeLogic/Protocol.lean). A two-phase
+reservation permits the parent read needed for `cell.set(cell.value)`.
+Activation suspends overlapping parent access. Disjoint siblings can remain
+active. An end event may release a parent only after its children end.
 
-The verifier checks every projected read and write, including the places
-in an inline proof. The marker does not extend any borrow. Write the
-proof while the reference is still live in Rust. SVR also checks the
-marker’s list of initialized places, so moving one field leaves its
-unmoved siblings available to a proof.
-
-For a returned reference the finite model currently allows one input
-owner and a single scalar field with matching machine bounds. The callee
-returns the field index and final owner values. The caller transfers
-and narrows the loan to that field. A raw projection in the
-[raw provider](../../examples/borrowing/src/raw.rs) must come from an
-exclusive typed field. The projection is sealed until exclusive recovery.
-The verifier rejects general pointer operations.
-
-[`increase_max`](../../examples/borrowing/src/client.rs) requires both
-fields to be below `i32::MAX`. The maximum could otherwise overflow on
-the increment. [`bump_twice`](../../examples/borrowing/src/scoped.rs)
-guards both increments and verifies without a contract.
-
-The kernel checks the translation of the submitted data. The original
-borrow checking and the extraction of the correct events from rustc
-remain compiler responsibilities.
-
-## Check the concrete provider proofs
-
-Run `cargo alaya extract` to compare typed client MIR under both configurations.
-[The compiler hook](../../crates/cargo-alaya/src/validation/borrow.rs) checks the selected provider,
-the arithmetic, the guard and the control flow of `increase_max` and
-`bump_twice`. The providers must differ. Both clients must retain the
-same projected operations.
-
-From the repository root, `python3 validation/scripts/borrowing.py` runs the Rust clients under both
-providers and checks the corresponding Lean proofs in isolation. It
-checks both bytes and modification times for the client source, interface,
-proof and compiled client theorems throughout the experiment.
+Inline proofs can read initialized places still in scope and accessible
+through the current permissions. A proof marker cannot extend a Rust loan.
 
 ## What the client knows
 
-`Svr.Validation.Borrow.Interface` uses the shared `Contract` relation. A field borrow has an
-entry value and a relation on the eventual child value and eventual pair. Every
-representable write has a completion. The same side must work for every completion.
+A returned `&mut` selects one scalar in a nonempty owner with uniform
+machine bounds. A [public contract](../../Svr/Spec/Public.lean) describes
+the owner and selected value at return. The owner can already have changed
+inside the function. `old(p.0)` denotes the original first field, `p.0`
+the field at return, and `*result` the value at the selected place.
+`refers_to(result, p.0)` additionally fixes the place, even when two values
+are equal.
 
-* `first_spec` gives the old first component and relates the final first component
-  to the returned reference. The second component is preserved.
-* `larger` hides which maximal component supplied the reference. The safe and
-  raw versions make opposite choices on ties. `BorrowExperiment.different` proves
-  their different final pairs on input `(4,4)`.
-* `Client.verified` uses only this relational interface. For two i32s whose
-  maximum is strictly below `i32::MAX`, loading, incrementing and writing the
-  returned reference establishes a new maximum exactly one larger. The entry of
-  the returned loan is available immediately. Its final value is resolved later.
+[`first`](../../examples/borrowing/src/first.rs) guarantees that it returns
+the first field. [`larger_mut`](../../examples/borrowing/src/safe.rs)
+preserves both fields and returns a maximal one.
+
+```rust
+#[alaya::ensures(p.0 == old(p.0) && p.1 == old(p.1))]
+#[alaya::ensures(*result >= p.0 && *result >= p.1)]
+pub fn larger_mut(p: &mut (i32, i32)) -> &mut i32 {
+    if p.0 > p.1 { &mut p.0 } else { &mut p.1 }
+}
+```
+
+The [raw implementation](../../examples/borrowing/src/raw.rs) chooses
+the other field on a tie. Both satisfy this contract. The driver's
+[returned reference rules](../../Svr/Spec/ReturnedView.lean) work for
+other homogeneous owners too. The [integration tests](../../scripts/verification.py)
+also use a three-field owner that changes before returning the third field.
+
+The spatial [`.view` theorem](../../Svr/Logic/View.lean) has the order
+`∃ i, ∀ z`. The returned index is fixed before the client supplies any
+representable write. [Write and release](../../Svr/Logic/Returned.lean)
+return the new owner, leave every other field unchanged from the callee's
+writeback, and resolve the observation to `z`. A second release and writes
+through a stale generation are excluded.
+
+## Check the concrete provider proofs
+
+Run `cargo alaya build` in both configurations to see the automatic
+[client proof reuse](pure.md#reuse-a-client-proof).
+
+```sh
+cargo alaya build -p borrowing --lib --locked
+cargo alaya build -p borrowing --lib --features raw --locked
+```
+
+Each run checks the selected providers and links their actual rustc IDs.
+The second run can recheck the two stored client proof terms. No
+handwritten list of clients is needed. The independent client manifest
+contains their CFGs, scripts, contracts and public slots. The full program
+contains the actual callees and link evidence.
+
+`python3 validation/scripts/borrowing.py` also runs the concrete Rust tests
+and an explicit Lean separate-compilation experiment.
+
+1. [BorrowClients](../../validation/proofs/borrowing/BorrowClients.lean)
+   compiles the generated manifest with `#svr_clients`.
+2. [SafeProvider](../../validation/proofs/borrowing/SafeProvider.lean)
+   and [RawProvider](../../validation/proofs/borrowing/RawProvider.lean)
+   use `#svr_link` with the same compiled client. Lean checks equality of
+   the client source, including proof scripts, and checks the public slots.
+3. [BorrowExperiment](../../validation/proofs/borrowing/BorrowExperiment.lean)
+   derives the result and frame theorems from the linked graphs.
+   [Controls](../../validation/tests/BorrowControls.lean) execute both
+   linked images on ties. The script also checks that the client inputs,
+   proof data and compiled module retain their bytes and modification times.
 
 ## How the proof reaches the Rust code
 
-The Lean printers in `Selector` and `Client` must reproduce the actual Rust
-sources byte for byte. The root theorem also checks the crate dispatch source.
-For a live, initialized, exclusively held pair, `address` projects a place using
-its layout, then `deref` validates provenance, write permission, bounds, alignment,
-field and the current permission. Both orders of two four-byte fields are allowed.
-`projected` proves equivalence to a direct borrow and `no_alias` rules out a
-second exclusive dereference while the first is outstanding. The selector's
-comparison and arm choices still have to establish the public relation.
+The [call step](../../Svr/Semantics/Call.lean) binds actual places and
+records the destinations for mutable writeback. A returning loan must
+carry one [ready chain](../../Svr/Logic/Protocol.lean) back to the input
+owner. The caller narrows its usable view while retaining the larger
+protected footprint. The [execution proof](../../Svr/Logic/Execution.lean)
+tracks the active permissions alongside the real call stack.
 
-`Tracks.preserved` checks every accepted transition, including nested reborrows.
-A name uses an allocation, a generation and a serial within that invocation.
-Only the live top can act. `observed` quantifies over all legal future completions.
-`can_seal` gives a return path, `completed_stable` prevents later writes from
-changing an already resolved value, and `realizes` witnesses arbitrary field writes.
-`Traces` includes a reborrow resolved to 17 followed by a parent write of 9.
-It also checks early reads, reuse, suspended parents, foreign names and overflow.
-
-[Noel](https://github.com/Wybxc/Noel/tree/a428b5eda14a506cb78e5a7831d5d46c6a8f973b)
-interprets the spatial assertions in `Authority` over an exclusive resource per
-allocation. `exclusive` forbids duplication. `strong` preserves arbitrary disjoint
-frames. `Triple.bind` threads ownership and `Triple.sound` recovers successful
-execution and the pure postcondition. A fault cannot satisfy a triple even with
-the postcondition `True`. `Client.link` composes this semantics with the pure
-client proof. The common conclusion `BorrowExperiment.replacement` includes
-successful execution, the original region, sealed loans, valid machine values and
-the increased maximum. `BorrowExperiment.framed` states the spatial conclusion.
-Both pass the transitive axiom audit.
+[`increase_max`](../../examples/borrowing/src/client.rs) assumes both
+components are below `i32::MAX`. It increments one maximal field, leaving
+the other unchanged. The two possible final pairs for `(4, 4)` are
+`(4, 5)` and `(5, 4)`. `BorrowExperiment.replacement` derives this common
+relational guarantee for legal inputs. `BorrowExperiment.framed` preserves
+arbitrary disjoint resources.
 
 ## A nested client with two branch joins
 
-[`bump_twice`](../../examples/borrowing/src/scoped.rs) takes a pair and an arbitrary
-i32 limit. It borrows a maximal field and reborrows that reference inside
-a block. Each of the child and parent increments the field if it is below
-the limit. The function returns the value copied just before the child ends.
+[`bump_twice`](../../examples/borrowing/src/scoped.rs) reborrows the
+selected field. The child increments it when it is below the limit and
+copies the result. After the child ends, the parent performs the same
+guarded update. The Rust postcondition covers both choices of field.
 
-[Blocks](../../Svr/Validation/Borrow/Blocks.lean) renders and evaluates the same syntax
-of lexical blocks, checked integer assignments and conditionals. Its
-`projection` theorem relates the proof-program projection to a standalone
-evaluator with no correctness hypothesis in its inputs. The evaluator
-also accepts incorrect providers. The [client proof](../../Svr/Validation/Borrow/BumpProof.lean)
-uses a single abstract `Provides` contract. If `b(x)` increments exactly
-when x is below the limit and m is the old maximum, the returned integer
-is `b(m)`, the final maximum is `b(b(m))`, and the unchosen component is
-unchanged. Both results stay in range, including at i32::MAX.
-
-`BorrowExperiment.nested` links that theorem to either actual source, and
-`nested_frame` gives its Noel entailment. On input (4,4) with limit 6,
-`distinct_finals` checks the returned 5, child final 5, parent final 6 and
-the distinct final pairs (4,6) and (6,4). The two compiled clients retain
-identical Rust, projected client operations and proof artifacts during
-replacement. The logical scope boundary comes from the exact source
-projection. The MIR checks confirm the call and guarded additions.
+If `b(x)` increments only below the limit and `m` is the old maximum,
+the result is `b(m)` and the new maximum is `b(b(m))`.
+`BorrowExperiment.nested` proves this for both linked images, and
+`nested_frame` supplies the frame rule. With input `(4, 4)` and limit
+`6`, both implementations return `5`, with final pairs `(4, 6)` and `(6, 4)`.
 
 ## Scope
 
-This models one invocation in a fresh region and a stack of exclusive reborrows.
-An enclosing allocator would have to ensure fresh generations. The fragment has
-no pointer arithmetic, casts, deallocation, shared references or concurrency.
-The source grammar, layout hypotheses and transition semantics are the frontend
-boundary. The MIR comparison checks the actual builds but supplies no compiler
-correctness theorem or general result for unsafe Rust. A bad selector has an
-explicit counterexample in `Client.lesser_counterexample`. Pointer faults have
-separate exact error equations in `Pointer.lean` (namespace `Svr.Borrow.Negative`).
+The [heap interpretation](../../Svr/Logic/World.lean) holds one exclusive
+resource for the mutable owner. Internal permissions can distinguish
+disjoint views. The raw fragment permits sealing an exclusive typed
+projection and recovering it once. General pointer arithmetic, shared
+borrowing, arbitrary allocation and concurrency remain outside the fragment.
+
+The proof starts at the normalized CFG and compiler loan facts. The
+[extra inspection](../../validation/driver/src/borrow.rs) run by
+`cargo alaya extract` compares the selected MIR in the two configurations.
+The [layout and pointer model](../../validation/lean/Validation/Borrow/Pointer.lean)
+checks additional hypotheses for the pair experiment. Both are separate
+from the generic verification rules and from a proof of rustc itself.

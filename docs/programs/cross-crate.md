@@ -47,7 +47,7 @@ specific steps via `auto()`. Both have the same public propositions.
 calls, actual arguments and final return with the
 [consumer](../../examples/limit-client/src/consumer.rs). It cannot infer which
 value the program returned from an existence proof. The
-[logical control](../../validation/scripts/LogicalClient.lean) validates an existential
+[logical control](../../validation/tests/LogicalClient.lean) validates an existential
 result whose execution link must fail. [The link](../../validation/proofs/limits/LimitLink.lean)
 combines each checked client with the matched provider and audits the
 dependencies of the resulting proofs.
@@ -55,7 +55,11 @@ dependencies of the resulting proofs.
 ## Replacement experiment
 
 Run `cargo alaya verify links`. [The driver](../../validation/scripts/links.py) stages
-three builds in `out/cross`. The report in `out/cross/report.json` lists
+three builds in `validation/out/cross`. It gets each client module from
+`cargo alaya inspect` on the selected library and explicit example.
+The [consumer tool](../../validation/tools/limit-tools/src/bin/limits-client.rs)
+reads that module and the public header as data. The report
+in `validation/out/cross/report.json` lists
 the searched and reused obligations and the reasons for rejection. An
 observed run with the proof-value API gave the following search counts.
 

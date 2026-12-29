@@ -9,7 +9,7 @@ execution model need a corresponding change in the independent checker.
 | Express a proof more concisely | [Rust evidence parser](../crates/alaya-core/src/language/evidence/parse.rs) | Replay with `--no-search` and compare the emitted steps |
 | Add a theorem or an inference rule to one library | [Guide to a project-owned basis](modules.md) | Remove the rule and try the same proof |
 | Introduce a mathematical type | [Tree model and induction principle](../examples/search-tree/TreeOrder.lean) | Prove and import a law in another crate |
-| Support another Rust instruction | [MIR lowering](../crates/cargo-alaya/src/rust/mir.rs), [semantics](../Svr/Program/Function.lean) and [execution](../Svr/Program/Run.lean) | Show correspondence and reject a changed implementation |
+| Support another Rust instruction | [MIR lowering](../crates/cargo-alaya/src/rust/mir.rs), [execution](../Svr/Semantics/Step.lean) and [VC soundness](../Svr/VC/Soundness.lean) | Show correspondence and reject a changed implementation |
 | Study a property of the verifier | [Metatheory](../Alaya/Language/Metatheory.lean) | Build that module and audit the theorem's axioms |
 
 ## Add a proof expression
@@ -54,21 +54,24 @@ provides native bindings. A certificate cannot install its own rule.
 
 ## Add a program semantics
 
-Start from the observable operations and failure cases. State what a
-normal result means, which calls are legal and which resource transitions
-are available. A new instruction in the [pure fragment](programs/pure.md)
-needs a decoder case, a symbolic denotation and a corresponding interpreter
-case. The proof of `Code.exec_of_wp` must cover the new case. Only then
-extend the compiler reader to accept the corresponding MIR. Test the
-unmodified Rust source and a mutation that violates the contract. Use
-[the release comparison](testing.md) to exercise lowering against actual
-Rust results across the input domain of a small example.
+Start with the observable operations, results and faults. For a new Rust
+instruction, extend [the syntax](../Svr/Rust/CFG.lean), the
+[decoder](../Svr/Verification/Input.lean) and the [machine step](../Svr/Semantics/Step.lean).
+Use [LifetimeLogic](../LifetimeLogic/Protocol.lean) for new loan operations.
+Define the [VC](../Svr/VC/Rules.lean) and prove [soundness](../Svr/VC/Soundness.lean)
+for all its successors. A planner can propose new rows only when the checker
+can validate them against the submitted CFG.
 
-The [SVR execution library](../Svr/Validation/Resource) is the place for
-resources and borrow effects. The [review adapters](../crates/cargo-alaya/src/validation)
-bind particular experiments to frozen inputs. Run `cargo alaya extract`
-for those comparisons. Everyday checks of a new pure function need no
-fixture.
+Extend the [compiler reader](../crates/cargo-alaya/src/rust) to accept the
+corresponding MIR. Test a supported body and a mutation violating the
+contract. Use the [release comparison](testing.md) to exercise lowering
+against Rust results across a small input domain.
+
+General resource and frame rules belong in [`Svr.Logic`](../Svr/Logic).
+New [examples](../examples) use `cargo alaya verify examples`.
+Put additional models, exporters, fixed compiler comparisons and regression
+cases in [validation](../validation). The public checker requires no changes
+when another package starts using an existing operation.
 
 ## Follow an obligation in Lean
 

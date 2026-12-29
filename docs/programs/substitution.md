@@ -14,15 +14,15 @@ lake build TransformProof
 
 [The compiler driver](compiler.md) uses Cargo's selected dependencies,
 checks the typed entry and resolves each recursive call, slot, shared
-argument and clone method in HIR. The [projector](../../crates/cargo-alaya/src/validation/trees.rs)
+argument and clone method in HIR. The [projector](../../validation/driver/src/trees.rs)
 emits a program containing the guard, actions, constructors and operands.
 Each branch takes its effect from that program. The source renderer and
-evaluator share the same data. The [source theorem](../../Svr/Validation/Transform/Source.lean)
+evaluator share the same data. The [source theorem](../../validation/lean/Validation/Transform/Source.lean)
 requires byte equality including the crate root and qualified import.
 The implementation theorem also requires the linked expression declaration
 and its runtime crate root.
 
-[Execution](../../Svr/Validation/Transform/Execute.lean) reuses the owned store, moves,
+[Execution](../../validation/lean/Validation/Transform/Execute.lean) reuses the owned store, moves,
 binary construction, left-to-right faults and recursive calls of the first
 visitor. Cloning the immutable replacement traverses its tree into fresh
 owned boxes. The model abstracts unobservable addresses, allocation failure
@@ -31,7 +31,7 @@ standard derived Clone semantics and the source-to-machine boundary in
 [runtime.md](runtime.md). The typed projection guards the frontend experimentally.
 The proof concerns the source semantics.
 
-[Refinement](../../Svr/Validation/Transform/Refinement.lean) characterizes **every** depth
+[Refinement](../../validation/lean/Validation/Transform/Refinement.lean) characterizes **every** depth
 budget, including the clone traversal. If a leaf matches, its cost is one
 plus the height of the replacement. If the slot never occurs, depth is
 independent of that height. This implies determinism, termination under
@@ -54,7 +54,7 @@ passes the very same premise on to **both** smaller trees. The public
 theorem supplies the function `|i| eval(s(i), env)` and proves the
 premise by beta conversion.
 
-[The profile](../../Svr/Validation/Transform/Law.lean) authorizes the constructor
+[The profile](../../validation/lean/Validation/Transform/Law.lean) authorizes the constructor
 equations, induction, cut and equality transitivity.
 [The source checks](../../validation/scripts/books.py) regenerate the
 [program](../../validation/proofs/substitution_law/program.json) and its
@@ -64,7 +64,7 @@ Removing the variable equation also prevents review.
 
 [The link](../../validation/proofs/substitution_law/TransformProof.lean) supplies an independent Lean type for
 the public theorem and specializes it to the one-slot replacement.
-[Dependency checks](../../validation/scripts/CheckAxioms.lean) trace
+[Dependency checks](../../validation/tests/CheckAxioms.lean) trace
 `Svr.Compose.inline_and_simplify` through the public theorem and the
 private helper.
 
@@ -83,7 +83,7 @@ execution refinement, and audits the resulting transitive axioms.
 
 ## Combining calls
 
-The checker writes three ordinary arithmetic [goals](../../Svr/Validation/Transform/Goals.lean)
+The checker writes three ordinary arithmetic [goals](../../validation/lean/Validation/Transform/Goals.lean)
 under universally quantified environments. Each left side uses a local
 integer, encoded as an application of a lambda. The search tool chooses
 a fresh slot for this binder, reifies the free indices separately, runs
@@ -98,9 +98,9 @@ lake env python3 validation/scripts/compose.py --replay-only
 lake exe svr-check compose . validation/proofs/composition/copy.claim.json validation/proofs/composition/copy.compose.json
 ```
 
-[The continuation](../../Svr/Validation/Transform/Interface.lean) is valid for every
+[The continuation](../../validation/lean/Validation/Transform/Interface.lean) is valid for every
 intermediate and output satisfying the two contracts. `use_both` specializes
-it to the two computations. [The checker](../../Svr/Validation/Transform/Replay.lean)
+it to the two computations. [The checker](../../validation/lean/Validation/Transform/Replay.lean)
 uses explicit references to both implementation theorems. The result
 `Verified claim receipt` contains the permissions, **syntactic** equality to
 the original claim target, input bounds, both execution equations and the

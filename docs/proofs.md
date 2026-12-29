@@ -6,7 +6,7 @@ before accepting any files. The producer can be offline during checking.
 
 ## Ask a Rust solver to fill a Lean goal
 
-The [request](../Checker/Request.lean) quotes the Lean proposition
+The [request](../validation/lean/Validation/Checker/Request.lean) quotes the Lean proposition
 `∀ x y : Nat, (x + 0) * ((y + 0) + 0) = x * y`. It permits only
 `Nat.add_zero`. A [Rust solver](../validation/producers/strategies/src/bin/solve.rs) reads
 a copy from standard input, introduces variables, rewrites and emits a
@@ -14,7 +14,7 @@ certificate on standard output. The verifier keeps the original request.
 
 ```sh
 lake build alaya-check
-lake env lean --run Checker/Request.lean > /tmp/alaya-claim.json
+lake env lean --run validation/lean/Validation/Checker/Request.lean > /tmp/alaya-claim.json
 cargo run --locked -p strategies --bin solve < /tmp/alaya-claim.json > /tmp/alaya-proof.json
 lake exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
 ```
@@ -59,8 +59,8 @@ lake exe alaya-check --expressions /tmp/alaya-proofs/simplify-sound.claim.json /
 ```
 
 The standard profile contains logic, natural numbers, integers, booleans
-and lists. The second profile adds an [expression datatype](../Alaya/Examples/ExpressionModel.lean)
-and [proved equations](../Alaya/Examples/Expressions.lean). Without
+and lists. The second profile adds an [expression datatype](../validation/lean/Validation/Math/ExpressionModel.lean)
+and [proved equations](../validation/lean/Validation/Math/Expressions.lean). Without
 `--expressions`, the checker rejects a claim mentioning the unknown type
 `Expr`. A catalog describes available types and rule statements for a
 producer. The CLI chooses their mathematical meanings from its compiled

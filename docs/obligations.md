@@ -162,7 +162,7 @@ derivation. They need no instruction to run a loop or manage a work queue.
 The [Rust simplifier](../validation/producers/strategies/src/simplifier.rs) removes additions
 of zero. For one input and a proposed output, a producer can prove they
 evaluate equally in every environment. Separately, the
-[mathematical model](../Alaya/Examples/ExpressionModel.lean) defines
+[mathematical model](../validation/lean/Validation/Math/ExpressionModel.lean) defines
 simplification for all expressions. A [saved proof](../AlayaTest/ModelReplay.lean)
 establishes the model theorem and lets another proof reuse it.
 
@@ -187,5 +187,5 @@ that interpretations of the same output agree, at least up to the chosen
 equivalence. Prove termination and absence of failure separately when a
 total mathematical function is required. The [verified visitor](programs/runtime.md)
 implements this argument for a specific [Rust module](../validation/programs/expressions/src/simplifier.rs).
-The [source and execution proof](../Svr/Validation/Runtime/Correct.lean) uses
+The [source and execution proof](../validation/lean/Validation/Runtime/Correct.lean) uses
 that module's representation and the supported execution model.

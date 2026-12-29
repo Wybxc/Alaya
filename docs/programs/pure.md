@@ -10,7 +10,7 @@ pub fn two() -> u8 { one() + 1 }
 
 The checker verifies both bodies. Without clauses, input bounds come
 from the machine types. SVR checks arithmetic, assertions, calls, permissions
-and normal return. It also proposes [bounded symbolic summaries](../../Svr/Spec/Default.lean),
+and normal return. It also proposes [bounded symbolic summaries](../../Svr/VC/Infer.lean),
 such as `one() == 1`. The same kernel check must establish each candidate
 before a caller can rely on it. The verifier never infers a stronger
 precondition to mask a failing operation.
@@ -55,7 +55,7 @@ reads against this list of available places and the active loans. A
 boolean claim can mention integers, booleans, field projections and
 dereferences. A proof cannot write program state or create a loan.
 It does not count as a runtime use for Rust's unused-variable lint or
-extend a borrow. [Proof erasure](../../Svr/Program/Run.lean) preserves execution.
+extend a borrow. The [execution step](../../Svr/Semantics/Step.lean) skips the marker.
 
 ## State a contract
 
@@ -301,8 +301,8 @@ its loan and receives the final contents alongside the result.
   reborrows and certain returned scalar projections are supported. A
   diverging call such as a failed assertion requires an impossible path.
   Cycles, recursive calls, general pointer operations, shared loans and
-  generic bodies require further semantics. The current translator limits
-  path depth to 512 blocks and total expanded work to 16,384 units.
+  generic bodies require further semantics. The [planner](../../Svr/VC/Plan.lean)
+  bounds a simple path by the number of points and shares compatible joins.
 - Arithmetic includes `+`, `-`, negation and multiplication. Every
   intermediate write must fit its machine range in debug and release
   builds. `x + 1` for an arbitrary `u8` needs a guard or a precondition.
@@ -317,85 +317,99 @@ empty selection. A supported body with an unproved VC always fails.
 
 ## Replay from Lean
 
-From the Alaya checkout run `cargo alaya build -p pure --lib`. In a Lean
-file in the checkout root, the following command rechecks the artifact
-and installs theorems under the current namespace.
+Run `cargo alaya build -p pure --lib` in the checkout. The following Lean
+file at the root rechecks the artifact and installs theorems under the
+current namespace.
 
 ```lean
 import Svr.Verification.Check
 set_option maxHeartbeats 10000000
-set_option maxRecDepth 8192
+set_option maxRecDepth 16384
 #alaya_program "target/alaya/contracts/pure/lib.json"
 
-#check checked.«pure::three»
+#check checked.«pure::three».cfg
+#check checked.«pure::three».binding
 #check checked.«pure::three».valid
 #check checked.«pure::three».implements
-#check checked.«pure::three».lowered
-#check checked.«pure::three».mir
+#check checked.«pure::three».framed
+#check checked.«pure::three».total
 
-example : ((checked.«pure::three».run (fun | 0 => -8 | 1 => 12 | _ => 3)).map
-    (fun out => out 0)) = some 12 := by rfl
+#guard (match checked.«pure::three».run 1024 (fun | 0 => -8 | 1 => 12 | _ => 3) with
+    | .returned out => some (out 0)
+    | _ => none) == some 12
 ```
 
 Use `lake env lean File.lean` to check the file. The path is relative to
-the Lean file. For Lake builds, declare the JSON as an input file and
-a dependency of its consumer to track changes. The export path is
-`<target-dir>/alaya/contracts/<crate>/<kind>.json`. A build records the
-selected target configuration. Use distinct target directories to keep
-several configurations. Private functions needed for replay are visible
-in the artifact.
+the Lean file. For Lake builds declare the JSON as an input dependency.
+Cargo publishes the graph, including private functions needed for replay,
+to `<target-dir>/alaya/contracts/<crate>/<kind>.json`. Use distinct target
+directories to retain several configurations.
 
-To use an interpreted condition in a further proof, build the `ordered`
-example above. This client derives the arithmetic result on every admissible
-triple, using only the public `.implements` theorem.
+The runner reports `.returned`, `.timeout` or `.fault`. For a legal input
+the `.implements` theorem supplies a bound above which every run returns
+the same result. Build the `ordered` target above to check this arithmetic
+consequence in another file.
 
 ```lean
 import Svr.Verification.Check
 set_option maxHeartbeats 10000000
-set_option maxRecDepth 8192
+set_option maxRecDepth 16384
 #alaya_program "target/alaya/contracts/ordered/example.json"
 
-open Svr.Program Svr.Rust
+open Svr.Semantics Svr.Rust Svr.Spec
 
-example (a b c : Int) (ha : a ≤ 4294967295) (hab : b ≤ a) (hbc : c ≤ b) (hc : 0 ≤ c) :
-    ∃ r, checked.«ordered::span».run (fun | 0 => a | 1 => b | _ => c) = some r ∧ r 0 + c = a := by
+theorem span_result (a b c : Int) (ha : a ≤ 4294967295) (hab : b ≤ a)
+    (hbc : c ≤ b) (hc : 0 ≤ c) :
+    ∃ r, (∃ n, ∀ fuel ≥ n,
+      checked.«ordered::span».run fuel (fun | 0 => a | 1 => b | _ => c) = .returned r)
+      ∧ r 0 + c = a := by
   obtain ⟨r, actual, post⟩ := checked.«ordered::span».implements
     (fun | 0 => a | 1 => b | _ => c) (by
-      simp [Signature.contract, fits, Scalar.eval, Op.apply, bit]
+      simp [checked.«ordered::span».spec, PublicSpec.contract, PublicSpec.clauses,
+        fits, Scalar.eval, Op.apply, bit]
       <;> repeat' first | apply And.intro | assumption | omega)
   refine ⟨r, actual, ?_⟩
-  simp [Signature.contract, fits, Scalar.eval, Op.apply, bit] at post
+  simp [checked.«ordered::span».spec, PublicSpec.contract, PublicSpec.clauses,
+    fits, Scalar.eval, Op.apply, bit] at post
   omega
 ```
 
+## Reuse a client proof
+
+`cargo alaya build` follows calls and publishes an implementation-independent
+[client manifest](../../crates/cargo-alaya/src/verification/clients.rs) under
+`<target-dir>/alaya/clients/<crate>/<kind>.json`. The standard checker can
+also save proof terms for automatic client VCs in `<kind>.proofs.json`.
+A subsequent `check` or `build` can skip proof search when the client CFG,
+scripts, proof imports, contract and public slots match. The kernel checks
+the candidate against today's obligation. Invalid candidates fall back to
+ordinary proof search. Only `build` publishes artifacts.
+
+The full artifact retains the actual provider IDs. [Slot resolution](../../Svr/Verification/Resolve.lean)
+and [linking](../../Svr/Verification/Link.lean) run on every check. Explicit
+proof scripts with named rules, local references or holes are always processed
+again. With `--message-format=json` a `svr-client-replay` event identifies a
+successful reuse. [Separate Lean compilation](borrowing.md#check-the-concrete-provider-proofs)
+also supports linking the exact same compiled client theorem to two providers.
+
 ## What does the theorem establish?
 
-1. When clauses are present, the [attribute](../../crates/alaya-macros/src/spec/function.rs) emits a
-   nested predicate function for rustc to typecheck. The driver reads those
-   [HIR expressions](../../crates/cargo-alaya/src/spec/contract.rs) and the
-   [executable MIR](../../crates/cargo-alaya/src/rust/mir.rs) in the same
-   compiler session. Products occupy consecutive scalar slots. The target
-   determines the integer ranges. `cargo alaya inspect` shows both the IR
-   and the diagnostic source map.
-2. [The decoder](../../Svr/Verification/Input.lean) checks scopes, instruction
-   shapes, destinations and the dependency order. The JSON supplies data.
-   Lean interprets each predicate in the selected basis and constructs
-   the statement for each function from its contract and body.
-3. [The symbolic semantics](../../Svr/Program/Function.lean) gives each body
-   a symbolic SVR block. `Function.Correct` is a weakest-precondition check with no
-   fallthrough. `.valid` gives existence of a permitted result for every legal
-   input. Only a checked signature and its validity cross a call boundary.
-4. [The interpreter](../../Svr/Program/Run.lean) executes the bodies and
-   uses the actual result of each call. `.implements` proves that `.run`
-   returns successfully and satisfies the postcondition on every input
-   meeting the precondition. The kernel checks the proofs and the verifier
-   audits their transitive axiom dependencies.
-5. `.lowered` proves the indexed [graph and permission replay](../../Svr/Program/Lower.lean)
-   produce the exact code checked above. `.mir` lifts the execution guarantee
-   to the decoded graph with its loan facts and proof point table.
+1. The [attributes](../../crates/alaya-macros/src/spec/function.rs) let rustc
+   typecheck clauses. The driver reads their [HIR](../../crates/cargo-alaya/src/spec/contract.rs)
+   and the [MIR](../../crates/cargo-alaya/src/rust/mir.rs) of executable code
+   in one session. Products occupy consecutive scalar slots.
+2. [Verification](../../Svr/Verification/Check.lean) checks the contract,
+   script table, loan transitions and every edge of the [plan](../../Svr/VC/Plan.lean).
+   The [soundness theorem](../../Svr/VC/Soundness.lean) establishes `.cfg`
+   for every environment satisfying the public slots.
+3. `.binding` connects each slot to the actual provider. `.valid` gives
+   existence of a permitted result, and `.implements` connects that contract
+   to the [interpreter](../../Svr/Semantics/Run.lean) on linked bodies.
+4. `.framed` preserves arbitrary external resources. `.total` uses
+   [Noel adequacy](../../Svr/Logic/Adequacy.lean) to establish progress,
+   termination and the result on a compatible initial heap.
 
-The checked statement covers the decoded IR. The relationship to Rust relies
-on the driver, rustc and the lowering of clauses, operations and layouts.
-Replaying a saved file alone cannot certify that it matches a particular
-source checkout or binary. Run `cargo alaya` against that source to bind
-the result to the current build.
+The theorem begins at the decoded graph. Extraction of Rust clauses,
+operations and layouts depends on the driver and rustc. Replaying a saved
+file checks that artifact. Use `cargo alaya` on the source to bind the result
+to a current build.
