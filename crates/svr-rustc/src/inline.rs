@@ -15,7 +15,7 @@ use svr_ir::{
     extraction::SourceLocation,
     types::bin,
 };
-use syn::{BinOp, Expr, UnOp};
+use syn::{BinOp, Expr, Member, UnOp, ext::IdentExt};
 
 pub(crate) struct Script {
     pub owner: LocalDefId,
@@ -78,19 +78,55 @@ pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
     Ok(out)
 }
 
-fn local<'a>(site: &'a Marker, e: &Expr) -> Check<(Address, &'a Shape, bool)> {
+// Proof operands do not pass through rustc's expression type checker.
+// Resolve direct fields in declaration order and enforce Rust visibility
+// even for numeric tuple-struct fields.
+struct Scope<'a, 'tcx> {
+    marker: &'a Marker,
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+}
+
+impl Scope<'_, '_> {
+    fn field(&self, shape: &Shape, member: &Member) -> Check<usize> {
+        match (shape, member) {
+            (Shape::Tuple(_), Member::Unnamed(index)) => Ok(index.index as usize),
+            (Shape::Struct(id, _) | Shape::Newtype(id, _), _) => {
+                let name = match member {
+                    Member::Named(ident) => ident.unraw().to_string(),
+                    Member::Unnamed(index) => index.index.to_string(),
+                };
+                let fields = &self.tcx.adt_def(*id).non_enum_variant().fields;
+                let (index, field) = fields
+                    .iter()
+                    .enumerate()
+                    .find(|(_, field)| field.name.as_str() == name)
+                    .ok_or_else(|| format!("unknown proof field `{name}`"))?;
+                if !field.vis.is_accessible_from(self.owner, self.tcx) {
+                    return Err(format!("private proof field `{name}`"));
+                }
+                Ok(index)
+            }
+            _ => Err("expected a tuple or struct field".into()),
+        }
+    }
+}
+
+fn local<'a>(site: &Scope<'a, '_>, e: &Expr) -> Check<(Address, &'a Shape, bool)> {
     match e {
         Expr::Path(x) if let Some(name) = x.path.get_ident() => {
             let (place, ty) = site
+                .marker
                 .bindings
                 .get(&name.to_string())
                 .ok_or_else(|| format!("unknown or out-of-scope binding `{name}`"))?;
             Ok((place.clone(), ty, place.is_indirect()))
         }
-        Expr::Field(f) if let syn::Member::Unnamed(index) = &f.member => {
+        Expr::Field(f) => {
             let (a, shape, _) = local(site, &f.base)?;
-            let (_, field) = shape.field(index.index as usize)?;
-            Ok((a.field(index.index as usize), field, false))
+            let index = site.field(shape, &f.member)?;
+            let (_, field) = shape.field(index)?;
+            Ok((a.field(index), field, false))
         }
         Expr::Paren(p) => local(site, &p.expr),
         Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => {
@@ -112,7 +148,7 @@ enum Sort {
     Bool,
 }
 
-fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<ProofTerm> {
+fn expect(site: &Scope<'_, '_>, e: &Expr, expected: Sort) -> Check<ProofTerm> {
     let (kind, value) = term(site, e)?;
     if expected != kind {
         return Err(match expected {
@@ -124,7 +160,7 @@ fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<ProofTerm> {
     Ok(value)
 }
 
-fn term(site: &Marker, e: &Expr) -> Check<(Sort, ProofTerm)> {
+fn term(site: &Scope<'_, '_>, e: &Expr) -> Check<(Sort, ProofTerm)> {
     use Sort::{Bool, Int};
     let int = |x| expect(site, x, Int);
     let boolean = |x| expect(site, x, Bool);
@@ -199,7 +235,12 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, ProofTerm)> {
     })
 }
 
-pub(crate) fn bind(site: &mut Marker, script: &Script) -> Check<ProofSite> {
+pub(crate) fn bind(tcx: TyCtxt<'_>, marker: &mut Marker, script: &Script) -> Check<ProofSite> {
+    let site = &Scope {
+        marker,
+        tcx,
+        owner: script.owner,
+    };
     let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
     let mut facts: Vec<Option<ProofTerm>> = Vec::new();
     let mut checked = Vec::new();
@@ -245,8 +286,8 @@ pub(crate) fn bind(site: &mut Marker, script: &Script) -> Check<ProofSite> {
         facts.push(goal);
     }
     Ok(ProofSite::Proof(
-        [site.block, site.index],
-        std::mem::take(&mut site.visible),
+        [marker.block, marker.index],
+        std::mem::take(&mut marker.visible),
         checked,
     ))
 }

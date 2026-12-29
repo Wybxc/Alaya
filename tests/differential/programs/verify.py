@@ -401,9 +401,9 @@ pub fn classify(a: i32, b: i32) -> ((bool, i32), bool) {
     diagnostic(res, why, source, b"transitive")
 
 
-def project(root):
+def project(root, target="pure-controls"):
     # Use the actual Cargo plugin lookup. A user project needs no Lake files.
-    out = ROOT / "target/pure-controls"
+    out = ROOT / "target" / target
     env = dict(os.environ, PATH=str(ROOT / "target/debug") + os.pathsep + os.environ["PATH"],
                CARGO_TARGET_DIR=str(out), CARGO_NET_OFFLINE="true")
     for key in ("DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"):

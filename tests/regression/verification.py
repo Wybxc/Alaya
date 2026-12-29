@@ -569,6 +569,12 @@ pub fn spin(){loop {}}
            "check", reject="uninitialized field")
     driver(root, "pub struct N(i32); pub fn f(x:N)->i32{let y=x; "
            "alaya::proof!(x.0==y.0,{auto()}); y.0}", "check", reject="moved or out-of-scope place")
+    for decl, field in [("{ hidden: i16 }", "hidden"), ("(i16);", "0")]:
+        driver(root, "mod secret { pub struct Record " + decl + " } "
+               "pub fn f(x:secret::Record){alaya::proof!(x." + field + " == 0, {auto()});}",
+               "check", reject="private proof field")
+    driver(root, "pub struct S { x:i32 } pub fn f(s:S){alaya::proof!(s.0==0,{auto()});}",
+           "check", reject="unknown proof field")
     driver(root, "pub fn f(){alaya::proof!(1,{auto()});}",
            "check", reject="expected a boolean proof claim")
     driver(root, "pub fn f(b:bool){alaya::proof!(b+1==2,{auto()});}",

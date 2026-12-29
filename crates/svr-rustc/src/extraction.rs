@@ -149,7 +149,7 @@ pub(crate) fn collect(
                     )
                 })?;
             let point = [site.block, site.index];
-            let proof = inline::bind(&mut site, &script).map_err(|e| {
+            let proof = inline::bind(tcx, &mut site, &script).map_err(|e| {
                 let loc = &script.location;
                 format!(
                     "{name} proof! at {}:{}:{}: {e}",

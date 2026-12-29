@@ -51,6 +51,7 @@ regression() (
     lake build alaya-proof Svr.DependencyAudit
     python3 -u -m tests.regression.verification
     python3 -u -m tests.differential.programs.verify
+    python3 -u -m tests.differential.programs.layout
     local borrowing=(--manifest-path examples/borrowing/Cargo.toml --lib --deny-unverified --locked)
     cargo alaya "${borrowing[@]}"
     cargo alaya "${borrowing[@]}" --features raw

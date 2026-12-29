@@ -50,6 +50,11 @@ root = "Arithmetic"
 srcDir = "differential/programs"
 
 [[lean_exe]]
+name = "compare-layout"
+root = "Layout"
+srcDir = "differential/programs"
+
+[[lean_exe]]
 name = "compare-borrow"
 root = "Borrow"
 srcDir = "differential/programs"
