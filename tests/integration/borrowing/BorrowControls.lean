@@ -6,8 +6,8 @@ open BorrowTest.Borrow BorrowTest.Resource BorrowTest.Borrow.Commands
 open scoped Noel.Logic
 
 private def k : Region := ⟨5,7⟩
-private def γ := LifetimeLogic.Name.field k 0
-private def δ := LifetimeLogic.Name.field k 1
+private def γ := Name.field k 0
+private def δ := Name.field k 1
 private def s := loan k (3,9) .right
 
 private def deep (outer : Name) : Effect Int :=

@@ -1,20 +1,18 @@
-import LifetimeLogic.Loan
-
 /-! A prophecy is a proposition true at every legal completion of the
 current state. Resolution requires actual completion. -/
 namespace LifetimeLogic
 
-variable {S A E F : Type}
-inductive Future (step : S → Name → A → Except E S) (s : S) : S → Prop where
+variable {S Key A E F : Type}
+inductive Future (step : S → Key → A → Except E S) (s : S) : S → Prop where
   | now : Future step s s
-  | later {t u : S} (prefixSteps : Future step s t) (γ : Name) (a : A)
+  | later {t u : S} (prefixSteps : Future step s t) (γ : Key) (a : A)
       (accepted : step t γ a = .ok u) : Future step s u
 
-def Observation (step : S → Name → A → Except E S) (sealed : S → Prop)
+def Observation (step : S → Key → A → Except E S) (sealed : S → Prop)
     (valuation : S → F) (s : S) (P : F → Prop) : Prop :=
   ∀ t, Future step s t → sealed t → P (valuation t)
 
-variable {step : S → Name → A → Except E S} {sealed : S → Prop}
+variable {step : S → Key → A → Except E S} {sealed : S → Prop}
   {valuation : S → F} {s t u : S} {P : F → Prop}
 
 theorem Observation.resolve (obs : Observation step sealed valuation s P)

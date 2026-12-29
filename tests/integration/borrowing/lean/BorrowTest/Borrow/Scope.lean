@@ -4,7 +4,6 @@ import BorrowTest.Borrow.Commands
 serial on a different stack is insufficient, even for the same field. -/
 namespace BorrowTest.Borrow
 
-export LifetimeLogic (Above)
 namespace Above
 variable {base : Frames} {s t : State} {i : Side}
 
@@ -64,7 +63,7 @@ theorem cannot_reopen {n : Nat} {z : Int} (inv : Tracks k p i s)
   | parent | sealed => simp [live] at ok
   | field j f =>
     simp only [Lifecycle, live] at life
-    simp only [live, inv.identity, LifetimeLogic.Name.field.injEq, true_and] at ok
+    simp only [live, inv.identity, Name.field.injEq, true_and] at ok
     split at ok
     · rename_i eq
       rw [eq, life.2.pending] at ended
@@ -106,10 +105,10 @@ theorem restored (inv : Tracks k p i s) (live : s.phase = .field i f)
   | field j stack =>
     have life := invu.lifecycle
     simp only [Lifecycle, current] at life
-    simp only [current, child, inv.identity, invu.identity, LifetimeLogic.Name.field.injEq, true_and] at finish
+    simp only [current, child, inv.identity, invu.identity, Name.field.injEq, true_and] at finish
     split at finish
     · rename_i eq
-      have pending : u.resolved (LifetimeLogic.Frames.nested s.next f).top = none := eq.symm ▸ life.2.pending
+      have pending : u.resolved (Frames.nested s.next f).top = none := eq.symm ▸ life.2.pending
       obtain ⟨_,mode,above⟩ := Above.pending opened future pending
       cases current.symm.trans mode
       have exactStack := above.top_unique life.2 eq
@@ -120,14 +119,14 @@ theorem restored (inv : Tracks k p i s) (live : s.phase = .field i f)
       refine ⟨rfl, original.2.pending, ?_⟩
       intro a path
       have returned := completed_stable invw (n := s.next) (z := get u.mem i)
-        (by simp [record, LifetimeLogic.Frames.top]) path
+        (by simp [record, Frames.top]) path
       have inva := invw.future path
       simp only [readFinal, child, inv.identity, valuation, inva.identity, ↓reduceIte,
         returned, Option.map_some]
       exact ⟨trivial, cannot_reopen inva returned⟩
     · contradiction
 
-run_meta Alaya.Language.audit [``Above.pending, ``LifetimeLogic.Above.top_unique, ``cannot_reopen, ``execute_scope,
+run_meta Alaya.Language.audit [``Above.pending, ``Above.top_unique, ``cannot_reopen, ``execute_scope,
   ``restored]
 
 end Commands

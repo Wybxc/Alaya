@@ -57,7 +57,7 @@ theorem inhabit (h : Memory) (p : Option Port) (ok : Compatible h p) :
 end Boot
 
 /-- The public statement quantifies over every ghost layout containing
-our heap role, every mask and every external resource frame. -/
+our heap and lifetime roles, every mask and every external resource frame. -/
 def FrameTheorem (image : Svr.Semantics.Image) (api : PublicSpec) : Prop :=
   ∀ [_m : Model], Framed image api
 
@@ -72,7 +72,7 @@ theorem frameTheorem (p : Provides image api) : FrameTheorem image api :=
 
 theorem total (frame : FrameTheorem image api) : Total image api := by
   intro key s input h ok
-  letI : Model := singleHeap
+  letI : Model := standardModel
   obtain ⟨r, hr⟩ := inhabit h (port key image s) ok
   refine total_adequacy (Vault.model resources) world ⟨r, ?_⟩
   have proof := frame key s emp ⊤
@@ -89,7 +89,9 @@ theorem Total.fromInitial (t : Total image api) (key : Allocation) (s : Values)
       (fun r => Execution image s r ∧ api.contract.post s r) :=
   t key s input _ (compatible _)
 
-run_meta Alaya.Language.audit [``frameTheorem, ``pureFrame, ``inhabit, ``total, ``Total.fromInitial,
+run_meta Alaya.Language.audit [``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition,
+  ``LifetimeLogic.Authority.replay_frame, ``acquireAccount, ``Authorized.update, ``Observations.update,
+  ``liftAudited, ``frameTheorem, ``pureFrame, ``inhabit, ``total, ``Total.fromInitial,
   ``exclusive]
 
 end Svr.Logic.Spatial

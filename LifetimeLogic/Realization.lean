@@ -1,4 +1,3 @@
-import LifetimeLogic.Loan
 import LifetimeLogic.Soundness
 
 /-! A capability graph describes a single allocation. Its generation is

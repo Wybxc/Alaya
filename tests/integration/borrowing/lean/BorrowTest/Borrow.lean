@@ -1,4 +1,4 @@
 import BorrowTest.Borrow.Advance
 import BorrowTest.Borrow.Traces
 
-/-! SVR's concrete borrow machine and its interpretation in LifetimeLogic. -/
+/-! A pair-specific test machine exercising lifetime observations and the Noel rules. -/

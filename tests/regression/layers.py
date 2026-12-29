@@ -34,8 +34,10 @@ MODULES = {
     "Svr/Spec/Sites": ("Svr.Rust",),
     "Svr/Protocol": ("Svr.Protocol", "Svr.Rust", "Svr.Spec", "Alaya"),
     "Svr/Logic/Primitive": ("Svr.Semantics.Rvalue",),
-    "Svr/Logic/Borrow": ("Svr.Logic.Borrow", "Svr.Rust", "Svr.Semantics", "Svr.Spec.Facts", "Svr.Spec.Sites", "LifetimeLogic"),
-    "Svr/Logic/Program": ("Svr.Logic.Program", "Svr.Semantics", "Svr.Link.Provides", "Noel", "Alaya.Language.Audit"),
+    "Svr/Logic/Borrow": ("Svr.Logic.Borrow", "Svr.Rust", "Svr.Semantics", "Svr.Spec.Facts",
+                         "Svr.Spec.Sites", "LifetimeLogic"),
+    "Svr/Logic/Program": ("Svr.Logic.Program", "Svr.Logic.Borrow.Noel", "Svr.Semantics",
+                          "Svr.Link.Provides", "LifetimeLogic.Noel", "Noel", "Alaya.Language.Audit"),
     "Svr/Logic/MutRef": ("Svr.Logic.MutRef", "Svr.Logic.Program", "Svr.Spec.ReturnedView"),
     "Checker": ("Alaya", "Svr"),
 }
@@ -73,6 +75,9 @@ def lean():
             require(not re.search(r"\binclude_(?:str|bytes)\b", text) and not FORBIDDEN.search(text),
                     f"downstream data in {source}")
             for name in IMPORTS.findall(text):
+                if folder == "LifetimeLogic" and source != root / "Noel.lean":
+                    require(not name.startswith(("Noel", "LifetimeLogic.Noel")),
+                            f"optional Noel-dependency leaked into {source}")
                 require(any(name == m or name.startswith(m + ".") for m in allowed + EXTERNAL),
                         (source, name))
     root = config(ROOT / "lakefile.toml")

@@ -1,12 +1,13 @@
 import Svr.Logic.Program.Language
+import LifetimeLogic.Noel
 import Noel.Ghost.Heap
 import Noel.Vault.Invariant
 import Noel.Program.Rules
 
-/-! Interpret the outer heap as an authoritative map and each owned
-allocation as an exclusive fragment in any compatible ghost signature. -/
+/-! The ghost signature separates physical memory from the per-activation
+permission graphs. Both roles are available while a call executes. -/
 namespace Svr.Logic.Spatial
-open Noel Noel.Ghost Svr.Semantics.Boundary
+open Noel Noel.Ghost Svr.Semantics.Boundary LifetimeLogic
 open scoped Noel.Logic
 
 inductive HeapRole
@@ -14,12 +15,14 @@ inductive HeapRole
 class Model where
   signature : Ghost.Signature
   [heap : InG signature HeapRole (Heap.Resource Nat Owner)]
+  [lifetimes : InG signature (Authority.Role Permissions) (Authority.Resource Permissions)]
 
 attribute [reducible] Model.signature
-attribute [instance_reducible] Model.heap
-attribute [scoped instance] Model.heap
+attribute [instance_reducible] Model.heap Model.lifetimes
+attribute [scoped instance] Model.heap Model.lifetimes
 
-abbrev singleHeap : Model := { signature := bank HeapRole (Heap.Resource Nat Owner) }
+abbrev standardModel : Model := {
+  signature := Signature.sum (bank HeapRole (Heap.Resource Nat Owner)) (Authority.single Permissions) }
 def heapName : Ghost.Name HeapRole := ⟨0⟩
 
 variable [m : Model]

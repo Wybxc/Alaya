@@ -4,8 +4,8 @@ import BorrowTest.Borrow.Observation
 namespace BorrowTest.Borrow.Traces
 
 def k : Region := ⟨7, 2⟩
-def outer := LifetimeLogic.Name.field k 0
-def inner := LifetimeLogic.Name.field k 1
+def outer := Name.field k 0
+def inner := Name.field k 1
 def start := loan k (4, 8) .right
 
 def trace : State → List (Name × Action) → Except Fault State

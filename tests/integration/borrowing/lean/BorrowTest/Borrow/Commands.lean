@@ -45,7 +45,7 @@ private theorem checks_action {A : Type} (γ : Name) (a : Action) (label : State
   cases step s γ a <;> simp [Except.map, and_assoc]
 
 def perform (γ : Name) (a : Action) := action γ a (fun _ => ())
-def child (s : State) := LifetimeLogic.Name.field s.region s.next
+def child (s : State) := Name.field s.region s.next
 def reborrow (γ : Name) := action γ .reborrow child
 
 theorem run_perform (γ : Name) (a : Action) (s : State) :

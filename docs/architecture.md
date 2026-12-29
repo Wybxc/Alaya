@@ -54,10 +54,13 @@ In SVR the corresponding responsibilities live at three boundaries.
   The separate [Observation](../LifetimeLogic/Observation.lean) abstraction
   quantifies over all legal completions and needs an actual completion to
   resolve a claim. A returned reference can still be written before release.
-* [LifetimeLogic.Noel](../LifetimeLogic/Noel.lean) offers a generic exclusive
-  state per allocation with framing. The [SVR heap interpretation](../Svr/Logic/Program/World.lean)
-  uses Noel's heap and program logic directly for execution, writeback and
-  [returned views](programs/borrowing.md). It keeps the owner locked until release.
+* [LifetimeLogic.Noel](../LifetimeLogic/Noel.lean) uses a named Noel heap
+  cell to hold the permission graph and generation of each activation.
+  [The stack rules](../Svr/Logic/Borrow/Noel.lean) follow the checked
+  transitions and the values observed at expiration. A separate
+  [heap role](../Svr/Logic/Program/World.lean) describes physical bytes,
+  writeback and [returned views](programs/borrowing.md). It keeps the
+  owner locked until release.
 
 The proved connection here is between SVR executions and the concrete
 permission protocol. General borrowing of arbitrary assertions, the pinned
@@ -77,16 +80,22 @@ Rust types. SVR uses Noel and Lean for these layers.
 | [Semantics.Radium](../Svr/Semantics/Radium.lean) | Describe scalar layouts, bytes, pointer provenance, locks and allocation history independently of the Rust CFG and the logic. |
 | [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Outer calls publish owner fields. A returned reference permits reads and writes until release. The relation is parameterized by heap lookup and update. |
 | [Logic.Program.Language](../Svr/Logic/Program/Language.lean) | Instantiate the transition system with a finite map and prove the value laws required by Noel. |
-| [Logic.Program.World](../Svr/Logic/Program/World.lean) | Interpret memory as an authoritative heap with exclusive ownership fragments. |
+| [Logic.Program.World](../Svr/Logic/Program/World.lean) | Combine the physical heap and the lifetime authority in one Noel ghost signature. |
 | [Logic.Program.Lifting](../Svr/Logic/Program/Lifting.lean) and [Adequacy](../Svr/Logic/Program/Adequacy.lean) | Derive weakest preconditions, framing and total execution with a compatible initial heap. |
 | [Logic.Primitive](../Svr/Logic/Primitive.lean) | Connect a machine instruction to its mathematical result under a proved range condition. |
-| [Logic.Borrow](../Svr/Logic/Borrow.lean) | Interpret program events using LifetimeLogic and relate the permission stack to actual execution. |
+| [Logic.Borrow](../Svr/Logic/Borrow.lean) | Match the permission stack to actual execution and derive Noel updates for local steps, calls, returns and resume steps. |
 | [Logic.MutRef](../Svr/Logic/MutRef.lean) | Derive read, write and release rules for the selected field of a returned mutable reference. |
 | [VC.Rules](../Svr/VC/Rules.lean) and [VC.Soundness](../Svr/VC/Soundness.lean) | Generate conditions directly from fetched instructions and prove they suffice for an audited execution. |
 
 Both a plain function and a function with mutable arguments use the same
-machine and the same framing theorem. For a plain interface the boundary
-owns no heap cells. The proof of `pureFrame` specializes the general rule.
+machine and the same framing theorem. `liftAudited` consumes a physical step
+and its authorization together. It allocates a fresh permission account
+on entry, frames the caller's account during a call and discharges the
+callee's account on return. For a plain interface the boundary owns no
+external heap cells. The proof of `pureFrame` specializes the general rule.
+The [pure](../tests/differential/programs/Inline.lean) and
+[borrowed](../tests/integration/borrowing/proofs/SafeProvider.lean) proof
+audits check that generated theorems depend on this same derivation.
 
 ## How are executable values stored?
 

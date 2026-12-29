@@ -1,9 +1,10 @@
 import Svr.Link.Provides
 import Svr.Logic.Program.World
+import Svr.Logic.Borrow.Noel
 
-/-! Lift one finite CFG computation. The private steps preserve any physical
-state. Only outer publication and explicit operations on returned views
-use the authoritative heap update law. -/
+/-! Each CFG step updates its lifetime resources before advancing the
+physical machine. The external heap is framed until the outer return
+publishes the owner fields. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
 open Noel Ghost Jingle.Std Connectives MaskedUpdate
@@ -26,11 +27,23 @@ private theorem advance {c d : Svr.Semantics.Config} {es : Svr.Semantics.Events}
       exact ⟨rfl,rfl,rfl⟩
     | pureExit | commit => contradiction
 
-theorem liftPath {c d : Svr.Semantics.Config} (p : Option Port) (path : Svr.Semantics.Path c d) :
-    twp world E (.active p d) Q ⊢ₙ twp world E (.active p c) Q := by
-  induction path with
-  | refl => exact Complete.refl
-  | cons step _ ih => exact Complete.trans ih (twp_pure_step world (advance p step))
+private theorem before {P R : SpatialProp} {e : Expr}
+    (update : P ⊢ₙ BasicUpdate.upd R) (next : R ⊢ₙ twp world E e Q) :
+    P ⊢ₙ twp world E e Q :=
+  Complete.trans update (Complete.trans (BasicUpdate.mono next)
+    (Complete.trans basic_to_shift (fupd_twp world)))
+
+/-- Follow the same trace for physical progress and permission updates.
+A path with the authorization proofs erased cannot discharge this rule. -/
+theorem liftAudited {c d : Svr.Semantics.Config} {gs hs : Accounts}
+    (p : Option Port) (trace : Audited c gs d hs) (F : SpatialProp)
+    (next : ownedAccounts resources hs ∗ₙ F ⊢ₙ twp world E (.active p d) Q) :
+    ownedAccounts resources gs ∗ₙ F ⊢ₙ twp world E (.active p c) Q := by
+  induction trace with
+  | refl => exact next
+  | cons step checked _ ih =>
+    refine before (Complete.trans (BI.sep_mono_left checked.update) BasicUpdate.frame_right) ?_
+    exact Complete.trans (ih next) (twp_pure_step world (advance p step))
 
 omit m in
 private theorem pureExit (r : Values) :
@@ -88,7 +101,12 @@ theorem verified (provider : Provides image api) (key : Allocation) (s : Values)
   obtain ⟨r, execution, ok⟩ := provider.execute s input
   unfold Pre start
   rw [(BI.pure_emp input).to_eq, BI.emp_sep.to_eq]
-  refine Complete.trans ?_ (liftPath _ (execution.runs []))
+  obtain ⟨loans, _, trace⟩ := execution.audited
+  refine Complete.trans BI.emp_sep.mpr ?_
+  refine before (Complete.trans (BI.sep_mono_left (acquireAccount execution.initial loans []))
+    BasicUpdate.frame_right) ?_
+  refine liftAudited _ (trace [] []) _ ?_
+  rw [ownedAccounts, BI.emp_sep.to_eq]
   refine Complete.trans (finish _ r) (mono ?_)
   intro v
   exact BI.sep_mono_left (BI.pure_mono fun eq => eq.symm ▸ And.intro execution ok)

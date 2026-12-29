@@ -1,34 +1,9 @@
-import Lean.ToExpr
+import LifetimeLogic.Loan
 
 /-! Executable exclusive permissions over finite ranges of storage. The
 client selects the loan identifiers and program points. Expiration is a
 request to return a permission, and can fail if a child is still live. -/
 namespace LifetimeLogic
-
-structure Span where
-  base : Nat
-  width : Nat
-  deriving DecidableEq, Repr, Lean.ToExpr
-
-def Span.overlaps (a b : Span) : Bool :=
-  a.base < b.base + b.width && b.base < a.base + a.width
-
-inductive Token where
-  | input (id : Nat)
-  | loan (id : Nat)
-  | projection (id : Nat)
-  deriving DecidableEq, Repr, Lean.ToExpr
-
-structure Permission where
-  token : Token
-  parent : Option Token
-  holder : Nat
-  footprint : Span
-  view : Span
-  ready : Bool
-  deriving DecidableEq, Repr, Lean.ToExpr
-
-abbrev Permissions := List Permission
 
 namespace Permissions
 

@@ -1,201 +1,105 @@
-import LifetimeLogic.Loan
-import Noel.Core.BI
-import Noel.Core.Frame
+import LifetimeLogic.Realization
+import Noel.Ghost.Heap
+import Noel.Vault.Invariant
 
-/-! One exclusive current state per allocation. Other allocations can
-be framed. A ghost update alone never authorizes a machine step. -/
+/-! The lifetime protocol owns one named Noel cell per allocation.
+The name survives address reuse. The generation is part of the contents.
+A ghost update carries no authority to take a machine step. -/
 namespace LifetimeLogic.Authority
-open Noel
+open Noel Ghost Connectives
 open scoped Noel.Logic
 
-class Located (S : Type) where
-  region : S → Region
-  Failure : Type
+inductive Role (S : Type)
+abbrev Resource (S : Type) := Heap.Resource Unit (Nat × S)
+abbrev single (S : Type) := Signature.bank (Role S) (Resource S)
 
-open Located
+variable {S : Type} {σ : Signature} [InG σ (Role S) (Resource S)]
 
-inductive Piece (S : Type) where
-  | free
-  | owns (state : S)
-  | conflict
+private def name (S : Type) (k : Region) : Ghost.Name (Role S) := ⟨k.allocation⟩
 
-variable {S : Type}
+private def cell (k : Region) (s : S) : Heap.Map Unit (Nat × S) :=
+  Heap.Map.empty.set () (some (k.generation, s))
 
-def combine : Piece S → Piece S → Piece S
-  | .free, a | a, .free => a
-  | _, _ => .conflict
+/-- The full share and the authority are kept together. Distinct
+allocations can be framed independently in the same ghost signature. -/
+abbrev own (k : Region) (s : S) : iProp σ :=
+  Heap.interp (name S k) (cell k s) ∗ₙ Heap.pointsTo (name S k) () 1 (k.generation, s)
 
-def Resource (S : Type) := Nat → Piece S
+theorem inhabit (k : Region) (s : S) : ∃ r, (own (σ := σ) k s).holds r := by
+  let h := cell k s
+  let full := RA.op (Heap.authority h) (Heap.fragment () 1 (k.generation,s))
+  have valid := (component_valid (s := σ) (name S k) full).mpr
+    (Heap.full_valid (by simp [h, cell]))
+  refine ⟨⟨_, Vault.start_valid valid⟩, ?_⟩
+  have split : Vault.userOwn (s := σ) (component (name S k) full) ⊢ₙ own k s := by
+    unfold own Heap.interp Heap.pointsTo
+    rw [own_op, own_plain]
+  exact Complete.trans (BI.sep_mono BIAffine.drop split) BI.emp_sep.mp
+    _ (Vault.start_pool (Vault.denote (s := σ)) valid)
 
-instance algebra : RA (Resource S) where
-  unit := fun _ => .free
-  op a b := fun k => combine (a k) (b k)
-  valid a := ∀ k, a k ≠ .conflict
-  core _ := fun _ => .free
-  assoc a b c := by
-    funext k
-    change combine (combine (a k) (b k)) (c k) = combine (a k) (combine (b k) (c k))
-    cases a k <;> cases b k <;> cases c k <;> rfl
-  comm a b := by
-    funext k
-    cases a k <;> cases b k <;> rfl
-  unit_r a := by funext k; cases a k <;> rfl
-  unit_ok := fun _ h => nomatch h
-  valid_left := by
-    intro a b h k eq
-    apply h k
-    change combine (a k) (b k) = .conflict
-    rw [eq]
-    cases b k <;> rfl
-  core_left a := by funext k; cases a k <;> rfl
-  core_idem _ := rfl
-  core_mono _ _ := ⟨fun _ => .free, rfl⟩
+/-- Each activation can start with a fresh ghost identity. The allocation
+number comes from Noel and does not have to be supplied by the program. -/
+theorem fresh (s : S) :
+    (emp : iProp σ) ⊢ₙ BasicUpdate.upd (someOf fun k : Region => own k s) := by
+  let h := cell ⟨0,0⟩ s
+  let full := RA.op (Heap.authority h) (Heap.fragment () 1 (0,s))
+  have valid : RA.valid full := Heap.full_valid (by simp [h, cell])
+  refine Complete.trans (own_alloc σ (Role S) full valid) (BasicUpdate.mono ?_)
+  apply BI.exists_elim
+  intro γ
+  refine BI.exists_intro_trans ⟨γ.index,0⟩ ?_
+  unfold own Heap.interp Heap.pointsTo
+  rw [own_op]
+  exact Complete.refl
 
-abbrev Spatial (S : Type) := Assertion (Resource S)
+theorem exclusive {k l : Region} (same : k.allocation = l.allocation) (s t : S) :
+    own (σ := σ) k s ∗ₙ own l t ⊢ₙ Connectives.pure False := by
+  have eq : name S l = name S k := congrArg Ghost.Name.mk same.symm
+  unfold own
+  rw [eq]
+  refine Complete.trans (BI.sep_mono (Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp)
+    (Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp)) ?_
+  exact Complete.trans (Heap.distinct _ _ _ _ _) (BI.pure_mono fun ne => ne rfl)
 
-variable [Located S]
+/-- This rule changes the ghost contents at a fixed allocation and
+generation. The protocol evidence for each change is supplied separately. -/
+theorem update (k : Region) (s t : S) :
+    own (σ := σ) k s ⊢ₙ BasicUpdate.upd (own k t) := by
+  have get : (cell k s).lookup () = some (k.generation,s) := by simp [cell]
+  simpa only [own, cell, Heap.Map.set_set] using
+    Heap.store (s := σ) (name S k) get (k.generation,t)
 
-def one (s : S) : Resource S :=
-  fun k => if k = (region s).allocation then .owns s else .free
+section Protocol
+variable [InG σ (Role Permissions) (Resource Permissions)]
 
-def own (s : S) : Spatial S := Assertion.own (one s)
+/-- The lifetime proof is required at every transition, including for an
+activation or a release that leaves the physical bytes unchanged. -/
+theorem transition {ps qs : Permissions} {op : Operation}
+    (legal : Legal ps op qs) (k : Region) :
+    own (σ := σ) k ps ⊢ₙ BasicUpdate.upd (own k qs) := by
+  cases legal with
+  | access => exact BasicUpdate.intro
+  | borrow | activate | recover | move | release => exact update k _ _
 
-theorem one_valid (s : S) : RA.valid (one s) := by
-  intro k
-  simp [one]; split <;> simp
+theorem advance {ps qs : Permissions} {ops : List Operation} (trace : Trace ps ops qs) (k : Region) :
+    own (σ := σ) k ps ⊢ₙ BasicUpdate.upd (own k qs) := by
+  induction trace with
+  | nil => exact BasicUpdate.intro
+  | cons legal _ ih =>
+    exact Complete.trans (transition legal k)
+      (Complete.trans (BasicUpdate.mono ih) BasicUpdate.trans)
 
-theorem inhabit (s : S) : (own s).holds ⟨one s, one_valid s⟩ := extends_refl _
+/-- Replay updates the permission graph and delivers the final values
+observed at releases. The caller keeps an arbitrary disjoint frame. -/
+theorem replay_frame {ps qs : Permissions} {ops : List Operation} {V : Type}
+    (verified : replay ps ops = .ok qs) (k : Region) (store : Nat → V) (F : iProp σ) :
+    own k ps ∗ₙ F ⊢ₙ BasicUpdate.upd
+      ((own k qs ∧ₙ Connectives.pure (∃ finals, Observed k store ps ops qs finals)) ∗ₙ F) := by
+  have trace := replay_sound verified
+  have observed := trace.observe k store
+  refine Complete.trans (BI.sep_mono_left (advance trace k)) ?_
+  exact Complete.trans BasicUpdate.frame_right
+    (BasicUpdate.mono (BI.sep_mono_left (BI.and_intro Complete.refl (BI.pure_intro observed))))
 
-private theorem disjoint {s : S} {f : Resource S}
-    (h : RA.valid (RA.op (one s) f)) : f (region s).allocation = .free := by
-  specialize h (region s).allocation
-  change combine (one s _) (f _) ≠ .conflict at h
-  simp only [one, ↓reduceIte] at h
-  cases e : f (region s).allocation <;> simp [e, combine] at h ⊢
-
-theorem exclusive {s t : S} (eq : (region s).allocation = (region t).allocation)
-    (r : Good (Resource S)) : ¬ (own s ∗ₙ own t).holds r := by
-  rintro ⟨a, b, ⟨frame, combined⟩, ⟨x, hx⟩, ⟨y, hy⟩⟩
-  have va := a.property
-  have vb := b.property
-  have valid : RA.valid (RA.op a.val b.val) :=
-    RA.valid_left (b := frame) (combined.symm ▸ r.property)
-  rw [← hx] at va valid
-  rw [← hy] at vb valid
-  have u := disjoint va
-  have v := disjoint vb
-  apply valid (region s).allocation
-  change combine (combine (one s _) (x _)) (combine (one t _) (y _)) = .conflict
-  rw [← eq] at v
-  simp [one, u, v, ← eq, combine]
-
-private theorem preserve {s t : S} (eq : (region s) = (region t))
-    {f : Resource S} (v : RA.valid (RA.op (one s) f)) : RA.valid (RA.op (one t) f) := by
-  intro k
-  change combine (one t k) (f k) ≠ .conflict
-  by_cases key : k = (region s).allocation
-  · simp [one, ← eq, key, disjoint v, combine]
-  · specialize v k
-    change combine (one s k) (f k) ≠ .conflict at v
-    simpa [one, ← eq, key] using v
-
-private theorem replace {s t : S} (eq : (region s) = (region t)) :
-    own s ⊢ₙ BasicUpdate.upd (own t) := by
-  intro r h
-  exact ⟨⟨one s, one_valid s⟩, h, fun _ v =>
-    ⟨⟨one t, one_valid t⟩, preserve eq v, inhabit t⟩⟩
-
-/-- A successful primitive transfers ownership to its continuation, via
-a separating implication. A failed or region-changing primitive has false WP. -/
-def wp (s : S) (result : Except (Failure S) S) : Frame.Transformer S (Spatial S) :=
-  fun K =>
-    match result with
-    | .error _ => Noel.Connectives.pure False
-    | .ok t =>
-      if (region s) = (region t) then own s ∗ₙ (own t -∗ₙ K t) else Noel.Connectives.pure False
-
-theorem wp_ok {s t : S} (eq : (region s) = (region t)) (K : S → Spatial S)
-    (next : own t ⊢ₙ K t) : own s ⊢ₙ wp s (.ok t) K := by
-  simp only [wp, ite_eq_left eq]
-  exact Complete.trans BI.sep_emp.mpr
-    (BI.sep_mono_right (BI.wand_intro (Complete.trans BI.emp_sep.mp next)))
-
-omit [Located S] in
-private theorem wand_frame (P Q R : Spatial S) :
-    (P -∗ₙ Q) ∗ₙ R ⊢ₙ P -∗ₙ (Q ∗ₙ R) := by
-  apply BI.wand_intro
-  rw [BI.sep_assoc.to_eq, (BI.sep_comm (P := R)).to_eq, ← BI.sep_assoc.to_eq]
-  exact BI.sep_mono_left BI.wand_elim_left
-
-theorem strong (s : S) (out : Except (Failure S) S) : Frame.Strong (wp s out) := by
-  intro K R
-  cases out with
-  | error => exact fun _ ⟨_, _, _, h, _⟩ => False.elim h
-  | ok t =>
-    by_cases eq : (region s) = (region t)
-    · simp only [wp, ite_eq_left eq, Frame.add]
-      exact Complete.trans BI.sep_assoc_l (BI.sep_mono_right (wand_frame _ _ _))
-    · simp only [wp, ite_eq_right eq]
-      exact fun _ ⟨_, _, _, h, _⟩ => False.elim h
-
-theorem adequate {s : S} {out : Except (Failure S) S} {K : S → Spatial S}
-    {r : Good (Resource S)} (h : (wp s out K).holds r) :
-    ∃ t, out = .ok t ∧ (region s) = (region t) ∧ (own s).holds r ∧
-      (BasicUpdate.upd (K t)).holds r := by
-  cases out with
-  | error => exact False.elim h
-  | ok t =>
-    simp only [wp] at h
-    split at h
-    · rename_i eq
-      refine ⟨t, rfl, eq, ?_, ?_⟩
-      · obtain ⟨a,b,e,p,_⟩ := h
-        exact (own s).grow (extends_trans ⟨b.val, rfl⟩ e) p
-      · exact (Complete.trans (BI.sep_mono_left (replace eq))
-          (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.wand_elim_right))) r h
-    · exact False.elim h
-
-def post (Q : S → Prop) (s : S) : Spatial S :=
-  own s ∧ₙ Noel.Connectives.pure (Q s)
-
-def Triple (s : S) (out : Except (Failure S) S) (Q : S → Prop) : Prop :=
-  own s ⊢ₙ wp s out (post Q)
-
-namespace Triple
-variable {s t : S} {out : Except (Failure S) S} {Q R : S → Prop}
-
-theorem intro (ok : out = .ok t) (same : (region s) = (region t)) (q : Q t) :
-    Triple s out Q := by
-  subst out
-  exact wp_ok same _ (BI.and_intro Complete.refl (BI.pure_intro q))
-
-theorem sound (h : Triple s out Q) : ∃ u, out = .ok u ∧ (region s) = (region u) ∧ Q u := by
-  obtain ⟨u, ok, same, _, r, _, update⟩ := adequate (h _ (inhabit s))
-  obtain ⟨_, _, _, fact⟩ := update RA.unit (by rw [RA.unit_r]; exact r.property)
-  exact ⟨u, ok, same, fact⟩
-
-theorem frame (h : Triple s out Q) (F : Spatial S) :
-    own s ∗ₙ F ⊢ₙ wp s out (fun u => post Q u ∗ₙ F) :=
-  Complete.trans (BI.sep_mono_left h) (strong s out _ F)
-
-theorem mono (h : Triple s out Q) (next : ∀ u, Q u → R u) : Triple s out R := by
-  obtain ⟨u, ok, eq, q⟩ := h.sound
-  exact intro ok eq (next _ q)
-
-/-- Run the continuation with the transferred state. No saved permission
-for the old state is included in the continuation's footprint. -/
-theorem bind (h : Triple s out Q) (next : S → Except (Failure S) S)
-    (k : ∀ u, Q u → Triple u (next u) R) : Triple s (out >>= next) R := by
-  obtain ⟨u, ok, eq, q⟩ := h.sound
-  obtain ⟨v, ok', eq', r⟩ := (k u q).sound
-  subst out
-  exact intro ok' (eq.trans eq') r
-
-theorem no_failure (fault : (Failure S)) : ¬ Triple s (.error fault) Q := by
-  intro h
-  obtain ⟨_, bad, _⟩ := h.sound
-  contradiction
-
-end Triple
-
+end Protocol
 end LifetimeLogic.Authority

@@ -56,8 +56,8 @@ example : (do
 
 -- A transfer carries no final value. Expiry reads just the narrowed
 -- field from the store then in force, even if both fields have changed.
-private def owner : Permission := ⟨.input 1, none, 1, ⟨0,2⟩, ⟨0,2⟩, true⟩
-private def field : Permission := ⟨.loan 0, some (.input 1), 3, ⟨0,2⟩, ⟨1,1⟩, true⟩
+def owner : Permission := ⟨.input 1, none, 1, ⟨0,2⟩, ⟨0,2⟩, true⟩
+def field : Permission := ⟨.loan 0, some (.input 1), 3, ⟨0,2⟩, ⟨1,1⟩, true⟩
 
 example : narrowed = .ok [field, owner] := rfl
 

@@ -1,13 +1,10 @@
-import LifetimeLogic
-import BorrowTest.Borrow.Interface
+import LifetimeLogic.Observation
+import BorrowTest.Borrow.Frames
 
 /-! A region is one invocation's input reborrow of an exclusive pair.
 The parent loan ends on return of the last field loan. A later reborrow
 of the caller's pair uses a new generation. -/
 namespace BorrowTest.Borrow
-
-export LifetimeLogic (Region Name Frames record Fresh)
-abbrev Phase := LifetimeLogic.Phase Side
 
 structure State where
   region : Region
@@ -48,7 +45,7 @@ def act (s : State) (i : Side) (stack : Frames) : Action → Except Fault State
       next := s.next + 1}
   | .release =>
     let nextPhase := match stack with
-      | .primary => LifetimeLogic.Phase.sealed
+      | .primary => Phase.sealed
       | .nested _ parent => .field i parent
     .ok {s with
       phase := nextPhase

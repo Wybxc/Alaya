@@ -51,11 +51,11 @@ def finished (k : Region) (p : Pair) (i : Side) (z : Int) : State :=
 theorem write_ok {z : Int} (h : word z) :
     step (loan k p i) (.field k 0) (.write z) = .ok (written k p i z) := by
   unfold word at h
-  simp [step, act, loan, init, LifetimeLogic.Frames.top, h, written]
+  simp [step, act, loan, init, Frames.top, h, written]
 
 theorem finish_ok (z : Int) :
     step (written k p i z) (.field k 0) .release = .ok (finished k p i z) := by
-  cases i <;> simp [step, act, loan, init, LifetimeLogic.Frames.top, written, finished, get, store]
+  cases i <;> simp [step, act, loan, init, Frames.top, written, finished, get, store]
 
 theorem realizes {z : Int} (h : word z) : (view (loan k p i) i).ends z (store p i z) := by
   refine ⟨finished k p i z, .later (.later .now _ _ (write_ok h)) _ _ (finish_ok _), rfl, ?_⟩
@@ -79,13 +79,13 @@ theorem can_seal {f : Frames} (live : s.phase = .field i f) :
   induction f generalizing s with
   | primary =>
     have ok : step s (.field s.region 0) .release = act s i .primary .release := by
-      simp [step, live, LifetimeLogic.Frames.top]
+      simp [step, live, Frames.top]
     exact ⟨_, .later .now _ _ ok, rfl⟩
   | nested n parent ih =>
     have ok : step s (.field s.region n) .release =
-        act s i (.nested n parent) .release := by simp [step, live, LifetimeLogic.Frames.top]
+        act s i (.nested n parent) .release := by simp [step, live, Frames.top]
     let prev := {s with
-      phase := LifetimeLogic.Phase.field i parent
+      phase := Phase.field i parent
       resolved := record s.resolved n (get s.mem i)}
     have returned : Future s prev := .later .now _ _ ok
     obtain ⟨u, rest, done⟩ := ih (s := prev) rfl

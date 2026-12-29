@@ -53,6 +53,8 @@ run_meta do
      ``checked.«borrowing::client::increase_max».binding,
      ``checked.«borrowing::safe::larger_mut».provides,
      ``checked.«borrowing::client::increase_max».framed, ``Noel.total_adequacy,
+     ``Svr.Logic.Spatial.liftAudited, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
+     ``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition, ``Noel.Ghost.Heap.store,
      ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe] []
   Svr.DependencyAudit.check [``checked.«borrowing::scoped::bump_twice».total]
     [``BorrowClients.checked.«borrowing::scoped::bump_twice».cfg,
@@ -60,6 +62,8 @@ run_meta do
      ``checked.«borrowing::scoped::bump_twice».binding,
      ``checked.«borrowing::safe::larger_mut».provides,
      ``checked.«borrowing::scoped::bump_twice».framed, ``Noel.total_adequacy,
+     ``Svr.Logic.Spatial.liftAudited, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
+     ``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition, ``Noel.Ghost.Heap.store,
      ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe] []
 
 end SafeProvider

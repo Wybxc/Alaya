@@ -38,6 +38,14 @@ a reborrow still refers to a live input. [Storage tests](../../tests/lean/SvrTes
 check that the child can read, the dead register cannot, and a new allocation
 at the original offset cannot restore access through a stale binding.
 
+The [Noel account stack](../../Svr/Logic/Borrow/Noel.lean) represents
+each activation by exclusive ownership of its permission graph. A call
+updates the caller's account and allocates a fresh one for the callee.
+A return checks the callee's final state and consumes its account.
+Resumption checks the transfer on the caller's actual post-call store.
+[The lifting proof](../../Svr/Logic/Program/Lifting.lean) follows this
+sequence for every step of the same CFG execution.
+
 Inline proofs can read initialized places still in scope and accessible
 through the current permissions. A proof marker cannot extend a Rust loan.
 

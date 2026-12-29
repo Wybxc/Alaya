@@ -36,7 +36,7 @@ accepts local call slots and resolved predicates. Use
 | Use cut, existential elimination or a proof plan | Import [`Alaya.Logic`](../../Alaya/Logic.lean) or [`Alaya.Proof.Context`](../../Alaya/Proof/Context.lean). |
 | Compose contracts | Import [`Svr.Spec.Contract`](../../Svr/Spec/Contract.lean) for `call`, `andThen` and `call_run`. |
 | Compute or prove program conditions | Use [`Svr.VC.Rules`](../../Svr/VC/Rules.lean) for CFG rows and [`Svr.Logic.Program.Lifting`](../../Svr/Logic/Program/Lifting.lean) for Noel total weakest preconditions. |
-| Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`BorrowTest.Borrow`](../../tests/integration/borrowing/lean/BorrowTest/Borrow) for the concrete Rust model. |
+| Reason about permissions | Use [`LifetimeLogic`](../../LifetimeLogic.lean) for the protocol, [`LifetimeLogic.Noel`](../../LifetimeLogic/Noel.lean) for ownership and [`Svr.Logic.Borrow`](../../Svr/Logic/Borrow) for Rust event interpretation. |
 | Add a MIR operation | Extend the [extractor](../../crates/svr-rustc/src), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |
 | Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Main.lean). |
 | Execute a graph | Start from [`Svr.Semantics`](../../Svr/Semantics.lean) and use [`Image.run`](../../Svr/Semantics/Run.lean) or [`Image.runBytes`](../../Svr/Semantics/ABI.lean). |
@@ -51,6 +51,14 @@ The former `Svr.Logic.Symbolic` modules and their `Block`, `Run` and
 Alaya, express public calls as contracts and use the execution relation
 of the program being verified. See [proof obligations](../obligations.md)
 for the call rule and its totality premise.
+
+The lifetime module now exports regions, spans, permission tokens and
+views from `LifetimeLogic.Loan`. `Observation` is generic in the name type.
+The [pair-specific stack](../../tests/integration/borrowing/lean/BorrowTest/Borrow/Frames.lean)
+and its [state-machine rules](../../tests/integration/borrowing/lean/BorrowTest/Borrow/Authority.lean)
+belong to the borrowing tests. A custom SVR Noel model needs the physical
+heap and lifetime roles. See [`standardModel`](../../Svr/Logic/Program/World.lean)
+for the minimal signature.
 
 ## Author model
 

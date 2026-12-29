@@ -31,6 +31,8 @@ run_meta do
   Svr.DependencyAudit.check [``checked.«inline::step».total]
     [``checked.«inline::step».framed, ``checked.«inline::step».binding, ``inhabit,
      ``Noel.total_adequacy,
+     ``Svr.Logic.Spatial.liftAudited, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
+     ``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition, ``Noel.Ghost.Heap.store,
      ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe, ``Svr.VC.replayEvents_sound] []
   Svr.DependencyAudit.check [``checked.«inline::two».total]
     [``checked.«inline::one».provides, ``checked.«inline::two».cfg] []
