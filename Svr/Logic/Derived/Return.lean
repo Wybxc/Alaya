@@ -1,4 +1,4 @@
-import Svr.Logic.Primitive
+import Svr.Logic.Derived.Primitive
 
 /-! At a return the value observation is accompanied by ownership of
 the very same lent fields and a frame condition on all older bytes. -/

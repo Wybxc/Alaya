@@ -1,5 +1,5 @@
 import Svr.Logic.Program.Language
-import Svr.Logic.Entry
+import Svr.Logic.Typing.Entry
 import Svr.Logic.Borrow.Noel
 import LifetimeLogic.Noel
 import Noel.Ghost.Heap

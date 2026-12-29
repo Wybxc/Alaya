@@ -1,5 +1,5 @@
 import Svr.Semantics.Frame
-import Svr.Logic.Allocation
+import Svr.Logic.Memory.Allocation
 
 /-! Separation of physical regions. Lists describe the fields visible in
 one Rust place or a collection of disjoint places lent to a callee. -/

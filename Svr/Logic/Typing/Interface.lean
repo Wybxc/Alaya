@@ -1,4 +1,4 @@
-import Svr.Logic.Observation
+import Svr.Logic.Derived.Observation
 import Svr.Semantics.Run
 
 /-! A checked call interface relates the input positions of the public

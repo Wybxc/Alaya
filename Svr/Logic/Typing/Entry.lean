@@ -1,4 +1,4 @@
-import Svr.Logic.Interface
+import Svr.Logic.Typing.Interface
 
 /-! The first fields in an activation are the actual lent regions.
 Entry allocates private objects and writes only by-value arguments.
@@ -21,6 +21,10 @@ structure Entered (b : Body) (s : Values) (h : Radium.Heap) (loans : Fields)
   borrowed : f.fields.take b.cfg.signature.ownedTypes.length = loans
   spent : t.high ≤ h.high + objectCost b.cfg.objects
   restore : (t.close f.first).active = h.active
+  first : f.first = h.blocks.length
+  saved : Keeps h t []
+  outside : ∀ {a}, Before f.first a → (∀ x ∈ loans, x.region.Apart a) →
+    ∀ x ∈ f.fields, x.region.Apart a
   frame : ∀ {u}, Preserved f.first f.fields t u → Keeps h u loans
 
 variable {b : Body} {s : Values} {h t u : Radium.Heap} {loans xs ys : Fields} {first : Nat}
@@ -87,7 +91,15 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
   have pre : f.fields.take sg.ownedTypes.length = loans := by
     change (loans ++ locals).take _ = loans
     rw [← loanlen,List.take_left]
-  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg], ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,?_⟩⟩
+  have exterior {a} (prior : Before f.first a) (d : ∀ x ∈ loans, x.region.Apart a) :
+      ∀ x ∈ f.fields, x.region.Apart a := by
+    intro x mem
+    rcases List.mem_append.mp mem with l | m
+    · exact d x l
+    · exact Above.apart r.above prior x m
+  have unchanged : Keeps h u [] := fun a _ => old a (Above.apart r.above a.bound)
+  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg],
+    ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,rfl,unchanged,exterior,?_⟩⟩
   · change (loans ++ locals).map Field.type = _
     rw [List.map_append,args.types,r.types]
     rfl
@@ -98,12 +110,7 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
   · rw [shape_high shape]; exact r.spent
   · exact (Radium.Heap.close_congr (shape_active shape) _).trans r.restore
   · intro final preserve region bytes a dis
-    have freshApart := Above.apart r.above a.bound
-    exact preserve a.bound (old a freshApart) (by
-      intro x mem
-      rcases List.mem_append.mp mem with l | m
-      · exact dis x l
-      · exact freshApart x m)
+    exact preserve a.bound (unchanged a (by simp)) (exterior a.bound dis)
 
 theorem prepare {image : Image} (ok : WellFormed image.body) (enough : Enough image)
     (valid : fits s 0 image.body.cfg.signature.inputs) (arity : s.data.length = image.body.cfg.signature.inputs.length) :

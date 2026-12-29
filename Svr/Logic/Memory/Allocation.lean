@@ -1,4 +1,4 @@
-import Svr.Logic.Memory
+import Svr.Logic.Memory.Region
 
 /-! Address space is finite. A reservation consumes at most the size plus
 one alignment unit. Our interpreter allocates above the live blocks

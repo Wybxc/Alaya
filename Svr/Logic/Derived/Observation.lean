@@ -1,4 +1,4 @@
-import Svr.Logic.Placement
+import Svr.Logic.Typing.Placement
 
 /-! Logical projections are finite observations of a frame. An observation
 is usable only at initialized locations and must agree with physical

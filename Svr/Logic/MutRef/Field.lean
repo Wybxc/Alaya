@@ -1,4 +1,4 @@
-import Svr.Logic.Selection
+import Svr.Logic.Memory.Selection
 
 /-! A suspended projection still identifies its physical field, even for
 a padded owner whose fields are in a different order in memory. -/

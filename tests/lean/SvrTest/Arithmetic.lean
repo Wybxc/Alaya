@@ -1,5 +1,5 @@
 import Svr.Semantics
-import Svr.Logic.Primitive
+import Svr.Logic.Derived.Primitive
 import Alaya.Language.Audit
 
 namespace SvrTest.Arithmetic

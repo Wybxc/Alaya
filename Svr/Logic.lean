@@ -1,4 +1,5 @@
-import Svr.Logic.Primitive
+import Svr.Logic.Memory.Frame
+import Svr.Logic.Derived.Primitive
 import Svr.Logic.Borrow
 import Svr.Logic.Program
 import Svr.Logic.MutRef

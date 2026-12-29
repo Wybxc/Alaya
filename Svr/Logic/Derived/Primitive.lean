@@ -1,4 +1,4 @@
-import Svr.Logic.Entry
+import Svr.Logic.Typing.Entry
 
 /-! Static premises of the local rules. All reads must be justified by
 the initialized part of the frame. Arithmetic uses the compiler's physical

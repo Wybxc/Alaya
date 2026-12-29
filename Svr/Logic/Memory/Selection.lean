@@ -1,5 +1,5 @@
 import Svr.Semantics.Step
-import Svr.Logic.Fields
+import Svr.Logic.Memory.Fields
 
 /-! An index list names a subcollection of the current frame. Every index
 selects an actual address. Distinct indices select disjoint byte regions.

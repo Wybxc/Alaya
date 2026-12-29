@@ -1,5 +1,5 @@
 import Svr.Logic.Program.Rules
-import Svr.Logic.Return
+import Svr.Logic.Derived.Return
 import Svr.Spec.Public
 
 /-! The program logic for open Rust functions. A verified instruction

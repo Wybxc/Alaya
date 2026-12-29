@@ -1,5 +1,5 @@
 import Svr.Semantics.Run
-import Svr.Logic.Observation
+import Svr.Logic.Derived.Observation
 import Svr.Logic.Borrow.Schedule
 import LifetimeLogic.Realization
 

@@ -1,5 +1,5 @@
-import Svr.Logic.Objects
-import Svr.Logic.Selection
+import Svr.Logic.Typing.Objects
+import Svr.Logic.Memory.Selection
 
 /-! Relate declaration indices to actual Rust subobjects. A single pointer
 must account for the entire borrowed type, including the relative offsets
