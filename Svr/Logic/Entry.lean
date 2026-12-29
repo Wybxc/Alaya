@@ -19,6 +19,7 @@ structure Entered (b : Body) (s : Values) (h : Radium.Heap) (loans : Fields)
   holds : Holds b f t b.entry (gather s b.cfg.signature.order)
   borrowed : f.fields.take b.cfg.signature.ownedTypes.length = loans
   spent : t.high ≤ h.high + objectCost b.cfg.objects
+  restore : (t.close f.first).active = h.active
   frame : ∀ {u}, Preserved f.first f.fields t u → Keeps h u loans
 
 variable {b : Body} {s : Values} {h t u : Radium.Heap} {loans xs ys : Fields} {first : Nat}
@@ -85,7 +86,7 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
   have pre : f.fields.take sg.ownedTypes.length = loans := by
     change (loans ++ locals).take _ = loans
     rw [← loanlen,List.take_left]
-  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg], ⟨⟨?_,frame,init,?_⟩,pre,?_,?_⟩⟩
+  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg], ⟨⟨?_,frame,init,?_⟩,pre,?_,?_,?_⟩⟩
   · change (loans ++ locals).map Field.type = _
     rw [List.map_append,args.types,r.types]
     rfl
@@ -94,6 +95,7 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
     obtain ⟨_,_,a⟩ := args.ready.valid x mem
     exact a.bound
   · rw [shape_high shape]; exact r.spent
+  · exact (Radium.Heap.close_congr (shape_active shape) _).trans r.restore
   · intro final preserve region bytes a dis
     have freshApart := Above.apart r.above a.bound
     exact preserve a.bound (old a freshApart) (by

@@ -144,6 +144,24 @@ private def exercise : Option Bool := do
 
 #guard exercise == some true
 
+private def consecutiveFrames : Option Bool := do
+  let l := signed.layout
+  let (owner,h) ← Heap.empty.allocate .heap l start
+  let (old,outer) ← h.allocate .stack l next
+  let (inner,nested) ← outer.allocate .stack l start
+  let resumed := nested.close outer.blocks.length
+  guard (resumed.high == outer.high && resumed.valid old && !resumed.valid inner)
+  let retired := resumed.close h.blocks.length
+  guard (retired.high == h.high && retired.valid owner && !retired.valid old)
+  let (fresh,live) ← retired.allocate .stack l start
+  guard (fresh.addr == old.addr && fresh.provenance != old.provenance)
+  guard (live.read old l .sc).isNone
+  guard (live.write old l .sc next).isNone
+  guard ((live.read owner l .sc).map Prod.fst == some start)
+  return (live.read fresh l .sc).map Prod.fst == some start
+
+#guard consecutiveFrames == some true
+
 private def zero : Layout := ⟨0,2⟩
 #guard (Heap.empty.reserve .heap zero).isNone
 #guard (Heap.empty.reserve .stack zero).isSome
@@ -154,6 +172,7 @@ private def zero : Layout := ⟨0,2⟩
 run_meta Alaya.Language.audit [``pointer_roundtrip, ``int_roundtrip, ``bool_roundtrip,
   ``IntType.readAt_pack, ``IntType.writeAt_pack, ``IntType.readAll_pack, ``Heap.free_retired,
   ``OpType.roundtrip, ``OpType.load_at, ``OpType.store_at, ``detached, ``nonnull,
+  ``Heap.close_nested, ``Heap.close_congr, ``Heap.close_retired,
   ``Heap.perform_provenance, ``Heap.Retired.alias, ``Heap.Retired.allocateAt,
   ``Heap.Retired.free, ``Heap.Retired.read, ``Heap.Retired.write, ``Heap.Retired.perform,
   ``Heap.Retired.noRead, ``Heap.Retired.noWrite, ``Heap.Retired.noPerform]

@@ -1,7 +1,7 @@
 import Svr.Logic.Memory
 
 /-! Address space is finite. A reservation consumes at most the size plus
-one alignment unit. Our interpreter allocates above the high-water mark
+one alignment unit. Our interpreter allocates above the live blocks
 and never reuses an allocation identity. -/
 namespace Svr.Logic.Memory
 open Svr.Semantics.Radium
@@ -15,51 +15,61 @@ variable {h t : Heap} {n m : Nat}
 theorem Room.mono (r : Room h n) (le : m ≤ n) : Room h m := by unfold Room at *; omega
 
 private def upper (xs : List Allocation) (n : Nat) :=
-  xs.foldl (fun i b => max i b.limit.toNat) n
+  xs.foldl (fun i b => max i b.liveLimit) n
 
 private theorem upper_le (xs : List Allocation) (n : Nat) :
-    n ≤ upper xs n ∧ ∀ b ∈ xs, b.limit.toNat ≤ upper xs n := by
+    n ≤ upper xs n ∧ ∀ b ∈ xs, b.liveLimit ≤ upper xs n := by
   induction xs generalizing n with
   | nil => simp [upper]
   | cons a xs ih =>
-    obtain ⟨ge, all⟩ := ih (max n a.limit.toNat)
-    rw [show upper (a :: xs) n = upper xs (max n a.limit.toNat) from rfl]
+    obtain ⟨ge, all⟩ := ih (max n a.liveLimit)
+    rw [show upper (a :: xs) n = upper xs (max n a.liveLimit) from rfl]
     refine ⟨by omega, ?_⟩
     rintro b hb
     rcases List.mem_cons.mp hb with rfl | mem
     · omega
     · exact all b mem
 
-private theorem same_upper {xs ys : List Allocation}
-    (same : xs.map (fun b => (b.base,b.size)) =
-      ys.map (fun b => (b.base,b.size))) (n : Nat) :
-    upper xs n = upper ys n := by
-  induction xs generalizing ys n with
-  | nil => cases ys <;> simp_all [upper]
+private theorem upper_bound (xs : List Allocation) (n limit : Nat) (init : n ≤ limit)
+    (all : ∀ b ∈ xs, b.liveLimit ≤ limit) : upper xs n ≤ limit := by
+  induction xs generalizing n with
+  | nil => exact init
   | cons a xs ih =>
-    cases ys with
-    | nil => simp at same
-    | cons b ys =>
-      simp at same
-      obtain ⟨⟨hb, hs⟩, tail⟩ := same
-      have eq : a.limit = b.limit := by simp [Allocation.limit,hb,hs]
-      exact (show upper xs (max n a.limit.toNat) = upper ys (max n b.limit.toNat) by rw [eq, ih tail])
+    exact ih _ (Nat.max_le.mpr ⟨init,all a (by simp)⟩) (fun b h => all b (by simp [h]))
+
+private theorem high_le (same : t.active = h.active) : t.high ≤ h.high := by
+  refine upper_bound _ _ _ (upper_le h.blocks 1).1 ?_
+  intro b mem
+  obtain ⟨i,eq⟩ := List.mem_iff_getElem?.mp mem
+  by_cases live : b.contents.isSome = true
+  · have seen : h.active i = some (b.base,b.size,b.kind) := by rw [← same]; simp [Heap.active,eq,live]
+    obtain ⟨a,lookup,info⟩ := Option.bind_eq_some_iff.mp seen
+    split at info
+    · rename_i present
+      obtain ⟨base,size,_⟩ := Prod.mk.inj (Option.some.inj info) |>.imp_right Prod.mk.inj
+      have top : a.liveLimit ≤ h.high := (upper_le h.blocks 1).2 a (List.mem_of_getElem? lookup)
+      simpa [Allocation.liveLimit,Allocation.limit,present,live,base,size] using top
+    · contradiction
+  · simp [Allocation.liveLimit,live]
+
+theorem active_high (same : t.active = h.active) : t.high = h.high :=
+  Nat.le_antisymm (high_le same) (high_le same.symm)
+
+theorem Room.restore (room : Room h n) (same : t.active = h.active) : Room t n := by
+  unfold Room; rw [active_high same]; exact room
+
+theorem shape_active (same : Shape t = Shape h) : t.active = h.active := by
+  let active := fun (p : Int × Nat × Kind × Bool) =>
+    if p.2.2.2 then some (p.1,p.2.1,p.2.2.1) else none
+  have eq (a : Heap) (i : Nat) : a.active i = (Shape a)[i]?.bind active := by
+    simp only [Shape,List.getElem?_map]
+    unfold Heap.active
+    cases a.blocks[i]? <;> rfl
+  funext i
+  rw [eq,eq,same]
 
 theorem shape_high (same : Shape t = Shape h) : t.high = h.high :=
-  same_upper (by
-    have eq := congrArg (List.map fun p => (p.1,p.2.1)) same
-    simpa [Shape,Function.comp_def] using eq) 1
-
-@[simp] theorem close_high (h : Heap) (first : Nat) : (h.close first).high = h.high := by
-  refine same_upper ?_ _
-  apply List.ext_getElem?
-  intro i
-  simp only [List.getElem?_map,Heap.close,List.getElem?_mapIdx]
-  cases h.blocks[i]? with
-  | none => rfl
-  | some a =>
-    simp only [Option.map_some]
-    split <;> rfl
+  active_high (shape_active same)
 
 theorem At.close {a : Region} {v : Value} {first : Nat}
     (old : Before first a) (own : At h a v) : At (h.close first) a v := by
@@ -86,6 +96,7 @@ structure Fresh (h t : Heap) (p : Loc) (l : Layout) (k : Kind) (v : Value) : Pro
   positive : 0 < p.addr
   limit : p.addr + (l.size : Int) < IntType.usize.max
   room : t.high ≤ h.high + Heap.LayoutCost l
+  restore : k = .stack → (t.close h.blocks.length).active = h.active
   frame : ∀ {a w}, At h a w → At t a w
 
 theorem allocate {l : Layout} {v : Value} {k : Kind}
@@ -101,19 +112,32 @@ theorem allocate {l : Layout} {v : Value} {k : Kind}
   have apart : h.blocks.all (·.disjoint (h.address l) l.size) = true := by
     apply List.all_eq_true.mpr
     intro b hb
-    have less : b.limit.toNat ≤ h.high := (upper_le h.blocks 1).2 b hb
-    simp [Allocation.disjoint, show b.limit ≤ h.address l by omega]
+    by_cases live : b.contents.isSome = true
+    · have less : b.liveLimit ≤ h.high := (upper_le h.blocks 1).2 b hb
+      simp [Allocation.liveLimit,live] at less
+      simp [Allocation.disjoint, show b.limit ≤ h.address l by omega]
+    · simp [Allocation.disjoint,show b.contents = none by simpa using live]
   let p : Loc := ⟨.alloc h.blocks.length, h.address l⟩
   let t : Heap := ⟨h.blocks ++ [record p.addr k v]⟩
   have own : Block t h.blocks.length p.addr k v := by simp [Block,t]
   refine ⟨p,t,?_, ⟨⟨aligned,width,h.blocks.length,p.addr,k,[],[],rfl,by simp,by simpa using own⟩,
-    own,rfl,by simp [t],pos,last,?_,?_⟩⟩
+    own,rfl,by simp [t],pos,last,?_,?_,?_⟩⟩
   · have hk : (k != .heap || l.size != 0) = true := by simpa
     simp [Heap.allocate,Heap.allocateAt,layout,aligned,width,guard,show 0 < h.address l by omega,last,hk,apart,p,t,record]
   · simp only [t,Heap.high,List.foldl_append,List.foldl_cons,List.foldl_nil]
-    change max h.high (record p.addr k v).limit.toNat ≤ h.high + Heap.LayoutCost l
-    simp only [record,p,Allocation.limit,Heap.LayoutCost,width]
+    change max h.high (record p.addr k v).liveLimit ≤ h.high + Heap.LayoutCost l
+    simp [record,p,Allocation.liveLimit,Allocation.limit,Heap.LayoutCost,width]
     omega
+  · intro stack
+    funext i
+    by_cases lt : i < h.blocks.length
+    · unfold Heap.active
+      rw [Heap.close_old lt,List.getElem?_append_left lt]
+    · rw [Heap.active_close]
+      by_cases last : i = h.blocks.length
+      · simp [t,Heap.active,record,last,stack,Option.filter]
+      · have high : (h.blocks ++ [record p.addr k v]).length ≤ i := by simp; omega
+        simp [t,Heap.active,List.getElem?_eq_none high,List.getElem?_eq_none (Nat.le_of_not_gt lt)]
   · intro a w aw
     obtain ⟨i,x,k,pre,post,tag,offset,atBlock⟩ := aw.backing
     refine ⟨aw.aligned,aw.size,i,x,k,pre,post,tag,offset,?_⟩

@@ -46,17 +46,20 @@ private def checkedRow (base : Name) (source lib : Expr) (size : Nat) (prior : A
   for (edge, index) in (children.zip row.children).reverse do
     let some child := prior[index]? | throwError "missing earlier row {index}"
     proof := mkAppN (mkConst ``Successors.cons) #[source, lib, frame, toExpr edge, toExpr es,
-      child.site, toExpr child.rank, toExpr rank, child.need, ← Meta.mkListLit (mkConst ``Condition) ds,
+      child.site, child.need, ← Meta.mkListLit (mkConst ``Condition) ds,
       ← okRefl child.site, child.proof, proof]
     rank := max rank child.rank
     es := edge :: es
     ds := child.need :: ds
+  -- Rank is diagnostic metadata. The kernel checks each successor proof
+  -- directly, and the program logic has no plan or path-length index.
+  unless row.rank == rank + 1 do throwError "incorrect row rank"
   let conditions ← Meta.mkListLit (mkConst ``Condition) ds
   let pc := toExpr row.site.control.pc
   let need ← defineChecked (base ++ `wp) (mkApp5 (mkConst ``condition) lib (toExpr size) pc info conditions)
   let witness := mkAppN (mkConst ``Proves.row)
-    #[source, lib, site, info, toExpr rank, conditions, ← okRefl info, proof]
-  let type := mkApp5 (mkConst ``Proves) source lib site (toExpr row.rank) need
+    #[source, lib, site, info, conditions, ← okRefl info, proof]
+  let type := mkApp4 (mkConst ``Proves) source lib site need
   let checked ← proveChecked (base ++ `valid) type witness
   return ⟨site, row.rank, need, checked⟩
 
@@ -93,7 +96,7 @@ def generate (base : Name) (source lib : Expr) (body : Body) (plan : Plan) : Met
   -- Check that the plan starts at the actual function entry. An arbitrary
   -- well-typed suffix must not be publishable as a function certificate.
   let start := mkApp (mkConst ``entry) (mkApp (mkConst ``Source.body) source)
-  let planType := mkApp5 (mkConst ``Proves) source lib start (toExpr root.rank) root.need
+  let planType := mkApp4 (mkConst ``Proves) source lib start root.need
   let proof ← proveChecked (base ++ `plan) planType root.proof
   return ⟨{root with proof}, prior.map (·.need.constName!) ++ (← layoutFacts base body)⟩
 

@@ -18,6 +18,7 @@ structure Allocation where
   deriving DecidableEq, Repr
 
 def Allocation.limit (a : Allocation) := a.base + a.size
+def Allocation.liveLimit (a : Allocation) := if a.contents.isSome then a.limit.toNat else 0
 def Allocation.contains (a : Allocation) (addr : Int) (n : Nat) : Bool :=
   a.base ≤ addr && addr + (n : Int) ≤ a.limit
 
@@ -64,14 +65,19 @@ def allocateAt (h : Heap) (kind : Kind) (base : Int) (l : Layout) (v : Value) :
   guard (h.blocks.all (·.disjoint base l.size))
   return (p, ⟨h.blocks ++ [⟨base,l.size,kind,some (bytes v)⟩]⟩)
 
-def high (h : Heap) : Nat := h.blocks.foldl (fun n a => max n a.limit.toNat) 1
+/-- Live allocations determine the address space occupied by a call.
+Retired identities stay in the history and consume no address space. -/
+def active (h : Heap) (id : Nat) : Option (Int × Nat × Kind) :=
+  h.blocks[id]?.bind fun b => if b.contents.isSome then some (b.base,b.size,b.kind) else none
+
+def high (h : Heap) : Nat := h.blocks.foldl (fun n a => max n a.liveLimit) 1
 
 def LayoutCost (l : Layout) := l.size + l.align
 
 def address (h : Heap) (l : Layout) := ((h.high + l.align - 1) / l.align) * l.align
 
-/-- A deterministic choice for the executable interpreter. The primitive
-above also permits reusing a freed address with a fresh identity. -/
+/-- A deterministic choice above all live allocations. Consecutive calls
+can reuse stack addresses with distinct provenance. -/
 def allocate (h : Heap) (kind : Kind) (l : Layout) (v : Value) : Option (Loc × Heap) :=
   h.allocateAt kind (h.address l) l v
 
@@ -148,6 +154,30 @@ def close (h : Heap) (first : Nat) : Heap :=
 theorem close_old {h : Heap} {i first : Nat} (prior : i < first) :
     (h.close first).blocks[i]? = h.blocks[i]? := by
   simp [close, List.getElem?_mapIdx, Nat.not_le.mpr prior]
+
+theorem active_close (h : Heap) (first i : Nat) :
+    (h.close first).active i =
+      (h.active i).filter (fun x => !(first ≤ i && x.2.2 == .stack)) := by
+  simp only [active,close,List.getElem?_mapIdx]
+  cases h.blocks[i]? with
+  | none => rfl
+  | some a =>
+    simp only [Option.map_some,Option.bind_some]
+    by_cases new : first ≤ i <;> by_cases k : a.kind = .stack <;>
+      cases live : a.contents.isSome <;> simp [Option.filter,new,k,live]
+
+theorem close_congr {t h : Heap} (same : t.active = h.active) (first : Nat) :
+    (t.close first).active = (h.close first).active := by
+  funext i
+  rw [active_close,active_close,same]
+
+theorem close_nested (h : Heap) {first second : Nat} (le : first ≤ second) :
+    ((h.close second).close first).active = (h.close first).active := by
+  funext i
+  rw [active_close,active_close,active_close]
+  by_cases late : second ≤ i
+  · simp [late, Nat.le_trans le late, Option.filter_filter]
+  · simp [late]
 
 /-- Retired allocations stay in the history, including when their old
 addresses are reused. All pointers into the dead block become unusable. -/

@@ -12,41 +12,34 @@ structure Retained (sg : Signature) (loans : Fields) (t : Radium.Heap) (r : Valu
   types : loans.map Field.type = sg.ownedTypes
   contents : loadFields t loans = some (r.data.drop sg.resultWidth)
 
-structure Exit (b : Body) (f : Frame) (h : Radium.Heap) (limit : Nat)
+structure Exit (b : Body) (f : Frame) (h : Radium.Heap)
     (r : Values) (t : Radium.Heap) : Prop where
   retained : Retained b.cfg.signature (borrowed b f) t r
   kept : Preserved f.first f.fields h t
-  spent : t.high ≤ h.high + limit
+  restored : t.active = (h.close f.first).active
 
 structure Delivered (image : Image) (h : Radium.Heap) (loans : Fields)
     (r : Values) (t : Radium.Heap) : Prop where
   retained : Retained image.body.cfg.signature loans t r
   kept : Keeps h t loans
-  spent : t.high ≤ h.high + image.cost
+  restored : t.active = h.active
 
-variable {b : Body} {f : Frame} {h t u : Radium.Heap} {limit cost : Nat} {r s : Values}
+variable {b : Body} {f : Frame} {h t u : Radium.Heap} {r s : Values}
 
-theorem Exit.le (out : Exit b f h limit r t) (le : limit ≤ cost) : Exit b f h cost r t :=
-  ⟨out.retained,out.kept,by have := out.spent; omega⟩
-
-theorem Exit.before (out : Exit b f t limit r u) (frame : Keeps h t f.fields)
-    (spent : t.high ≤ h.high + cost) : Exit b f h (cost + limit) r u :=
-  ⟨out.retained,Preserved.then_keeps out.kept frame,by have := out.spent; omega⟩
+theorem Exit.before (out : Exit b f t r u) (frame : Keeps h t f.fields)
+    (same : t.active = h.active) : Exit b f h r u :=
+  ⟨out.retained,Preserved.then_keeps out.kept frame,
+    out.restored.trans (Radium.Heap.close_congr same _)⟩
 
 theorem Entered.finish {image : Image} {loans : Fields} (entry : Entered image.body s h loans f t)
-    (out : Exit image.body f t (image.body.height * importsCost image.targets) r u) :
-    Delivered image h loans r u := by
-  refine ⟨?_,entry.frame out.kept,?_⟩
-  · rw [← entry.borrowed]; exact out.retained
-  · rw [cost_eq]
-    have := out.spent
-    have := entry.spent
-    omega
+    (out : Exit image.body f t r u) : Delivered image h loans r u := by
+  refine ⟨?_,entry.frame out.kept,out.restored.trans entry.restore⟩
+  rw [← entry.borrowed]; exact out.retained
 
 theorem Holds.exit {c : Control} {xs : List Scalar} (a : Holds b f h c s)
     (ok : Checked b c (.ret xs)) :
     operands h f.fields xs = some (values s xs) ∧
-    Exit b f h limit (values s xs) (h.close f.first) := by
+    Exit b f h (values s xs) (h.close f.first) := by
   obtain ⟨read,known,tail⟩ := ok
   have size : b.cfg.signature.ownedTypes.length ≤ f.fields.length := by
     rw [a.length]; simp [Body.fields,CFG.fieldTypes]
@@ -58,7 +51,7 @@ theorem Holds.exit {c : Control} {xs : List Scalar} (a : Holds b f h c s)
     intro x hx
     obtain ⟨native,v,r⟩ := live.valid x hx
     exact ⟨native,v,r.close (a.old x hx)⟩
-  refine ⟨Knows.operands a.known (fun i hi => read i hi),⟨⟨after,?_,?_⟩,?_,by simp⟩⟩
+  refine ⟨Knows.operands a.known (fun i hi => read i hi),⟨⟨after,?_,?_⟩,?_,rfl⟩⟩
   · rw [borrowed, List.map_take,a.types, Body.fields,CFG.fieldTypes,List.take_left]
   · have eq : (values s xs).data.drop b.cfg.signature.resultWidth =
         (List.range b.cfg.signature.ownedTypes.length).map s.get := by
@@ -120,7 +113,7 @@ theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
     ∃ u, storeFields t ((f.fields.drop d.dest).take d.result.length)
         (r.data.take d.result.length) = some u ∧
       Holds b f u e.target (resumed b.fields.length s d image.body.cfg.signature.resultWidth r) ∧
-      Keeps h u f.fields ∧ u.high ≤ h.high + image.cost := by
+      Keeps h u f.fields ∧ u.active = h.active := by
   obtain ⟨_,_,_,_,_,wt,layout,arms⟩ := check
   have sel := choose_iff.mp fields
   have ready := sel.restore a.ready result.retained.ready result.kept
@@ -132,7 +125,7 @@ theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
     simp only [List.length_take] at size ⊢
     omega
   obtain ⟨u,store,holds,frame,sz⟩ := after.store wt count (fits_take valid layout) (arms e choice)
-  refine ⟨u,store,holds,?_,sz ▸ result.spent⟩
+  refine ⟨u,store,holds,?_,sz.trans result.restored⟩
   intro reg v atH apart
   exact frame (result.kept atH (fun x hx => apart x (sel.subset hx))) apart
 

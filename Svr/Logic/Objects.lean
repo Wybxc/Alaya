@@ -84,12 +84,20 @@ structure Reserved (h t : Radium.Heap) (os : List RustType) (xs : Fields) : Prop
   keeps : Keeps h t []
   spent : t.high ≤ h.high + objectCost os
   grew : h.blocks.length ≤ t.blocks.length
+  restore : (t.close h.blocks.length).active = h.active
 
 theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     (space : Room h (objectCost os)) :
     ∃ xs t, reserveObjects h os = some (xs,t) ∧ Reserved h t os xs := by
   induction os generalizing h with
-  | nil => exact ⟨[],h,rfl,⟨rfl,Ready.nil _,by simp [Above],Keeps.refl _ _,Nat.le_refl _,Nat.le_refl _⟩⟩
+  | nil =>
+    refine ⟨[],h,rfl,⟨rfl,Ready.nil _,by simp [Above],Keeps.refl _ _,Nat.le_refl _,Nat.le_refl _,?_⟩⟩
+    funext i
+    by_cases lt : i < h.blocks.length
+    · unfold Radium.Heap.active
+      rw [Radium.Heap.close_old lt]
+    · rw [Radium.Heap.active_close]
+      simp [Radium.Heap.active, List.getElem?_eq_none (Nat.le_of_not_gt lt)]
   | cons ty os ih =>
     have nat := valid ty (by simp)
     obtain ⟨p,t,alloc,fresh⟩ := allocate (k := .stack)
@@ -106,7 +114,7 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     have sep := ok.above.disjoint root
     have keep : Keeps h t [] := fun a _ => fresh.frame a
     refine ⟨locateFields p ty ++ ys, u,?_, ⟨?_, ready_append.mpr ⟨head,ok.ready,sep.symm⟩,
-      ?_, keep.trans ok.keeps, ?_, ?_⟩⟩
+      ?_, keep.trans ok.keeps, ?_, ?_, ?_⟩⟩
     · simp [reserveObjects,Radium.Heap.reserve,Layout.physical] at alloc ⊢
       simp [alloc,rest]
     · simp [ok.types,objectTypes,locateFields,RustType.scalars,Function.comp_def]
@@ -123,5 +131,7 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     · have := ok.grew
       rw [fresh.length] at this
       omega
+    · have le : h.blocks.length ≤ t.blocks.length := by rw [fresh.length]; omega
+      rw [← Radium.Heap.close_nested u le,Radium.Heap.close_congr ok.restore,fresh.restore rfl]
 
 end Svr.Logic.Memory

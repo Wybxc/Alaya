@@ -119,18 +119,18 @@ theorem Holds.same (a : Holds b f h c s) {e : Edge} (eq : Same c e) : Holds b f 
 theorem Holds.clear (a : Holds b f h c s) {base width : Nat} {e : Edge}
     (ok : Checked b c (.clear base width e)) :
     ∃ t, clearFields h ((f.fields.drop base).take width) = some t ∧
-      Holds b f t e.target s ∧ Keeps h t f.fields ∧ t.high = h.high := by
+      Holds b f t e.target s ∧ Keeps h t f.fields ∧ t.active = h.active := by
   have sel := slice f.fields base width (a.length.symm ▸ ok.1)
   obtain ⟨t,zero,ready,kept,shape⟩ := clearFields_rule (sel.ready a.ready List.nodup_range')
   exact ⟨t,zero,⟨a.types,sel.restore a.ready ready kept,
-    Knows.cleared a.known a.ready sel kept ok.2,a.old⟩,kept.weaken sel.subset,shape_high shape⟩
+    Knows.cleared a.known a.ready sel kept ok.2,a.old⟩,kept.weaken sel.subset,shape_active shape⟩
 
 theorem Holds.store (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {e : Edge} {vs : List Int}
     (wt : Writes b base ts) (len : vs.length = ts.length) (ok : fits (ofFields vs) 0 ts)
     (after : InitializedAfter c base ts.length e) :
     ∃ t, storeFields h ((f.fields.drop base).take ts.length) vs = some t ∧
       Holds b f t e.target (patch b.fields.length s (List.range' base ts.length) vs) ∧
-      Keeps h t f.fields ∧ t.high = h.high := by
+      Keeps h t f.fields ∧ t.active = h.active := by
   have sel := slice f.fields base ts.length (a.length.symm ▸ wt.1)
   have types : ((f.fields.drop base).take ts.length).map Field.type = ts := by
     rw [List.map_take,List.map_drop,a.types,wt.2]
@@ -139,7 +139,7 @@ theorem Holds.store (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {e
     count (by rw [types]; exact ok)
   exact ⟨t,write,⟨a.types,sel.restore a.ready ready kept,
     Knows.changed a.known a.ready sel kept reads after a.length,a.old⟩,
-    kept.weaken sel.subset,shape_high shape⟩
+    kept.weaken sel.subset,shape_active shape⟩
 
 theorem Holds.assign (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {rhs : Rvalue} {e : Edge}
     (check : Checked b c (.assign base ts rhs e))
@@ -147,7 +147,7 @@ theorem Holds.assign (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {
     ∃ t, (rhs.eval h f.fields ts).bind (fun r =>
         storeFields h ((f.fields.drop base).take ts.length) r.data) = some t ∧
       Holds b f t e.target (patch b.fields.length s (List.range' base ts.length)
-        (values s (exactFields rhs)).data) ∧ Keeps h t f.fields ∧ t.high = h.high := by
+        (values s (exactFields rhs)).data) ∧ Keeps h t f.fields ∧ t.active = h.active := by
   obtain ⟨used,wt,len,after⟩ := check
   have native : Representable ts := by
     intro ty hty

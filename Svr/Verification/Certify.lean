@@ -76,9 +76,9 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
   let discharged ← proveChecked (base ++ `discharged)
     (mkApp2 (mkConst ``Discharged) spec g.root.need) solution.proof
   let evidence := mkAppN (mkConst ``Svr.VC.certify)
-    #[source, lib, spec, toExpr g.root.rank, g.root.need, ← okRefl (toExpr ()),
+    #[source, lib, spec, g.root.need, ← okRefl (toExpr ()),
       ← Meta.mkEqRefl (toExpr f.cfg.signature), ← Meta.mkEqRefl (toExpr src.body.imports),
-      ← okRefl (toExpr (Svr.Logic.roots src.body)), ← Meta.mkDecideProof (← Meta.mkLe (toExpr g.root.rank) (toExpr src.body.height)),
+      ← okRefl (toExpr (Svr.Logic.roots src.body)),
       g.root.proof, discharged]
   finish api evidence solution.candidate solution.reused
 

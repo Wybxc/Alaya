@@ -21,9 +21,11 @@ def Image.body : Image → Body | .link _ b _ => b
 def Image.id : Image → String | .link id _ _ => id
 def Image.targets : Image → List Image | .link _ _ ts => ts
 
+/- Peak stack space follows the deepest live callee. The body can call
+several providers in sequence with the same available stack space. -/
 mutual
   def Image.cost : Image → Nat
-    | .link _ b targets => objectCost b.cfg.objects + b.height * importsCost targets
+    | .link _ b targets => objectCost b.cfg.objects + importsCost targets
 
   def importsCost : List Image → Nat
     | [] => 0
