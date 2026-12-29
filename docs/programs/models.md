@@ -5,7 +5,7 @@ that its contracts can observe, describe any extra resource needed to own
 it, then state each operation's guarantees on the relevant trait. Use
 [`alaya::spec`](../../crates/alaya/src/spec) for these declarations.
 The [contracts example](../../examples/contracts) consumes the runtime
-crates. The [type-specific projection](../../examples/expressions/src/model.rs)
+crates. The [type-specific projection](../../validation/programs/expressions/src/model.rs)
 lives with its type behind the `spec` feature. An ordinary runtime build
 needs none of these macros.
 
@@ -110,7 +110,7 @@ impl Model for i64 {
 ```
 
 A program can also introduce a sort interpreted by its Lean catalog.
-[Expressions](../../examples/expressions/src/model.rs) supplies a constant
+[Expressions](../../validation/programs/expressions/src/model.rs) supplies a constant
 descriptor for its type. This keeps the type name and its mathematical
 interpretation explicit.
 

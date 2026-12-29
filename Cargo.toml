@@ -2,14 +2,12 @@
 resolver = "3"
 members = [
     "crates/*", "examples/*", "validation/driver",
-    "validation/producers/*", "validation/tools/*", "validation/tests",
+    "validation/producers/*", "validation/programs/*", "validation/tools/*", "validation/tests",
 ]
 exclude = ["examples/search-tree"]
 default-members = [
     "crates/alaya", "crates/alaya-core", "crates/alaya-macros",
-    "examples/proofs", "examples/laws",
-    "examples/contracts", "examples/borrowing", "examples/pure",
-    "examples/limits", "examples/limit-client",
+    "examples/*",
 ]
 
 [workspace.package]
@@ -32,4 +30,4 @@ alaya = { path = "crates/alaya", version = "0.1.0", default-features = false }
 syn = { version = "2", features = ["full", "extra-traits"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
-expressions = { path = "examples/expressions" }
+expressions = { path = "validation/programs/expressions" }

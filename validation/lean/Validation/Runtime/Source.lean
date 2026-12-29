@@ -57,12 +57,12 @@ def simplify : Program := by_elab
     | throwError "invalid owned Rust program"
   return Lean.toExpr p
 
-def crateRoot : String := include_str "../../../../examples/expressions/src/lib.rs"
+def crateRoot : String := include_str "../../../programs/expressions/src/lib.rs"
 
 theorem root_linked : crateRoot = "#![forbid(unsafe_code)]\npub mod simplifier;\n\n#[cfg(feature = \"spec\")]\npub mod model;\n" := by
   decide +kernel
 
-def source : String := include_str "../../../../examples/expressions/src/simplifier.rs"
+def source : String := include_str "../../../programs/expressions/src/simplifier.rs"
 
 theorem linked : render simplify = source := by decide +kernel
 

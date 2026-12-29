@@ -35,7 +35,7 @@ def prepare(work, replay_only):
         subprocess.run([tool, work, *claims], check=True, cwd=work, timeout=60)
         tool.unlink()
     for crate in ["substitution", "expressions"]:
-        src = Path("examples") / crate / "src"
+        src = Path("validation/programs") / crate / "src"
         shutil.copytree(ROOT.parent / src, work / src)
 
 
@@ -99,7 +99,7 @@ def regressions(work):
     for path, before, after in [("substitution/src/lib.rs", "i == slot", "i != slot"),
                                 ("expressions/src/simplifier.rs", "Const(0) => x", "Const(0) => y"),
                                 ("expressions/src/lib.rs", "pub mod simplifier", "mod simplifier")]:
-        source = work / "examples" / path
+        source = work / "validation/programs" / path
         saved = source.read_text()
         require(saved.count(before) == 1, "missing source mutation")
         source.write_text(saved.replace(before, after))

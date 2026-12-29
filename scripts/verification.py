@@ -17,20 +17,40 @@ def layers():
         ("Alaya", ("Alaya",)),
         ("AlayaTest", ("Alaya", "AlayaTest", "Validation.Math")),
         ("LifetimeLogic", ("LifetimeLogic", "Noel")),
+        ("Svr", ("Svr", "Alaya", "LifetimeLogic", "Noel", "Jingle")),
+        ("Checker", ("Alaya", "Svr")),
         ("Svr/Rust", ("Svr.Rust",)),
         ("Svr/Semantics", ("Svr.Rust", "Svr.Semantics")),
     ]:
         base = ROOT / directory
-        for source in [base.with_suffix(".lean"), *base.rglob("*.lean")]:
-            for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", source.read_text(), re.M):
+        roots = [base.with_suffix(".lean")] if directory != "Checker" else []
+        for source in [*roots, *base.rglob("*.lean")]:
+            text = source.read_text()
+            if directory != "AlayaTest":
+                require(not re.search(r"^\s*(?:example\b|#(?:guard|eval|check)\b)|\binclude_str\b",
+                                      text, re.M), f"sample or fixture in {source}")
+            for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", text, re.M):
                 modules = allowed + ("Init", "Lean", "Std")
                 require(any(item == m or item.startswith(m + ".") for m in modules), (source, item))
-    # Validation is a consumer. A core proof must never acquire an example
-    # implementation by way of an umbrella import or a convenience module.
-    for source in [ROOT / "Svr.lean", *(ROOT / "Svr").rglob("*.lean")]:
-        for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", source.read_text(), re.M):
-            require(not item.startswith(("Validation", "Validation.Math")), (source, item))
-    print("Checked import boundaries of Alaya, LifetimeLogic, Rust and SVR validation")
+    # Rust tools must be independently consumable. Include crate tests,
+    # build scripts and manifests so no path dependency can pull a sample in.
+    for root in (ROOT / "crates").iterdir():
+        if not root.is_dir():
+            continue
+        for source in [root / "Cargo.toml", *root.rglob("*.rs")]:
+            if "target" in source.parts:
+                continue
+            text = source.read_text()
+            require(not re.search(r"(?:[.][.]/)+(?:examples|validation)/", text), source)
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
+    for package in metadata["packages"]:
+        if Path(package["manifest_path"]).is_relative_to(ROOT / "crates"):
+            for dependency in package["dependencies"]:
+                if "path" in dependency:
+                    require(Path(dependency["path"]).is_relative_to(ROOT / "crates"),
+                            (package["name"], dependency["path"]))
+    print("Checked Lean imports, fixture use and Rust tool dependencies")
 
 
 def driver(root, text, *args, reject=None):

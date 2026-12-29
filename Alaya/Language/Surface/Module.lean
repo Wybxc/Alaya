@@ -82,7 +82,7 @@ theorem relative_complete {s : Signature} {r : Resolver s} {tr : Translation} {c
         .ok (validate env claim d name) := by
   exact ⟨source [⟨claim.name,d⟩], quoteProof d, parse_source [⟨claim.name,d⟩], compiled_complete ok⟩
 
-/-- Reject alternate spellings (for example p01 for p1) in this
+/-- Reject noncanonical identifiers and leading zeroes in this
 narrow format. The ordinary author parser accepts free formatting and
 uses lexical identifiers. It has a separate entry point. -/
 def recover (text : String) : Except String (Answers.Named × List Answer) := do

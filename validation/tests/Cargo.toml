@@ -13,7 +13,7 @@ contracts = { path = "../../examples/contracts" }
 expressions.workspace = true
 limit-client = { path = "../../examples/limit-client" }
 limits = { path = "../../examples/limits" }
-substitution = { path = "../../examples/substitution" }
+substitution = { path = "../programs/substitution" }
 
 [[test]]
 name = "borrowing"

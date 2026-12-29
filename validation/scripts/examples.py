@@ -1,0 +1,103 @@
+"""Check each Cargo target under examples with the public command."""
+from collections import defaultdict
+import json
+import os
+from pathlib import Path
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLES = ROOT / "examples"
+
+
+def packages():
+    """Group manifests by their real Cargo workspace, including nested ones."""
+    manifests = set()
+    for base, dirs, files in os.walk(EXAMPLES):
+        dirs[:] = [d for d in dirs if d != "target" and not d.startswith(".")]
+        if "Cargo.toml" in files:
+            manifests.add(Path(base) / "Cargo.toml")
+    if not manifests:
+        raise RuntimeError("no Cargo examples found")
+    workspaces = defaultdict(list)
+    while manifests:
+        manifest = min(manifests)
+        info = json.loads(subprocess.check_output([
+            "cargo", "metadata", "--format-version", "1", "--no-deps", "--locked",
+            "--manifest-path", manifest
+        ], cwd=ROOT))
+        workspace = Path(info["workspace_root"])
+        manifests.discard(workspace / "Cargo.toml")
+        for package in info["packages"]:
+            path = Path(package["manifest_path"])
+            if path.is_relative_to(EXAMPLES) and (path in manifests or path == manifest):
+                manifests.discard(path)
+                workspaces[workspace].append(package)
+        if manifest in manifests:
+            raise RuntimeError(f"{manifest} is not a member of its Cargo workspace")
+    return workspaces
+
+
+def check(workspace, group, all_features):
+    command = ["cargo", "alaya", "check", "--manifest-path", workspace / "Cargo.toml",
+               "--locked", "--all-targets", "--deny-unverified", "--keep-going",
+               "--message-format=json"]
+    if all_features:
+        command.append("--all-features")
+    expected = set()
+    for package in group:
+        command.extend(["--package", package["name"]])
+        for target in package["targets"]:
+            if "custom-build" in target["kind"]:
+                continue
+            if not all_features and target.get("required-features"):
+                continue
+            expected.add(Path(target["src_path"]))
+    label = "all features" if all_features else "default features"
+    print(f"Checking {len(expected)} targets with {label} in {workspace.relative_to(ROOT)}",
+          flush=True)
+    result = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE)
+    seen, bodies, proofs = set(), set(), set()
+    success = False
+    for line in result.stdout.splitlines():
+        event = json.loads(line)
+        reason = event["reason"]
+        if reason == "compiler-message" and event["message"]["level"] == "error":
+            print(event["message"].get("rendered") or event["message"]["message"], flush=True)
+        if reason == "build-finished":
+            success = event["success"]
+        if reason not in ("svr-function", "alaya-proof"):
+            continue
+        source = Path(event["target"]["src_path"])
+        if reason == "svr-function":
+            if event["status"] != "Verified":
+                raise RuntimeError(f"{source}: {event['name']} is {event['status']}")
+            bodies.add((source, event["name"]))
+        else:
+            proofs.update((source, event["module"], name) for name in event["theorems"])
+            if not event["theorems"]:
+                continue
+        seen.add(source)
+    if result.returncode:
+        raise RuntimeError(f"cargo alaya failed in {workspace} ({label})")
+    if not success or expected - seen:
+        raise RuntimeError(f"incomplete verification, missing {sorted(expected - seen)}")
+    print(f"Verified {len(seen)} targets ({len(bodies)} Rust "
+          f"function{'s' if len(bodies) != 1 else ''}, {len(proofs)} proofs)", flush=True)
+
+
+def main():
+    workspaces = packages()
+    if not workspaces:
+        raise RuntimeError("no Cargo example packages found")
+    for workspace, group in sorted(workspaces.items()):
+        check(workspace, group, True)
+        configurable = [p for p in group if p["features"]]
+        if configurable:
+            check(workspace, configurable, False)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from error

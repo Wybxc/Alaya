@@ -1,6 +1,6 @@
 # Substitution in an actual Rust visitor
 
-The [runtime](../../examples/substitution/src/lib.rs) takes ownership of its input,
+The [runtime](../../validation/programs/substitution/src/lib.rs) takes ownership of its input,
 a 64-bit slot and a shared reference to the replacement. The replacement
 may itself contain the slot. Each matching leaf is copied once. There is
 no recursive call on the replacement. [Rust tests](../../validation/tests/substitution.rs)

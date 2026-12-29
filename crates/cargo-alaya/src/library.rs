@@ -507,6 +507,16 @@ impl Libraries {
         if settings.dependency {
             return Ok(book);
         }
+        if session.json {
+            let theorems = book.programs.iter().map(|p| &p.1.id).collect::<Vec<_>>();
+            println!(
+                "{}",
+                serde_json::json!({
+                    "reason":"alaya-proof", "package_id":report["package_id"],
+                    "target":report["target"], "module":src.path(), "theorems":theorems
+                })
+            );
+        }
         let n = book.programs.len();
         let unit = if n == 1 { "proof" } else { "proofs" };
         session.status(format_args!(

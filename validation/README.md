@@ -8,9 +8,14 @@ execution results, required mathematical claims and permissions.
 The [architecture guide](../docs/architecture.md) describes the proof language, lifetime logic and Rust compiler driver. The [module map](../docs/programs/migration.md) and [repository layout](../docs/programs/repositories.md)
 explain how the two libraries fit together.
 
-* [`Svr/`](../Svr) defines the models, execution semantics and resource rules.
-* [`Checker/`](../Checker) contains the entry points for proof checking,
-  execution replay and linking.
+* [`Svr/`](../Svr) contains the generic CFG semantics, program logic and verifier.
+  The [project models](lean/Validation) and [specialized checkers](lean/Validation/Checker)
+  live here in the validation suite.
+* [`driver/`](driver) adds repository-only inspection and acceptance commands
+  to the [Cargo plugin](../crates/cargo-alaya).
+* [`programs/`](programs) holds the recursive programs with separate ownership
+  models. [`tests/`](tests) runs Rust integration tests. [`tools/`](tools) and
+  [`producers/`](producers) prepare data and propose proof certificates.
 * [`fixtures/`](fixtures) contains reviewed compiler inputs. The driver
   compares the current Rust build to these inputs.
 * [`proofs/`](proofs) groups each example's claims, evidence and
@@ -24,6 +29,7 @@ and [Rust nightly](../rust-toolchain.toml) with [`cargo alaya`](../docs/compiler
 following commands from the repository root.
 
 ```sh
+cargo alaya verify examples
 cargo alaya
 cargo alaya -p limits -p limit-client --all-targets -F proofs
 cargo alaya inspect -p contracts --lib
@@ -39,7 +45,7 @@ installs the implementation and linking theorems from the reviewed inputs.
 | Question | Author input | Independent target |
 | --- | --- | --- |
 | Does simplification preserve every evaluation? | [Smart addition](../examples/laws/src/smart_add.rs) and [simplification](../examples/laws/src/simplify_law.rs) | [Svr.Owned.correct](../Svr/Validation/Runtime/Correct.lean) |
-| Can two proved visitors be composed? | [Substitution](../examples/laws/src/substitution_law.rs) and [runtime](../examples/substitution/src/lib.rs) | [TransformProof](proofs/substitution_law/TransformProof.lean) and [ComposeBook](proofs/composition/ComposeBook.lean) |
+| Can two proved visitors be composed? | [Substitution](../examples/laws/src/substitution_law.rs) and [runtime](programs/substitution/src/lib.rs) | [TransformProof](proofs/substitution_law/TransformProof.lean) and [ComposeBook](proofs/composition/ComposeBook.lean) |
 | Can a client keep its proof when a mutable borrow provider changes? | [Safe](../examples/borrowing/src/safe.rs), [raw](../examples/borrowing/src/raw.rs) and [client](../examples/borrowing/src/scoped.rs) | [BorrowExperiment](proofs/borrowing/BorrowExperiment.lean) |
 | Does the client return the result it proved bounds for? | [Public laws](../examples/limits/src/laws.rs), [client](../examples/limit-client/src/proofs.rs) and [closed client](../examples/limit-client/src/direct.rs) | [LimitLink](proofs/limits/LimitLink.lean) |
 | Does substitution work under a lambda? | [Typed proof](../examples/laws/src/transport.rs) | [TransportBook](proofs/typing/TransportBook.lean) |

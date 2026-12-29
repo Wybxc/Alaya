@@ -1,10 +1,6 @@
 #![cfg(feature = "language")]
 use alaya::language::{Profile, elaborate};
 
-// The complete example has its own restricted proof profile. Here it
-// supplies input to the elaborator, not a second installed theorem.
-const VALUES: &str = include_str!("../../../examples/proofs/src/values.rs");
-
 #[alaya::module]
 mod local {
     pub fn pass(p: Prop, h: proof!(p)) -> proof!(p) {
@@ -45,11 +41,18 @@ fn profile() -> Profile {
 #[test]
 fn opaque_packages_and_disjunctions_do_not_require_a_choice() {
     let p = profile();
-    let values = elaborate(VALUES, &p, &[]).unwrap();
+    let values = elaborate(
+        "#[alaya::module] mod opaque {
+            pub fn preserve<A>(p: fn(A) -> Prop, h: exists!(i: A, p(i))) -> exists!(i: A, p(i)) { h }
+            pub fn disj(a: Prop, b: Prop, h: proof!(a || b)) -> proof!(a || b) { h }
+        }",
+        &p,
+        &[],
+    ).unwrap();
     let law = |id: &str| &values.programs.iter().find(|p| p.1.id == id).unwrap().1;
-    let unpack = law("compare::unpack");
+    let unpack = law("opaque::preserve");
     assert_eq!(unpack.goal(), unpack.requires[0].1);
-    let either = law("compare::either");
+    let either = law("opaque::disj");
     assert_eq!(either.goal(), either.requires[0].1);
 }
 
@@ -89,7 +92,11 @@ fn reject_implicit_contracts_and_unknown_methods() {
             .contains("return evidence")
     );
     for bad in ["ab.trans()", "ab.trans::<A>(bc)", "ab.unknown(bc)"] {
-        let src = VALUES.replace("ab.trans(bc)", bad);
+        let src = format!(
+            "#[alaya::module] mod bad {{ fn trans<A>(
+                a: A, b: A, c: A, ab: proof!(a == b), bc: proof!(b == c)
+            ) -> proof!(a == c) {{ {bad} }} }}"
+        );
         assert!(elaborate(&src, &profile(), &[]).is_err());
     }
 }

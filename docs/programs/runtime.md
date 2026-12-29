@@ -1,6 +1,6 @@
 # By-value semantics
 
-`examples/expressions/src/simplifier.rs` is the module compiled into the search tool.
+`validation/programs/expressions/src/simplifier.rs` is the module compiled into the search tool.
 Its fixed prelude contains the four constructors and their Rust field types.
 `Svr.Owned.render` prints the entire file from a small syntax with three locals,
 match arms, by-value moves, dereferencing an owned box, recursive calls, boxing,

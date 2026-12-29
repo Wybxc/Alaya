@@ -3,6 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+examples() (
+    python3 -u validation/scripts/examples.py
+    # These research programs use their own source-linked semantics.
+    # Keep their scope explicit and separate from Rust CFG coverage.
+    cargo alaya extract
+    lake build Validation.Runtime.Correct TransformProof 2>&1 | awk -f validation/scripts/lean-output.awk
+    echo 'Checked the recursive simplification and substitution models against their Rust sources.'
+)
+
 proofs() (
     lake build
     lake test
@@ -72,12 +81,13 @@ extended() (
 )
 
 case "${1:-all}" in
+    examples) examples ;;
     proofs) proofs ;;
     core) core ;;
     links) links ;;
     compiler) compiler ;;
     comparison) comparison ;;
     extended) extended ;;
-    all) proofs; core; links; compiler ;;
-    *) echo 'usage: cargo alaya verify [proofs|core|links|compiler|comparison|extended]' >&2; exit 2 ;;
+    all) examples; proofs; core; links; compiler ;;
+    *) echo 'usage: cargo alaya verify [examples|proofs|core|links|compiler|comparison|extended]' >&2; exit 2 ;;
 esac

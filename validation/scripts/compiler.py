@@ -208,9 +208,9 @@ def main():
             reject("contracts", "changed argument or order")
         with change(selectors, ("maximum(a, b)", "{ let _ = maximum(a, b); a }")):
             reject("contracts", "expected to return the direct call result")
-        with change(repo / "../examples/expressions/src/simplifier.rs", ("Const(0) => x", "Const(0) => Const(0)")):
+        with change(repo / "programs/expressions/src/simplifier.rs", ("Const(0) => x", "Const(0) => Const(0)")):
             reject("expressions", "owned.json differs")
-        with change(repo / "../examples/substitution/src/lib.rs", ("i == slot", "i != slot")):
+        with change(repo / "programs/substitution/src/lib.rs", ("i == slot", "i != slot")):
             reject("substitution", "substitution.json differs")
 
 

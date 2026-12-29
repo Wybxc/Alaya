@@ -6,6 +6,7 @@ The [toolchain file](../rust-toolchain.toml) pins nightly-2026-12-17,
 crate in the selected build must agree on rustc's metadata format.
 
 ```sh
+cargo alaya verify examples
 cargo alaya
 cargo alaya -p proofs -p laws --lib --locked
 cargo alaya -p proofs --example definitions --no-search
@@ -24,8 +25,10 @@ Cargo options and `cargo alaya -vV` for the toolchain versions.
 `cargo alaya` is shorthand for `cargo alaya check`.
 [Cargo check](https://doc.rust-lang.org/cargo/commands/cargo-check.html)
 selects packages, targets, features and the build profile. At the root,
-[default-members](../Cargo.toml) includes the pure and program proof
-examples, visitors, contracts and borrowing. In a member directory
+[default-members](../Cargo.toml) includes the authoring libraries and the
+examples belonging to this workspace. `cargo alaya verify examples` also
+checks the independent search-tree workspace. It requires a verified
+body or theorem for each target and fails on unsupported example bodies. In a member directory
 Cargo selects that package by default. Adding `--locked`, changing the
 order of flags or spelling `-p` as `--package` keeps the same checks.
 
@@ -77,7 +80,8 @@ check, add `--deny-unverified`. `build` applies the same strict checks.
 `build` also publishes [replayable interfaces](modules.md) for dependents
 and [checked programs](programs/pure.md) for replay in Lean. It rejects
 unverified model or trait declarations. [Integer newtypes](programs/models.md#expose-a-private-integer-field)
-have a built-in interpretation. A declaration alone still supplies no
+have a built-in interpretation. [Method contracts](programs/models.md)
+are checked on each resolved implementation. A declaration alone supplies no
 proof or function check. Strict checks also reject an empty selection.
 `--module` explicitly limits verification to one proof module.
 

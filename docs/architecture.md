@@ -88,7 +88,7 @@ interface. Each supplies its own execution relation.
 | Verify a pure function | Ordinary Rust, optionally with `#[alaya::requires(...)]` and `#[alaya::ensures(...)]` | [Maximum and its caller](../examples/pure/src/lib.rs) |
 | Use mathematical evidence for a Rust operation | `#[using(module::lemma(arguments))]` on a specified function | [Scaling a key and its bounds](../examples/search-tree/client/src/lib.rs) |
 | Give a predicate a reusable name | `#[alaya::logic]` and an explicit `definitions(...)` list | [Two bounds and their conjunction](../examples/proofs/examples/definitions.rs) |
-| Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../examples/expressions/src/model.rs) |
+| Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../validation/programs/expressions/src/model.rs) |
 | Describe an extra resource | `impl Ownable` with a `#[predicate]` | [Boxes and exclusive loans](../crates/alaya/src/spec/instances.rs) |
 | Give several implementations the same contract | A `#[alaya::model]` trait with ghost members and shared method clauses | [Select and Combine](../examples/contracts/src/selectors.rs) |
 | Use another crate's theorem | Import the public mathematical interface and supply the required evidence | [A client with explicit arguments](../examples/limit-client/src/direct.rs) |

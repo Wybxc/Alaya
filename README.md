@@ -23,7 +23,7 @@ function meets its contract.
 | Call a verified workspace function | [A client and two library calls](examples/pure/examples/peak.rs) and [cross-crate verification](docs/programs/pure.md#call-a-workspace-library) |
 | Apply a mathematical lemma to a Rust implementation | [A multiplication shortcut](examples/pure/examples/scaled.rs) and [`#[using]`](docs/programs/pure.md#use-a-proved-lemma) |
 | Verify a private integer model | [A counter](examples/pure/examples/counter.rs) and [`.model()`](docs/programs/models.md#expose-a-private-integer-field) |
-| Give a type a model | [An expression datatype](examples/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
+| Give a type a model | [An expression datatype](validation/programs/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
 | Require a proof from each implementation | [An ordering trait](examples/pure/examples/ordered.rs) and [associated laws](docs/programs/models.md#associated-laws) |
 | Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |
 | Verify a program | [Borrowing](docs/programs/borrowing.md) and [cross-crate contracts](docs/programs/cross-crate.md) |
@@ -34,6 +34,9 @@ are shared and what each check establishes. For changes to a proof
 expression, a library or an execution model, see [Extending Alaya](docs/extending.md).
 
 ## Check Rust proofs
+
+Run `cargo alaya verify examples` to check [every example](examples) in
+both Cargo workspaces. Each example target must pass strict verification.
 
 Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
 Run these commands from the checkout. The [Cargo command](docs/compiler.md)

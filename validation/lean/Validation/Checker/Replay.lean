@@ -49,7 +49,7 @@ private def compose (mode : String) (base : System.FilePath) (request proof : St
   let files := [("expressions/src/lib.rs", Svr.Owned.crateRoot),
     ("expressions/src/simplifier.rs", Svr.Owned.source), ("substitution/src/lib.rs", Svr.Substitution.source)]
   for (path, expected) in files do
-    unless (← IO.FS.readFile (base / "examples" / path)) == expected do
+    unless (← IO.FS.readFile (base / "validation/programs" / path)) == expected do
       return ← Alaya.Language.Cli.report (.error s!"source: mismatch in {path}")
   let .ok c := (← readJSON request).bind Protocol.decodeClaim
     | return ← Alaya.Language.Cli.report (.error "protocol: invalid Alaya claim")

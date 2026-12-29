@@ -186,6 +186,6 @@ that execution or an equivalent computation in a proved model. Also show
 that interpretations of the same output agree, at least up to the chosen
 equivalence. Prove termination and absence of failure separately when a
 total mathematical function is required. The [verified visitor](programs/runtime.md)
-implements this argument for a specific [Rust module](../examples/expressions/src/simplifier.rs).
+implements this argument for a specific [Rust module](../validation/programs/expressions/src/simplifier.rs).
 The [source and execution proof](../Svr/Validation/Runtime/Correct.lean) uses
 that module's representation and the supported execution model.

@@ -87,7 +87,7 @@ impl Workspace for Project {
     }
 
     fn help(&self) -> &'static str {
-        "  extract    Compare current compiler inputs with the validation models\n  verify     Run repository verification groups\n"
+        "  extract    Compare current compiler inputs with the validation models\n  verify     Run repository checks, including verify examples\n"
     }
 }
 

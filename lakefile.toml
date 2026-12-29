@@ -137,12 +137,12 @@ text = true
 
 [[input_file]]
 name = "transformSource"
-path = "examples/substitution/src/lib.rs"
+path = "validation/programs/substitution/src/lib.rs"
 text = true
 
 [[input_dir]]
 name = "runtimeSources"
-path = "examples/expressions/src"
+path = "validation/programs/expressions/src"
 text = true
 
 # Scope each external input to the module that actually reads it.

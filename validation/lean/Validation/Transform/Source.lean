@@ -60,7 +60,7 @@ def render (p : Program) : String :=
   "        Const(_) | Var(_) => " ++ p.miss.rust ++ ",\n" ++
   p.add.render "Add" ++ p.mul.render "Mul" ++ "    }\n}\n"
 
-def source := include_str "../../../../examples/substitution/src/lib.rs"
+def source := include_str "../../../programs/substitution/src/lib.rs"
 
 theorem linked : render code = source := by decide +kernel
 
