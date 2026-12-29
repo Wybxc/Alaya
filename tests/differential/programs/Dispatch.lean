@@ -3,6 +3,8 @@ import Svr.Link.Resolve
 
 open Svr.Semantics Svr.Protocol
 
+private def byte (n : Nat) : Radium.Byte := .plain ⟨n % 256, Nat.mod_lt _ (by decide)⟩
+
 -- Compare every byte pair returned by the release binary with the checked
 -- program's interpreter. Decode signed bytes before comparing mathematical
 -- integers, so an out-of-range result cannot pass by truncation.
@@ -32,5 +34,10 @@ def main (args : List String) : IO Unit := do
           let actual := (r 0, r 1)
           unless actual == expected do
             throw (IO.userError s!"{x}, {y}, {flag}, {mode} gave Rust {expected}, Lean {actual}")
+          -- Form the input independently of the Lean encoder.
+          let input := [byte (i+128), byte (j+128), byte flag, byte mode]
+          let output := [byte rust[offset]!.toNat, byte rust[offset+1]!.toNat]
+          unless image.runBytes 512 input == .returned output do
+            throw (IO.userError s!"byte ABI mismatch on {x}, {y}, {flag}, {mode}")
           offset := offset + 2
-  IO.println s!"Rust and Lean agreed on all {offset / 2} inputs"
+  IO.println s!"Rust and Lean agreed on all {offset / 2} inputs as integers and bytes"

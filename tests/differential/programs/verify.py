@@ -22,6 +22,11 @@ set_option maxRecDepth 8192
 #check checked.«downstream::three».framed
 #check checked.«downstream::three».total
 #check checked.«downstream::three».implements
+#check checked.«downstream::three».implementsBytes
+#guard checked.«downstream::three».runBytes 1024
+  [.plain 248,.plain 255,.plain 255,.plain 255,.plain 12,.plain 0,.plain 0,.plain 0,
+   .plain 3,.plain 0,.plain 0,.plain 0] == .returned [.plain 12,.plain 0,.plain 0,.plain 0]
+#guard checked.«downstream::three».runBytes 1024 [.poison] == .fault
 #guard (match checked.«downstream::three».run 1024 (fun | 0 => -8 | 1 => 12 | _ => 3) with
     | .returned out => some (out 0)
     | _ => none) == some 12

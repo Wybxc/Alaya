@@ -6,6 +6,11 @@ open Svr.Semantics Svr.Protocol
 private def check (image : Image) (s : Store) (expected : List Int) : IO Unit := do
   let .returned r := image.run 512 s
     | throw (IO.userError s!"{image.id} did not return for {s 0}, {s 1}, {s 2}")
+  let layout := image.body.cfg.layout
+  let .returned bytes := image.runBytes 512 (encodeABI layout.inputs s)
+    | throw (IO.userError s!"{image.id} rejected its byte input")
+  unless decodeABI layout.outputs bytes == some expected do
+    throw (IO.userError s!"{image.id} byte ABI mismatch for {s 0}, {s 1}, {s 2}")
   let actual := (List.range expected.length).map r
   unless actual == expected do
     throw (IO.userError s!"{image.id} {s 0}, {s 1}, {s 2}: Rust {expected}, Lean {actual}")

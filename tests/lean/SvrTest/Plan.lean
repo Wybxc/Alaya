@@ -24,6 +24,10 @@ set_option maxHeartbeats 8000000 in
 set_option maxRecDepth 8192 in
 run_meta do
   let s := diamonds 16
+  for invalid in [Range.mk 0 (2^128), Range.mk (-(2^127)-1) 0, Range.mk 1 0] do
+    let bad := {s with body.cfg.locals := [invalid]}
+    let .error "invalid or unrepresentable scalar range" := Plan.build bad
+      | throwError "invalid local layout passed validation"
   let .ok p := Plan.build s | throwError "diamond generation failed"
   unless p.rows.size == 49 do throwError "expected 49 shared rows, got {p.rows.size}"
   let body ← defineChecked `SvrTest.Plan.source (toExpr s)

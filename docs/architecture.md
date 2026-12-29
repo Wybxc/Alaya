@@ -87,7 +87,7 @@ Both a plain function and a function with mutable arguments use the same
 machine and the same framing theorem. For a plain interface the boundary
 owns no heap cells. The proof of `pureFrame` specializes the general rule.
 
-## How are mutable fields stored?
+## How are executable values stored?
 
 [Radium's operational rules](https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev/-/blob/16087d8b56d59b745c459b4b2583a366f667af9c/theories/refinedrust/radium/lang.v)
 guide the [Lean memory operations](../Svr/Semantics/Radium/Memory.lean).
@@ -97,10 +97,16 @@ pointer requires all eight fragments in order. An outstanding non-atomic
 write blocks a competing read or write. The [allocation history](../Svr/Semantics/Radium/Heap.lean)
 distinguishes a freed pointer from a new one with the same address.
 
+The [normalized ABI](../Svr/Semantics/Representation.lean) chooses an
+8-, 16-, 32-, 64- or 128-bit word for each scalar range and uses
+little-endian order. [Assignment, call and return](../Svr/Semantics/Step.lean)
+evaluate operands against the old store and reconstruct the destination
+values from bytes. The [VC proof](../Svr/VC/Soundness.lean) uses the
+round-trip theorem for each instruction. Range checks in the proof suffice
+to show the physical reads succeed, including for a callee selected at link time.
+
 The [boundary](../Svr/Semantics/Boundary.lean) packs mutable fields into
-byte cells. The [normalized ABI](../Svr/Semantics/Representation.lean)
-chooses an 8, 16, 32, 64 or 128 bit word for each scalar range and uses
-little-endian order. A returned mutable reference designates one field in
+byte cells. A returned mutable reference designates one field in
 a homogeneous array. [Writing](../Svr/Logic/MutRef/Rules.lean) changes
 exactly that word. Release reads the complete owner and publishes the
 value actually stored in the selected field. The [array proofs](../Svr/Semantics/Radium/Array.lean)
@@ -236,6 +242,13 @@ frame. For mutable arguments the physical heap owns the entire allocation.
 A [returned view](../Svr/Logic/MutRef/View.lean) fixes the selected index before
 the client's write. The [adequacy proof](../Svr/Logic/Program/Adequacy.lean)
 constructs an initial world and derives `.total` from `.framed`.
+
+The [byte entry point](../Svr/Semantics/ABI.lean) `.runBytes` decodes
+exactly one input layout and invokes the same CFG runner as `.run`.
+[`.implementsBytes`](../Svr/Link/Provides.lean) relates valid byte inputs
+to the public contract and proves that the output bytes decode to all
+specified result fields, including mutable arguments. Invalid encodings
+fault before the first instruction.
 
 The theorem starts at the normalized, finite CFG. Correct extraction from
 Rust, rustc's region inference and general unsafe Rust semantics remain

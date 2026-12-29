@@ -1,5 +1,6 @@
 import Svr.Logic.Borrow.Execution
 import Svr.Spec.Public
+import Svr.Semantics.ABI
 
 /-! Slots are local to a body. The client quantifies over providers for
 these slots. Closing the program additionally checks the compiler identities. -/
@@ -8,11 +9,13 @@ open Svr.Semantics Svr.Spec Svr.Logic
 
 structure Provides (image : Image) (api : PublicSpec) : Prop where
   layout : image.body.cfg.layout = api.layout
+  inputs : Representable api.layout.inputs
+  outputs : Representable api.layout.outputs
   execute : ∀ s, api.contract.pre s → ∃ r, Execution image s r ∧ api.contract.post s r
 
 theorem Provides.refine {image : Image} {impl api : PublicSpec}
     (p : Provides image impl) (h : Refines impl api) : Provides image api := by
-  refine ⟨p.layout.trans h.layout, ?_⟩
+  refine ⟨p.layout.trans h.layout, h.layout ▸ p.inputs, h.layout ▸ p.outputs, ?_⟩
   intro s pre
   obtain ⟨r, ran, ok⟩ := p.execute s (h.pre s pre)
   exact ⟨r, ran, h.post s r pre ok⟩
@@ -31,6 +34,22 @@ theorem Provides.implements {image : Image} {api : PublicSpec} (p : Provides ima
   intro s pre
   obtain ⟨r, ran, ok⟩ := p.execute s pre
   exact ⟨r, (ran.runs []).returns, ok⟩
+
+/-- A byte caller observes all and only the declared output slots, including
+the final fields of any mutable arguments. -/
+def ImplementsBytes (run : Nat → Radium.Value → ByteResult) (api : PublicSpec) : Prop :=
+  ∀ input xs, decodeABI api.layout.inputs input = some xs → api.contract.pre (ofFields xs) →
+    ∃ r output, api.contract.post (ofFields xs) r ∧
+      decodeABI api.layout.outputs output = some (snapshot r 0 api.layout.outputs.length) ∧
+      ∃ n, ∀ fuel ≥ n, run fuel input = .returned output
+
+theorem Provides.implementsBytes {image : Image} {api : PublicSpec} (p : Provides image api) :
+    ImplementsBytes image.runBytes api := by
+  intro input xs decoded pre
+  obtain ⟨r, ⟨n, run⟩, post⟩ := p.implements (ofFields xs) pre
+  refine ⟨r, encodeABI api.layout.outputs r, post, decode_encodeABI p.outputs post.1, n, ?_⟩
+  intro fuel ge
+  simp only [Image.runBytes, p.layout, decoded, run fuel ge]
 
 inductive Linked : Interface → List Image → Prop where
   | nil : Linked [] []

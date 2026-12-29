@@ -38,7 +38,18 @@ example : (match callSwap.run 7 s with
     | .returned r => some [r 0, r 1]
     | _ => none) = some [12,91] := by rfl
 
+#guard callSwap.runBytes 7 [.plain 91,.plain 12] == .returned [.plain 12,.plain 91]
+#guard callSwap.runBytes 6 [.plain 91,.plain 12] == .timeout
+#guard swap.runBytes 4 [.plain 91] == .fault
+#guard swap.runBytes 4 [.plain 91,.plain 12,.plain 13] == .fault
+#guard swap.runBytes 4 [.plain 91,.poison] == .fault
+#guard swap.runBytes 4 [.plain 91,.fragment ⟨.alloc 0,16⟩ 0] == .fault
+#guard decodeABI [⟨0,1⟩] [.plain 2] == none
+#guard decodeABI [⟨-32768,32767⟩,byte] [.plain 254,.plain 255,.plain 3] == some [-2,3]
+#guard decodeABI [] [] == some []
+#guard decodeABI [] [.plain 0] == none
+
 run_meta Alaya.Language.audit [``deterministic, ``marker_skip, ``Path.progress, ``Path.returns,
-  ``Runs.unique]
+  ``Runs.unique, ``Image.invalid_input, ``decode_encodeABI, ``materialize_return, ``materialize_assign]
 
 end SvrTest.Semantics

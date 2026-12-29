@@ -77,7 +77,8 @@ private theorem localStep {e : Edge} {t : Store}
   exact .cons (actual found (move k)) (.localStep (cov.atPoint combined s)) (tail k gs)
 
 private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d : Delivery}
-    (linked : Linked lib i.targets) (cov : Covers i.body c ps)
+    (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.layout)
+    (cov : Covers i.body c ps)
     (found : fetch i.body c = .ok (.call slot args d,es))
     (allow : Permits ps (auditStep loans c.pc es) qs) (ready : Ready loans i qs (edges (.call slot args d)) ds)
     (h : actionWP lib ds s K (.call slot args d)) : Reaches loans i c ps s K := by
@@ -87,6 +88,9 @@ private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d 
   | some api =>
     rw [get] at h
     obtain ⟨callee, target, provides⟩ := linked.lookup get
+    have arity := fetch_compatible found
+    simp only [Action.compatible, slots, List.getElem?_map, get, Option.map_some, Option.some.injEq] at arity
+    have fields := materialize_return (xs := args) (s := s) provides.inputs arity.symm h.1.1
     obtain ⟨out, execution, ok⟩ := provides.execute _ h.1
     obtain ⟨e, choice, rs, more, r, post, tail⟩ :=
       delivery (slot := slot) (args := args) (d := d) ready (h.2 out ok)
@@ -94,7 +98,7 @@ private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d 
     obtain ⟨schedule, checked, trace⟩ := execution.audited
     let saved : Saved := ⟨i,s,d⟩
     have push : Step (.running i c s k) es (start callee (values s args) (saved :: k)) :=
-      actual found (by simp [advance, target, saved])
+      actual found (by simp [advance, target, saved, provides.layout, fields])
     have pop : Step (.returning out (saved :: k)) e.events
         (.running i e.target (publish out s d.writes) k) := by
       simp [Step, step, saved, choice, follow]
@@ -103,7 +107,8 @@ private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d 
         (.cons pop (.resume (more.observe _)) (tail k gs)))
 
 private theorem action_sound {lib : Interface}
-    (linked : Linked lib i.targets) (cov : Covers i.body c ps)
+    (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.layout)
+    (cov : Covers i.body c ps)
     (found : fetch i.body c = .ok (a,es)) (allow : Permits ps (auditStep loans c.pc es) qs)
     (exit : exitOK i.body qs a)
     (ready : Ready loans i qs (edges a) ds) (h : actionWP lib ds s K a) : Reaches loans i c ps s K := by
@@ -112,14 +117,16 @@ private theorem action_sound {lib : Interface}
   | ret xs ts =>
     refine ⟨values s xs, h.2.2, fun k gs => ?_⟩
     have good : xs.length = ts.length ∧ fits (values s xs) 0 ts := ⟨h.1, h.2.1⟩
+    have fields := materialize_return (fetch_compatible found) good.1 good.2
     have step : Step (.running i c s k) es (.returning (values s xs) k) :=
-      actual found (by simp [advance, good.1, good.2])
+      actual found (by simp [advance, fields])
     exact .cons step (.pop (cov.atPoint allow s) exit) (.refl _ _)
   | jump e | marker _ e =>
     exact localStep cov found allow (fun _ => rfl) (direct ready h)
   | assign base types xs e =>
     rw [actionWP, requireThen, wp_establish, wp_return] at h
-    exact localStep cov found allow (fun _ => by rw [advance, ite_eq_left h.1])
+    have fields := materialize_assign (fetch_compatible found) h.1.1 h.1.2
+    exact localStep cov found allow (fun _ => by simp [advance, fields])
       (direct ready (h.2 h.1))
   | guard test e =>
     rw [actionWP, requireThen, wp_establish, wp_return] at h
@@ -129,13 +136,14 @@ private theorem action_sound {lib : Interface}
     obtain ⟨e, choice, after⟩ := selected (cases := cases) (key := p.eval s)
       (other := some other) (ds := ds) (s := s) (K := K) ready h
     exact localStep cov found allow (fun _ => by simp [advance, choice]) after
-  | call => exact callStep linked cov found allow ready h
+  | call => exact callStep linked slots cov found allow ready h
 
 /-- No state exploration, case selection or permission transfer is trusted
 to the plan generator. Every successor premise is indexed by its real site. -/
 theorem ValidPlan.sound {u : Source} {lib : Interface} {site : Site} {rank : Nat} {need : Demand}
     (plan : ValidPlan u lib site rank need) (id : String) (images : List Image)
-    (linked : Linked lib images) (s : Store) (K : Store → Prop) (ok : need s K) :
+    (linked : Linked lib images) (slots : u.body.imports = lib.map PublicSpec.layout)
+    (s : Store) (K : Store → Prop) (ok : need s K) :
     ∃ r, K r ∧ ∀ k gs, Audited (.running (.link id u.body images) site.control s k)
       (⟨u.loans,site.frame.live⟩ :: gs) (.returning r k) gs := by
   let image := Image.link id u.body images
@@ -145,7 +153,7 @@ theorem ValidPlan.sound {u : Source} {lib : Interface} {site : Site} {rank : Nat
       (motive_2 := fun f es _ ds _ => Ready u.loans image f.live es ds) ?_ ?_ ?_ plan
     · intro site row n ds check _ ih t Q h
       have m := inspect_sound check
-      exact action_sound (i := image) linked m.covers m.fetched m.permitted m.returned ih
+      exact action_sound (i := image) linked slots m.covers m.fetched m.permitted m.returned ih
         (focus_next h)
     · exact fun _ => .nil
     · intro f e es next k n d ds arrival _ _ ih rest
@@ -157,14 +165,19 @@ theorem ValidPlan.sound {u : Source} {lib : Interface} {site : Site} {rank : Nat
 
 theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {rank : Nat} {need : Demand}
     (checked : u.validate = .ok ()) (abi : u.body.cfg.layout = api.layout)
-    (_slots : u.body.imports = lib.map PublicSpec.layout)
+    (slots : u.body.imports = lib.map PublicSpec.layout)
     (initial : replay [] (acquire u.body) = .ok (roots u.body))
     (p : ValidPlan u lib (entry u.body) rank need) (h : Discharged api need) :
     CFGCorrect u.body lib api := by
   intro id targets linked
-  refine ⟨abi, ?_⟩
+  have native := Source.checkedSlots checked
+  refine ⟨abi, ?_, ?_, ?_⟩
+  · rw [← abi]
+    exact fun r h => native r (by simp [Body.slots, h])
+  · rw [← abi]
+    exact fun r h => native r (by simp [Body.slots, h])
   intro s pre
-  obtain ⟨r, post, trace⟩ := p.sound id targets linked s _ (h s pre)
+  obtain ⟨r, post, trace⟩ := p.sound id targets linked slots s _ (h s pre)
   exact ⟨r, ⟨replay_sound initial, u.loans, Source.checkedSchedule checked, trace⟩, post⟩
 
 run_meta Alaya.Language.audit [``ValidPlan.sound, ``certify, ``inspect_sound, ``arrive_sound,

@@ -1,4 +1,5 @@
 import Svr.Semantics.Call
+import Svr.Semantics.Representation
 
 /-! A step fetches exactly one statement or terminator from the indexed
 graph. The trace records the actual locations used by that instruction.
@@ -41,7 +42,7 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     return .switch (← operand b refs test) (cases.map fun (v,i) => (v, edge i)) (edge other)
   | .call slot args dst i => bindCall b refs slot args dst i
 
-def fetch (b : Body) (c : Control) : Except String (Action × Events) :=
+private def decode (b : Body) (c : Control) : Except String (Action × Events) :=
   StateT.run (s := []) do
     let some block := b.cfg.blocks[c.pc.block]? | throw s!"unknown basic block bb{c.pc.block}"
     let refs := c.refs
@@ -51,6 +52,32 @@ def fetch (b : Body) (c : Control) : Except String (Action × Events) :=
       let some s := block.statements[c.pc.statement]? | throw "unknown statement"
       statement b c.pc refs s
 
+/-- The decoded instruction fixes the types of all fields it writes. Calls
+use the input layout at the statically resolved import slot. -/
+def Action.compatible (b : Body) : Action → Prop
+  | .ret _ types | .assign _ types _ _ => Representable types
+  | .call slot args _ => b.imports[slot]?.map (fun l => l.inputs.length) = some args.length
+  | _ => True
+
+instance (b : Body) (a : Action) : Decidable (a.compatible b) := by
+  cases a <;> simp only [Action.compatible, Representable] <;> infer_instance
+
+def fetch (b : Body) (c : Control) : Except String (Action × Events) := do
+  let (a, es) ← decode b c
+  unless a.compatible b do throw "unrepresentable scalar layout or invalid call arity"
+  return (a, es)
+
+theorem fetch_compatible {b : Body} {c : Control} {a : Action} {es : Events}
+    (found : fetch b c = .ok (a,es)) : a.compatible b := by
+  cases h : decode b c with
+  | error => simp [fetch, h, Bind.bind, Except.bind] at found
+  | ok pair =>
+    rcases pair with ⟨x, events⟩
+    by_cases valid : x.compatible b
+    · simp [fetch, h, valid, Bind.bind, Except.bind, Pure.pure, Except.pure] at found
+      exact found.1 ▸ valid
+    · simp [fetch, h, valid, Bind.bind, Except.bind] at found
+
 abbrev Transition := Option (Events × Config)
 
 def follow (events : Events) (image : Image) (s : Store) (k : Stack) (edge : Edge) : Transition :=
@@ -58,18 +85,18 @@ def follow (events : Events) (image : Image) (s : Store) (k : Stack) (edge : Edg
 
 def advance (image : Image) (s : Store) (k : Stack) (events : Events) : Action → Transition
   | .fault => none
-  | .ret xs types =>
-    let r := values s xs
-    if xs.length = types.length ∧ fits r 0 types then some (events, .returning r k) else none
+  | .ret xs types => do
+    return (events, .returning (← materialize s xs types) k)
   | .jump e | .marker _ e => follow events image s k e
-  | .assign base types xs e =>
-    let t := update s base xs.length (values s xs)
-    if types.length = xs.length ∧ fits t base types then follow events image t k e else none
+  | .assign base types xs e => do
+    let fields ← materialize s xs types
+    follow events image (update s base xs.length fields) k e
   | .guard p e => if p.eval s = 1 then follow events image s k e else none
   | .switch p cases other => (select (p.eval s) cases (some other)).bind (follow events image s k)
   | .call slot args d => do
     let callee ← image.targets[slot]?
-    return (events, start callee (values s args) (⟨image,s,d⟩ :: k))
+    let fields ← materialize s args callee.body.cfg.layout.inputs
+    return (events, start callee fields (⟨image,s,d⟩ :: k))
 
 def step : Config → Transition
   | .running image c s k => do

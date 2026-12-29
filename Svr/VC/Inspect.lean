@@ -46,6 +46,7 @@ private def Source.validateBody (t : Source) : Except String Unit := do
 
 def Source.validate (t : Source) : Except String Unit := do
   validateSchedule t.body t.loans
+  unless Representable t.body.slots do throw "invalid or unrepresentable scalar range"
   t.validateBody
 
 theorem Source.checkedSchedule {t : Source} (h : t.validate = .ok ()) :
@@ -53,6 +54,13 @@ theorem Source.checkedSchedule {t : Source} (h : t.validate = .ok ()) :
   cases ok : validateSchedule t.body t.loans with
   | ok => rfl
   | error => simp [Source.validate, ok, Bind.bind, Except.bind] at h
+
+theorem Source.checkedSlots {t : Source} (h : t.validate = .ok ()) :
+    Representable t.body.slots := by
+  have valid := Source.checkedSchedule h
+  by_cases native : Representable t.body.slots
+  · exact native
+  · simp [Source.validate, valid, native, Bind.bind, Except.bind] at h
 
 /-- Successors are in source case order followed by the default, or in
 field order for a returned reference. -/

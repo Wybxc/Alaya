@@ -22,6 +22,10 @@ run_meta do
   Svr.DependencyAudit.check [``preserves]
     [``checked.«inline::step».cfg, ``checked.«inline::step».discharged, ``pureFrame,
      ``Svr.VC.certify, ``Svr.VC.ValidPlan.sound, ``Noel.twp_frame] []
+  Svr.DependencyAudit.check [``checked.«inline::step».implementsBytes]
+    [``checked.«inline::step».cfg, ``Svr.Link.Provides.implementsBytes,
+     ``Svr.Semantics.decode_encodeABI, ``Svr.Semantics.materialize_assign,
+     ``Svr.Semantics.materialize_return, ``Svr.Semantics.Radium.int_roundtrip] []
   Svr.DependencyAudit.check [``checked.«inline::step».total]
     [``checked.«inline::step».framed, ``checked.«inline::step».binding, ``inhabit,
      ``Noel.total_adequacy,
