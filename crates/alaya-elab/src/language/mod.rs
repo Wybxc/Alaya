@@ -18,6 +18,7 @@ mod functions;
 use crate::logic;
 pub use crate::math::{CompositionRule, Constructor, Cover, Family, Profile};
 mod lower;
+mod notation;
 pub mod resolution;
 mod signature;
 mod statements;

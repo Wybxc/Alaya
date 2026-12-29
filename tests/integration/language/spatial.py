@@ -1,0 +1,110 @@
+"""Run an external BI client and check its provider against independent Lean goals."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+from tests.support.replay import ROOT, CHECK, ELAB, require, run
+from tests.support.staging import rust_env
+
+
+def downstream(work):
+    (work / "src").mkdir()
+    (work / "Cargo.toml").write_text(f'''
+[workspace]
+[package]
+name = "downstream"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+alaya = {{ path = "{ROOT}/crates/alaya" }}
+proof-mode = {{ path = "{ROOT}/examples/proof-mode" }}
+[package.metadata.alaya.logic]
+profile = "bi"
+imports.resources = {{ crate = "proof_mode" }}
+''')
+    # An ordinary downstream macro generates the client, including the
+    # application of a generic BI law from another crate.
+    (work / "src/lib.rs").write_text("""
+macro_rules! forward_with_frame {
+    ($module:ident, $name:ident) => {
+        #[alaya::module]
+        pub mod $module {
+            pub fn $name(p:IProp, q:IProp, r:IProp, step:proof!(entails(p,q)))
+                -> proof!(entails(sep(r,p), sep(q,r))) {
+                let (hr,hp) = intro();
+                let result = apply(resources::map_frame(p,q,r,step), (hp,hr));
+                exact(result)
+            }
+        }
+    };
+}
+forward_with_frame!(client, move_one);
+""")
+    output = run(ROOT / "target/debug/cargo-alaya", "build", "--no-search", "--lib",
+                 "--offline", "--message-format=json", "--deny-unverified",
+                 cwd=work, env=rust_env())
+    [file] = [Path(e["filename"]) for e in map(json.loads, output.splitlines())
+              if e["reason"] == "alaya-artifact"]
+    archive = json.loads(file.read_text())
+    provider, client = archive["modules"]
+    require(client["imports"] == ["resources"] and client["program"]["module"] == "client",
+            "the independent client must import the spatial module")
+    require(all(m["evidence"] is None for m in archive["modules"]), "unexpected search evidence")
+    return provider["program"], archive
+
+
+def controls(work, checker):
+    catalog = work / "catalog.json"
+    catalog.write_text(run(*checker, "catalog"))
+    for script, reason in [
+        ("let (x,y) = intro(); frame(x,x)", "selected twice"),
+        ("let (x,y) = intro(); let z = apply(step,x); frame(x,y)", "already consumed"),
+        ("let (x,y) = intro(); let z = apply(step,y); frame(z,x)", "expected p, selected r"),
+        ("let (x,y) = intro(); frame(x)", "cannot frame the goal"),
+        ("let (x,y) = intro(); let z = apply(step,x); _", "spatial [z: q, y: r] ⊢ sep(q, r)"),
+        ("let (x,y) = intro(); let (a,b) = destruct(x); frame()", "expected sep"),
+        ("let (x,y) = intro(); let z = apply(unknown,x); frame()", "named proof"),
+    ]:
+        source = work / "wrong.rs"
+        source.write_text("""#[alaya::module] pub mod negative {
+            pub fn f(p:IProp, q:IProp, r:IProp, step: proof!(entails(p,q)))
+                -> proof!(entails(sep(p,r),sep(q,r))) { """ + script + " } }")
+        run(ELAB, catalog, source, reject=reason)
+    source.write_text("""#[alaya::module] pub mod negative {
+        pub fn f(p:IProp) -> proof!(entails(either(p,p),p)) {
+            let h = intro();
+            cases(h, |left| exact(left), |right| exact(left))
+        }
+    }""")
+    run(ELAB, catalog, source, reject="out of scope")
+
+
+def main():
+    checker = [CHECK, "--profile", "bi"]
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        work = Path(tmp)
+        book, archive = downstream(work)
+        source = work / "SpatialBook.lean"
+        shutil.copyfile(Path(__file__).with_name(source.name), source)
+        data = work / "spatial.json"
+        data.write_text(json.dumps(book))
+        run("lean", "-R", work, source)
+        run(*checker, "--without", "BI.mono", "check", "--no-search", data,
+            reject="rule BI.mono is not allowed")
+        # Keep both interfaces and all statements unchanged. Substitute the
+        # reusable step for the frame's identity proof in the dependency.
+        forged = deepcopy(archive)
+        code = forged["modules"][0]["program"]["programs"][0][2]
+        [expr] = code["ret"][2][2]
+        require(expr["lets"][-1][2] == "modus_ponens", expr)
+        expr["lets"][-1][3][-1] = expr["lets"][0][0]
+        data.write_text(json.dumps(forged))
+        run(*checker, "check-archive", data, reject="wrong premise")
+        controls(work, checker)
+    print("Checked polymorphic BI, an imported Rust proof, native field lending and rejected replay.")
+
+
+if __name__ == "__main__":
+    main()

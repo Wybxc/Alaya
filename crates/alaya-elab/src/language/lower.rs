@@ -275,6 +275,8 @@ pub(super) fn elaborate_in(
         .content
         .as_ref()
         .ok_or_else(|| error(m, "expected an inline proof module"))?;
+    let expanded = super::notation::expand(items, profile, imports);
+    let items = expanded.as_ref();
     let module = m.ident.to_string();
     let mut local = std::borrow::Cow::Borrowed(profile);
     for item in items {

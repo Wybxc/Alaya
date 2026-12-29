@@ -20,6 +20,9 @@ impl Context<'_> {
                 end.0, end.1
             ));
         };
+        if let Some(code) = super::evidence::proof_mode(self, statements, default)? {
+            return Ok(code);
+        }
         let loc = site(s);
         match s {
             Stmt::Local(_) if self.facts.starting_induction() => {

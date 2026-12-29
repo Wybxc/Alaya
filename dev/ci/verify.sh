@@ -35,7 +35,7 @@ proofs() (
     lake env lean tests/differential/programs/Inline.lean
     tests_env python3 -u -m tests.integration.language.books
     cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --module bounds --no-search --locked
-    for suite in controls derivations placement; do
+    for suite in controls derivations placement spatial; do
         tests_env python3 -u -m "tests.integration.language.$suite"
     done
     lake -d experiments/proof-strategies build alaya-check

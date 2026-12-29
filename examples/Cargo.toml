@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["getting-started", "borrowing", "contracts", "proofs"]
+members = ["getting-started", "borrowing", "contracts", "proofs", "proof-mode"]
 exclude = ["laws", "limits", "search-tree"]
 
 # Keep the checked increment's overflow edge in release builds.

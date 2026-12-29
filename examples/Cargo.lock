@@ -96,6 +96,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "proof-mode"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+]
+
+[[package]]
 name = "proofs"
 version = "0.1.0"
 dependencies = [

@@ -13,6 +13,7 @@ mod calculation;
 mod inline;
 mod parse;
 mod print;
+pub(crate) use parse::proof_mode;
 
 use alaya_ir::program::{Binder, Binding, Head, Hint, Parameter, ProofExpr};
 

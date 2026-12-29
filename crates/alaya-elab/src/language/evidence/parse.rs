@@ -1,3 +1,5 @@
+mod spatial;
+pub(crate) use spatial::proof_mode;
 mod application;
 mod binders;
 mod congruence;
@@ -113,20 +115,7 @@ pub(super) fn parse(
             }
         }
     }
-    let root = Frame {
-        name: None,
-        values: ctx.scope.clone(),
-        names,
-        path: vec![],
-    };
-    let mut p = Parser {
-        ctx,
-        frames: BTreeMap::from([(None, root.clone())]),
-        proof: ProofExpr::default(),
-        blocks: vec![],
-        holes: vec![],
-        shared: BTreeMap::new(),
-    };
+    let (mut p, root) = parser(ctx, names);
     p.proof.result = match evidence {
         Evidence::Expression(e) => p.check(&root, e, None, expected)?,
         Evidence::By(reasons) => {
@@ -155,6 +144,24 @@ pub(super) fn parse(
         }
     };
     Ok((p.proof, p.blocks, p.holes))
+}
+
+fn parser<'p, 'a>(ctx: &'p Context<'a>, names: Names) -> (Parser<'p, 'a>, Frame<'a>) {
+    let root = Frame {
+        name: None,
+        values: ctx.scope.clone(),
+        names,
+        path: vec![],
+    };
+    let p = Parser {
+        ctx,
+        frames: BTreeMap::from([(None, root.clone())]),
+        proof: ProofExpr::default(),
+        blocks: vec![],
+        holes: vec![],
+        shared: BTreeMap::new(),
+    };
+    (p, root)
 }
 
 impl<'a> Parser<'_, 'a> {

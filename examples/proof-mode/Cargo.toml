@@ -1,0 +1,11 @@
+[package]
+name = "proof-mode"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[package.metadata.alaya.logic]
+profile = "bi"
+
+[dependencies]
+alaya = { path = "../../crates/alaya", default-features = false, features = ["language", "spec"] }
