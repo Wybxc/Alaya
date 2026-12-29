@@ -32,6 +32,9 @@ and replay rules. Rust serialization alone gives a program no verification autho
   borrowing, contracts and proofs packages. [Laws](../../examples/laws),
   [limits](../../examples/limits) and [search-tree](../../examples/search-tree)
   have independent workspaces. Laws and search-tree supply their own Lean hosts.
+* The [target proof corpus](../target-proofs/README.md) is a set of
+  design documents. Its proposed arguments and counterexamples can
+  change independently of the compiler, examples and test discovery.
 * [Tests](../../tests) own reusable fixtures, independent Lean statements,
   mutation cases and compiler comparisons. The [limits integration tests](../../tests/integration/limits)
   add a named solver and check proof reuse across changed providers.

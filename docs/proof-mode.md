@@ -5,6 +5,11 @@ Use `proof!` inside an executable Rust function to prove a local condition
 or to select the fields lent to a particular call. Ordinary Rust functions
 are verified by default. Both forms of proof are optional.
 
+The [target proofs](target-proofs/README.md) explore how these arguments
+could read with more of the bookkeeping inferred. See the [comparison
+with current support](styles.md#target-proofs-and-current-support)
+before trying the design sketches in a project.
+
 Run the [example package](../examples/proof-mode) from the repository root.
 
 ```sh

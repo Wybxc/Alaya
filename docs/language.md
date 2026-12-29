@@ -41,6 +41,11 @@ proofs that consume particular resource occurrences. In executable Rust,
 [`proof!`](proof-mode.md#frame-a-rust-call) can also frame a concrete
 call without selecting this profile.
 
+For language design, the [target proof corpus](target-proofs/README.md)
+compares proposed mathematical, spatial and program proofs. The
+[comparison with current support](styles.md#target-proofs-and-current-support)
+links them to runnable projects.
+
 ## Connectives
 
 Write `proof!(a < c && b < c)`, `proof!(p || q)` and `proof!(!p ==> r)`.
