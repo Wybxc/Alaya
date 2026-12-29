@@ -1,5 +1,6 @@
 import Svr.Verification.Generate
 import Svr.Verification.Inline
+import Svr.Verification.ProofData
 import Svr.Verification.Resolve
 import Svr.VC.Infer
 
@@ -32,10 +33,30 @@ def specification (bindings : Clause.Bindings) (f : Input.Procedure) (post : Lis
   return mkApp3 (mkConst ``PublicSpec.clauses) (toExpr f.cfg.layout)
     (← Clause.conjunction bindings f.requires) (← Clause.conjunction bindings post)
 
+structure Solution where
+  proof : Lean.Expr
+  candidate : Json := .null
+  reused : Bool := false
+
+/-- Hints can save search, never the current kernel check. A stale proof,
+a malformed edge or an unapproved axiom is a miss. Restore the environment
+before trying the ordinary solver. -/
+private def replay (name : Name) (target : Lean.Expr) (rows : Array Name) (hint : Json) :
+    Term.TermElabM (Option Lean.Expr) := do
+  let .ok e := ProofData.decode (← getEnv) rows hint | return none
+  let state ← saveState
+  try
+    let p ← proveChecked name target e
+    Language.audit [name]
+    return some p
+  catch _ =>
+    state.restore
+    return none
+
 /-- The solver receives only the public interface, input facts and the
 shared demands. Proof language names are resolved against the chosen basis. -/
 def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (api : Lean.Expr)
-    (g : Generated) : Term.TermElabM Lean.Expr := do
+    (g : Generated) (hint : Option Json) : Term.TermElabM Solution := do
   let (ids, names) ← rulesFor basis f.proofs
   let defs := g.equations.map mkIdent
   let term ← `(by
@@ -47,8 +68,16 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
       update, values, Contract.call, wp_establish, wp_return] at facts h ⊢
     <;> (repeat' first | apply And.intro | intro) <;> svr_discharge [$ids:str,*] [$names:ident,*])
   let (facts, evidence) ← factsFor imports f.uses
-  let solution ← solve term (mkApp3 (mkConst ``Assisted) api g.root.need facts)
+  let goal := mkApp3 (mkConst ``Assisted) api g.root.need facts
+  let finish := mkApp5 (mkConst ``close) api g.root.need facts evidence
+  if let some data := hint then
+    if let some checked ← replay (g.root.need.constName! ++ `solution) goal g.equations data then
+      return ⟨finish checked, data, true⟩
+  let solution ← solve term goal
   checkHoles f.proofs
-  return mkApp5 (mkConst ``close) api g.root.need facts evidence solution
+  let proposal ← if hint.isSome then do
+      pure ((ProofData.encode (← getEnv) g.equations solution).toOption.getD .null)
+    else pure .null
+  return ⟨finish solution, proposal, false⟩
 
 end Svr.Verification

@@ -69,6 +69,72 @@ def driver(root, text, *args, reject=None):
     return proc
 
 
+def check_client_replay(root):
+    """Use the ordinary public driver without any client list or Lean project."""
+    source = """
+#[alaya::ensures(result == x)]
+pub fn deliver(x: u8) -> u8 { x }
+
+#[alaya::ensures(result == x)]
+pub fn forward(x: u8) -> u8 { deliver(x) }
+"""
+    label = "consumer::forward"
+    out = ROOT / "target/svr-controls/alaya"
+    manifest = out / "clients/consumer/lib.json"
+    cache = manifest.with_suffix(".proofs.json")
+    program = out / "contracts/consumer/lib.json"
+    strict = ("--lib", "--deny-unverified", "--message-format=json")
+
+    def replayed(text, cmd="build"):
+        checked = driver(root, text, cmd, *strict)
+        events = list(map(json.loads, checked.stdout.splitlines()))
+        require({e["name"] for e in events if e["reason"] == "svr-function" and
+                 e["status"] == "Verified"} >= {label}, events[-3:])
+        return [e["name"] for e in events if e["reason"] == "svr-client-replay"]
+
+    def snapshot():
+        return [(f.read_bytes(), f.stat().st_mtime_ns) for f in (manifest, cache)]
+
+    def bindings():
+        [client] = [f for f in json.loads(program.read_bytes())["functions"] if f["name"] == label]
+        require(client["imports"] == client["evidence"]["imports"], "wrong compiler binding")
+        return client["imports"]
+
+    replayed(source)
+    before, original = snapshot(), bindings()
+    clients = json.loads(manifest.read_bytes())["clients"]
+    require([c["name"] for c in clients] == [label], "missed generated clients")
+    saved = json.loads(cache.read_bytes())
+    require(list(saved) == [label] and saved[label]["proof"], "missing proof candidate")
+    # Replace the provider with a different implementation and a different rustc ID.
+    other = source.replace("deliver", "supply").replace("{ x }", "{ x + 0 }")
+    require(replayed(other) == [label], "did not reuse the client proof")
+    require(before == snapshot() and original != bindings(), "public slots depend on rustc IDs")
+    require(replayed(other, "check") == [label] and before == snapshot(), "check wrote a new proof")
+    for forged in ([["c", ["True", "intro"], []]], [["wp", 999]], [["ref", 0]]):
+        bad = deepcopy(saved)
+        bad[label]["proof"] = forged
+        cache.write_text(json.dumps(bad))
+        require(not replayed(other), "trusted an invalid client proof")
+        require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
+    # No amount of cached evidence can turn an invalid implementation, a
+    # weaker public guarantee or an explicit proof hole into a certificate.
+    before = snapshot()
+    for broken, reason in [
+        (other.replace("x + 0", "0"), "contract verification failed for consumer::supply"),
+        (other.replace("result == x", "result <= x", 1), "contract verification failed for " + label),
+        (other.replace("{ supply(x)", "{ alaya::proof! { _ } supply(x)"), "has an open VC"),
+    ]:
+        driver(root, broken, "build", *strict, reject=reason)
+        require(before == snapshot(), "failed verification changed the client artifacts")
+    changed = other.replace("supply(x) }", "supply(x) + 0 }")
+    require(not replayed(changed), "reused a proof of another CFG")
+    changed = changed.replace("result == x", "result == x && result <= 255", 1)
+    require(not replayed(changed), "reused a proof for another slot contract")
+    require(replayed(changed) == [label], "could not reuse fresh proof data")
+    print("Checked ordinary Cargo client proof reuse, rebinding, invalidation and repair", flush=True)
+
+
 def check_increase(root):
     """Either tie-breaking policy is legal. Both choosing the smaller field
     and leaving the pair unchanged violate the same client contract."""
@@ -278,6 +344,7 @@ pub fn ordinary() {
     require(detail.stderr.count("Unsupported consumer::spin") == 6, detail.stderr)
     with manifest.open("a") as f:
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
+    check_client_replay(root)
     check_increase(root)
     check_views(root)
     check_methods(root)

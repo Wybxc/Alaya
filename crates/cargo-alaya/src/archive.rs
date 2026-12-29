@@ -198,13 +198,20 @@ impl Archive {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Publication {
+    Private,
+    Artifact,
+    Clients,
+    ClientProofs,
+}
+
 /// Stage artifacts privately. Provisional dependencies can only be read
 /// back as inputs to another replay. Only checked roots may be published.
 #[derive(Default)]
 pub(crate) struct Outputs {
-    staged: BTreeMap<PathBuf, (PathBuf, bool)>,
+    staged: BTreeMap<PathBuf, (PathBuf, Publication)>,
     failed: BTreeSet<PathBuf>,
-    clients: BTreeSet<PathBuf>,
 }
 
 impl Outputs {
@@ -213,7 +220,7 @@ impl Outputs {
         session: &Session,
         dest: PathBuf,
         value: &impl Serialize,
-        publish: bool,
+        publish: Publication,
     ) -> Check<()> {
         if self.staged.contains_key(&dest) {
             return Err(format!(
@@ -224,14 +231,15 @@ impl Outputs {
         let tmp = session
             .scratch
             .join(format!("artifact-{}.json", self.staged.len()));
-        write(&tmp, value)?;
+        if matches!(publish, Publication::ClientProofs) {
+            // Proof terms are flat DAGs with many small array nodes.
+            let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+            fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        } else {
+            write(&tmp, value)?;
+        }
         self.staged.insert(dest, (tmp, publish));
         Ok(())
-    }
-
-    pub fn stage_clients(&mut self, session: &Session, dest: PathBuf, value: &Value) -> Check<()> {
-        self.clients.insert(dest.clone());
-        self.stage(session, dest, value, true)
     }
 
     pub fn block(&mut self, dest: PathBuf) {
@@ -251,13 +259,15 @@ impl Outputs {
 
     pub fn publish(self, session: &Session) -> Check<()> {
         for (dest, (tmp, publish)) in self.staged {
-            if !publish {
-                continue;
-            }
-            let clients = self.clients.contains(&dest);
+            let reason = match publish {
+                Publication::Private => continue,
+                Publication::Artifact => "alaya-artifact",
+                Publication::Clients => "alaya-clients",
+                Publication::ClientProofs => "alaya-client-proofs",
+            };
             // Keep a compiled client's Lake input byte-for-byte stable when
             // only the implementation or rustc disambiguator has changed.
-            let unchanged = clients
+            let unchanged = matches!(publish, Publication::Clients | Publication::ClientProofs)
                 && dest.is_file()
                 && !dest.is_symlink()
                 && fs::read(&dest).is_ok_and(|old| fs::read(&tmp).is_ok_and(|new| old == new));
@@ -268,11 +278,6 @@ impl Outputs {
             }
             session.status(format_args!("Published {}", dest.display()));
             if session.json {
-                let reason = if clients {
-                    "alaya-clients"
-                } else {
-                    "alaya-artifact"
-                };
                 println!("{}", serde_json::json!({"reason":reason,"filename":dest}));
             }
         }

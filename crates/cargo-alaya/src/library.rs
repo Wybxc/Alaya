@@ -3,7 +3,7 @@
 //! the standard library, with no case registry in the driver.
 use crate::{
     Check,
-    archive::{Archive, Import, Origin, Outputs, destination},
+    archive::{Archive, Import, Origin, Outputs, Publication, destination},
     diagnostics::{ProofLocation, ProofLocations, imported},
     session::{Session, cargo, output, write},
     verify::{Source, candidate, lake},
@@ -102,7 +102,7 @@ impl Logic {
                 )
             })?
         };
-        let host = match (config.lake.take(), config.checker.take()) {
+        let host = match (config.lake.take(), config.checker.clone()) {
             (None, None) => Host {
                 root: home(session),
                 tool: "alaya-proof".into(),
@@ -303,14 +303,28 @@ impl Libraries {
         session: &Session,
         report: &Value,
         file: &Path,
+        hints: Option<&Path>,
     ) -> Check<String> {
         let (_, host, config) = Logic::package(session, report)?;
         self.prepare(&host)?;
-        output(
-            host.command(&config.flags(None))
-                .arg("check-program")
-                .arg(file),
-        )
+        let mut cmd = host.command(&config.flags(None));
+        cmd.arg("check-program").arg(file);
+        // Third-party hosts can keep the original check-program protocol.
+        if let Some(path) = hints
+            && config.checker.is_none()
+        {
+            cmd.arg("--client-proofs");
+            if path
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.len() <= 64 * 1024 * 1024)
+            {
+                cmd.arg(path);
+            } else {
+                // A missing input requests candidates for the current source.
+                cmd.arg(session.scratch.join("empty-client-proofs.json"));
+            }
+        }
+        output(&mut cmd)
     }
 
     pub fn program_profile(&mut self, session: &Session, report: &Value) -> Check<Profile> {
@@ -501,7 +515,11 @@ impl Libraries {
                 session,
                 settings.dest.clone(),
                 &archive,
-                !settings.dependency,
+                if settings.dependency {
+                    Publication::Private
+                } else {
+                    Publication::Artifact
+                },
             )?;
         }
         if settings.dependency {

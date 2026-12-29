@@ -170,6 +170,7 @@ structure Procedure where
   uses : List Application
   contract : Json
   applications : Json
+  code : Json
 
 structure Item extends Procedure where
   identity : String
@@ -231,7 +232,8 @@ private def procedure (f : Json) : Except String Procedure := do
     ("inputs", ← f.getObjVal? "inputs"), ("outputs", ← f.getObjVal? "outputs"),
     ("roots", ← body.getObjVal? "roots"), ("returns_ref", ← body.getObjVal? "returns_ref"),
     ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
-  return ⟨name, cfg, scripts, pre, post, uses, contract, apps⟩
+  let code := Json.arr #[← f.getObjVal? "locals", body, ← f.getObjVal? "proofs"]
+  return ⟨name, cfg, scripts, pre, post, uses, contract, apps, code⟩
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]

@@ -8,7 +8,7 @@ pub(crate) use collect::collect;
 
 use crate::{
     Check,
-    archive::destination,
+    archive::{Publication, destination},
     diagnostics::{FunctionSite, ProofLocation, ProofLocations},
     library::Libraries,
     session::{Session, write},
@@ -210,10 +210,19 @@ impl<'a> Program<'a> {
             imports.push((name, archive));
         }
         let file = session.scratch.join("program.json");
+        let kind = report["target"]["kind"][0].as_str().unwrap_or("target");
+        let root = session.scratch.parent().unwrap();
+        let name = PathBuf::from(report["crate"].as_str().unwrap()).join(format!("{kind}.json"));
+        let manifest = root.join("clients").join(&name);
+        let proofs = manifest.with_extension("proofs.json");
+        let clients = functions
+            .iter()
+            .any(|f| f["imports"].as_array().is_some_and(|v| !v.is_empty()));
+        let hints = ((clients && libraries.build) || proofs.is_file()).then_some(proofs.as_path());
         let (mut data, result) = loop {
             let data = json!({"format":"svr/program/2","libraries":imports,"functions":functions});
             write(&file, &data)?;
-            let error = match libraries.check_program(session, report, &file) {
+            let error = match libraries.check_program(session, report, &file, hints) {
                 Ok(text) => break (data, text),
                 Err(e) => e,
             };
@@ -290,21 +299,46 @@ impl<'a> Program<'a> {
                     "safety"
                 };
                 session.function_status(report, name, "Verified", kind);
-                session.status(format_args!("Verified {kind} of {name}"));
+                let replayed = result["reused"]
+                    .as_array()
+                    .is_some_and(|v| v.iter().any(|x| x == name));
+                if replayed && session.json {
+                    println!(
+                        "{}",
+                        json!({"reason":"svr-client-replay", "package_id":report["package_id"],
+                        "target":report["target"], "name":name})
+                    );
+                }
+                let detail = if replayed {
+                    " (rechecked client proof)"
+                } else {
+                    ""
+                };
+                session.status(format_args!("Verified {kind} of {name}{detail}"));
             }
         }
         if libraries.build && rejected.is_empty() {
-            let kind = report["target"]["kind"][0].as_str().unwrap_or("target");
-            let root = session.scratch.parent().unwrap();
-            let name =
-                PathBuf::from(report["crate"].as_str().unwrap()).join(format!("{kind}.json"));
             let clients = clients::project(&data);
             libraries
                 .outputs
-                .stage_clients(session, root.join("clients").join(&name), &clients)?;
-            libraries
-                .outputs
-                .stage(session, root.join("contracts").join(name), &data, true)?;
+                .stage(session, manifest, &clients, Publication::Clients)?;
+            if result["proofs"]
+                .as_object()
+                .is_some_and(|p| !p.is_empty() || proofs.is_file())
+            {
+                libraries.outputs.stage(
+                    session,
+                    proofs,
+                    &result["proofs"],
+                    Publication::ClientProofs,
+                )?;
+            }
+            libraries.outputs.stage(
+                session,
+                root.join("contracts").join(name),
+                &data,
+                Publication::Artifact,
+            )?;
         }
         Ok(())
     }

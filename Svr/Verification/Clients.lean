@@ -16,7 +16,7 @@ def atomicCheck {α : Type} (work : Term.TermElabM α) : Term.TermElabM α := do
 
 def checkedName (ns : Name) (label : String) := Name.str (ns ++ `checked) label
 
-private def signature (f : Input.Procedure) (slots : List API) (libs : List (String × Json)) : Json :=
+def signature (f : Input.Procedure) (slots : List API) (libs : List (String × Json)) : Json :=
   let refs := libs.filter fun entry => f.uses.any (·.owner == entry.1)
   .arr #[f.contract, f.applications, toJson refs, toJson (slots.map API.description)]
 

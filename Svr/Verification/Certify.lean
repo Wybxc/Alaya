@@ -22,6 +22,8 @@ structure Certified where
   api : API
   cfg : Lean.Expr
   plan : Plan
+  candidate : Json
+  reused : Bool
 
 /-- Transport a compiled proof along equality of the entire source,
 including proof scripts. Both the interface and the result specification
@@ -57,7 +59,8 @@ private def publicAPI (f : Input.Procedure) (post : List Clause) (spec : Lean.Ex
 or proof of a callee is available to the prover in this stage. -/
 def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Clause.Bindings)
     (base : Name) (f : Input.Procedure) (slots : List API)
-    (reuse : Option (Name × Input.Slot) := none) : Term.TermElabM Certified := do
+    (reuse : Option (Name × Input.Slot) := none) (hint : Option Json := none) :
+    Term.TermElabM Certified := do
   let src := f.source (slots.map API.layout)
   let plan ← match Plan.build src with
     | .error err => throwError "{err}"
@@ -72,25 +75,26 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
   let spec ← specification bindings f post
   let slots ← defineChecked (base ++ `slots) lib
   let claimed := fun api => mkApp3 (mkConst ``CFGCorrect) body slots api
-  let finish := fun (api : API) (proof : Lean.Expr) => do
+  let finish := fun (api : API) (proof : Lean.Expr) (data : Json) (reused : Bool) => do
     let publicSpec ← defineChecked (base ++ `spec) api.spec
     let cfg ← proveChecked (base ++ `cfg) (claimed publicSpec) proof
     Language.audit [cfg.constName!]
-    return Certified.mk body lib api cfg plan
+    return Certified.mk body lib api cfg plan data reused
   let api ← publicAPI f post spec
   if let some (prior, expected) := reuse then
     unless api.description == expected.description do throwError "changed client postcondition"
     let old := mkConst (prior ++ `source)
     let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
     let proof := mkApp6 (mkConst ``reuseCFG) old source lib api.spec same (mkConst (prior ++ `cfg))
-    return ← finish api proof
+    return ← finish api proof .null false
   let g ← generate base source lib plan
+  let solution ← prove basis imports f spec g hint
   let discharged ← proveChecked (base ++ `discharged)
-    (mkApp2 (mkConst ``Discharged) spec g.root.need) (← prove basis imports f spec g)
+    (mkApp2 (mkConst ``Discharged) spec g.root.need) solution.proof
   let evidence := mkAppN (mkConst ``Svr.VC.certify)
     #[source, lib, spec, toExpr g.root.rank, g.root.need, ← okRefl (toExpr ()),
       ← Meta.mkEqRefl (toExpr f.cfg.layout), ← Meta.mkEqRefl (toExpr src.body.imports),
       ← okRefl (toExpr (Svr.Logic.roots src.body)), g.root.proof, discharged]
-  finish api evidence
+  finish api evidence solution.candidate solution.reused
 
 end Svr.Verification
