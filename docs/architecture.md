@@ -16,7 +16,7 @@ transitions. The three libraries have separate build targets.
 | [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, public contracts, returned views and proof inputs, including [borrow facts](../Svr/Spec/Facts.lean). |
 | [`Svr.Link`](../Svr/Link/Binding.lean) | State what a provider must prove and what a client may assume at each import slot. |
 | [`Svr.Logic`](../Svr/Logic) | Connect machine steps to permissions, ownership, total weakest preconditions and adequacy. |
-| [`Svr.ProofMode`](../Svr/ProofMode/Basis.lean) | Interpret Alaya resource propositions and native inference rules in Noel BI. |
+| [`Alaya.BI`](../Alaya/BI/Basis.lean) | Interpret Alaya resource propositions and native inference rules in Noel BI. |
 | [`Svr.VC`](../Svr/VC) | Build and check obligations for program points, including all normal successors. |
 | [`Svr.Protocol`](../Svr/Protocol) | Decode compiler data, certificates and reuse proposals. Encode receipts for the driver. |
 | [`Svr.Verification`](../Svr/Verification) | Check proof inputs, certify the original graph, bind providers and export theorems. |

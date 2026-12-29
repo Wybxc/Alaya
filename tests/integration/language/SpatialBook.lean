@@ -1,5 +1,5 @@
 import Alaya.Language.Checking.Module
-import Svr.ProofMode.Basis
+import Alaya.BI.Basis
 import Svr.Logic.MutRef.Field
 import Svr.Logic.Program.Access
 import Svr.DependencyAudit
@@ -14,7 +14,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 50000000
 
 run_meta do
-  let profile := Svr.ProofMode.profile
+  let profile := Alaya.BI.profile
   let .ok refl := lookupRule profile.env "BI.refl" | throwError "missing BI.refl"
   let goal : Law := {id := "my_refl", params := refl.params, args := [], ensures := refl.statement}
   let .ok _ := Input.check {basis := profile} goal | throwError "cannot state reflexivity"
@@ -27,7 +27,7 @@ run_meta do
     unless reason == s!"link: direct goal alias {rule.id}" do throwError "{reason}"
 
 run_meta do
-  let _ ← explicitBook {basis := Svr.ProofMode.profile}
+  let _ ← explicitBook {basis := Alaya.BI.profile}
     (include_str "spatial.json") `SpatialBook.Checked
 
 section
@@ -104,7 +104,7 @@ run_meta do
   Svr.DependencyAudit.check [``writeBack]
     [``Checked.release, ``Checked.finish, ``Checked.map_frame, ``lend, ``Svr.Logic.Spatial.write]
     [``LifetimeLogic.Borrow.finish, ``LifetimeLogic.Borrow.release]
-  Svr.DependencyAudit.check [``reborrow] [``Checked.reborrow, ``Svr.ProofMode.arbitrary]
+  Svr.DependencyAudit.check [``reborrow] [``Checked.reborrow, ``Alaya.BI.arbitrary]
     [``LifetimeLogic.Borrow.reborrow]
 
 run_meta Alaya.Language.audit [``mapFrame, ``forward, ``close, ``postpone, ``branch, ``keepFact, ``useFact,
