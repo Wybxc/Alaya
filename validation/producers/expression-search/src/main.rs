@@ -138,12 +138,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[test]
-fn reification_respects_machine_boundaries() {
-    let roundtrip = |e: Expr| assert_eq!(reify(&eval(&e, &Term::Var(0))), Some(e));
-    for c in [i64::MIN, -1, 0, 7, i64::MAX] {
-        roundtrip(Expr::Const(c));
-    }
-    roundtrip(Expr::Var(usize::MAX));
-    assert!(reify(&Term::symbol("Int.ofNat").app(Term::nat(u64::MAX))).is_none());
-}
+#[cfg(test)]
+#[path = "../tests/unit/reification.rs"]
+mod tests;

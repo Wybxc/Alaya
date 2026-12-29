@@ -159,7 +159,7 @@ derivation. They need no instruction to run a loop or manage a work queue.
 
 ## What would it take to verify the simplifier?
 
-The [Rust simplifier](../validation/producers/strategies/src/simplifier.rs) removes additions
+The [Rust simplifier](../validation/programs/expressions/src/simplifier.rs) removes additions
 of zero. For one input and a proposed output, a producer can prove they
 evaluate equally in every environment. Separately, the
 [mathematical model](../validation/lean/Validation/Math/ExpressionModel.lean) defines

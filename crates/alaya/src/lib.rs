@@ -8,16 +8,6 @@
 //! Cargo. Contracts and inline `proof!` blocks are optional. Use
 //! `cargo alaya inspect --lib` to see the selected bodies, loan facts,
 //! proof sites and declarations before invoking Lean.
-//!
-//! ```
-//! # #[cfg(feature = "syntax")]
-//! # {
-//! use alaya::goal;
-//! #[goal]
-//! fn mixed(x: Int, y: Nat) -> Prop { x == y }
-//! assert!(mixed().is_err());
-//! # }
-//! ```
 #![forbid(unsafe_code)]
 
 // Allow the same attribute expansions in the built-in model instances.

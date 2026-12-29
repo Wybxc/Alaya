@@ -1,5 +1,7 @@
 //! Proofs that require a local lemma or explicit case analysis.
-use alaya::{Catalog, Certificate, Claim, ProofResult, Result, Rule, Tactic, goal, prove};
+use alaya::{
+    Catalog, Certificate, Claim, ProofResult, Result, Rule, Tactic, Term, Ty, goal, prove,
+};
 
 #[goal]
 pub(crate) fn reverse_append<A>(xs: List<A>, ys: List<A>) -> Prop {
@@ -104,4 +106,29 @@ pub fn filter_bound(db: &Catalog) -> Result<(Claim, Certificate)> {
         )
     })?;
     Ok((claim, cert))
+}
+
+pub fn under_lambda(db: &Catalog) -> Result<(Claim, Certificate)> {
+    let n = Ty::nat();
+    let f = Term::lam(
+        n.clone(),
+        Term::binary("Nat.add", Term::Var(0), Term::nat(0)),
+    );
+    let g = Term::lam(n.clone(), Term::Var(0));
+    let list = Ty::list(n.clone());
+    let map = |fn_| {
+        Term::poly("List.map", [n.clone(), n.clone()])
+            .app(fn_)
+            .app(Term::Var(0))
+    };
+    let claim = Claim::new(
+        "map_identity",
+        Term::all(list.clone(), Term::eq(list, map(f), map(g))),
+    )
+    .using(&["Nat.add_zero"]);
+    let proof = prove(db, &claim, |ctx| {
+        ctx.intro_named("xs")?;
+        ctx.simp(["Nat.add_zero"])
+    })?;
+    Ok((claim, proof))
 }

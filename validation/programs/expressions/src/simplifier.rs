@@ -1,4 +1,4 @@
-// Adapted from Alaya validation/producers/strategies/src/simplifier.rs, Apache-2.0. See LICENSE.
+// Adapted from the Alaya simplifier (Apache-2.0). See LICENSE.
 // The runtime module is compiled without the proof producer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr {

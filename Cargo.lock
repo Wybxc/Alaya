@@ -220,6 +220,8 @@ name = "strategies"
 version = "0.1.0"
 dependencies = [
  "alaya",
+ "expression-search",
+ "expressions",
  "serde_json",
 ]
 

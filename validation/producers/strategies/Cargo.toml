@@ -9,3 +9,7 @@ publish = false
 [dependencies]
 alaya = { workspace = true, features = ["language"] }
 serde_json.workspace = true
+expression-search = { path = "../expression-search" }
+
+[dev-dependencies]
+expressions.workspace = true

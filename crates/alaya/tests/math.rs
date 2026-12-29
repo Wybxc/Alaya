@@ -4,6 +4,15 @@ use alaya::{Catalog, Ty, math::Profile};
 use syn::parse_quote;
 
 #[test]
+fn goal_rejects_equality_across_sorts() {
+    #[alaya::goal]
+    fn mixed(x: Int, y: Nat) -> Prop {
+        x == y
+    }
+    assert!(mixed().is_err());
+}
+
+#[test]
 fn abstract_members_typecheck_without_supplying_evidence() {
     let mut p = Profile::new(Catalog::standard());
     let member = parse_quote!(fn holds<A>(x: A, n: Nat) -> Prop);

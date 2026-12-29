@@ -1,6 +1,6 @@
 use alaya::{Catalog, Certificate, Claim, Result, Ty, prove};
 use std::{fs, path::Path};
-use strategies::{arithmetic, collections, context, expressions, lists, simplifier, surface};
+use strategies::{arithmetic, collections, context, expressions, lists, surface};
 
 fn write(dir: &Path, key: &str, (claim, proof): (Claim, Certificate)) -> Result<()> {
     let file = |ext: &str| dir.join(format!("{key}.{ext}.json"));
@@ -11,9 +11,10 @@ fn write(dir: &Path, key: &str, (claim, proof): (Claim, Certificate)) -> Result<
 }
 
 fn main() -> Result<()> {
-    let dir = std::env::args_os()
-        .nth(1)
-        .ok_or("usage: strategies OUTPUT_DIR")?;
+    let mut args = std::env::args_os().skip(1);
+    let dir = args
+        .next()
+        .ok_or("usage: strategies OUTPUT_DIR [NAME.claim.json ...]")?;
     let dir = Path::new(&dir);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let db = Catalog::standard();
@@ -36,16 +37,18 @@ fn main() -> Result<()> {
     write(dir, "witness", context::witness(&db)?)?;
     write(dir, "obtain", context::obtain(&db)?)?;
     write(dir, "nested", context::nested(&db)?)?;
-    for (key, input, expected) in simplifier::examples() {
-        let claim = simplifier::equivalent(&input, &expected);
-        let output = simplifier::simplify(input);
-        if output != expected {
-            return Err(format!("{key}: unexpected result"));
-        }
-        let proof = simplifier::certify(&db, &claim)?;
+    for input in args {
+        let file = Path::new(&input);
+        let key = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix(".claim.json"))
+            .ok_or("expected NAME.claim.json")?;
+        let claim = Claim::decode(&fs::read_to_string(file).map_err(|e| e.to_string())?)?;
+        let proof = expression_search::certify(&db, &claim)?;
         write(dir, key, (claim, proof))?;
     }
-    write(dir, "under-lambda", simplifier::under_lambda(&db)?)?;
+    write(dir, "under-lambda", collections::under_lambda(&db)?)?;
     write(dir, "list-nat", lists::by_library(&db, Ty::nat())?)?;
     write(dir, "list-bool", lists::by_library(&db, Ty::bool())?)?;
     write(dir, "induction", lists::by_induction(&db)?)

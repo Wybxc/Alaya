@@ -43,8 +43,8 @@ def layers():
             text = source.read_text()
             require(not re.search(r"(?:[.][.]/)+(?:examples|validation)/", text), source)
             if source.is_relative_to(root / "src"):
-                require(not re.search(r"^\s*#\s*\[\s*test\s*\]", text, re.M),
-                        f"move the test body to {root / 'tests'}: {source}")
+                require(not re.search(r"^\s*//[/!]\s*(?:#\s*)?(?:pub\s+)?fn\s+\w+\(", text, re.M),
+                        f"move the Rust example out of the tool implementation: {source}")
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     for package in metadata["packages"]:
@@ -62,8 +62,10 @@ def layers():
         # Loading an example by path in a helper would compile the proof
         # a second time under the helper's (possibly different) profile.
         for source in (folder / "src").rglob("*.rs"):
-            for rel in re.findall(r'(?:#\s*\[\s*path\s*=|include!\s*\()\s*"([^"]+)"',
-                                  source.read_text()):
+            text = source.read_text()
+            require(not re.search(r"^\s*#\s*\[\s*test\s*\]", text, re.M),
+                    f"move the test body to {folder / 'tests'}: {source}")
+            for rel in re.findall(r'(?:#\s*\[\s*path\s*=|include!\s*\()\s*"([^"]+)"', text):
                 imported = (source.parent / rel).resolve()
                 require(imported.is_relative_to(ROOT / "examples") ==
                         folder.is_relative_to(ROOT / "examples"), (source, imported))

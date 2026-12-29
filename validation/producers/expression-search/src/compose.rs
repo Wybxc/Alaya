@@ -55,18 +55,3 @@ pub fn produce(body: &Term, value: &Term, rhs: &Term) -> Result<Value, Box<dyn E
         depth(&mid)
     ]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn slot_must_not_capture_a_free_index() {
-        let free = Term::Var(1).app(Term::nat(0));
-        let body = Term::binary("Int.add", Term::Var(0), free);
-        assert!(arithmetic(&body, Some(0)).is_none());
-        let rhs = Term::binary("Int.add", Term::int(7), Term::Var(0).app(Term::nat(0)));
-        let r = produce(&body, &Term::int(7), &rhs).unwrap();
-        assert_eq!(r[3], 1);
-    }
-}

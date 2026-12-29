@@ -37,6 +37,18 @@ lake exe alaya-check /tmp/alaya-proofs/induction.claim.json /tmp/alaya-proofs/in
 
 A successful check prints a JSON object with `"ok":true` and exits with status zero.
 
+The writer also takes optional rewrite claims after the output directory.
+For instance, the [replay test](../validation/producers/strategies/tests/replay.rs)
+supplies [addition](../validation/proofs/replay/addition.claim.json) and
+[product](../validation/proofs/replay/product.claim.json). The test checks the
+[actual visitor](../validation/programs/expressions/src/simplifier.rs) against
+the expected result before handing the claim to the proof producer.
+
+```sh
+cargo run --locked -p strategies -- /tmp/alaya-proofs \
+  validation/proofs/replay/addition.claim.json validation/proofs/replay/product.claim.json
+```
+
 The claim asks for associativity of append for every element type. It
 allows just three library rules. The producer proves the empty list case
 and the induction step and combines them using `List.induction`. Even

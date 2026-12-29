@@ -1,6 +1,8 @@
 //! Run the proof producer to completion, then launch a new Lean process for
 //! every check. Only the two data files cross the process boundary.
 use alaya::{Catalog, Certificate, Claim, Term, Ty};
+use expression_search::certify;
+use expressions::simplifier::{Expr, simplify};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -9,6 +11,10 @@ use std::{
     sync::OnceLock,
 };
 use strategies::lists;
+
+#[path = "common/simplifier.rs"]
+mod simplifier;
+use simplifier::equivalent;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -100,9 +106,18 @@ fn replay_from_data_files() {
     fs::create_dir_all(&verifier).unwrap();
     let executable = base.join("produce");
     fs::copy(env!("CARGO_BIN_EXE_strategies"), &executable).unwrap();
+    let claims = simplifier::cases().map(|(name, input, expected)| {
+        let path = root().join(format!("validation/proofs/replay/{name}.claim.json"));
+        let mut original = equivalent(&input, &expected);
+        original.name = name.to_owned();
+        assert_eq!(json!(original), read(&path));
+        assert_eq!(simplify(input), expected);
+        path
+    });
     assert!(
         Command::new(&executable)
             .arg(&producer)
+            .args(&claims)
             .status()
             .unwrap()
             .success()
@@ -163,11 +178,9 @@ fn replay_from_data_files() {
         assert_eq!(check(&c, &p, &verifier)["phase"], "claim");
     }
 
-    // Freeze the client's intended problem before inspecting the proposal.
-    for (name, input, expected) in strategies::simplifier::examples() {
-        let expected = strategies::simplifier::equivalent(&input, &expected);
-        let original = serde_json::to_value(expected).unwrap();
-        assert_eq!(original, claim(name));
+    for path in claims {
+        let original = read(&path);
+        assert_eq!(original, claim(original["name"].as_str().unwrap()));
     }
 
     // One representative rewrite exercises each independent rejection.
@@ -198,7 +211,6 @@ fn replay_from_data_files() {
 
     // A correct proof of x + 0 = x cannot be reused for x + 0 = 0.
     // The latter already fails at the constant environment 1.
-    use strategies::simplifier::{Expr, certify, equivalent};
     let x = Expr::Var(0);
     let input = Expr::Add(Box::new(x.clone()), Box::new(Expr::Const(0)));
     let right = equivalent(&input, &x);
