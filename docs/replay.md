@@ -42,7 +42,7 @@ of `"True"` or introduce a new fact.
 The second proposition is true as well. Replay rejects the reference because
 the registered statement is a different expression. Each call checks one
 target, independently of other calls. The client handles search, scheduling
-and any outstanding obligations. See the [client example](../AlayaTest/Client.lean).
+and any outstanding obligations. See the [client example](../tests/lean/AlayaTest/Client.lean).
 
 ## Diagnose rejection
 
@@ -60,5 +60,5 @@ a closed fact with zero type parameters. `Alaya.Proof.Certificate` carries
 a full derivation.
 
 A `Fact` itself can quantify over type parameters. Its `proof` field takes
-a type assignment. The [append example](../AlayaTest/Math/Lists.lean)
+a type assignment. The [append example](../tests/lean/AlayaTest/Math/Lists.lean)
 specializes one theorem to both natural numbers and booleans.

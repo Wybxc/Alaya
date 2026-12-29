@@ -6,17 +6,17 @@ before accepting any files. The producer can be offline during checking.
 
 ## Ask a Rust solver to fill a Lean goal
 
-The [request](../validation/lean/Validation/Checker/Request.lean) quotes the Lean proposition
+The [request](../experiments/proof-strategies/tests/Request.lean) quotes the Lean proposition
 `∀ x y : Nat, (x + 0) * ((y + 0) + 0) = x * y`. It permits only
-`Nat.add_zero`. A [Rust solver](../validation/producers/strategies/src/bin/solve.rs) reads
+`Nat.add_zero`. A [Rust solver](../experiments/proof-strategies/src/bin/solve.rs) reads
 a copy from standard input, introduces variables, rewrites and emits a
 certificate on standard output. The verifier keeps the original request.
 
 ```sh
-lake build alaya-check
-lake env lean --run validation/lean/Validation/Checker/Request.lean > /tmp/alaya-claim.json
-cargo run --locked -p strategies --bin solve < /tmp/alaya-claim.json > /tmp/alaya-proof.json
-lake exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
+lake -d experiments/proof-strategies build alaya-check
+lake env lean --run experiments/proof-strategies/tests/Request.lean > /tmp/alaya-claim.json
+cargo run --manifest-path experiments/Cargo.toml --locked -p strategies --bin solve < /tmp/alaya-claim.json > /tmp/alaya-proof.json
+lake -d experiments/proof-strategies exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
 ```
 
 The solver can be removed after the third command. Run the last command
@@ -30,23 +30,23 @@ This example uses the [Rust client](rust.md) to produce test files. Run
 these commands from the repository root.
 
 ```sh
-lake build alaya-check
-cargo run --locked -p strategies -- /tmp/alaya-proofs
-lake exe alaya-check /tmp/alaya-proofs/induction.claim.json /tmp/alaya-proofs/induction.proof.json
+lake -d experiments/proof-strategies build alaya-check
+cargo run --manifest-path experiments/Cargo.toml --locked -p strategies -- /tmp/alaya-proofs
+lake -d experiments/proof-strategies exe alaya-check /tmp/alaya-proofs/induction.claim.json /tmp/alaya-proofs/induction.proof.json
 ```
 
 A successful check prints a JSON object with `"ok":true` and exits with status zero.
 
 The writer also takes optional rewrite claims after the output directory.
-For instance, the [replay test](../validation/producers/strategies/tests/replay.rs)
-supplies [addition](../validation/proofs/replay/addition.claim.json) and
-[product](../validation/proofs/replay/product.claim.json). The test checks the
-[actual visitor](../validation/programs/expressions/src/simplifier.rs) against
+For instance, the [replay test](../experiments/proof-strategies/tests/replay.rs)
+supplies [addition](../experiments/expression-transforms/proofs/replay/addition.claim.json) and
+[product](../experiments/expression-transforms/proofs/replay/product.claim.json). The test checks the
+[actual visitor](../experiments/expression-transforms/programs/expressions/src/simplifier.rs) against
 the expected result before handing the claim to the proof producer.
 
 ```sh
-cargo run --locked -p strategies -- /tmp/alaya-proofs \
-  validation/proofs/replay/addition.claim.json validation/proofs/replay/product.claim.json
+cargo run --manifest-path experiments/Cargo.toml --locked -p strategies -- /tmp/alaya-proofs \
+  experiments/expression-transforms/proofs/replay/addition.claim.json experiments/expression-transforms/proofs/replay/product.claim.json
 ```
 
 The claim asks for associativity of append for every element type. It
@@ -65,14 +65,14 @@ choose the question, its assumptions, definitions and allowed rules.
 ## Choose the library and the question
 
 ```sh
-lake exe alaya-check catalog
-lake exe alaya-check --expressions catalog
-lake exe alaya-check --expressions /tmp/alaya-proofs/simplify-sound.claim.json /tmp/alaya-proofs/simplify-sound.proof.json
+lake -d experiments/proof-strategies exe alaya-check catalog
+lake -d experiments/proof-strategies exe alaya-check --expressions catalog
+lake -d experiments/proof-strategies exe alaya-check --expressions /tmp/alaya-proofs/simplify-sound.claim.json /tmp/alaya-proofs/simplify-sound.proof.json
 ```
 
 The standard profile contains logic, natural numbers, integers, booleans
-and lists. The second profile adds an [expression datatype](../validation/lean/Validation/Math/ExpressionModel.lean)
-and [proved equations](../validation/lean/Validation/Math/Expressions.lean). Without
+and lists. The second profile adds an [expression datatype](../examples/laws/lean/Laws/Math/ExpressionModel.lean)
+and [proved equations](../examples/laws/lean/Laws/Math/Expressions.lean). Without
 `--expressions`, the checker rejects a claim mentioning the unknown type
 `Expr`. A catalog describes available types and rule statements for a
 producer. The CLI chooses their mathematical meanings from its compiled
@@ -89,7 +89,7 @@ assumptions imply the target in the chosen, extended library.
 Try a proof of another proposition.
 
 ```sh
-lake exe alaya-check /tmp/alaya-proofs/integer.claim.json /tmp/alaya-proofs/even.proof.json
+lake -d experiments/proof-strategies exe alaya-check /tmp/alaya-proofs/integer.claim.json /tmp/alaya-proofs/even.proof.json
 ```
 
 Both examples define a predicate called `even`. One takes integers, the
@@ -104,7 +104,7 @@ rejected input or checker error. Status 2 indicates incorrect CLI arguments.
   Equal-looking expressions can still require an explicit conversion.
 
 See the [proof protocol](protocol.md) for the exact fields. Use
-`lake env .lake/build/bin/alaya-check` after building if your caller needs
+`lake -d experiments/proof-strategies env experiments/proof-strategies/.lake/build/bin/alaya-check` after building if your caller needs
 to keep Lake's build output separate from checker output.
 
 ## Keep a checked proof inside Lean
@@ -146,10 +146,10 @@ For standalone checks, `validate` returns the declaration alone and
 leaves the caller's environment unchanged. `candidate` prepares an
 unchecked declaration for timing or inspection.
 
-For a complete file-based example see [ModelReplay.lean](../AlayaTest/ModelReplay.lean).
+For a complete file-based example see [ModelReplay.lean](../tests/lean/AlayaTest/ModelReplay.lean).
 Lean quotes its own claim, reads a saved certificate, proves a native
 theorem and exposes it as a rule for another proof. Run
-`lake build AlayaTest.ModelReplay` without installing Rust. Changing the
+`lake -d tests build AlayaTest.ModelReplay` without installing Rust. Changing the
 order would be circular, so the initial catalog excludes this rule.
 
 To add your own profile, supply a [library](libraries.md), its Lean name

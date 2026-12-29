@@ -5,57 +5,45 @@ for changes across the execution and public API boundary. Run the commands on th
 
 | Change | First local check | Failure to investigate |
 | --- | --- | --- |
-| [Models or trait methods](models.md) | `cargo alaya extract -p contracts --lib`, then `cargo alaya extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
-| Rust type or trait binding | [`cargo alaya verify compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
-| Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Validation.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
-| Mathematical proof | `lake env python3 validation/scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
-| Borrowing | `python3 validation/scripts/borrowing.py` | The client changed across providers, or an execution or resource law failed |
-| Cross-crate dependency | `cargo alaya verify links` | Stale evidence, public dependency, or return operand |
+| [Models or trait methods](models.md) | `cargo run --manifest-path tests/Cargo.toml --locked -p compiler-probe -- contracts`, then `cargo xtask extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
+| Rust type or trait binding | [`cargo xtask test compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
+| Runtime, MIR or visitor | `cargo xtask extract`, then `lake -d experiments/expression-transforms build Transforms.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
+| Mathematical proof | `lake -d tests env python3 -m tests.integration.laws.books`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
+| Borrowing | `python3 -m tests.integration.borrowing.verify` | The client changed across providers, or an execution or resource law failed |
+| Cross-crate dependency | `cargo xtask test links` | Stale evidence, public dependency, or return operand |
 | Shared proof language | [Alaya's focused tests](../testing.md) | A pure inference, permission, replay or source-reading error |
 
 ## Default checks
 
-The [workflow](../../.github/workflows/ci.yml) runs five independent jobs.
-`cargo alaya verify` runs the same groups locally in sequence.
+The [workflow](../../.github/workflows/ci.yml) runs seven independent jobs.
+`cargo xtask test` runs the same groups locally in sequence. Select one
+group with `cargo xtask test GROUP`.
 
-* `examples` discovers packages in [both example workspaces](../../examples)
-  and requires verified functions or checked mathematical proofs on every
-  selected target. The [runner](../../validation/scripts/examples.py) uses
-  Cargo metadata and the public command. The [guide tests](../../validation/tests/guides.py)
-  check runnable Rust snippets in a fresh workspace and compare partial
-  proof bodies with their verified sources. The group also rebuilds the
-  two separate source-linked ownership proofs.
-* `proofs` checks the Alaya library and language, including exact source
-  recovery and the independent proof checker. It also checks default Rust
-  coverage, inline VCs, graph validation and loan mutations. The
-  [inline theorem audit](../../tests/programs/Inline.lean) traces a
-  release-mode Rust function to the CFG proof and Noel adequacy.
-* `core` builds the Rust tools, checks the source and model projections, installs the
-  runtime and borrowing theorems and checks fresh author input. It audits
-  proof dependencies and axioms, tests missing and wrong providers and
-  replays the simplifier, visitor composition and provider replacement.
-  The same generic trait client runs under both borrowing configurations.
-  [Loan controls](../../validation/tests/BorrowControls.lean) and the
-  [polynomial](../../validation/proofs/replay/Polynomial.lean) are separate build
-  targets. Importing `Svr` does not run them.
-* `links` builds the linker, tests private and public changes in separate
-  Cargo snapshots, and checks both clients with no provider in their
-  import path. The final kernel proof connects both to the actual Rust
-  provider and checks its selected by-value method. See the [link checks](cross-crate.md).
-* `compiler` checks the [driver boundary](compiler.md) with real, isolated
-  Rust mutations. These include a width swap invisible to the ghost model
-  and a change of the runtime target behind an unchanged import alias.
-  Independent changes to a resource, trait promise and ghost implementation
-  must each fail. Selecting the library must work with a broken sibling
-  exporter. A downstream workspace exercises Cargo selection and warm
-  builds without Lean.
+| Group | Main checks |
+| --- | --- |
+| `examples` | [Discover](../../tests/integration/examples/verify.py) downstream targets, require checked bodies or theorems, and [run the guides](../../tests/integration/examples/guides.py) in a new Cargo workspace. |
+| `proofs` | Build Lean libraries and test roots, test Rust crates, replay authored proofs, and [trace an inline VC](../../tests/differential/programs/Inline.lean) to its release-mode CFG theorem. |
+| `core` | Format and lint each workspace, compare fresh compiler data, link [borrow providers](../../tests/integration/borrowing), audit kernel dependencies and check the [recursive visitors](../../experiments/expression-transforms). |
+| `links` | Link search-tree and [limits](cross-crate.md) separately, replace implementations, mutate interfaces and reject stale evidence. |
+| `compiler` | Mutate typed models, calls, source branches and operands in [disposable workspaces](../../tests/differential/compiler/verify.py). |
+| `regression` | Check [downstream programs](../../tests/differential/programs/verify.py), default function coverage, proof markers, permissions and [damaged artifacts](../../tests/regression/verification.py). |
+| `isolation` | Check [dependency edges](../../tests/regression/layers.py), rebuild with only tool sources and run a [fresh project](../../tests/regression/isolation.py) with a separate client. |
 
-On a new checkout the focused commands use binaries from `core`. To prepare
-just the proof tools, run `cargo build --locked -p alaya -p cargo-alaya -p expression-search` and
-`lake build svr-proof`. After an intentional source change, regenerate the
-review inputs with `lake env python3 validation/scripts/books.py --write` or
-`lake env python3 validation/scripts/links.py --write` for the limits crates. Inspect the
-diff and build the consuming theorem. CI never rewrites these inputs.
+## Refresh reviewed inputs
+
+First run `cargo xtask test core` or `cargo xtask test links` to build
+the required tools. A deliberate source change can cause the artifact
+comparison at the end of the group to fail. To regenerate the corresponding
+review inputs, use the relevant command from the repository root.
+
+```sh
+lake -d tests env python3 -m tests.integration.laws.books --write
+lake -d tests env python3 -m tests.integration.limits.verify --write
+```
+
+Review the diff and repeat the group without `--write`. The limits test
+uses the [search variants](../../tests/integration/limits/variants/enclose).
+The ordinary example is checked directly with `cargo alaya`.
 
 ## What belongs in each group
 
@@ -65,17 +53,13 @@ wrong provider, an escaped witness or a different execution. Keep those
 failures with the layer that can observe them. Check a failure's phase or
 the relevant rule, avoiding complete diagnostic snapshots.
 
-The pure grammar, source construction and library examples have moved to
-Alaya. The retired syntax, counts of proof lines and jobs, document copies,
-identical certificate encodings and repeated demonstrations have no gate
-here. One closed implementation proof needs its program and canonical
-text. A proof with holes also needs an independent verifier for each
+A closed implementation proof needs its program and canonical text. A proof with holes also needs an independent verifier for each
 proposed answer. Lake tracks external inputs at the modules that read
 them, so changing a visitor fixture leaves borrowing proofs cached.
 
-The [comparison group](../../validation/corpus) covers alternate presentations, the
+The [comparison group](../../tests/integration/laws/corpus) covers alternate presentations, the
 tree schema and additional logical witness controls. Run it for changes
-to those mechanisms with `cargo alaya verify comparison` or dispatch
+to those mechanisms with `cargo xtask test comparison` or dispatch
 the workflow with `extended` selected. Use [replay measurements](replay.md)
 to study costs separately. Machine timings and historical reports do not
 decide correctness.

@@ -71,7 +71,7 @@ and the assumptions of the resulting term. The verifier must supply the
 intended library, its matching native name, the original goal and the
 policy for acceptable evidence. A successful CLI response also relies on
 the running checker, its decoding of the two files and its reporting.
-[Installing the declaration inside Lean](../AlayaTest/ModelReplay.lean)
+[Installing the declaration inside Lean](../tests/lean/AlayaTest/ModelReplay.lean)
 allows further proofs to refer directly to the checked theorem.
 
 The optional [instruction history](../Alaya/Proof/History.lean) relates
@@ -86,7 +86,7 @@ The designated root node supplies the value closed over the claim, even
 when further instructions follow it. The history is a theorem about the
 existing compiler. It adds no field to a certificate or runtime log.
 
-[The conversion example](../AlayaTest/History.lean) uses this interface
+[The conversion example](../tests/lean/AlayaTest/History.lean) uses this interface
 to prove that the conclusion agrees with a particular hypothesis under
 every interpretation. Changing the cited node to a child assumption
 makes validation impossible even if the same proposition occurs in

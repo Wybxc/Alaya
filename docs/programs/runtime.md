@@ -1,6 +1,6 @@
 # By-value semantics
 
-`validation/programs/expressions/src/simplifier.rs` is the module compiled into the search tool.
+`experiments/expression-transforms/programs/expressions/src/simplifier.rs` is the module compiled into the search tool.
 Its fixed prelude contains the four constructors and their Rust field types.
 `Svr.Owned.render` prints the entire file from a small syntax with three locals,
 match arms, by-value moves, dereferencing an owned box, recursive calls, boxing,
@@ -30,17 +30,17 @@ The checked chain is
   both recursive results and the evaluation of the smart constructor
   in separate steps of the addition case. `Checked.eval_simplify`
   replays the fixed obligations and their assembly. An
-  [alternate presentation](../../validation/corpus/simplifier/named.rs) names the
+  [alternate presentation](../../tests/integration/laws/corpus/simplifier/named.rs) names the
   equality proofs under the same rule ceiling.
   The [addition helper](../../examples/laws/src/smart_add.rs) proves
   the key evaluation rule by a separate split on the shape of the
-  right tree. [Its verifier](../../validation/lean/Validation/Runtime/SmartProof.lean) excludes
+  right tree. [Its verifier](../../experiments/expression-transforms/lean/Transforms/Runtime/SmartProof.lean) excludes
   the existing evaluation rule. The [provider comparison](replay.md#replacing-the-proof-of-the-smart-constructor)
   holds the caller and its evidence fixed.
-  [Correct.lean](../../validation/lean/Validation/Runtime/Correct.lean) checks this proof against the
+  [Correct.lean](../../experiments/expression-transforms/lean/Transforms/Runtime/Correct.lean) checks this proof against the
   independently written target `model_sound` and inspects actual proof terms
   along the path to `correct`. The original model derivation has its
-  own [independent upstream replay](../../AlayaTest/ModelReplay.lean).
+  own [independent upstream replay](../../tests/lean/AlayaTest/ModelReplay.lean).
 * `correct` proves both source linkage and refinement. For every valid input
   and every normal return, the output is representable and has the same
   evaluation for **every** environment. `total` and `deterministic` apply
@@ -60,7 +60,7 @@ semantic preservation.
 ## Driver
 
 [The driver](compiler.md) checks the target width and the entry signature
-of the actual compiled crate. The [HIR projector](../../validation/driver/src/trees.rs)
+of the actual compiled crate. The [HIR projector](../../tests/differential/compiler/driver/src/trees.rs)
 uses resolved local bindings, variants and calls to build the program.
 Lean decodes the saved JSON as a typed `Program`,
 uses that value directly in `run` and checks the renderer and crate root.

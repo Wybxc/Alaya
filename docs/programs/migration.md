@@ -15,13 +15,13 @@ checked graph. Regenerate old artifacts from Rust before replay.
 | Write proof expressions | Use [Alaya's proof modules](../language.md), supported by [`Alaya.Proof`](../../Alaya/Proof) and [`Alaya.Language`](../../Alaya/Language). |
 | Use cut, existential elimination or a proof plan | Import [`Alaya.Logic`](../../Alaya/Logic.lean) or [`Alaya.Proof.Context`](../../Alaya/Proof/Context.lean). |
 | Define a contract or compute a WP | Import [`Svr.Spec.Contract`](../../Svr/Spec/Contract.lean) and [`Svr.Logic`](../../Svr/Logic.lean). |
-| Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`Validation.Borrow`](../../validation/lean/Validation/Borrow) for the concrete Rust model. |
-| Add a MIR operation | Extend the [extractor](../../crates/cargo-alaya/src/rust), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |
-| Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Language.lean). |
+| Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`BorrowTest.Borrow`](../../tests/integration/borrowing/lean/BorrowTest/Borrow) for the concrete Rust model. |
+| Add a MIR operation | Extend the [extractor](../../crates/svr-rustc/src), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |
+| Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Main.lean). |
 | Execute a graph | Start from [`Svr.Semantics`](../../Svr/Semantics.lean) and use [`Image.run`](../../Svr/Semantics/Run.lean). |
 | Reuse an automatic client proof | Run [`cargo alaya build`](pure.md#reuse-a-client-proof) and then `cargo alaya check` with the same target directory. |
 | Prove an ownership or frame rule | Use [`Svr.Logic.Spatial`](../../Svr/Logic/Spatial.lean) with [`Svr.Logic.World`](../../Svr/Logic/World.lean). |
-| Extend a validation model | Use [`Validation.Resource`](../../validation/lean/Validation/Resource), [`Validation.Runtime`](../../validation/lean/Validation/Runtime) and [`Validation.Transform`](../../validation/lean/Validation/Transform). |
+| Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Transform`](../../experiments/expression-transforms/lean/Transforms/Transform). |
 | Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |
 
 ## Author model
@@ -30,20 +30,20 @@ A declaration accepts mathematical inputs followed by evidence. The result
 is a proof value. Ordinary Rust-looking bindings and expressions introduce,
 transform and return evidence. An existential package can be forwarded
 without inventing a witness, or unpacked in a continuation valid for every
-result. The [explicit client](../../examples/limit-client/src/direct.rs) passes
-proofs directly. Its [search-assisted counterpart](../../examples/limit-client/src/proofs.rs)
+result. The [explicit client](../../examples/limits/client/src/direct.rs) passes
+proofs directly. Its [search-assisted counterpart](../../examples/limits/client/src/proofs.rs)
 uses `auto()` at specific argument positions under the same convention.
 
 The shared [header](../../Alaya/Language/Linking/Interface.lean)
 has one list of laws. The producer cannot mark its own proof as an
-executable contract. [The verifier](../../validation/lean/Validation/Limits/Public.lean) chooses the
+executable contract. [The verifier](../../tests/integration/limits/lean/LimitTest/Public.lean) chooses the
 runtime laws after checking the profile and the exact public declarations.
 [Trace checking](../../Svr/Link/Trace.lean) receives this separate list and
 compares it with actual calls and the returned operand.
 
 There are no legacy parser modes, compatibility crates or re-export shims.
 Inside `#[alaya::module]`, use `proof!` and `exists!` as proof types.
-Use `#[logic]` to define predicates, as in [the public API](../../examples/limits/src/verification.rs).
+Use `#[logic]` to define predicates, as in [the public API](../../examples/limits/provider/src/verification.rs).
 The verifier chooses what those predicates mean. The Rust strategy
 `Bounds` may propose certificates. It cannot change the chosen library.
 
@@ -58,10 +58,11 @@ calling convention for proof functions.
 ## Reproducing the boundary
 
 ```sh
-lake build svr-proof
-cargo build --locked -p alaya -p cargo-alaya -p expression-search
-cargo alaya extract
-lake env python3 validation/scripts/books.py
+lake -d examples/laws build laws-proof
+cargo build --locked -p alaya -p cargo-alaya
+cargo build --manifest-path experiments/Cargo.toml --locked -p expression-search
+cargo xtask extract
+lake -d tests env python3 -m tests.integration.laws.books
 ```
 
 The staged inputs and pure wire formats use Alaya's names. Execution

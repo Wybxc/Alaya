@@ -53,5 +53,5 @@ declaration order.
 
 The decoder accepts up to 512 nested term nodes and 256 nested type nodes.
 The encoder produces compact JSON without a trailing newline. The
-[example files](../AlayaTest/fixtures/) add a final newline for text tools.
+[example files](../tests/fixtures/wire) add a final newline for text tools.
 See [the codec](../Alaya/Protocol/Wire.lean) for the exact diagnostics.

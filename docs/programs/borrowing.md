@@ -3,12 +3,12 @@
 ## Check ordinary Rust
 
 ```sh
-cargo alaya -p borrowing --lib --deny-unverified
-cargo alaya -p borrowing --lib --features raw --deny-unverified
-cargo alaya inspect -p pure --example inline
+cargo alaya --manifest-path examples/borrowing/Cargo.toml --lib --deny-unverified
+cargo alaya --manifest-path examples/borrowing/Cargo.toml --lib --features raw --deny-unverified
+cargo alaya inspect --manifest-path examples/getting-started/Cargo.toml --example inline
 ```
 
-The [compiler callback](../../crates/cargo-alaya/src/rust/borrowck.rs)
+The [compiler callback](../../crates/svr-rustc/src/borrowck.rs)
 runs rustc's normal borrow check. Its consumer obtains MIR, the borrow
 set and the corresponding region inference context. A [loan](../../Svr/Rust/CFG.lean)
 records compiler indices, reservation, optional activation and NLL end
@@ -50,7 +50,7 @@ pub fn larger_mut(p: &mut (i32, i32)) -> &mut i32 {
 The [raw implementation](../../examples/borrowing/src/raw.rs) chooses
 the other field on a tie. Both satisfy this contract. The driver's
 [returned reference rules](../../Svr/Spec/ReturnedView.lean) work for
-other homogeneous owners too. The [integration tests](../../scripts/verification.py)
+other homogeneous owners too. The [integration tests](../../tests/regression/verification.py)
 also use a three-field owner that changes before returning the third field.
 
 The spatial [`.view` theorem](../../Svr/Logic/View.lean) has the order
@@ -66,8 +66,8 @@ Run `cargo alaya build` in both configurations to see the automatic
 [client proof reuse](pure.md#reuse-a-client-proof).
 
 ```sh
-cargo alaya build -p borrowing --lib --locked
-cargo alaya build -p borrowing --lib --features raw --locked
+cargo alaya build --manifest-path examples/borrowing/Cargo.toml --lib --locked
+cargo alaya build --manifest-path examples/borrowing/Cargo.toml --lib --features raw --locked
 ```
 
 Each run checks the selected providers and links their actual rustc IDs.
@@ -76,18 +76,18 @@ handwritten list of clients is needed. The independent client manifest
 contains their CFGs, scripts, contracts and public slots. The full program
 contains the actual callees and link evidence.
 
-`python3 validation/scripts/borrowing.py` also runs the concrete Rust tests
+`python3 -m tests.integration.borrowing.verify` also runs the concrete Rust tests
 and an explicit Lean separate-compilation experiment.
 
-1. [BorrowClients](../../validation/proofs/borrowing/BorrowClients.lean)
+1. [BorrowClients](../../tests/integration/borrowing/proofs/BorrowClients.lean)
    compiles the generated manifest with `#svr_clients`.
-2. [SafeProvider](../../validation/proofs/borrowing/SafeProvider.lean)
-   and [RawProvider](../../validation/proofs/borrowing/RawProvider.lean)
+2. [SafeProvider](../../tests/integration/borrowing/proofs/SafeProvider.lean)
+   and [RawProvider](../../tests/integration/borrowing/proofs/RawProvider.lean)
    use `#svr_link` with the same compiled client. Lean checks equality of
    the client source, including proof scripts, and checks the public slots.
-3. [BorrowExperiment](../../validation/proofs/borrowing/BorrowExperiment.lean)
+3. [BorrowExperiment](../../tests/integration/borrowing/proofs/BorrowExperiment.lean)
    derives the result and frame theorems from the linked graphs.
-   [Controls](../../validation/tests/BorrowControls.lean) execute both
+   [Controls](../../tests/integration/borrowing/BorrowControls.lean) execute both
    linked images on ties. The script also checks that the client inputs,
    proof data and compiled module retain their bytes and modification times.
 
@@ -135,8 +135,8 @@ projection and recovering it once. General pointer arithmetic, shared
 borrowing, arbitrary allocation and concurrency remain outside the fragment.
 
 The proof starts at the normalized CFG and compiler loan facts. The
-[extra inspection](../../validation/driver/src/borrow.rs) run by
-`cargo alaya extract` compares the selected MIR in the two configurations.
-The [layout and pointer model](../../validation/lean/Validation/Borrow/Pointer.lean)
+[extra inspection](../../tests/differential/compiler/driver/src/borrow.rs) run by
+`cargo xtask extract` compares the selected MIR in the two configurations.
+The [layout and pointer model](../../tests/integration/borrowing/lean/BorrowTest/Borrow/Pointer.lean)
 checks additional hypotheses for the pair experiment. Both are separate
 from the generic verification rules and from a proof of rustc itself.

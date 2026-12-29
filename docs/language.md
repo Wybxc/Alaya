@@ -73,7 +73,7 @@ the evidence proves the body of `below` at `a` and `b`. The
 [complete example](../examples/proofs/examples/definitions.rs) also
 defines `bounded` in terms of `below`. Its proof supplies a pair of
 proofs with `unfold(bounded, (left, right))`. Run it with
-`cargo alaya -p proofs --example definitions --no-search`.
+`cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --no-search`.
 
 The list contains Rust paths. A proof formula uses each definition's logical
 name, even if a Rust `use` renamed the path. A [pure Rust contract](programs/pure.md#share-a-predicate-with-a-proof)
@@ -219,7 +219,7 @@ An unused or missing reason is an error.
 Use `=>` to supply an exact proof expression, including `=> auto()` for
 a search request. `Eq::lift(...)` keeps the direction of each argument.
 These explicit forms can also disambiguate a row. Test the example with
-`cargo alaya -p laws --module addition --no-search`.
+`cargo alaya --manifest-path examples/laws/Cargo.toml --module addition --no-search`.
 
 ## Sharing a specification
 
@@ -232,7 +232,7 @@ environment and kernel checking of each native proof.
 [Interface](../Alaya/Language/Linking/Interface.lean) carries definitions, laws
 and available strategies. `BOOK.lower_with_definitions` returns the book
 and the bodies used to elaborate it. Pass both to `Interface::from_book`
-with the original profile, as in the [provider](../examples/limits/src/verification.rs). A failed
+with the original profile, as in the [test exporter](../tests/integration/limits/solver/src/bin/limits-export.rs). A failed
 import leaves the caller's catalog unchanged. The Lean verifier compares
 the exported laws to the actual program and checks imported theorems,
 including any the client never calls. [Permission checks](../Alaya/Language/Metatheory/Permissions.lean)
@@ -254,10 +254,10 @@ let ac = ab.trans(bc);
 ac.trans(cd)
 ```
 
-The [calculation](../tests/language/calculations.rs) spells out the
+The [calculation](../tests/integration/language/calculations.rs) spells out the
 endpoints and supplies the same three reasons. Both versions use
 `Int.le_trans`. A missing middle endpoint, a denied rule and a false
-assertion have [separate counterexamples](../scripts/controls.py).
+assertion have [separate counterexamples](../tests/integration/language/controls.py).
 
 We compared two calling conventions on this chain, an existential
 passthrough and a disjunction, keeping rules and search budget fixed.

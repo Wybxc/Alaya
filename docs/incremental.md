@@ -76,7 +76,7 @@ that changes the type table, use `CompatibleOn` and `denote_lift_on`.
 - Bind its declarations using `r.link saved.deps`. The link checks the
   interface. To promote the proof, `saved.promote link h` also requires a
   proof that the relevant values still agree. Equal IDs and types alone do
-  not imply equal values. See the [examples](../AlayaTest/LocalFacts.lean).
+  not imply equal values. See the [examples](../tests/lean/AlayaTest/LocalFacts.lean).
 - For repeated exact references, build a `FactIndex` for the chosen
   interpretation and use `replayWith`.
 
@@ -86,7 +86,7 @@ lemmas. A cache hit by itself has no logical force.
 
 ## What the client tracks
 
-The [example client](../AlayaTest/Incremental.lean) accepts topologically
+The [example client](../tests/lean/AlayaTest/Incremental.lean) accepts topologically
 ordered definitions over a fixed arithmetic library. It keeps a reverse
 dependency graph, cached bodies and instantiated entries. Changing `f`
 rechecks `f`, rebinds `g` and then `k`, and leaves an independent `h` alone.
@@ -100,16 +100,16 @@ artifacts.
 Run both commands from the repository root.
 
 ```sh
-lake exe registrationBench
-lake env lean Bench/Kernel.lean
+lake -d benchmarks exe registrationBench
+lake -d benchmarks env lean benchmarks/Bench/Kernel.lean
 ```
 
-The [native workload](../Bench/Registration.lean) registers independent
+The [native workload](../benchmarks/Bench/Registration.lean) registers independent
 identity functions. Compare medians after round zero. The bare path validates
 all existing IDs at every step. The indexed path performs logarithmic
 lookups and insertion for bounded-size functions and IDs. The local path
 also extracts the direct imports and instantiates the checked body.
-The [kernel workload](../Bench/Kernel.lean) checks definitional equality
+The [kernel workload](../benchmarks/Bench/Kernel.lean) checks definitional equality
 between the computed count and a numeral. Kernel conversion has different
 costs and can favor lists on small inputs. Neither benchmark measures proof
 search or changes to a Rust source tree.

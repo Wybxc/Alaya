@@ -27,16 +27,16 @@ work independently of executable blocks, Rust types and the borrow checker.
 
 ## Follow a Rust body
 
-1. The [Cargo driver](../crates/cargo-alaya/src/verification/collect.rs)
+1. The [compiler adapter](../crates/svr-rustc/src/extraction.rs)
    discovers selected functions and methods. Every executable definition
-   gets an obligation. HIR provides types and [optional contracts](../crates/cargo-alaya/src/spec).
+   gets an obligation. HIR provides types and [optional contracts](../crates/svr-rustc/src/spec).
    A plain function gets safety obligations and can acquire a
    [checked summary](../Svr/VC/Infer.lean) used by its callers.
-2. The [borrow checker callback](../crates/cargo-alaya/src/rust/borrowck.rs)
+2. The [borrow checker callback](../crates/svr-rustc/src/borrowck.rs)
    obtains MIR, the borrow set and region inference context for the same
-   definition. The [extractor](../crates/cargo-alaya/src/rust/mir.rs) records
+   definition. The [extractor](../crates/svr-rustc/src/mir.rs) records
    reservations, activations, NLL endpoints and visible initialized places
-   at each proof marker. [Proof expressions](../crates/cargo-alaya/src/verification/inline.rs)
+   at each proof marker. [Proof expressions](../crates/svr-rustc/src/inline.rs)
    have their own table keyed to those points.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
@@ -81,13 +81,13 @@ a fault and exhaustion of its test budget.
 
 | Goal | Source |
 | --- | --- |
-| Verify an ordinary function | [Pure Rust](../examples/pure/src/lib.rs) with optional preconditions and postconditions |
-| Inspect or prove a local VC | [Inline proofs](../examples/pure/examples/inline.rs) using `proof!` |
+| Verify an ordinary function | [Pure Rust](../examples/getting-started/src/lib.rs) with optional preconditions and postconditions |
+| Inspect or prove a local VC | [Inline proofs](../examples/getting-started/examples/inline.rs) using `proof!` |
 | Prove mathematical facts | [Proof values](../examples/proofs/src/values.rs) inside `#[alaya::module]` |
 | Apply a lemma in executable code | [A client](../examples/search-tree/client/src/lib.rs) with `#[alaya::using(...)]` |
 | Specify an escaping mutable reference | [Actual Rust contracts](../examples/borrowing/src) and [returned views](programs/borrowing.md) |
 | Describe a trait's mathematical operations | [Shared method contracts](../examples/contracts/src/selectors.rs) and ghost members |
-| Supply a solver | [Bounds](../validation/tools/limit-tools/src/lib.rs) proposes evidence for a fixed statement |
+| Supply a solver | [Bounds](../tests/integration/limits/solver/src/lib.rs) proposes evidence for a fixed statement |
 
 ## What is shared?
 
@@ -95,15 +95,23 @@ a fault and exhaustion of its test budget.
 captures declarations. [`alaya-elab`](../crates/alaya-elab) resolves the
 author's syntax, while [`alaya-search`](../crates/alaya-search) proposes
 evidence for open goals. Both depend on [`alaya-ir`](../crates/alaya-ir)
-for terms, proof programs and the shared protocol. [`cargo-alaya`](../crates/cargo-alaya) drives Cargo,
-rustc and the Lean checker. None of these crates depends on the example packages.
+for terms, proof programs and the shared protocol.
 
-The [repository driver](../validation/driver) adds `extract`, `verify` and
-project-specific inspection to the local Cargo alias. Ordinary `check` and
-`build` use the public verification path. Run `cargo alaya verify examples`
-to discover and strictly check the [example packages](../examples). Test
-fixtures, experimental models, proof producers and test assertions live
-[outside the tools](programs/repositories.md).
+The [public plugin](../crates/cargo-alaya) selects Cargo units and launches
+the [rustc adapter](../crates/svr-rustc). The adapter lowers active Rust
+definitions into [typed SVR data](../crates/svr-ir/src). The plugin closes
+the call graph and asks the [Lean host](../Checker/Main.lean) to check the
+result. Rust [receipts and projections](../crates/svr-ir/src/program.rs)
+carry slot bindings for reuse. Lean independently reconstructs the plan
+and checks the current implementation behind each binding.
+
+The [local Cargo alias](../.cargo/config.toml) runs the public plugin.
+Projects can supply their own logical environment through
+[`Svr.Verify.library`](../Svr/Verify.lean) or `Svr.Verify.libraries`.
+The [development runner](../dev/xtask) owns repository commands.
+`cargo xtask test-examples` discovers downstream workspaces and checks them
+through `cargo alaya`. See the [repository layout](programs/repositories.md)
+for the separate tests, experiments and benchmarks.
 
 ## What has been proved?
 

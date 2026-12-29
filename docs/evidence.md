@@ -92,12 +92,12 @@ remain separate obligations.
 
 ## Checks
 
-`lake test` runs [the named evidence tests](../AlayaTest/Evidence.lean)
+`lake -d tests test` runs [the named evidence tests](../tests/lean/AlayaTest/Evidence.lean)
 including the axiom audit, malformed names, an unfilled hole, an
 undischarged assumption, a cycle and an unauthorized rule.
-[The certificate suite](../AlayaTest/Certificates.lean) compares the
+[The certificate suite](../tests/lean/AlayaTest/Certificates.lean) compares the
 serialized scopes and steps after re-elaboration before validation.
-[Acceptance tests](../AlayaTest/Acceptance.lean) exercise a second
+[Acceptance tests](../tests/lean/AlayaTest/Acceptance.lean) exercise a second
 validation before installation, an occupied name after installation,
 duplicate and unknown permissions, a free variable and an unused
 unauthorized step. They audit the trace, lookup and quotation theorems.

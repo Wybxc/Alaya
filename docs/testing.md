@@ -1,46 +1,51 @@
 # Checking a language change
 
 Use [`cargo alaya`](compiler.md) for an ordinary verification run. The
-[acceptance groups](../scripts/verify.sh) are independent.
+repository's [acceptance groups](../dev/ci/verify.sh) run independently
+with the pinned toolchains, Bash and Python 3.11 or later.
 
 | Command | Checks |
 | --- | --- |
-| `cargo alaya verify examples` | Every target under `examples/`, the [Rust guide snippets](../validation/tests/guides.py) and the source-linked recursive models |
-| `cargo alaya verify proofs` | Kernel, Rust bodies, permission replay, inline VCs, proof modules, source recovery and solver boundary |
-| `cargo alaya verify core` | SVR extraction, Rust and Lean integration, executable proofs, borrowing and replay |
-| `cargo alaya verify links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
-| `cargo alaya verify compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
-| `cargo alaya verify comparison` | Alternate SVR presentations and logical witness cases |
-| `cargo alaya verify extended` | Release binary comparison and additional Alaya language experiments |
+| `cargo xtask test-examples` | Every target under `examples/` and the [Rust guide snippets](../tests/integration/examples/guides.py) |
+| `cargo xtask test proofs` | Kernel, release-mode inline VCs, proof modules, source recovery and solver boundary |
+| `cargo xtask test core` | SVR extraction, Rust and Lean integration, source-linked recursive models, borrowing and replay |
+| `cargo xtask test links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
+| `cargo xtask test compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
+| `cargo xtask regression` | Ordinary Rust bodies, stale artifacts, permission replay, modular calls and rejection cases |
+| `cargo xtask test isolation` | [Dependency boundaries](../tests/regression/layers.py), tool-only cold build, a new downstream project and a client in another workspace |
+| `cargo xtask test comparison` | Alternate SVR presentations and logical witness cases |
+| `cargo xtask test extended` | Release binary comparison and additional Alaya language experiments |
 
-The first five run in parallel in CI. A bare `cargo alaya verify` runs
-the same five locally in sequence. The last two are available on demand.
+The first seven run in parallel in CI. A bare `cargo xtask test` runs
+the same seven locally in sequence. The last two are available on demand.
 
-Use `cargo alaya verify compiler` to check target selection without Lean.
-The [downstream workspace](../validation/scripts/compiler.py) reuses one Cargo
+Use `cargo xtask test compiler` to check target selection without Lean.
+The [downstream workspace](../tests/differential/compiler/verify.py) reuses one Cargo
 cache across feature changes, an excluded dependency becoming a root,
 a same-name library and binary, and `cfg(test)` builds. The program
 checks also protect `--lib` from a broken sibling binary and check that
 JSON reports a failed build for rejected contracts.
-The [discovery tests](../validation/tests/test_examples.py) create both
-a virtual workspace and one whose root is a package. The proofs group
+The [discovery tests](../tests/integration/examples/test_examples.py) create both
+a virtual workspace and one whose root is a package. The examples group
 checks that the runner finds each member and rejects an empty library,
 a loop and a failed assertion even when the other library verifies.
-It also checks that an error in a downstream crate highlights the exact
+It also tests the rejection of a Cargo alias pointing at the development
+runner and direct Rust or Lean includes from outside the examples tree.
+The regression group checks that an error in a downstream crate highlights the exact
 `auto` token, even after multibyte source text.
-The [verification controls](../scripts/verification.py) start with a
+The [verification controls](../tests/regression/verification.py) start with a
 plain library without Alaya dependencies. They check release-mode overflow,
 unannotated methods and callees, moves and reinitialization at proof sites,
 two-phase borrows, precise diagnostics and published artifacts. They reject
 malformed graphs, loan facts and proof references. They also change the
 Rust provider behind a stable interface, corrupt a cached proof and
 attempt to link a different client body to a compiled theorem. The proofs group also
-requires strict coverage of the release-mode inline example and both
-borrowing providers.
-The [permission tests](../SvrTest/Permissions.lean) check exclusive
+requires strict coverage of the release-mode inline example. The regression group checks
+both borrowing providers.
+The [permission tests](../tests/lean/LifetimeLogicTest/Permissions.lean) check exclusive
 reborrows, release order, disjoint fields and sealed projections in Lean.
 
-The [pure function checks](../scripts/programs.py) run the installed-style
+The [pure function checks](../tests/differential/programs/verify.py) run the installed-style
 subcommand in a new package, mutate implementations and preconditions,
 then replay and corrupt an exported program independently.
 The cross-crate call test shares a callee through two paths. A weaker
@@ -63,19 +68,22 @@ Changing the selected predicate must also change the program obligation.
 The same check applies to a renamed `#[logic]` predicate in another crate.
 Removing a dependency from its artifact or substituting an ordinary
 function with the same Rust type must fail.
-[The kernel test](../SvrTest/Program.lean) replaces non-strict ordering
+[The kernel test](../tests/lean/SvrTest/Program.lean) replaces non-strict ordering
 with strict ordering of the same type and requires rejection.
 
-For individual language experiments, build the two independent executables once. The Python drivers use only the
-standard library. Run from the checkout with the default Cargo target directory.
+For individual language experiments, build the Lean hosts and Rust tools
+once. The Python drivers use only the standard library. Run from the
+checkout with the default Cargo target directory.
 
 ```sh
 lake build alaya-proof
+lake -d tests build test-batch
+lake -d examples/laws build laws-proof
 cargo build --locked -p alaya
-lake env python3 scripts/controls.py
-lake env python3 scripts/derivations.py
-lake env python3 scripts/placement.py
-cargo alaya -p proofs
+lake -d tests env python3 -m tests.integration.language.controls
+lake -d tests env python3 -m tests.integration.language.derivations
+lake -d tests env python3 -m tests.integration.language.placement
+cargo alaya --manifest-path examples/proofs/Cargo.toml
 ```
 
 | Change | First check | What a passing check establishes |
@@ -83,27 +91,27 @@ cargo alaya -p proofs
 | Lowering, scopes, permissions, holes | `controls.py` | Counterexamples reach the expected phase. A valid last line cannot hide a bad step. A solver cannot silently replace assigned evidence. |
 | Source writer or independent reader | `derivations.py` | Six standalone derivations generate Rust modules. Cargo accepts them. The reader recovers the fixed claim, ordered allowlist and original certificate without search. |
 | Congruence inference | `placement.py` | Rust agrees with exhaustive Lean enumeration on success, ambiguity and failure. The script compares assigned operands and actual hole targets. |
-| Proof expressions and induction | `python3 scripts/books.py` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
+| Proof expressions and induction | `lake -d tests env python3 -m tests.integration.language.books` | Rust examples elaborate afresh and Lake tracks each independently stated theorem and its inputs. All ordinary proofs in this group are closed. |
 | Definitions and goals | `cargo test --locked -p alaya --test math --test language` | Descriptors, syntax trees and module signatures resolve to the same logical terms. Abstract members still require actual definitions. |
-| Local mathematical imports | `cargo alaya -p proofs --example definitions --no-search` | The compiler resolves the Rust paths and Lean checks both uses of the imported bodies without a solver. |
+| Local mathematical imports | `cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --no-search` | The compiler resolves the Rust paths and Lean checks both uses of the imported bodies without a solver. |
 | Lightweight API | `cargo check --locked -p alaya --no-default-features` | The library can be used without the module front end. |
 
-Pull requests and pushes to main also run `lake build`, `lake test`,
+Pull requests and pushes to main also run `lake build`, `lake -d tests test`,
 the Rust tests, formatting, Clippy and a request from
 Lean answered by a Rust solver. To exercise implementation-specific
 experiments, select **extended** when dispatching the workflow or run locally.
 
 ```sh
-cargo alaya verify extended
-lake exe proofBench 0 100
+cargo xtask test extended
+lake -d benchmarks exe proofBench 0 100
 ```
 
-The extended suite compiles a [Rust program](../tests/programs/dispatch.rs)
+The extended suite compiles a [Rust program](../tests/differential/programs/dispatch.rs)
 in release mode and verifies its annotated function without search.
-An [independent runner](../tests/programs/Dispatch.lean) executes the
+An [independent runner](../tests/differential/programs/Dispatch.lean) executes the
 exported IR for all 393,216 inputs (two `i8` values, a boolean and a
 three-way enum). It compares both outputs with the release binary.
-A [second runner](../tests/programs/Borrow.lean) checks the selected field,
+A [second runner](../tests/differential/programs/Borrow.lean) checks the selected field,
 visible writeback and nested results for 729 inputs per provider.
 This exercises the translation of signed match values, branches,
 tuple fields and an integer newtype with a named field. It tests this compiler boundary on one complete finite
@@ -117,8 +125,8 @@ of certificate nodes are measurements and have no pass threshold.
 
 ## Incremental Lean tests
 
-Import each new Lean test in [AlayaTest.lean](../AlayaTest.lean). Running
-`lake test` follows the same imports as a focused build. This lets the
+Import each Lean test from the appropriate [test root](../tests/lean). Running
+`lake -d tests test` follows the same imports as a focused build. This lets the
 wire examples depend on the wire fixtures and the saved theorem depend
 on the proof fixture independently. A directory glob on the parent library
 would build both under the parent's dependencies and miss input changes.
@@ -131,8 +139,8 @@ modules, independent of Lean's log format.
 
 ## Independent replay in one process
 
-[KernelBatch](../scripts/replay.py) sends the scope, permission and
-derivation checks to the [proof checker](../Checker/Language.lean) with
+[KernelBatch](../tests/support/replay.py) sends the scope, permission and
+derivation checks to the [test batch executable](../tests/lean/Support/Batch.lean) with
 no solver on its executable path. The checker loads the standard Lean
 imports once. Each request starts with that original environment and
 fresh elaboration state. The batch finishes all requests and returns
@@ -148,7 +156,7 @@ Remove diagnostics tied to retired syntax, documentation excerpt matches,
 fixed job counts and duplicate replays. Keep permission, scope, dependency
 and exact certificate checks even when the final propositions agree.
 
-The [core proof targets](../tests/language) consume fresh program inputs
+The [core proof targets](../tests/integration/language) consume fresh program inputs
 from `target/alaya/books/`. Cargo supplies the active modules and Lake
 tracks each input separately. A change to the inequality chain checks
 `Steps` without recompiling induction. The extended experiments continue

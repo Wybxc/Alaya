@@ -5,7 +5,7 @@ that its contracts can observe, describe any extra resource needed to own
 it, then state each operation's guarantees on the relevant trait. Use
 [`alaya::spec`](../../crates/alaya/src/spec) for these declarations.
 The [contracts example](../../examples/contracts) consumes the runtime
-crates. The [type-specific projection](../../validation/programs/expressions/src/model.rs)
+crates. The [type-specific projection](../../experiments/expression-transforms/programs/expressions/src/model.rs)
 lives with its type behind the `spec` feature. An ordinary runtime build
 needs none of these macros.
 
@@ -13,18 +13,18 @@ needs none of these macros.
 
 | Question | Rust declaration | Independent check |
 | --- | --- | --- |
-| What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../validation/lean/Validation/Model/Value.lean) |
-| How can a client use a private integer field? | [A counter and two free functions](../../examples/pure/examples/counter.rs) | [Typed integer projection](../../crates/cargo-alaya/src/spec/model.rs) and [pure program semantics](pure.md) |
-| What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../validation/lean/Validation/Model/Borrow.lean) |
-| What can a generic caller rely on? | [`#[alaya::model] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../validation/lean/Validation/Model/Selection.lean) and [the caller rule](../../validation/lean/Validation/Model/Contract.lean) |
-| What law must every order prove? | [`#[law] fn transitive`](../../examples/pure/examples/ordered.rs) | [Concrete trait obligations](../../Alaya/Language/Linking/Instance.lean) and [program applications](../../Svr/Verification/Evidence.lean) |
-| Which implementation supplies the observation? | [`#[alaya::model] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../validation/proofs/borrowing/SafeProvider.lean), [raw](../../validation/proofs/borrowing/RawProvider.lean) and [by-value](../../validation/proofs/limits/LimitProvider.lean) providers |
+| What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../tests/differential/compiler/lean/CompilerTest/Value.lean) |
+| How can a client use a private integer field? | [A counter and two free functions](../../examples/getting-started/examples/counter.rs) | [Typed integer projection](../../crates/svr-rustc/src/spec/model.rs) and [pure program semantics](pure.md) |
+| What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../tests/differential/compiler/lean/CompilerTest/Borrow.lean) |
+| What can a generic caller rely on? | [`#[alaya::model] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../tests/differential/compiler/lean/CompilerTest/Selection.lean) and [the caller rule](../../tests/differential/compiler/lean/CompilerTest/Contract.lean) |
+| What law must every order prove? | [`#[law] fn transitive`](../../examples/getting-started/examples/ordered.rs) | [Concrete trait obligations](../../Alaya/Language/Linking/Instance.lean) and [program applications](../../Svr/Verification/Evidence.lean) |
+| Which implementation supplies the observation? | [`#[alaya::model] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../tests/integration/borrowing/proofs/SafeProvider.lean), [raw](../../tests/integration/borrowing/proofs/RawProvider.lean) and [by-value](../../tests/integration/limits/proofs/LimitProvider.lean) providers |
 
 ## Associated laws
 
 A mathematical trait fixes the statement of a theorem and leaves the
 interpretation of its ghost members to each implementation. In the
-[ordering example](../../examples/pure/examples/ordered.rs) the proof
+[ordering example](../../examples/getting-started/examples/ordered.rs) the proof
 of transitivity depends on the direction of the order.
 
 ```rust
@@ -70,7 +70,7 @@ binders. It must prove the trait's statement after substitution of
 with `Self::le(x, x)` and proving it by reflexivity fails this check.
 
 ```sh
-cargo alaya build -p pure --example ordered --no-search --deny-unverified
+cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example ordered --no-search --deny-unverified
 ```
 
 The driver collects the trait signature and the implementation separately
@@ -110,7 +110,7 @@ impl Model for i64 {
 ```
 
 A program can also introduce a sort interpreted by its Lean catalog.
-[Expressions](../../validation/programs/expressions/src/model.rs) supplies a constant
+[Expressions](../../experiments/expression-transforms/programs/expressions/src/model.rs) supplies a constant
 descriptor for its type. This keeps the type name and its mathematical
 interpretation explicit.
 
@@ -135,10 +135,10 @@ and exhaustiveness. The logical constructor names still need verification.
 
 In the expression example, `Box<Expr>` has the same mathematical value as
 `Expr`. Its ownership predicate transfers the contents of one owned box.
-The [interpreter](../../validation/lean/Validation/Model/Value.lean) reads the constructor table
+The [interpreter](../../tests/differential/compiler/lean/CompilerTest/Value.lean) reads the constructor table
 selected by Rust. `interpreted` proves its meaning for every tree and
 `valid_iff` proves that its image is exactly the existing validity predicate
-on a 64-bit target. [Both visitors](../../validation/lean/Validation/Model/Visitors.lean) use this
+on a 64-bit target. [Both visitors](../../tests/differential/compiler/lean/CompilerTest/Visitors.lean) use this
 equivalence on the inputs and actual execution outputs.
 
 ## Expose a private integer field
@@ -172,18 +172,18 @@ pub fn tick(n: Counter) -> Counter {
 For a named field write `self.count.model()`. The macro generates an
 exhaustive Rust pattern and checks the field's associated mathematical
 type. A second field or an incompatible sort fails compilation. The
-[driver](../../crates/cargo-alaya/src/spec/model.rs) resolves the ghost
+[driver](../../crates/svr-rustc/src/spec/model.rs) resolves the ghost
 method and the selected `Model::VIEW` constant through rustc, including
 across a crate boundary. It rejects an ordinary method of the same name.
 A valid model of this form appears as `"interpretation": "integer-newtype"`
 in `cargo alaya inspect`.
 
-The [counter example](../../examples/pure/examples/counter.rs) expresses
+The [counter example](../../examples/getting-started/examples/counter.rs) expresses
 the guarantee using a shared `#[logic]` predicate. Its client calls
 `tick` twice and proves the combined effect without mentioning the field.
 
 ```sh
-cargo alaya build -p pure --example counter --release --no-search
+cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example counter --release --no-search
 ```
 
 In a [pure contract](pure.md), `.model()` also works on signed integer
@@ -250,8 +250,8 @@ rejects implementations that add their own clauses.
   `limits::maximum`. This trait gives no permission to mutate a field.
 
 Rust checks each ghost member's signature. Alaya's mathematical front end
-elaborates member and clause syntax during expansion. The compiler
-provides a separate [dispatch table](../../validation/fixtures/dispatch.json) from the
+elaborates member and clause syntax during expansion. The test probe
+compares the [dispatch table](../../tests/differential/compiler/fixtures/dispatch.json) from the
 actual implementation body. The macro cannot nominate a function. Lean checks the trait,
 implementation, member, result kind and callee identities and interprets the
 definitions with [`Library.interpret`](../../Alaya/Spec/Definition.lean).
@@ -263,31 +263,30 @@ under the maximum contract is rejected.
 ## Check a change
 
 ```sh
-cargo alaya extract -p contracts --lib
-cargo alaya inspect -p contracts --lib -F borrowing/raw
-cargo alaya extract
+cargo run --manifest-path tests/Cargo.toml --locked -p compiler-probe -- contracts
+cargo alaya inspect --manifest-path examples/contracts/Cargo.toml --lib -F raw
+cargo xtask extract
 ```
 
-The first two commands read the [model registry](../../examples/contracts/src/lib.rs)
-and the trait declarations without running a target executable. The
-`models` field contains the constant projections and resource descriptors.
-`bindings.models` also records the original type and resolved `Value`.
-`bindings.calls` pairs each method contract with its actual implementation.
-`extract` compares these results under both provider choices with a
-separate Rust serialization of the same definitions.
+The first command compares the selected trait calls with their reviewed
+contracts. The second prints the public compiler report for the raw provider.
+`cargo xtask extract` also reads a [separate registry](../../tests/differential/compiler/registry/src/lib.rs)
+and compares each field's declared input type, resolved mathematical type
+and constant projections with independently serialized Rust values. It
+checks both provider configurations. To inspect the serializer's output, run
 
 ```sh
-cargo run --locked -p model-export -- models
-cargo run --locked -p model-export -- selectors
+cargo run --manifest-path tests/Cargo.toml --locked -p model-export -- models
+cargo run --manifest-path tests/Cargo.toml --locked -p model-export -- selectors
 ```
 
 The extraction check compares fresh declarations against the reviewed
-[models](../../validation/fixtures/models.json) and [methods](../../validation/fixtures/selectors.json).
+[models](../../tests/differential/compiler/fixtures/models.json) and [methods](../../tests/differential/compiler/fixtures/selectors.json).
 After a deliberate change, redirect the two individual commands into those
 files, inspect the changes and rerun the checks. Lake tracks each input.
 The [compiler adapter](compiler.md) resolves each field's original Rust type,
 associated sort and actual forwarders under both configurations.
-The [generic Rust client](../../validation/tests/trait_client.rs) runs under
+The [generic Rust client](../../tests/integration/borrowing/trait_client.rs) runs under
 both borrow providers during `core`. The `links` group also checks the
 by-value contract across the three library snapshots.
 

@@ -53,7 +53,7 @@ refer to the same native interpretation. The [client](../examples/search-tree/cl
 can call `t.insert(x).insert(y)` without registering another parser.
 
 The array names the compiled Lean modules needed by the kernel. For several
-profiles in one project, use [`Svr.Verify.libraries`](../validation/lean/Validation/Checker/Proofs.lean).
+profiles in one project, use [`Svr.Verify.libraries`](../examples/laws/lean/Laws/Main.lean).
 The package profile checks the program and every proof it uses. A host
 dedicated to mathematical modules can use `Alaya.Language.Cli.library`
 without interpreter support.
@@ -77,9 +77,15 @@ without = ["Typing.cast_term", "Typing.cast_type", "Eq.trans"]
 ```
 
 The [laws package](../examples/laws/Cargo.toml) uses several interpretations
-with the same driver. `without` only removes rules. The [limits package](../examples/limits/Cargo.toml)
-uses a separate [solver package](../validation/tools/limit-tools) to keep
-search code out of the verified targets.
+with the same driver. `without` only removes rules.
+
+## Choose a solver
+
+The [limits example](../examples/limits) uses the standard solver. Its
+[integration test](../tests/integration/limits/verify.py) stages a second
+workspace with proofs that request `#[by(enclose)]`. The test adds a
+[solver package](../tests/integration/limits/solver) to that workspace and
+selects a binary in the provider's Cargo manifest.
 
 ```toml
 [package.metadata.alaya.logic]

@@ -90,7 +90,7 @@ witness. `safe_of_obligations` proves sufficiency. With classical reasoning,
 
 This is a weakest-precondition result for the finite symbolic fragment,
 ordered by implication. `Block.reconstruct` separately derives the public
-conclusion. [Tests](../SvrTest/Block.lean) include an unreachable
+conclusion. [Tests](../tests/lean/SvrTest/Block.lean) include an unreachable
 assertion after return, a missing witness and a witness choice with both
 good and bad outcomes. The model explains the proof obligations. Canonical source replay has
 a separate [correspondence theorem](../Alaya/Language/Surface/Function.lean).
@@ -140,13 +140,13 @@ for assigning the right task to each position.
 
 [Recursion](../Svr/Logic/Recursion.lean) admits recursive calls
 only at strictly smaller keys. Its induction motive quantifies over the
-remaining arguments. [Tests](../SvrTest/Program.lean) change an
+remaining arguments. [Tests](../tests/lean/SvrTest/Program.lean) change an
 accumulator at each call, reject a self-call, check a context with an
 impossible sibling and audit the transitive axioms of the public proofs.
 
 ### Recursion and loops
 
-The [list proof](../validation/producers/strategies/src/lists.rs) uses a registered induction
+The [list proof](../experiments/proof-strategies/src/lists.rs) uses a registered induction
 theorem. The call on `tail` instantiates the current induction hypothesis.
 The step has no right to assume the theorem on the original list.
 A search procedure such as `strip_zeros` can loop over syntax, backtrack
@@ -159,11 +159,11 @@ derivation. They need no instruction to run a loop or manage a work queue.
 
 ## What would it take to verify the simplifier?
 
-The [Rust simplifier](../validation/programs/expressions/src/simplifier.rs) removes additions
+The [Rust simplifier](../experiments/expression-transforms/programs/expressions/src/simplifier.rs) removes additions
 of zero. For one input and a proposed output, a producer can prove they
 evaluate equally in every environment. Separately, the
-[mathematical model](../validation/lean/Validation/Math/ExpressionModel.lean) defines
-simplification for all expressions. A [saved proof](../AlayaTest/ModelReplay.lean)
+[mathematical model](../examples/laws/lean/Laws/Math/ExpressionModel.lean) defines
+simplification for all expressions. A [saved proof](../tests/lean/AlayaTest/ModelReplay.lean)
 establishes the model theorem and lets another proof reuse it.
 
 Neither result identifies the output of an execution. For example, both
@@ -186,6 +186,6 @@ that execution or an equivalent computation in a proved model. Also show
 that interpretations of the same output agree, at least up to the chosen
 equivalence. Prove termination and absence of failure separately when a
 total mathematical function is required. The [verified visitor](programs/runtime.md)
-implements this argument for a specific [Rust module](../validation/programs/expressions/src/simplifier.rs).
-The [source and execution proof](../validation/lean/Validation/Runtime/Correct.lean) uses
+implements this argument for a specific [Rust module](../experiments/expression-transforms/programs/expressions/src/simplifier.rs).
+The [source and execution proof](../experiments/expression-transforms/lean/Transforms/Runtime/Correct.lean) uses
 that module's representation and the supported execution model.

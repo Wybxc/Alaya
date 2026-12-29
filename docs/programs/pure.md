@@ -18,7 +18,7 @@ precondition to mask a failing operation.
 ## Prove a condition at a statement
 
 Add the [`alaya` dependency](../compiler.md#a-separate-cargo-target) for
-inline scripts and optional clauses. The [inline example](../../examples/pure/examples/inline.rs)
+inline scripts and optional clauses. The [inline example](../../examples/getting-started/examples/inline.rs)
 contains the following function.
 
 ```rust
@@ -83,7 +83,7 @@ second return to `a` and run it again. The second postcondition fails when
 at the function. A solver failure can also indicate an insufficient proof
 procedure. The reported constraints are candidates for investigation.
 
-The [complete example](../../examples/pure/src/lib.rs) includes a caller.
+The [complete example](../../examples/getting-started/src/lib.rs) includes a caller.
 
 ```rust
 #[alaya::ensures(result >= a && result >= b && result >= c)]
@@ -102,7 +102,7 @@ checks against the weaker contract, but `three` loses the bound on `b`.
 
 ## Call a workspace library
 
-The [peak example](../../examples/pure/examples/peak.rs) is a separate
+The [peak example](../../examples/getting-started/examples/peak.rs) is a separate
 binary crate. It calls `three` and imports `maximum` under a local name.
 
 ```rust
@@ -118,11 +118,11 @@ pub fn peak(samples: (i32, i32, i32), floor: i32) -> i32 {
 ```
 
 ```sh
-cargo alaya build -p pure --example peak --no-search
+cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example peak --no-search
 ```
 
-The same command works for a client package with a path dependency in
-its workspace, including a renamed dependency. Select the client with
+A client can rename a local path dependency in `Cargo.toml`, even when
+the library belongs to a different workspace. Select the client with
 `-p`. Alaya follows its calls into the current library and checks the
 reachable implementations and preconditions. A call uses only the
 callee's postconditions. For example, remove `&& result >= c` from
@@ -130,7 +130,7 @@ callee's postconditions. For example, remove `&& result >= c` from
 
 The [linker](../../crates/cargo-alaya/src/link.rs) shares the
 `maximum` implementation reached both directly and through `three`.
-`target/alaya/contracts/peak/example.json` carries the callees, `peak` and
+`examples/target/alaya/contracts/peak/example.json` carries the callees, `peak` and
 its executable `main` in dependency order. It replays without looking up another contract file.
 Only selected targets publish files. Select the library explicitly too
 when you want all its functions checked and published.
@@ -165,7 +165,7 @@ pub fn scale_key(lo: i32, x: i32, hi: i32, k: i32) -> (i32, i32, i32) {
 ```
 
 Run `cargo alaya --manifest-path examples/search-tree/client/Cargo.toml --no-search`.
-The driver follows Rust aliases and renamed workspace dependencies. The
+The driver follows Rust aliases and renamed local dependencies. The
 predicate can list earlier local declarations in `definitions(...)`. The
 program artifact includes these bodies in dependency order, so a reader
 can interpret the contract without calling any Rust descriptor factory.
@@ -174,7 +174,7 @@ theorem about multiplication needed to establish it.
 
 ## Use a proved lemma
 
-The [scaled example](../../examples/pure/examples/scaled.rs) computes
+The [scaled example](../../examples/getting-started/examples/scaled.rs) computes
 `(x + y) * scale`. When `y` is zero it skips the addition. Arithmetic
 automation treats the two products as separate terms. A proof written
 in Rust justifies the shortcut for both the output and the overflow check.
@@ -202,7 +202,7 @@ pub fn scaled(x: i32, y: i32, scale: i32) -> i32 {
 ```
 
 ```sh
-cargo alaya build -p pure --example scaled --no-search
+cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example scaled --no-search
 ```
 
 The result is a [proof interface](../modules.md) and a program artifact
@@ -220,7 +220,7 @@ The published contract has exactly the author's preconditions.
 
 The module path follows Rust resolution, including `use` aliases and
 renamed Cargo dependencies. Enable `language` and `spec` for a local proof.
-A workspace dependency is read from the current Cargo build. Selecting
+A local dependency is read from the current Cargo build. Selecting
 the client alone brings in its proof dependencies and checks their evidence.
 Only public monomorphic theorems with `Int` parameters are supported at
 this boundary.
@@ -263,7 +263,7 @@ trait and theorem names. The bounds on `keys` suffice for arithmetic
 automation here. The application also checks that the selected instance
 actually provides the required theorem.
 
-Run `cargo alaya build -p pure --example ordered --no-search`.
+Run `cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example ordered --no-search`.
 For separate crates in a workspace, `-p <client>` follows the selected
 implementation. Use `--workspace` to publish every package. As with module
 proofs, the current program interface expects `Int` arguments.
@@ -317,7 +317,7 @@ empty selection. A supported body with an unproved VC always fails.
 
 ## Replay from Lean
 
-Run `cargo alaya build -p pure --lib` in the checkout. The following Lean
+Run `cargo alaya build --manifest-path examples/getting-started/Cargo.toml --lib` in the checkout. The following Lean
 file at the root rechecks the artifact and installs theorems under the
 current namespace.
 
@@ -325,7 +325,7 @@ current namespace.
 import Svr.Verification.Check
 set_option maxHeartbeats 10000000
 set_option maxRecDepth 16384
-#alaya_program "target/alaya/contracts/pure/lib.json"
+#alaya_program "examples/target/alaya/contracts/pure/lib.json"
 
 #check checked.«pure::three».cfg
 #check checked.«pure::three».binding
@@ -354,7 +354,7 @@ consequence in another file.
 import Svr.Verification.Check
 set_option maxHeartbeats 10000000
 set_option maxRecDepth 16384
-#alaya_program "target/alaya/contracts/ordered/example.json"
+#alaya_program "examples/target/alaya/contracts/ordered/example.json"
 
 open Svr.Semantics Svr.Rust Svr.Spec
 
@@ -377,7 +377,7 @@ theorem span_result (a b c : Int) (ha : a ≤ 4294967295) (hab : b ≤ a)
 ## Reuse a client proof
 
 `cargo alaya build` follows calls and publishes an implementation-independent
-[client manifest](../../crates/cargo-alaya/src/verification/clients.rs) under
+[client manifest](../../crates/svr-ir/src/program.rs) under
 `<target-dir>/alaya/clients/<crate>/<kind>.json`. The standard checker can
 also save proof terms for automatic client VCs in `<kind>.proofs.json`.
 A subsequent `check` or `build` can skip proof search when the client CFG,
@@ -395,8 +395,8 @@ also supports linking the exact same compiled client theorem to two providers.
 ## What does the theorem establish?
 
 1. The [attributes](../../crates/alaya-macros/src/spec/function.rs) let rustc
-   typecheck clauses. The driver reads their [HIR](../../crates/cargo-alaya/src/spec/contract.rs)
-   and the [MIR](../../crates/cargo-alaya/src/rust/mir.rs) of executable code
+   typecheck clauses. The driver reads their [HIR](../../crates/svr-rustc/src/spec/contract.rs)
+   and the [MIR](../../crates/svr-rustc/src/mir.rs) of executable code
    in one session. Products occupy consecutive scalar slots.
 2. [Verification](../../Svr/Verification/Check.lean) checks the contract,
    script table, loan transitions and every edge of the [plan](../../Svr/VC/Plan.lean).

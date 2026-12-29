@@ -8,10 +8,11 @@ within a workload.
 ## Reproduce the measurements
 
 ```sh
-lake build proofBench alaya-check
-lake env .lake/build/bin/proofBench 5 10000 > timings.csv
-lake exe proofBench export /tmp/alaya-large
-lake exe alaya-check /tmp/alaya-large/rewrites.claim.json /tmp/alaya-large/rewrites.proof.json
+lake -d benchmarks build proofBench
+lake -d experiments/proof-strategies build alaya-check
+lake -d benchmarks env benchmarks/.lake/build/bin/proofBench 5 10000 > timings.csv
+lake -d benchmarks exe proofBench export /tmp/alaya-large
+lake -d experiments/proof-strategies exe alaya-check /tmp/alaya-large/rewrites.claim.json /tmp/alaya-large/rewrites.proof.json
 ```
 
 The first number sets the number of measured trials, the second the maximum
@@ -24,8 +25,8 @@ The benchmark fails if any check fails.
 
 ## The full checker
 
-[Workloads](../Bench/Workloads.lean) builds a certificate and a separate
-claim. [The driver](../Bench/Proofs.lean) parses the certificate JSON,
+[Workloads](../benchmarks/Bench/Workloads.lean) builds a certificate and a separate
+claim. [The driver](../benchmarks/Bench/Proofs.lean) parses the certificate JSON,
 prepares a candidate declaration, then checks it against `Claim.holds`.
 The claim is already in memory. The byte count covers compact certificate
 JSON. Total is the median of per-run sums.
@@ -69,7 +70,7 @@ These exercise exactly the CLI used for client proposals.
 
 ## When is reflection useful?
 
-[The experiment](../Bench/Reflection.lean) uses a restricted language of
+[The experiment](../benchmarks/Bench/Reflection.lean) uses a restricted language of
 independent rewrites between `0 + (x + i)` and `x + i` for distinct offsets
 `i`. A balanced conjunction requires every result. Each strategy proves the
 same proposition within each row. The reflected checker verifies the proposed

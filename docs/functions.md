@@ -56,7 +56,7 @@ def readDouble : Alaya.Result (Nat → Nat) :=
 The library checks dependencies in order, adds the final declaration,
 and checks its name at the requested monomorphic type. A missing member,
 duplicate binding or wrong result type is an error. The [focused
-test](../AlayaTest/Spec.lean) gives one caller two different definitions
+test](../tests/lean/AlayaTest/Spec.lean) gives one caller two different definitions
 of the same observation. This operation computes a mathematical meaning.
 Connecting it to a runtime method still requires a separate proof.
 
@@ -124,7 +124,7 @@ call by its expansion in a proof. Supply proofs that the original signature
 passes `validateIds` and that `unfoldCall` returned the expanded term.
 The two terms have the same denotation for every assignment of type
 parameters and local variables. This also covers partial applications.
-See the [example with a local variable](../AlayaTest/Spec.lean).
+See the [example with a local variable](../tests/lean/AlayaTest/Spec.lean).
 
 ## Define a function by cases
 
@@ -156,8 +156,8 @@ the registered handlers.
 
 ## Recurse over a tree
 
-The [tree library](../validation/lean/Validation/Math/Tree.lean) supplies a datatype, two
-constructors and a fold. The [size equations](../AlayaTest/Math/Definitions.lean)
+The [tree library](../examples/laws/lean/Laws/Math/Tree.lean) supplies a datatype, two
+constructors and a fold. The [size equations](../tests/lean/AlayaTest/Math/Definitions.lean)
 assign one to a leaf and one plus the sizes of the two children to a node.
 
 ```lean

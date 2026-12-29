@@ -8,11 +8,11 @@ the signature and proof, and checks a proposed lowering against them.
 The direct plan uses the original derivation without search. The
 [acceptance theorem](../../Alaya/Language/Metatheory/Acceptance.lean)
 spells out the remaining conditions for publication. Both public results
-are in the [downstream axiom audit](../../validation/tests/CheckAxioms.lean).
+are in the [downstream axiom audit](../../tests/lean/CheckAxioms.lean).
 
 The construction uses `by_contract!` as the entire function body. Its
 explicit certificate records scopes, prior references, instruction order
-and the concluding node. The [end-to-end cases](../../scripts/derivations.py)
+and the concluding node. The [end-to-end cases](../../tests/integration/language/derivations.py)
 start with independent decks of assumptions and proof instructions.
 They check the generated Rust, compare the recovered certificate and
 reject changes to the statement, scope or permission list.
@@ -23,7 +23,7 @@ The proof-module parser is an untrusted producer of an Alaya proof program.
 The checker derives and accounts for every required step of that program.
 It checks assertions, local calls, all branches and the final assembly,
 including unused assertions. In SVR the authored files are re-elaborated
-by [books.py](../../validation/scripts/books.py) and the installed theorems additionally
+by [books.py](../../tests/integration/laws/books.py) and the installed theorems additionally
 specify their expected statements independently. The canonical evidence
 reader checks a fixed program against the supplied evidence text.
 
@@ -41,8 +41,8 @@ that is valid for any satisfying witness. The same principle allows a
 disjunction to pass through without choosing a side.
 
 For a Rust call, the [trace checker](../../Svr/Link/Trace.lean) also requires
-the callee, operands and actual returned value. The [logical control](../../validation/tests/LogicalClient.lean)
+the callee, operands and actual returned value. The [logical control](../../tests/integration/limits/LogicalClient.lean)
 proves the same relation that the runtime linker rejects when the return
-operand is missing. [Resource transfer](../../validation/lean/Validation/Resource/Effect.lean) has its
+operand is missing. [Resource transfer](../../tests/integration/borrowing/lean/BorrowTest/Resource/Effect.lean) has its
 own execution obligations. The pure construction covers neither arbitrary
 Rust execution nor the resource semantics.

@@ -13,7 +13,7 @@ that already supplies the types and operations you need.
 
 All the examples below use `open Alaya`. The structure `Library` lives in
 [the registry](../Alaya/Module/Registry.lean). The modules under
-[Library](../Alaya/Library/) supply ready-to-use instances.
+[Library](../Alaya/Library) supply ready-to-use instances.
 
 ## Where do constants get their meaning?
 
@@ -105,7 +105,7 @@ across catalogs, establish compatibility of the interpretations.
 
 ## Add a type constructor
 
-The [tree example](../validation/lean/Validation/Math/Tree.lean) illustrates the steps for an
+The [tree example](../examples/laws/lean/Laws/Math/Tree.lean) illustrates the steps for an
 inductive type defined in Lean.
 
 1. Declare the constructor's ID and arity. `Tree` takes one type argument.
@@ -113,15 +113,15 @@ inductive type defined in Lean.
    The actual API supplies an indexed vector of type arguments.
 3. Register constructors and an eliminator as typed entries. Lift previous
    entries into the extended table with `Entry.lift`.
-4. Provide [computation laws and induction](../validation/lean/Validation/Math/TreeFacts.lean)
+4. Provide [computation laws and induction](../tests/lean/Support/TreeFacts.lean)
    as `Fact` values when clients need proofs.
-5. Supply an [eliminator adapter](../AlayaTest/Math/Definitions.lean) if
+5. Supply an [eliminator adapter](../tests/lean/AlayaTest/Math/Definitions.lean) if
    clients should be able to define functions by equations.
 
 ## Carry a theorem to another library
 
 With a shared type table, `Term.promote` and `Fact.promote` use an inclusion
-of constant tables. The [module example](../AlayaTest/Math/Modules.lean)
+of constant tables. The [module example](../tests/lean/AlayaTest/Math/Modules.lean)
 reuses the same arithmetic proof with two declaration orders.
 
 When the type table also grows, an `Embedding` maps declarations into the

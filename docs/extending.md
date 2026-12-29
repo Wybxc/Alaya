@@ -9,7 +9,7 @@ execution model need a corresponding change in the independent checker.
 | Express a proof more concisely | [Rust evidence parser](../crates/alaya-elab/src/language/evidence/parse.rs) | Replay with `--no-search` and compare the emitted steps |
 | Add a theorem or an inference rule to one library | [Guide to a project-owned basis](modules.md) | Remove the rule and try the same proof |
 | Introduce a mathematical type | [Tree model and induction principle](../examples/search-tree/TreeOrder.lean) | Prove and import a law in another crate |
-| Support another Rust instruction | [MIR lowering](../crates/cargo-alaya/src/rust/mir.rs), [execution](../Svr/Semantics/Step.lean) and [VC soundness](../Svr/VC/Soundness.lean) | Show correspondence and reject a changed implementation |
+| Support another Rust instruction | [MIR lowering](../crates/svr-rustc/src/mir.rs), [execution](../Svr/Semantics/Step.lean) and [VC soundness](../Svr/VC/Soundness.lean) | Show correspondence and reject a changed implementation |
 | Study a property of the verifier | [Metatheory](../Alaya/Language/Metatheory.lean) | Build that module and audit the theorem's axioms |
 
 ## Add a proof expression
@@ -62,15 +62,15 @@ Define the [VC](../Svr/VC/Rules.lean) and prove [soundness](../Svr/VC/Soundness.
 for all its successors. A planner can propose new rows only when the checker
 can validate them against the submitted CFG.
 
-Extend the [compiler reader](../crates/cargo-alaya/src/rust) to accept the
+Extend the [compiler reader](../crates/svr-rustc/src) to accept the
 corresponding MIR. Test a supported body and a mutation violating the
 contract. Use the [release comparison](testing.md) to exercise lowering
 against Rust results across a small input domain.
 
 General resource and frame rules belong in [`Svr.Logic`](../Svr/Logic).
-New [examples](../examples) use `cargo alaya verify examples`.
+New [examples](../examples) use `cargo xtask test-examples`.
 Put additional models, exporters, fixed compiler comparisons and regression
-cases in [validation](../validation). The public checker requires no changes
+cases in [tests](../tests). The public checker requires no changes
 when another package starts using an existing operation.
 
 ## Follow an obligation in Lean
@@ -102,6 +102,6 @@ Local invariants used to implement a check stay beside that check.
 ```sh
 lake build alaya-proof
 lake build Alaya.Language.Metatheory
-cargo alaya verify proofs
-cargo alaya verify extended
+cargo xtask test proofs
+cargo xtask test extended
 ```

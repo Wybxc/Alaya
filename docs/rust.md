@@ -72,12 +72,12 @@ cargo run --quiet > /tmp/alaya-pair.jsonl
 head -n 1 /tmp/alaya-pair.jsonl > /tmp/alaya-claim.json
 tail -n 1 /tmp/alaya-pair.jsonl > /tmp/alaya-proof.json
 cd ../Alaya
-lake exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
+lake -d experiments/proof-strategies exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
 ```
 
 The example declares the statement separately so the body can be changed
 without changing the requested proposition. In a verifier, keep your own
-copy of the claim or [write it directly in Lean](../AlayaTest/ModelReplay.lean).
+copy of the claim or [write it directly in Lean](../tests/lean/AlayaTest/ModelReplay.lean).
 The checker gives `even` its meaning by checking the formula in the claim.
 It takes no callback from Rust.
 
@@ -108,7 +108,7 @@ ambiguous names explicitly, for example `List::map`.
 
 The macros also support simple function types, generics, typed closures
 and explicit type arguments on library constants. The examples use
-`#[goal(catalog = catalog)]` for a [custom datatype](../validation/producers/strategies/src/expressions.rs).
+`#[goal(catalog = catalog)]` for a [custom datatype](../experiments/proof-strategies/src/expressions.rs).
 The macro accepts a fragment of Rust syntax. Use an annotated binder
 such as `|x: A|`, a literal suffix such as `1i64` when needed to select
 `Int`, or a qualified operation when a numeric type is unclear. Literal
@@ -145,7 +145,7 @@ mathematical arguments and body for the same reader at that point.
 A Rust procedure can compute any certificate it likes. To check intermediate
 assertions, scope and each branch of a proof, use a [proof module](language.md).
 It gives the planner a fixed program before any search runs. A custom
-procedure such as [strip_zeros](../validation/producers/strategies/src/surface.rs) can still
+procedure such as [strip_zeros](../experiments/proof-strategies/src/surface.rs) can still
 discharge a goal via the solver interface.
 
 ## Work directly with the proof context
