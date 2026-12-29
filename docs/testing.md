@@ -22,8 +22,12 @@ cache across feature changes, an excluded dependency becoming a root,
 a same-name library and binary, and `cfg(test)` builds. The program
 checks also protect `--lib` from a broken sibling binary and check that
 JSON reports a failed build for rejected contracts.
-The proofs group also checks that an error in a downstream crate
-highlights the exact `auto` token, even after multibyte source text.
+The [discovery tests](../validation/tests/test_examples.py) create both
+a virtual workspace and one whose root is a package. The proofs group
+checks that the runner finds each member and rejects an empty library,
+a loop and a failed assertion even when the other library verifies.
+It also checks that an error in a downstream crate highlights the exact
+`auto` token, even after multibyte source text.
 The [verification controls](../scripts/verification.py) start with a
 plain library without Alaya dependencies. They check release-mode overflow,
 unannotated methods and callees, moves and reinitialization at proof sites,

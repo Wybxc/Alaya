@@ -22,6 +22,11 @@ proofs() (
     cargo build --locked -p alaya -p cargo-alaya
     python3 scripts/programs.py
     python3 scripts/verification.py
+    if ! discovery=$(python3 -m unittest validation.tests.test_examples 2>&1); then
+        printf '%s\n' "$discovery" >&2
+        exit 1
+    fi
+    echo 'Checked Cargo workspace discovery and rejection of incomplete example coverage.'
     cargo alaya build -p pure --example inline --release --deny-unverified --locked
     lake env lean tests/programs/Inline.lean
     cargo alaya -p borrowing --lib --deny-unverified --locked

@@ -26,12 +26,14 @@ def packages():
             "--manifest-path", manifest
         ], cwd=ROOT))
         workspace = Path(info["workspace_root"])
-        manifests.discard(workspace / "Cargo.toml")
         for package in info["packages"]:
             path = Path(package["manifest_path"])
-            if path.is_relative_to(EXAMPLES) and (path in manifests or path == manifest):
-                manifests.discard(path)
+            if path in manifests:
+                manifests.remove(path)
                 workspaces[workspace].append(package)
+        # A workspace manifest can itself declare a package. Handle its
+        # targets before skipping the manifest of a virtual workspace.
+        manifests.discard(workspace / "Cargo.toml")
         if manifest in manifests:
             raise RuntimeError(f"{manifest} is not a member of its Cargo workspace")
     return workspaces
