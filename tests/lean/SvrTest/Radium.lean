@@ -1,5 +1,5 @@
 import Svr.Semantics.Radium
-import Svr.Semantics.Boundary
+import Svr.Semantics.Frame
 import Alaya.Language.Audit
 
 namespace SvrTest.Radium
@@ -25,7 +25,7 @@ private def observe (data : Chunk) : Option Svr.Semantics.Values := do
   let fields := [Svr.Semantics.Field.mk ⟨.alloc 0,16⟩ i16, ⟨⟨.alloc 0,18⟩,i16⟩]
   let h : Heap := ⟨[⟨16,data.length,.stack,some data⟩]⟩
   let xs ← Svr.Semantics.loadFields h fields
-  return Svr.Semantics.Boundary.readField xs 1
+  return Svr.Semantics.ofFields ((← xs[1]?) :: xs)
 #guard i16.word == signed
 #guard i16.Representable
 #guard ¬(Svr.Rust.ScalarType.mk ⟨16,16⟩ false (.tag (2^128+1))).Representable

@@ -12,13 +12,58 @@ set_option maxRecDepth 16384
 
 #alaya_program "../../../examples/target/alaya/contracts/inline/example.json"
 
-theorem preserves [Model] (key : Allocation) (s : Values)
+theorem preserves [Model] (s : Values)
     (h : checked.«inline::step».spec.contract.pre s) (F : SpatialProp) (E : CoPset) :
-    F ⊢ₙ twp world E (.begin key checked.«inline::step».image s)
-      (fun r => Connectives.pure (checked.«inline::step».spec.contract.post s r) ∗ₙ F) :=
-  pureFrame checked.«inline::step».provides rfl key s h F
+    space checked.«inline::step».image.cost ∗ₙ F ⊢ₙ twp world E (.call checked.«inline::step».image ⟨s,[]⟩)
+      (fun r => (Connectives.pure (checked.«inline::step».spec.contract.post s r) ∗ₙ
+        space checked.«inline::step».image.cost) ∗ₙ F) :=
+  pureFrame checked.«inline::step».provides rfl s h F
+
+private noncomputable abbrev inc := checked.«inline::inc».image
+private noncomputable abbrev contract := checked.«inline::inc».spec
+private abbrev args (xs : Svr.Semantics.Fields) (n : Int) : Arguments :=
+  ⟨Svr.Semantics.ofFields [n],xs⟩
+
+private theorem first_result (r : Values)
+    (post : contract.contract.post (Svr.Semantics.ofFields [0]) r) :
+    r = Svr.Semantics.ofFields [1] := by
+  have len : r.data.length = 1 := post.2.1
+  have eq := post.2.2.2
+  rcases r with ⟨xs⟩
+  obtain ⟨a,rfl⟩ := List.length_eq_one_iff.mp len
+  simp [contract,checked.«inline::inc».spec,PublicSpec.clauses,Svr.Rust.Scalar.eval,
+    Svr.Rust.Op.apply,Svr.Semantics.bit,Svr.Semantics.Values.get,Svr.Semantics.ofFields,
+    Svr.Semantics.snapshot] at eq
+  change a = 1 at eq
+  subst a
+  rfl
+
+/-- Feed the first mutable call's spatial output straight into the second
+call with its original addresses. R may own another field of this block. -/
+theorem twice [Model] (xs : Svr.Semantics.Fields)
+    (types : xs.map Svr.Semantics.Field.type = contract.signature.ownedTypes)
+    (located : Svr.Logic.Memory.Placed contract.signature.owners xs)
+    (R : SpatialProp) (E : CoPset) :
+    (typedSpec contract inc.cost).pre (args xs 0) ∗ₙ R ⊢ₙ twp world E
+      (.seq (.call inc (args xs 0)) fun _ => .call inc (args xs 1))
+      (fun r => (typedSpec contract inc.cost).post (args xs 1) r ∗ₙ R) := by
+  have h := (checked.«inline::inc».spatial inc.cost (Nat.le_refl _)).frame (fun _ => R)
+  refine h.sequence h (a := args xs 0) (fun _ => args xs 1) ?_ (fun _ _ => Complete.refl)
+  intro r
+  refine BI.sep_mono_left ?_
+  refine BI.pure_elim (contract.contract.post (Svr.Semantics.ofFields [0]) r)
+    (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp) fun ok => ?_
+  rw [first_result _ ok]
+  refine BI.sep_mono_left (BI.pure_intro ?_)
+  have pre : contract.contract.pre (Svr.Semantics.ofFields [1]) := by
+    exact ⟨⟨by decide,by decide,trivial⟩,rfl,by
+      simp [contract,checked.«inline::inc».spec,PublicSpec.clauses,Svr.Rust.Scalar.eval,
+        Svr.Rust.Op.apply,Svr.Semantics.bit,Svr.Semantics.Values.get,Svr.Semantics.ofFields]⟩
+  exact ⟨pre,types,located⟩
 
 run_meta do
+  Svr.DependencyAudit.check [``twice]
+    [``checked.«inline::inc».spatial, ``Satisfies.sequence, ``Satisfies.frame, ``Noel.twp_seq_cut] []
   Svr.DependencyAudit.check [``preserves]
     [``checked.«inline::step».cfg, ``checked.«inline::step».discharged, ``pureFrame,
      ``Svr.Logic.StmtWP.invoke, ``Svr.VC.certify, ``Svr.VC.Proves.row, ``Svr.VC.action_sound, ``Svr.Logic.Instruction.call, ``Noel.twp_frame] []
@@ -33,6 +78,7 @@ run_meta do
   Svr.DependencyAudit.check [``checked.«inline::step».total]
     [``checked.«inline::step».framed, ``checked.«inline::step».binding, ``inhabit,
      ``Noel.total_adequacy,
+     ``Svr.Logic.Memory.Piece.update, ``Svr.Logic.Memory.Framed.step, ``Svr.Logic.Memory.Entered.protect,
      ``Svr.Logic.Spatial.Triple.step, ``Svr.Logic.Spatial.instruction, ``Svr.Logic.Spatial.compute, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
      ``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition, ``Noel.Ghost.Heap.store,
      ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe, ``Svr.VC.replayEvents_sound] []

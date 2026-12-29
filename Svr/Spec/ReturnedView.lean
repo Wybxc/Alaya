@@ -20,7 +20,7 @@ def ownerCells (l : Signature) (r : Values) : List Int :=
 theorem ReturnedView.chosen {l : Signature} {ty : ScalarType} {r : Values}
     (view : ReturnedView l ty) (allowed : allowedResult l.resultChoices (r 0)) :
     ∃ i : Nat, i < (ownerCells l r).length ∧ r 0 = i ∧ l.outputs[1+i]? = some ty := by
-  rw [Signature.resultChoices, if_pos view.1, allowedResult] at allowed
+  rw [Signature.resultChoices, ite_eq_left view.1, allowedResult] at allowed
   obtain ⟨i,mem,eq⟩ := List.mem_map.mp allowed
   obtain ⟨bound,atType⟩ := view.2.2.2.2.2 i mem
   exact ⟨i, by simpa [ownerCells] using bound, eq.symm, atType⟩

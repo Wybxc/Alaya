@@ -20,6 +20,9 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
   let implBytes ← proveChecked (base ++ `implementsBytes)
     (mkApp2 (mkConst ``ImplementsBytes) bytes api)
     (mkApp3 (mkConst ``Provides.implementsBytes) p.image api p.provides)
+  let spatial ← proveChecked (base ++ `spatial)
+    (mkApp2 (mkConst ``SpatialTheorem) p.image api)
+    (mkApp3 (mkConst ``spatialTheorem) p.image api p.provides)
   let frame ← proveChecked (base ++ `framed)
     (mkApp2 (mkConst ``FrameTheorem) p.image api)
     (mkApp3 (mkConst ``frameTheorem) p.image api p.provides)
@@ -33,7 +36,8 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
       ← Meta.mkDecideProof abi]
     let proof ← proveChecked (base ++ `view) (← Meta.inferType view) view
     Language.audit [proof.constName!]
-  Language.audit [valid.constName!, impl.constName!, implBytes.constName!, frame.constName!, totality.constName!]
+  Language.audit [valid.constName!, impl.constName!, implBytes.constName!, spatial.constName!,
+    frame.constName!, totality.constName!]
 
 /-- Project the newly certified graph onto its public evidence. -/
 def receipt (f : Svr.Protocol.Input.Item) (c : Certified) (imports : List API) :

@@ -49,8 +49,8 @@ run_meta do
   Svr.DependencyAudit.check [``verified]
     [``checked.«borrowing::safe::larger_mut».view, ``checked.«borrowing::safe::larger_mut».discharged,
      ``Svr.Logic.Spatial.SelectedField.modifyRelease, ``Svr.Logic.Spatial.readModifyRelease,
-     ``Svr.Logic.Spatial.read, ``Svr.Logic.Spatial.writeRelease, ``Svr.Logic.Memory.readAt,
-     ``Svr.Logic.Memory.writeAt, ``Svr.Logic.Memory.At.read, ``Svr.Logic.Memory.At.write,
+     ``Svr.Logic.Spatial.read, ``Svr.Logic.Spatial.writeRelease, ``Svr.Logic.Memory.lend,
+     ``LifetimeLogic.Borrow.release, ``Svr.Logic.Spatial.write, ``Svr.Logic.Memory.update, ``Svr.Logic.Memory.At.read, ``Svr.Logic.Memory.At.write,
      ``Svr.Semantics.Radium.load_at, ``Svr.Semantics.Radium.store_at, ``larger_meaning] []
   Svr.DependencyAudit.check [``checked.«borrowing::client::increase_max».total]
     [``BorrowClients.checked.«borrowing::client::increase_max».cfg,

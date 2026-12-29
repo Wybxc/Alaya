@@ -1,149 +1,163 @@
 import Svr.Logic.Program.Provides
+import Svr.Logic.Program.Spec
 
-/-! Opening a pure call allocates a fresh arena, and opening an owned
-call changes the caller's existing entry. No bytes are reconstructed on
-return. The framed and pure client interfaces specialize the same Noel `twp`. -/
+/-! Derive a typed function specification from a checked source contract.
+The caller chooses the actual locations and the available stack capacity.
+Returning a loan does not reconstruct the heap or discard allocation history. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
+open Svr.Semantics (Image Fields Machine Radium.Heap)
 open Svr.Spec
 open Noel Ghost Jingle.Std Connectives MaskedUpdate
 open scoped Noel.Logic
+open Memory (Piece Room Ready Supplies Placed Intact External exterior)
 
-def Compatible (h : Env) (p : Port) : Prop :=
-  p.retains = true → h.lookup p.key.allocation = some p.before
+def Accepts (api : PublicSpec) (a : Arguments) : Prop :=
+  api.contract.pre a.input ∧ a.lent.map Svr.Semantics.Field.type = api.signature.ownedTypes ∧
+    Placed api.signature.owners a.lent
 
-variable [model : Model] {E : CoPset} {Q : Values → SpatialProp}
-  {image : Svr.Semantics.Image} {api : PublicSpec} {s : Values}
+def inputs (api : PublicSpec) (a : Arguments) := api.signature.tail.map a.input.get
 
-private theorem launch {m : Svr.Semantics.Machine} (key : Allocation)
-    (ready : image.launch s = some m)
-    (next : ∀ id, ((port key image s).retains = true → id = key.allocation) →
-      let a := (port key image s).arena id
-      own a.key (a.active m.heap) ⊢ₙ twp world E (.active a m.config) Q) :
-    pre (port key image s) ⊢ₙ twp world E (.begin key image s) Q := by
-  refine instruction (fun env => Compatible env (port key image s)) rfl ?_ ?_ ?_
-  · intro env
-    unfold pre
-    split
-    · exact Complete.trans (Heap.lookup heapName env _ _ _) (BI.pure_mono fun eq _ => eq)
-    · exact BI.pure_intro (fun h => by contradiction)
-  · intro env ok
-    cases keep : (port key image s).retains with
-    | false =>
-      obtain ⟨id,fresh⟩ := Heap.Map.fresh env
-      exact ⟨_,_,_,Physical.beginPure keep ready fresh⟩
-    | true => exact ⟨_,_,_,Physical.beginOwned keep ready (ok keep)⟩
-  · intro env ok t env' fs move
+def outputs (api : PublicSpec) (r : Values) := r.data.drop api.signature.resultWidth
+
+/-- A record of the actual start, every authorized step and the final
+physical footprint. The guard is used to specialize adequacy at a known
+initial state. An ordinary caller only needs the space bound. -/
+structure CallTrace (i : Image) (a : Arguments) (G : Svr.Semantics.Radium.Heap → Prop)
+    (r : Values) : Prop where
+  initial : LifetimeLogic.Trace [] (acquire i.body) (roots i.body)
+  run : ∃ h loans m t, G h ∧ validateSchedule i.body loans = .ok () ∧
+    Svr.Semantics.start i h a.lent a.input = some m ∧
+    Audited m [⟨loans,roots i.body⟩] ⟨.returning r [],t⟩ [] ∧ Memory.Delivered i h a.lent r t
+
+variable [model : Model] {E : CoPset} {i : Image} {api : PublicSpec} {a : Arguments}
+  {n : Nat} {G : Svr.Semantics.Radium.Heap → Prop}
+
+def traced (i : Image) (api : PublicSpec) (n : Nat) (G : Svr.Semantics.Radium.Heap → Prop) :
+    FunctionSpec where
+  signature := api.signature
+  pre a := Connectives.pure (Accepts api a) ∗ₙ
+    Memory.owns resources (.bundle G a.lent (inputs api a))
+  post a r := Connectives.pure (CallTrace i a G r ∧ api.contract.post a.input r) ∗ₙ
+    Memory.owns resources (.bundle (Room · n) a.lent (outputs api r))
+
+/-- Ordinary clients need no particular heap history. Their precondition
+uses just a capacity bound and ownership of the lent fields. -/
+def typedSpec (api : PublicSpec) (n : Nat) : FunctionSpec where
+  signature := api.signature
+  pre a := Connectives.pure (Accepts api a) ∗ₙ
+    space n ∗ₙ Memory.fields resources a.lent (inputs api a)
+  post a r := Connectives.pure (api.contract.post a.input r) ∗ₙ
+    space n ∗ₙ Memory.fields resources a.lent (outputs api r)
+
+private theorem finish {h t : Svr.Semantics.Radium.Heap} {r : Values}
+    (room : Room h n) (sig : i.body.cfg.signature = api.signature)
+    (result : Memory.Delivered i h a.lent r t)
+    (trace : CallTrace i a G r) (post : api.contract.post a.input r) :
+    Memory.owns resources (executing t (exterior h a.lent)) ⊢ₙ
+      twp world E (.active (.returning r [])) ((traced i api n G).post a) := by
+  have read : Svr.Semantics.loadFields t a.lent = some (outputs api r) := by
+    rw [outputs,← sig]; exact result.retained.contents
+  refine twp_primitive world (· = t) rfl (fun env => current t env _) ?_ ?_
+  · rintro _ rfl
+    exact ⟨_,_,_,Physical.finish⟩
+  · rintro _ rfl next env' forks move
     cases move with
-    | @beginPure _ _ _ u _ id privateEntry actual fresh =>
-      cases Option.some.inj (ready.symm.trans actual)
-      refine ⟨rfl,?_⟩
-      simp only [pre,privateEntry,Bool.false_eq_true,↓reduceIte,BI.sep_emp.to_eq]
-      let a := (port key image s).arena id
-      refine Complete.trans (Heap.alloc heapName fresh (a.active m.heap))
-        (Complete.trans (basic_to_shift (E := E)) ?_)
-      exact MaskedUpdate.mono (BI.sep_mono_right (next id (by simp [privateEntry])))
-    | beginOwned keep actual seen =>
-      cases Option.some.inj (ready.symm.trans actual)
-      refine ⟨rfl,?_⟩
-      simp only [pre,keep,↓reduceIte]
-      let a := (port key image s).arena key.allocation
-      refine Complete.trans (Heap.store heapName seen (a.active m.heap))
-        (Complete.trans (basic_to_shift (E := E)) ?_)
-      exact MaskedUpdate.mono (BI.sep_mono_right (next key.allocation (fun _ => rfl)))
-
-private theorem finish (p : Port) (id : Nat) (r : Values) (h : Svr.Semantics.Radium.Heap)
-    (same : p.retains = true → id = p.key.allocation)
-    (result : Svr.Logic.Memory.Retained p.signature p.owners.fields h r) :
-    own (p.arena id).key ((p.arena id).active h) ⊢ₙ
-      twp world E (.active (p.arena id) (.returning r []))
-        (fun v => Connectives.pure (v = r) ∗ₙ post p v) := by
-  let a := p.arena id
-  refine twp_primitive world (fun env => env.lookup a.key.allocation = some (a.active h))
-    rfl (fun env => Heap.lookup heapName env _ _ _) ?_ ?_
-  · intro env ok
-    exact ⟨_,_,_,Physical.finish ok⟩
-  · intro env ok t env' fs move
-    cases move with
-    | compute _ step => contradiction
-    | finish seen =>
-      cases Option.some.inj (ok.symm.trans seen)
+    | compute step => cases step
+    | finish =>
       refine ⟨r,rfl,rfl,?_⟩
-      cases keep : p.retains with
-      | false =>
-        simp only [post,keep,Bool.false_eq_true,↓reduceIte]
-        refine Complete.trans (Heap.free heapName ok) (Complete.trans (basic_to_shift (E := E)) ?_)
-        have free : (p.arena id).finish r h = none := by simp [Arena.finish,Port.arena,keep]
-        rw [free]
-        exact MaskedUpdate.mono (Complete.trans BI.sep_emp.mpr
-          (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr (BI.sep_mono_left (BI.pure_intro rfl)))))
-      | true =>
-        have eq := same keep
-        subst id
-        let final : Owner :=
-          ⟨p.key.generation,p.owners.fields,h,pending p.signature.returnsRef r⟩
-        have stored : (p.arena p.key.allocation).finish r h = some final := by
-          simp [Arena.finish,Port.arena,keep,final]
-        rw [stored]
-        refine Complete.trans (Heap.store heapName ok final) (Complete.trans (basic_to_shift (E := E)) ?_)
-        refine MaskedUpdate.mono (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
-          (BI.sep_mono (BI.pure_intro rfl) ?_)))
-        simp only [post,keep,↓reduceIte,contents]
-        refine Complete.trans ?_ (BI.exists_intro h)
-        exact Complete.trans BI.emp_sep.mpr (BI.sep_mono_left
-          (BI.pure_intro ⟨result.ready,result.types,result.contents⟩))
+      have good := (Piece.valid_bundle (P := (Room · n))).mpr ⟨room.restore result.restored,result.retained.ready,read⟩
+      refine Complete.trans (Memory.update (Piece.update good Piece.client ?_))
+        (Complete.trans (basic_to_shift (E := E)) ?_)
+      · intro c ok allowed hc
+        have ext := Piece.single_allows.mp allowed
+        cases c with
+        | authority => exact False.elim ok
+        | stack => exact False.elim ext
+        | asset x =>
+          exact ⟨hc,(Piece.bundle_allows (Memory.traverse.mp read).1.symm).mpr ext.2⟩
+      · exact MaskedUpdate.mono (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
+          (BI.sep_mono_left (BI.pure_intro ⟨trace,post⟩))))
 
-def Pre (key : Allocation) (i : Svr.Semantics.Image) (spec : PublicSpec) (x : Values) : SpatialProp :=
-  Connectives.pure (spec.contract.pre x) ∗ₙ pre (port key i x)
+theorem verified (p : Provides i api) (budget : i.cost ≤ n)
+    (bound : ∀ h, G h → Room h n) : Satisfies i (traced i api n G) := by
+  refine ⟨p.signature,?_⟩
+  intro a E
+  refine BI.pure_elim (Accepts api a)
+    (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp) fun accepted => ?_
+  refine Complete.trans (Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp) ?_
+  let client := Piece.bundle G a.lent (inputs api a)
+  change Memory.owns resources client ⊢ₙ _
+  have invoke (h : Svr.Semantics.Radium.Heap) (ok : Piece.Valid h client) := by
+    obtain ⟨guard,live,stored⟩ := Piece.valid_bundle.mp ok
+    have supplies : Supplies api.signature h a.lent a.input :=
+      ⟨live,accepted.2.1,stored,accepted.2.2⟩
+    exact p.invoke a.input accepted.1 h a.lent [] [] (exterior h a.lent)
+      (by rw [p.signature]; exact supplies) ((bound h guard).mono budget)
+      (fun _ ha => ha.1) (fun _ ha => ha.2)
+  refine instruction (fun h => Piece.Valid h client) rfl (fun h => Memory.lookup h client) ?_ ?_
+  · intro h ok
+    obtain ⟨_,_,_,_,start,_⟩ := invoke h ok
+    exact ⟨_,_,_,Physical.call start⟩
+  · intro h ok next t forks move
+    obtain ⟨guard,_,stored⟩ := Piece.valid_bundle.mp ok
+    obtain ⟨loans,m,checked,initial,start,safe,rule⟩ := invoke h ok
+    cases move with
+    | call actual =>
+      cases Option.some.inj (start.symm.trans actual)
+      refine ⟨rfl,Complete.trans (enterStep (Piece.admits (Memory.traverse.mp stored).1.symm) safe)
+        (Complete.trans (basic_to_shift (E := E)) (MaskedUpdate.mono (BI.sep_mono_right ?_)))⟩
+      refine Complete.trans BI.emp_sep.mpr ?_
+      refine before (Complete.trans (BI.sep_mono_left (acquireAccount initial loans []))
+        (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm))) ?_
+      refine rule.prove E _ ?_
+      rintro ⟨cfg,u⟩ gs ⟨r,eq,saved,result,post⟩ trace
+      change cfg = _ at eq
+      subst cfg gs
+      have done : CallTrace i a G r := ⟨initial,h,loans,m,u,guard,checked,start,trace,result⟩
+      rw [owns,ownedAccounts,BI.sep_emp.to_eq]
+      exact finish (bound h guard) p.signature result done post
 
-def Post (key : Allocation) (i : Svr.Semantics.Image) (spec : PublicSpec) (x r : Values) : SpatialProp :=
-  Connectives.pure (Execution i x r ∧ spec.contract.post x r) ∗ₙ post (port key i x) r
+theorem typed (p : Provides i api) (budget : i.cost ≤ n) :
+    Satisfies i (typedSpec api n) := by
+  refine (verified p budget (G := (Room · n)) fun _ h => h).consequence rfl ?_ ?_
+  · intro a
+    simp only [typedSpec,traced,space,Memory.fields,Memory.owns_join]
+    exact Complete.refl
+  · intro a r
+    simp only [typedSpec,traced,space,Memory.fields,Memory.owns_join]
+    exact BI.sep_mono_left (BI.pure_mono And.right)
 
-theorem verified (p : Provides image api) (key : Allocation) (x : Values) :
-    Pre key image api x ⊢ₙ twp world E (.begin key image x) (Post key image api x) := by
-  refine BI.pure_elim (api.contract.pre x)
-    (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp) fun input => ?_
-  obtain ⟨owners,startup,supplies,space⟩ := Svr.Logic.Memory.prepare p.checked p.enough
-    (s := x) (by rw [p.signature]; exact input.1) (by rw [p.signature]; exact input.2.1)
-  obtain ⟨loans,m,checked,initial,entry,rule⟩ :=
-    p.invoke x input owners.heap owners.fields [] [] supplies space
-  have start : image.launch x = some m := by simp [Svr.Semantics.Image.launch,startup,entry]
-  unfold Pre
-  rw [(BI.pure_emp input).to_eq, BI.emp_sep.to_eq]
-  refine launch key start ?_
-  intro id same
-  let a := (port key image x).arena id
-  refine Complete.trans BI.emp_sep.mpr ?_
-  refine before (Complete.trans (BI.sep_mono_left (acquireAccount initial loans []))
-    (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm))) ?_
-  refine rule.prove a E _ ?_
-  rintro ⟨cfg,h⟩ gs ⟨r,eq,saved,result,ok⟩ trace
-  change cfg = _ at eq
-  subst cfg gs
-  have done : Execution image x r := ⟨initial,loans,m,h,checked,start,trace⟩
-  have retained : Svr.Logic.Memory.Retained (port key image x).signature
-      (port key image x).owners.fields h r := by
-    simpa [Svr.Semantics.Boundary.port,startup] using result.retained
-  rw [owns,ownedAccounts,BI.sep_emp.to_eq]
-  refine Complete.trans (finish (port key image x) id r h same retained) (mono ?_)
-  intro v
-  exact BI.sep_mono_left (BI.pure_mono fun eq => eq.symm ▸ And.intro done ok)
+def SpatialTheorem (image : Image) (spec : PublicSpec) : Prop :=
+  ∀ [_m : Model] n, image.cost ≤ n → Satisfies image (typedSpec spec n)
 
-def Framed (i : Svr.Semantics.Image) (spec : PublicSpec) : Prop :=
-  ∀ (key : Allocation) (x : Values) (F : SpatialProp) (E : CoPset),
-    Pre key i spec x ∗ₙ F ⊢ₙ twp world E (.begin key i x) (fun r => Post key i spec x r ∗ₙ F)
+omit model in
+theorem spatialTheorem (p : Provides i api) : SpatialTheorem i api :=
+  fun [_] _ le => typed p le
 
-theorem framed (provider : Provides image api) : Framed image api :=
-  fun key x F _ => Complete.trans (BI.sep_mono_left (verified provider key x)) (twp_frame world F)
-
-theorem pureFrame (provider : Provides image api) (pureABI : image.body.cfg.signature.roots = [])
-    (key : Allocation) (x : Values) (input : api.contract.pre x) (F : SpatialProp) :
-    F ⊢ₙ twp world E (.begin key image x)
-      (fun r => Connectives.pure (api.contract.post x r) ∗ₙ F) := by
-  have h := framed provider key x F E
-  have pureCall : (port key image x).retains = false := by simp [Port.retains,Svr.Semantics.Boundary.port,pureABI]
-  simp only [Pre, Post, pre,post,pureCall,Bool.false_eq_true, ↓reduceIte,
-    (BI.pure_emp input).to_eq, BI.emp_sep.to_eq, BI.sep_emp.to_eq] at h
-  exact Complete.trans h (mono fun _ => BI.sep_mono_left (BI.pure_mono And.right))
+theorem pureFrame (p : Provides i api) (pureABI : api.signature.roots = [])
+    (x : Values) (input : api.contract.pre x) (F : SpatialProp) :
+    space i.cost ∗ₙ F ⊢ₙ twp world E (.call i ⟨x,[]⟩) (fun r =>
+      (Connectives.pure (api.contract.post x r) ∗ₙ space i.cost) ∗ₙ F) := by
+  have own : api.signature.owners = [] := by
+    unfold Svr.Rust.Signature.owners
+    rw [List.map_eq_nil_iff,List.filter_eq_nil_iff]
+    intro ty mem loan
+    obtain ⟨i,atIndex⟩ := List.mem_iff_getElem?.mp mem
+    have idx : (ty,i) ∈ api.signature.parameters.zipIdx :=
+      List.mem_iff_getElem?.mpr ⟨i,by simp [List.getElem?_zipIdx,atIndex]⟩
+    have empty := (List.filterMap_eq_nil_iff.mp pureABI) (ty,i) idx
+    simp [loan] at empty
+  have accepts : Accepts api ⟨x,[]⟩ :=
+    ⟨input,by simp [Svr.Rust.Signature.ownedTypes,own,Svr.Semantics.objectTypes],by rw [own]; exact .nil⟩
+  have call := (typed p (Nat.le_refl _)).call ⟨x,[]⟩ E
+  simp only [typedSpec,(BI.pure_emp accepts).to_eq,BI.emp_sep.to_eq,inputs,
+    Svr.Rust.Signature.tail,pureABI,List.flatMap_nil,List.map_nil,space,
+    Memory.fields,Memory.owns_join,Piece.fields,Piece.join_unit] at call
+  refine Complete.trans (BI.sep_mono_left (Complete.trans call (mono ?_))) (twp_frame world F)
+  intro r
+  change _ ∗ₙ Memory.owns resources ((capacity i.cost).join _) ⊢ₙ _
+  rw [← Memory.owns_join]
+  exact BI.sep_mono_right (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)
 
 end Svr.Logic.Spatial

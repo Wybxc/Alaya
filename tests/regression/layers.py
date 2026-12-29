@@ -40,6 +40,7 @@ MODULES = {
     "Svr/Logic/Memory/PointsTo": ("Svr.Logic.Memory.Interpretation",),
     "Svr/Logic/Memory/Frame": ("Svr.Logic.Typing.Ownership",),
     "Svr/Logic/Typing/Ownership": ("Svr.Logic.Memory.PointsTo", "Svr.Logic.Typing.Entry"),
+    "Svr/Logic/Typing/Call": ("Svr.Logic.Memory.Frame",),
     "Svr/Logic/Typing/Objects": ("Svr.Logic.Memory.Fields",),
     "Svr/Logic/Memory/Selection": ("Svr.Logic.Memory.Fields", "Svr.Semantics.Step"),
     "Svr/Logic/Typing/Placement": ("Svr.Logic.Memory.Selection", "Svr.Logic.Typing.Objects"),
@@ -51,7 +52,7 @@ MODULES = {
     "Svr/Logic/Borrow": ("Svr.Logic.Borrow", "Svr.Rust", "Svr.Semantics", "Svr.Spec.Facts",
                          "Svr.Spec.Sites", "LifetimeLogic", "Svr.Logic.Derived.Observation"),
     "Svr/Logic/Program": ("Svr.Logic.Program", "Svr.Logic.Borrow.Noel", "Svr.Semantics",
-                          "Svr.Logic.Typing.Entry", "Svr.Logic.Derived.Return", "Svr.Spec.Public",
+                          "Svr.Logic.Typing.Call", "Svr.Logic.Derived.Return", "Svr.Spec.Public",
                           "LifetimeLogic.Noel", "Noel", "Alaya.Language.Audit"),
     "Svr/Logic/Program/Rules": ("Svr.Logic.Program.World",),
     "Svr/Logic/Program/Function": ("Svr.Logic.Program.Rules", "Svr.Logic.Derived.Return", "Svr.Spec.Public"),
@@ -60,7 +61,7 @@ MODULES = {
     "Svr/Link/Binding": ("Svr.Logic.Program.Provides",),
     "Svr/Logic/Program/Implementation": ("Svr.Logic.Program.Adequacy", "Svr.Semantics.ABI"),
     "Svr/Logic/MutRef": ("Svr.Logic.MutRef", "Svr.Logic.Program", "Svr.Spec.ReturnedView",
-                         "Svr.Logic.Memory.Selection"),
+                         "Svr.Logic.Typing.Ownership", "LifetimeLogic.Noel.Borrow"),
     "Svr/VC": ("Svr.VC", "Svr.Logic", "Svr.Spec", "Svr.Link.Binding", "Alaya.Language.Audit"),
     "Checker": ("Alaya", "Svr"),
 }
@@ -98,7 +99,7 @@ def lean():
             require(not re.search(r"\binclude_(?:str|bytes)\b", text) and not FORBIDDEN.search(text),
                     f"downstream data in {source}")
             for name in IMPORTS.findall(text):
-                if folder == "LifetimeLogic" and source != root / "Noel.lean":
+                if folder == "LifetimeLogic" and source != root / "Noel.lean" and root / "Noel" not in source.parents:
                     require(not name.startswith(("Noel", "LifetimeLogic.Noel")),
                             f"optional Noel-dependency leaked into {source}")
                 require(any(name == m or name.startswith(m + ".") for m in allowed + EXTERNAL),

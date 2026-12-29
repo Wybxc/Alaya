@@ -28,27 +28,30 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
       ∃ e, d.resume.choose r = some e ∧ Follows loans i qs e
         (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K) :
     StmtWP loans i c ps s K := by
-  intro f h k gs a space
+  intro f h k gs F a space external
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked
   obtain ⟨read,lent,fields,supplies⟩ := a.lend check
   let saved : Saved := ⟨i,f,d⟩
   let suspended := (⟨loans,qs⟩ : Account) :: gs
   have sub := import_bound (List.mem_of_getElem? target)
-  obtain ⟨schedule,m,valid,acquire,begin,invoke⟩ :=
-    provider h lent (saved :: k) suspended supplies (space.mono sub)
+  have free : External F lent :=
+    fun x hx => (external.free x hx).smaller (choose_iff.mp fields).subset
+  obtain ⟨schedule,m,valid,acquire,begin,safe,invoke⟩ :=
+    provider h lent (saved :: k) suspended F supplies (space.mono sub) external.intact free
   have push : Step ⟨running i c f k,h⟩ es m :=
     p.actual a (by simp [advance,target,fields,read,begin,saved])
   refine Triple.step push (.push (p.covers.atPoint p.permits a) valid acquire begin)
-    (invoke.bind ?_)
+    safe (invoke.bind ?_)
   rintro ⟨cfg,t⟩ hs ⟨r,eq,same,result,typed,len,e,choice,rs,more,next⟩
   change cfg = _ at eq
   subst cfg hs
   obtain ⟨u,write,hold,frame,stable⟩ := a.resume check (resume_member choice) fields result typed len
   have resume : Step ⟨.returning r (saved :: k),t⟩ e.events ⟨running i e.target f k,u⟩ := by
     simp [Step,step,saved,choice,write,follow]
-  refine Triple.step resume (.resume (more.observe _))
-    ((next f u k gs hold (space.restore stable)).mono ?_)
+  have protectedFrame := external.step frame stable
+  refine Triple.step resume (.resume (more.observe _)) protectedFrame.intact
+    ((next f u k gs F hold (space.restore stable) protectedFrame).mono ?_)
   rintro z js ⟨out,eq,same,ret,post⟩
   exact ⟨out,eq,same,ret.before frame stable,post⟩
 

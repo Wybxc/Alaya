@@ -1,53 +1,73 @@
 import Svr.Logic.MutRef.View
 
-/-! A load requires the current generation, the pending field,
-valid allocation provenance and readable bytes. -/
+/-! Real addresses, including two disjoint bytes sharing one allocation. -/
 namespace SvrTest.MutRef
-open Svr.Semantics Svr.Semantics.Boundary Svr.Logic.Spatial
+open Svr.Semantics Svr.Semantics.Boundary Svr.Logic Svr.Logic.Spatial
+open Noel Jingle.Std
+open scoped Noel.Logic
 
-private def key : Allocation := ⟨11,3⟩
 private def ty : Svr.Rust.ScalarType := ⟨⟨1,1⟩,false,.integer⟩
-private def fields : Fields := [⟨⟨.alloc 0,16⟩,ty⟩,⟨⟨.alloc 0,17⟩,ty⟩]
+private def left : Field := ⟨⟨.alloc 0,16⟩,ty⟩
+private def right : Field := ⟨⟨.alloc 0,17⟩,ty⟩
 private def data := ty.word.pack [41,22]
 private def physical (bytes : Radium.Chunk) : Radium.Heap :=
   ⟨[⟨16,bytes.length,.stack,some bytes⟩]⟩
-private def heap (generation : Nat) (bytes : Radium.Chunk) (pending : Option Nat) : Env :=
-  Noel.Ghost.Heap.Map.empty.set key.allocation (some ⟨generation,fields,physical bytes,pending⟩)
 
-example : let h := heap key.generation data (some 1)
-    lang.step (.read key 1) h (.value (ofFields [22])) h [] :=
-  Physical.read (fields := fields) (h := physical data) rfl rfl
+example : let h := physical data
+    lang.step (.read right) h (.value (ofFields [22])) h [] := Physical.read rfl
 
-example : ¬lang.Reducible (.read key 1) (heap 4 data (some 1)) := by
-  simp [read_iff,heap,key]
+private theorem unreadable {c : Radium.Chunk} {field : Field}
+    (bad : field.load (physical c) = none) : ¬lang.Reducible (.read field) (physical c) := by
+  simp [read_iff,bad]
 
-example : ¬lang.Reducible (.read key 1) (heap 3 data none) := by
-  simp [read_iff,heap]
+example : ¬lang.Reducible (.read right)
+    (physical (data.set 1 ⟨.poison,.readers 0⟩)) := unreadable rfl
 
-example : ¬lang.Reducible (.read key 1) (heap 3 data (some 0)) := by
-  simp [read_iff,heap]
+example : ¬lang.Reducible (.read right)
+    (physical (data.set 1 ⟨.plain 22,.writer⟩)) := unreadable rfl
 
-private theorem unreadable (c : Radium.Chunk) (bad : Fields.load (physical c) fields 1 = none) :
-    ¬lang.Reducible (.read key 1) (heap key.generation c (some 1)) := by
-  simp [read_iff,heap,bad]
+example : ¬lang.Reducible (.read ⟨⟨.alloc 1,17⟩,ty⟩) (physical data) := unreadable rfl
+example : ¬lang.Reducible (.read ⟨⟨.alloc 0,18⟩,ty⟩) (physical data) := unreadable rfl
 
-example : ¬lang.Reducible (.read key 1)
-    (heap key.generation (data.set 1 ⟨.poison,.readers 0⟩) (some 1)) :=
-  unreadable _ rfl
+example : ¬lang.Reducible (.write right 88) ((physical data).close 0) := by
+  rintro ⟨_,_,_,step⟩
+  cases step with
+  | write got => cases got
 
-example : ¬lang.Reducible (.read key 1)
-    (heap key.generation (data.set 1 ⟨.plain 22,.writer⟩) (some 1)) :=
-  unreadable _ rfl
+private theorem live : Memory.Ready (physical data) [left, right] := by
+  have a : Memory.At (physical data) left.region [.plain 41] :=
+    ⟨rfl,rfl,0,16,.stack,[],[.plain 22],rfl,rfl,rfl⟩
+  have b : Memory.At (physical data) right.region [.plain 22] :=
+    ⟨rfl,rfl,0,16,.stack,[.plain 41],[],rfl,rfl,rfl⟩
+  exact Memory.ready_cons.mpr ⟨⟨by decide,_,a⟩,
+    Memory.ready_cons.mpr ⟨⟨by decide,_,b⟩,Memory.Ready.nil _,by simp⟩,
+    by simpa using (show Memory.Apart left right from .inr (.inl (by decide)))⟩
 
-example : ¬lang.Reducible (.release key 1) (heap key.generation data none) :=
-  no_double_release (fs := fields) (h := physical data) rfl
+/-- A non-vacuous initial state, with a separation point inside the block. -/
+theorem boot [Model] :
+    ∃ r, ((Vault.model resources).pool ⊤ ∗ₙ world.state (physical data) ∗ₙ
+      space 1024 ∗ₙ Memory.field resources left 41 ∗ₙ Memory.field resources right 22).holds r := by
+  have ok : Memory.Piece.Valid (physical data)
+      (.bundle (Memory.Room · 1024) [left,right] [41,22]) :=
+    Memory.Piece.valid_bundle.mpr ⟨by unfold Memory.Room; decide,live,rfl⟩
+  have proof := inhabit ok Memory.Piece.client
+  simp only [Memory.Piece.bundle,Memory.Piece.fields,Memory.Piece.join_unit,
+    ← Memory.owns_join] at proof
+  exact proof
 
-example : ¬lang.Reducible (.write key 1 88) (heap 4 data (some 1)) :=
-  stale_write (a := ⟨4,fields,physical data,some 1⟩) rfl (by decide)
+theorem preserve [Model] (n : Nat) (E : CoPset) :
+    (space n ∗ₙ Memory.field resources right 22) ∗ₙ Memory.field resources left 41 ⊢ₙ
+      twp world E (.write right 77) (fun r =>
+        (Connectives.pure (Svr.Semantics.Values.get r 0 = 77) ∗ₙ
+          space n ∗ₙ Memory.field resources right 77) ∗ₙ Memory.field resources left 41) :=
+  Complete.trans (BI.sep_mono_left (write 77 (by decide))) (twp_frame world _)
 
-example : Fields.load ((physical data).close 0) fields 1 = none := rfl
-example : Fields.load (physical data) [⟨⟨.alloc 1,17⟩,ty⟩] 0 = none := rfl
+theorem no_duplicate [Model] (v z : Int) :
+    Memory.field resources right v ∗ₙ Memory.field resources right z ⊢ₙ Connectives.pure False :=
+  Complete.trans (Memory.separate _ _) (BI.pure_mono (fun h =>
+    (show ¬right.region.Apart right.region by simp [Radium.Region.Apart]; decide) h))
 
-run_meta Alaya.Language.audit [``SelectedField.read, ``SelectedField.modifyRelease, ``read_iff]
+run_meta Alaya.Language.audit [``boot, ``preserve, ``no_duplicate, ``SelectedField.location,
+  ``SelectedField.modifyRelease, ``read_iff, ``LifetimeLogic.Borrow.reborrow]
 
 end SvrTest.MutRef

@@ -8,7 +8,7 @@ open Svr.Semantics Svr.Spec Spatial
 theorem Provides.execute {image : Image} {api : PublicSpec} (p : Provides image api)
     (s : Values) (input : api.contract.pre s) :
     ∃ r, Execution image s r ∧ api.contract.post s r :=
-  (total (frameTheorem p)).result s input
+  (total (frameTheorem p)).result (frameTheorem p) s input
 
 theorem Provides.valid {image : Image} {api : PublicSpec} (p : Provides image api) :
     api.contract.Valid := by

@@ -1,40 +1,47 @@
-import Svr.Logic.Memory.Selection
+import Svr.Logic.Typing.Ownership
+import LifetimeLogic.Noel.Borrow
 
-/-! A suspended projection still identifies its physical field, even for
-a padded owner whose fields are in a different order in memory. -/
+/-! Focusing a field splits off a genuine spatial resource. The remaining
+fields supply a restoration wand for any admissible final observation. -/
 namespace Svr.Logic.Memory
-open Svr.Semantics Svr.Rust
+open Svr.Semantics Noel Ghost Connectives
+open scoped Noel.Logic
 
-variable {h : Radium.Heap} {fields : Fields} {xs : List Int} {i : Nat} {z : Int}
+variable {xs : Fields} {vs : List Int} {i : Nat} {x : Field} {v : Int}
 
-theorem readAt (stored : loadFields h fields = some xs) (atIndex : xs[i]? = some z) :
-    Fields.load h fields i = some z := by
-  obtain ⟨len,reads⟩ := traverse.mp stored
-  have bound := (List.getElem?_eq_some_iff.mp atIndex).choose
-  rw [len] at bound
-  have hx := List.getElem?_eq_getElem bound
-  simp [Fields.load,hx,reads i _ hx,atIndex]
+private theorem extract (atField : xs[i]? = some x) (read : vs[i]? = some v) :
+    ∃ rest, Piece.fields xs vs = (Piece.cell x v).join rest ∧
+      ∀ z, (Piece.cell x z).join rest = Piece.fields xs (vs.set i z) := by
+  induction i generalizing xs vs with
+  | zero =>
+    cases xs <;> cases vs <;> simp at atField read
+    subst x v
+    exact ⟨_,rfl,fun _ => rfl⟩
+  | succ j ih =>
+    cases xs with
+    | nil => simp at atField
+    | cons y ys =>
+      cases vs with
+      | nil => simp at read
+      | cons u us =>
+        obtain ⟨rest,split,close⟩ := ih (xs := ys) (vs := us) atField read
+        have swap (z : Int) : (Piece.cell x z).join ((Piece.cell y u).join rest) =
+            (Piece.cell y u).join ((Piece.cell x z).join rest) := by
+          rw [← Piece.join_assoc,Piece.join_comm (Piece.cell x z),Piece.join_assoc]
+        refine ⟨(Piece.cell y u).join rest,?_,?_⟩
+        · rw [swap,Piece.fields,split]
+        · intro z
+          rw [swap,close]; rfl
 
-theorem writeAt {ty : ScalarType} (a : Ready h fields) (stored : loadFields h fields = some xs)
-    (typed : (fields.map Field.type)[i]? = some ty) (valid : ty.lo ≤ z ∧ z ≤ ty.hi) :
-    ∃ x t, fields[i]? = some x ∧ x.store h z = some t ∧ Ready t fields ∧
-      loadFields t fields = some (xs.set i z) ∧ Keeps h t [x] := by
-  rw [List.getElem?_map] at typed
-  obtain ⟨x,hx,rfl⟩ := Option.map_eq_some_iff.mp typed
-  obtain ⟨t,write,live,read,kept,_⟩ := store (a.valid x (List.mem_of_getElem? hx)) valid
-  have sel : Selects fields [i] [x] := choose_iff.mp (by simp [chooseFields,hx])
-  have ready := sel.restore a (ready_cons.mpr ⟨live, Ready.nil _, by simp⟩) kept
-  refine ⟨x,t,hx,write,ready,?_,kept⟩
-  obtain ⟨len,all⟩ := traverse.mp stored
-  refine traverse.mpr ⟨by simp [len],?_⟩
-  intro j y hy
-  by_cases eq : i = j
-  · subst j
-    cases Option.some.inj (hx.symm.trans hy)
-    have bound := (List.getElem?_eq_some_iff.mp hx).choose
-    simp [read,len,bound]
-  · have other := sel.other a hy (by simp [Ne.symm eq])
-    rw [Keeps.load kept other (a.valid y (List.mem_of_getElem? hy)),all _ _ hy]
-    simp [eq]
+variable {σ : Signature} [InG σ HeapRole Piece]
+
+theorem lend (atField : xs[i]? = some x) (read : vs[i]? = some v) :
+    fields σ xs vs ⊢ₙ LifetimeLogic.Borrow.during emp (field σ x)
+      (fun z => fields σ xs (vs.set i z)) v := by
+  obtain ⟨rest,split,close⟩ := extract atField read
+  refine LifetimeLogic.Borrow.lend (S := owns σ rest) ?_ ?_
+  · rw [fields,field,owns_join,split]
+  · intro z
+    rw [BI.emp_sep.to_eq,field,fields,owns_join,Piece.join_comm,close]
 
 end Svr.Logic.Memory

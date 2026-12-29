@@ -8,6 +8,7 @@ open Svr.Semantics.Boundary
 open Svr.Semantics (Machine Step)
 open Noel Ghost Jingle.Std Connectives MaskedUpdate
 open scoped Noel.Logic
+open Memory (Footprint Intact Piece Claim Asset)
 
 section
 variable [m : Model] {E : CoPset} {Q : Values → SpatialProp}
@@ -23,11 +24,11 @@ theorem before {P R : SpatialProp} {e : Expr}
     (Complete.trans basic_to_shift (fupd_twp world)))
 
 /-- Non-forking Rust instructions may continue with a non-value. -/
-theorem instruction {e : Expr} {R : SpatialProp} (G : Env → Prop)
+theorem instruction {e : Expr} {R : SpatialProp} (G : Svr.Semantics.Radium.Heap → Prop)
     (nonvalue : toVal e = none)
     (guard : ∀ env, world.state env ∗ₙ R ⊢ₙ Connectives.pure (G env))
     (progress : ∀ env, G env → lang.Reducible e env)
-    (result : ∀ env, G env → ∀ t env' fs, Physical backing e env t env' fs →
+    (result : ∀ env, G env → ∀ t env' fs, Physical e env t env' fs →
       fs = [] ∧ (world.state env ∗ₙ R ⊢ₙ shift E E (world.state env' ∗ₙ twp world E t Q))) :
     R ⊢ₙ twp world E e Q := by
   refine Complete.trans ?_ (twp_unfold world E e Q).mpr
@@ -45,28 +46,50 @@ theorem instruction {e : Expr} {R : SpatialProp} (G : Env → Prop)
     (Complete.trans BI.emp_sep.mp update)) (Complete.trans MaskedUpdate.trans ?_))
   exact MaskedUpdate.mono (BI.sep_mono_right BI.sep_emp.mpr)
 
-/-- The running heap is read from the Noel state. The framed resource
-may describe a suspended caller or another independent client. -/
-theorem compute {c d : Machine} {es} (a : Arena) (step : Step c es d) (F : SpatialProp)
-    (next : own a.key (a.active d.heap) ∗ₙ F ⊢ₙ twp world E (.active a d.config) Q) :
-    own a.key (a.active c.heap) ∗ₙ F ⊢ₙ twp world E (.active a c.config) Q := by
+/-- Frame-preserving change of the physical interpretation. Disjoint
+memory is an arbitrary set of independently owned regions and headers. -/
+theorem enterStep {h t : Svr.Semantics.Radium.Heap} {F : Footprint} {p : Piece}
+    (control : ∀ claim, p.allows claim → claim.apart (.authority h) →
+      ∃ a, claim = .asset a ∧ (a.holds h → F a))
+    (safe : Intact F t) :
+    world.state h ∗ₙ Memory.owns resources p ⊢ₙ
+      BasicUpdate.upd (world.state t ∗ₙ Memory.owns resources (executing t F)) := by
+  refine Memory.update (Piece.update (Piece.valid_single.mpr rfl)
+    (Piece.single_allows.mpr trivial) ?_)
+  intro c ok allow value
+  obtain ⟨a,rfl,admitted⟩ := control c allow ok
+  have ha := admitted value
+  exact ⟨safe a ha,Piece.single_allows.mpr ha⟩
+
+theorem current (h t : Svr.Semantics.Radium.Heap) (F : Footprint) :
+    world.state t ∗ₙ Memory.owns resources (executing h F) ⊢ₙ Connectives.pure (t = h) :=
+  Complete.trans (Memory.lookup t _) (BI.pure_mono Piece.valid_single.mp)
+
+theorem compute {c d : Machine} {es} {F : Footprint} (step : Step c es d)
+    (safe : Intact F d.heap) (R : SpatialProp)
+    (next : Memory.owns resources (executing d.heap F) ∗ₙ R ⊢ₙ twp world E (.active d.config) Q) :
+    Memory.owns resources (executing c.heap F) ∗ₙ R ⊢ₙ twp world E (.active c.config) Q := by
   obtain ⟨c,h⟩ := c
-  refine instruction (fun env => env.lookup a.key.allocation = some (a.active h)) rfl ?_ ?_ ?_
-  · intro env
+  refine instruction (· = h) rfl ?_ ?_ ?_
+  · intro t
     exact Complete.trans (BI.sep_mono_right
-      (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)) (Heap.lookup heapName env _ _ _)
-  · intro env ok
-    exact ⟨_,_,_,Physical.compute ok step⟩
-  · intro env ok t env' fs move
+      (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)) (current h t F)
+  · rintro _ rfl
+    exact ⟨_,_,_,Physical.compute step⟩
+  · rintro _ rfl t env' fs move
     cases move with
-    | compute seen transition =>
-      have eq := Option.some.inj (ok.symm.trans seen)
-      cases eq
+    | compute transition =>
       obtain rfl := (Svr.Semantics.deterministic step transition).2
       refine ⟨rfl,Complete.trans BI.sep_assoc.mpr ?_⟩
-      refine Complete.trans (BI.sep_mono_left (Heap.store heapName ok (a.active d.heap)))
+      refine Complete.trans (BI.sep_mono_left (enterStep ?_ safe))
         (Complete.trans BasicUpdate.frame_right (Complete.trans (basic_to_shift (E := E)) ?_))
-      exact MaskedUpdate.mono (Complete.trans BI.sep_assoc.mp (BI.sep_mono_right next))
+      · intro c admitted ok
+        have allow := Piece.single_allows.mp admitted
+        cases c with
+        | authority => exact False.elim ok
+        | stack => exact False.elim allow
+        | asset a => exact ⟨a,rfl,fun _ => allow⟩
+      · exact MaskedUpdate.mono (Complete.trans BI.sep_assoc.mp (BI.sep_mono_right next))
     | finish => contradiction
 
 end
@@ -76,39 +99,39 @@ abbrev Outcome := Machine → Accounts → Prop
 /-- An open code fragment. The continuation is arbitrary, including
 its mask, model and postcondition. It receives the updated resources
 and the audit record as evidence of the steps that delivered them. -/
-structure Triple (c : Machine) (gs : Accounts) (post : Outcome) : Prop where
-  prove : ∀ [_m : Model] (a : Arena) (E : CoPset) (Q : Values → SpatialProp),
+structure Triple (F : Footprint) (c : Machine) (gs : Accounts) (post : Outcome) : Prop where
+  prove : ∀ [_m : Model] (E : CoPset) (Q : Values → SpatialProp),
     (∀ d hs, post d hs → Audited c gs d hs →
-      owns a d.heap hs ⊢ₙ twp world E (.active a d.config) Q) →
-    owns a c.heap gs ⊢ₙ twp world E (.active a c.config) Q
+      owns F d.heap hs ⊢ₙ twp world E (.active d.config) Q) →
+    owns F c.heap gs ⊢ₙ twp world E (.active c.config) Q
 
 namespace Triple
-variable {c d : Machine} {gs hs : Accounts} {P Q : Outcome}
+variable {F : Footprint} {c d : Machine} {gs hs : Accounts} {P Q : Outcome}
 
-theorem done (ok : P c gs) : Triple c gs P :=
-  ⟨fun [_] _ _ _ k => k c gs ok (.refl _ _)⟩
+theorem done (ok : P c gs) : Triple F c gs P :=
+  ⟨fun [_] _ _ k => k c gs ok (.refl _ _)⟩
 
-theorem bind (p : Triple c gs P) (next : ∀ d hs, P d hs → Triple d hs Q) :
-    Triple c gs Q := by
+theorem bind (p : Triple F c gs P) (next : ∀ d hs, P d hs → Triple F d hs Q) :
+    Triple F c gs Q := by
   constructor
-  intro m a E Φ kont
-  refine p.prove a E Φ ?_
+  intro m E Φ kont
+  refine p.prove E Φ ?_
   intro d hs h trace
-  exact (next d hs h).prove a E Φ fun t js out rest => kont t js out (trace.trans rest)
+  exact (next d hs h).prove E Φ fun t js out rest => kont t js out (trace.trans rest)
 
-theorem mono (p : Triple c gs P) (f : ∀ d hs, P d hs → Q d hs) :
-    Triple c gs Q := p.bind fun d hs ok => done (f d hs ok)
+theorem mono (p : Triple F c gs P) (f : ∀ d hs, P d hs → Q d hs) :
+    Triple F c gs Q := p.bind fun d hs ok => done (f d hs ok)
 
 /-- The lifetime transition and physical instruction are necessary
 premises of the same rule. No complete execution is assumed. -/
 theorem step {es} (action : Step c es d) (allowed : Authorized c gs es d hs)
-    (next : Triple d hs Q) : Triple c gs Q := by
+    (safe : Intact F d.heap) (next : Triple F d hs Q) : Triple F c gs Q := by
   constructor
-  intro m a E Φ kont
+  intro m E Φ kont
   refine before (Complete.trans BI.sep_symm (Complete.trans (BI.sep_mono_left allowed.update)
     (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm)))) ?_
-  refine compute a action (ownedAccounts resources hs) ?_
-  exact next.prove a E Φ fun t js out rest => kont t js out (.cons action allowed rest)
+  refine compute action safe (ownedAccounts resources hs) ?_
+  exact next.prove E Φ fun t js out rest => kont t js out (.cons action allowed rest)
 
 end Triple
 end Svr.Logic.Spatial

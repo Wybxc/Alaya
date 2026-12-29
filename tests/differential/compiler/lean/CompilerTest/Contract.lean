@@ -4,7 +4,7 @@ import Svr.Logic.MutRef.View
 
 /-! Interpret the resolved trait dictionary on the actual function result.
 The selected field is fixed by the linked CFG before any caller write.
-The same pair used in Field is returned by the Noel release step. -/
+The restoration wand returns the same pair used in Field. -/
 namespace CompilerTest.Model.Selection
 open BorrowTest.Borrow Svr.Semantics Svr.Logic
 open Svr.Logic.Spatial (HasView Model SpatialProp)
@@ -35,19 +35,21 @@ structure Delivered (image : Image) (p : Pair) (r : Values) (i : Side) : Prop wh
   target : r 0 = index i
   relation : BorrowTest.Borrow.Field p i (selectedField p i)
   release : ∀ z q, (selectedField p i).ends z q →
-    ∀ [_m : Model] (k : Boundary.Allocation) (E : CoPset) (F : SpatialProp),
-      Spatial.post (Boundary.port k image (input p)) r ∗ₙ F ⊢ₙ
-        twp Spatial.world E (.write k (index i) z) (fun _ =>
-          twp Spatial.world E (.release k (index i)) (fun observed =>
-            (Connectives.pure (Values.get observed 0 = z) ∗ₙ Spatial.restored k image (input p) [q.1,q.2]) ∗ₙ F))
+    ∀ [_m : Model] (n : Nat) (xs : Fields) (x : Svr.Semantics.Field) (E : CoPset) (F : SpatialProp),
+      xs.map Svr.Semantics.Field.type = image.body.cfg.signature.ownedTypes →
+      xs[index i]? = some x →
+      Spatial.post n xs image r ∗ₙ F ⊢ₙ
+        twp Spatial.world E (.write x z) (fun observed =>
+          (Connectives.pure (Values.get observed 0 = z) ∗ₙ Spatial.contents n xs [q.1,q.2]) ∗ₙ F)
   modify : ∀ change : Int → Int, word (change (get p i)) →
-    ∀ [_m : Model] (k : Boundary.Allocation) (E : CoPset) (F : SpatialProp),
-      Spatial.post (Boundary.port k image (input p)) r ∗ₙ F ⊢ₙ
-        twp Spatial.world E (.read k (index i)) (fun before =>
-          twp Spatial.world E (.write k (index i) (change (Values.get before 0))) (fun _ =>
-            twp Spatial.world E (.release k (index i)) (fun observed =>
-              (Connectives.pure (Values.get observed 0 = change (get p i)) ∗ₙ
-                Spatial.restored k image (input p) ([p.1,p.2].set (index i) (change (get p i)))) ∗ₙ F)))
+    ∀ [_m : Model] (n : Nat) (xs : Fields) (x : Svr.Semantics.Field) (E : CoPset) (F : SpatialProp),
+      xs.map Svr.Semantics.Field.type = image.body.cfg.signature.ownedTypes →
+      xs[index i]? = some x →
+      Spatial.post n xs image r ∗ₙ F ⊢ₙ
+        twp Spatial.world E
+          (.seq (.read x) fun before => .write x (change (Values.get before 0))) (fun observed =>
+            (Connectives.pure (Values.get observed 0 = change (get p i)) ∗ₙ
+              Spatial.contents n xs ([p.1,p.2].set (index i) (change (get p i)))) ∗ₙ F)
 
 inductive Policy where
   | first
@@ -94,12 +96,12 @@ theorem delivered {image : Image} {policy} (h : VerifiedView image policy) (p : 
     · exact ⟨.right, right⟩
   obtain ⟨i, rfl⟩ := side
   refine ⟨r, i, ⟨run, target, field hp i, ?_, ?_⟩, allowed⟩
-  · rintro z q ⟨hz, cells⟩ m k E F
+  · rintro z q ⟨hz, cells⟩ m limit xs x E F types atField
     rw [cells]
-    exact access.writeRelease z hz k E F
-  · intro change fits m k E F
+    exact access.writeRelease z hz types atField F
+  · intro change fits m limit xs x E F types atField
     have selected : [p.1,p.2][index i]? = some (get p i) := by cases i <;> rfl
-    exact access.modifyRelease selected change fits k E F
+    exact access.modifyRelease selected change fits types atField F
 
 def Meets (image : Image) (accepts : Accepts) : Prop :=
   ∀ p, valid p → ∃ r i, Delivered image p r i ∧ accepts p.1 p.2 (get p i)
