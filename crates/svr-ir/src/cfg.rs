@@ -23,14 +23,12 @@ pub enum Place {
 }
 
 alaya_ir::tagged! {
-    /// Values computed by a Rust instruction. No logical connectives or ghost calls.
+    /// Machine operands include tests. Arithmetic has a separate instruction
+    /// because its result depends on the width and the overflow mode.
     pub enum Operand {
         "int" => Int(value: String),
         "slot" => Slot(index: usize),
         "deref" => Deref(local: usize, offset: usize),
-        "add" => Add(a: Box<Operand>, b: Box<Operand>),
-        "sub" => Sub(a: Box<Operand>, b: Box<Operand>),
-        "mul" => Mul(a: Box<Operand>, b: Box<Operand>),
         "eq" => Eq(a: Box<Operand>, b: Box<Operand>),
         "ne" => Ne(a: Box<Operand>, b: Box<Operand>),
         "lt" => Lt(a: Box<Operand>, b: Box<Operand>),

@@ -1,4 +1,5 @@
 import Svr.Spec.Annotation
+import Svr.Semantics.Scalar
 import Alaya.Language.Linking.Archive
 
 /-! A specification can apply an exported mathematical lemma to expressions

@@ -13,6 +13,20 @@ inductive Op where
   | add | sub | mul | eq | ne | lt | le | and | or
   deriving ToExpr, BEq
 
+/-- Comparisons and boolean operations return a bit. Word arithmetic is
+performed by its own typed instruction. -/
+inductive TestOp where
+  | eq | ne | lt | le | and | or
+  deriving ToExpr, BEq
+
+def TestOp.toOp : TestOp → Op
+  | .eq => .eq
+  | .ne => .ne
+  | .lt => .lt
+  | .le => .le
+  | .and => .and
+  | .or => .or
+
 inductive Arithmetic where
   | add | sub | mul
   deriving ToExpr, BEq

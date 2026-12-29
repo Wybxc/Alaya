@@ -180,8 +180,11 @@ operations as the finite allocation model.
 The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
 [contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical
 predicate over slots. A [proof site](../crates/svr-ir/src/annotation.rs)
-holds its MIR location, visible places and proof expressions. The same
-annotation layer owns the loan schedule. [Client replay](../crates/svr-ir/src/certificate.rs)
+holds its MIR location, visible places and proof expressions. A `ProofTerm`
+can compute `x + 1` over mathematical integers even when `x` is the maximum
+value of a Rust word. An executable `Operand` cannot encode this addition.
+The CFG must specify an arithmetic instruction and a destination. The
+annotation layer also owns the loan schedule. [Client replay](../crates/svr-ir/src/certificate.rs)
 binds the complete source and annotations to the public signature, proof
 libraries and imported contracts. The only
 reference to this table in the executable instruction stream is a marker

@@ -237,6 +237,10 @@ def mutate(root, data):
     one["body"]["blocks"][0]["statements"] = [["assign", 0, [["predicate", [], []]]]]
     replay(root, d, "unknown scalar operation predicate")
     d, one = item("one")
+    math = ["add", ["int", "0"], ["int", "1"]]
+    one["body"]["blocks"][0]["statements"] = [["assign", 0, [math]]]
+    replay(root, d, "arithmetic requires a machine instruction")
+    d, one = item("one")
     one["ensures"] = [["deref", 1, 0]]
     replay(root, d, "unknown scalar operation deref")
     for index, value, reason in [(2, "eq", "invalid arithmetic operation"),
@@ -459,6 +463,13 @@ pub fn nested(x:&mut u8) {
 }
 #[alaya::requires(x < 255)]
 pub fn only_pre(x:u8) -> u8 { x+1 }
+
+// This is a mathematical fact even at x = 255, where the corresponding
+// unguarded executable addition would fail the machine range check.
+pub fn proof_arithmetic(x: u8) -> u8 {
+    proof!(x + 1 > x, { auto() });
+    x
+}
 
 pub fn local_state(x:u8) -> u8 {
     let mut n = x;

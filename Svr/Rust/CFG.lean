@@ -17,11 +17,13 @@ structure Place where
   offset : Nat
   deriving ToExpr, BEq
 
-inductive Operand where
+inductive PlaceExpr (α : Type) where
   | num (n : Int)
   | read (place : Place)
-  | bin (op : Op) (left right : Operand)
+  | bin (op : α) (left right : PlaceExpr α)
   deriving ToExpr
+
+abbrev Operand := PlaceExpr TestOp
 
 inductive Argument where
   | value (operand : Operand)

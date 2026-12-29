@@ -23,9 +23,9 @@ reflexive comparison before applying the requested rule. -/
 
 abbrev Steps := List (Method × Option Scalar)
 
-private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visible : List Place) (op : Operand) :
+private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visible : List Place) (op : Svr.Spec.ProofTerm) :
     Except String Scalar := do
-  let (expr, state) ← (operand b c.refs op).run {storage := c.storage}
+  let (expr, state) ← (readExpr id b c.refs op).run {storage := c.storage}
   let _ ← replayEvents f (requests [] state.events)
   for e in state.events do
     if let .access _ p .. := e then

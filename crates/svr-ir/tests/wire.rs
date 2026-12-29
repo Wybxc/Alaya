@@ -3,7 +3,7 @@
 use alaya_ir::{Term, archive::Archive, program::Law};
 use serde_json::{Value, from_value, json, to_value};
 use svr_ir::{
-    annotation::{Loan, ProofSite},
+    annotation::{Loan, ProofSite, ProofTerm},
     certificate::{ProofNode, VerificationReceipt},
     cfg::{ExtractedBody, ImportSlot, LinkedBody, Operand, Statement, Terminator},
     contract::{Clause, ExtractedClause, Predicate, Scalar},
@@ -103,6 +103,10 @@ fn annotations_and_predicates_are_not_executable() {
     ] {
         assert!(from_value::<Statement>(bad).is_err());
     }
+    let sum = json!(["add", ["deref", 2, 0], ["int", "1"]]);
+    assert!(from_value::<ProofTerm>(sum.clone()).is_ok());
+    assert!(from_value::<Operand>(sum.clone()).is_err());
+    assert!(from_value::<Statement>(json!(["assign", 3, [sum]])).is_err());
     let marker = json!(["marker", 1, [0, ["deref", 2, 0]]]);
     assert!(from_value::<Statement>(marker).is_err());
     let proof = json!(["proof", [1, 2], [0, ["deref", 2, 0]], [[null, "auto"]]]);

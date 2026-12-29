@@ -1,22 +1,24 @@
 import Svr.Rust
-import Svr.Semantics.Scalar
-import Alaya.Language.Wire
+import Alaya.Language.IR
 
 /-! Hints are indexed by program points. The machine does not depend on this table. -/
 namespace Svr.Spec
-open Svr.Rust Svr.Semantics Alaya
+open Svr.Rust Alaya
+
+/-- Proofs may use mathematical arithmetic on the places available at a marker. -/
+abbrev ProofTerm := PlaceExpr Op
 
 inductive ProofExpression where
   | auto
   | hole
-  | exact (fact : Operand)
-  | rule (name : String) (args : List Operand) (premises : List (Option Operand))
+  | exact (fact : ProofTerm)
+  | rule (name : String) (args : List ProofTerm) (premises : List (Option ProofTerm))
   deriving Lean.ToExpr
 
 structure ProofSite where
   point : Point
   visible : List Place
-  steps : List (Option Operand × ProofExpression)
+  steps : List (Option ProofTerm × ProofExpression)
   deriving Lean.ToExpr
 
 structure LogicalApplication where

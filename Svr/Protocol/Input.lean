@@ -24,10 +24,8 @@ private def bounds (j : Json) : Except String Range := do
   unless lo ≤ hi do throw "empty scalar range"
   return ⟨lo, hi⟩
 
-private def op : String → Except String Op
-  | "add" => .ok .add
-  | "sub" => .ok .sub
-  | "mul" => .ok .mul
+private def testOp : String → Except String TestOp
+  | "add" | "sub" | "mul" => .error "arithmetic requires a machine instruction"
   | "eq" => .ok .eq
   | "ne" => .ok .ne
   | "lt" => .ok .lt
@@ -35,6 +33,12 @@ private def op : String → Except String Op
   | "and" => .ok .and
   | "or" => .ok .or
   | key => .error s!"unknown scalar operation {key}"
+
+private def op : String → Except String Op
+  | "add" => .ok .add
+  | "sub" => .ok .sub
+  | "mul" => .ok .mul
+  | key => TestOp.toOp <$> testOp key
 
 private def expression (limit : Nat) : Nat → Json → Except String Scalar
   | 0, _ => throw "expression too deep"
@@ -75,19 +79,23 @@ private def place (j : Json) : Except String Place := do
   let [.str "deref", h, offset] ← arr j | throw "invalid MIR place"
   return ⟨some (← h.getNat?), ← offset.getNat?⟩
 
-private def operand : Nat → Json → Except String Operand
+private def placed {α : Type} (parseOp : String → Except String α) :
+    Nat → Json → Except String (PlaceExpr α)
   | 0, _ => throw "operand too deep"
   | fuel+1, j => do
     match ← arr j with
     | [.str "int", n] => return .num (← number n)
     | [.str "slot", k] => return .read ⟨none, ← k.getNat?⟩
     | [.str "deref", _, _] => return .read (← place j)
-    | [.str key, a, b] => return .bin (← op key) (← operand fuel a) (← operand fuel b)
+    | [.str key, a, b] => return .bin (← parseOp key) (← placed parseOp fuel a) (← placed parseOp fuel b)
     | _ => throw "invalid MIR operand"
+
+private def operand : Json → Except String Operand := placed testOp 128
+private def proofTerm : Json → Except String ProofTerm := placed op 128
 
 private def argument (j : Json) : Except String Argument := do
   if let [.str "mut", h, w] ← arr j then return .mutable (← h.getNat?) (← w.getNat?)
-  return .value (← operand 128 j)
+  return .value (← operand j)
 
 private def destination (j : Json) : Except String Destination := do
   if let .ok [.str "ref", h] := arr j then return .reference (← h.getNat?)
@@ -105,14 +113,14 @@ private def statement (j : Json) : Except String Statement := do
   | [.str "dead", p] => return .dead (← storage p)
   | [.str "nop"] => return .nop
   | [.str "marker", i] => return .marker (← i.getNat?)
-  | [.str "assign", dst, values] => return .assign (← place dst) (← many (operand 128) values)
+  | [.str "assign", dst, values] => return .assign (← place dst) (← many operand values)
   | [.str "arithmetic", dst, .str key, lhs, rhs, .bool flag] =>
     let op : Arithmetic ← match key with
       | "add" => pure .add
       | "sub" => pure .sub
       | "mul" => pure .mul
       | _ => throw "invalid arithmetic operation"
-    return .arithmetic (← place dst) op (← operand 128 lhs) (← operand 128 rhs) flag
+    return .arithmetic (← place dst) op (← operand lhs) (← operand rhs) flag
   | [.str "borrow", i, dst, src, w] =>
     return .borrow (← i.getNat?) (← dst.getNat?) (← place src) (← w.getNat?)
   | [.str "raw", dst, src] => return .raw (← dst.getNat?) (← place src)
@@ -130,11 +138,11 @@ private def terminator (j : Json) : Except String Terminator := do
   | [.str "return"] => return .ret
   | [.str "unreachable"] => return .unreachable
   | [.str "goto", target] => return .jump (← target.getNat?)
-  | [.str "assert", p, target] => return .assert (← operand 128 p) (← target.getNat?)
+  | [.str "assert", p, target] => return .assert (← operand p) (← target.getNat?)
   | [.str "switch", v, cases, fallback] =>
     let alternatives ← many alternative cases
     unless (alternatives.map Prod.fst).Nodup do throw "duplicate switch case"
-    return .switch (← operand 128 v) alternatives (← fallback.getNat?)
+    return .switch (← operand v) alternatives (← fallback.getNat?)
   | [.str "call", i, args, dest, target] =>
     return .call (← i.getNat?) (← many argument args) (← destination dest) (← target.getNat?)
   | _ => throw "invalid MIR terminator"
@@ -153,17 +161,17 @@ private def loan (j : Json) : Except String Loan := do
     ← point (← j.getObjVal? "issued"), ← opt point (← j.getObjVal? "activation"),
     ← many point (← j.getObjVal? "ends")⟩
 
-private def step (j : Json) : Except String (Option Operand × ProofExpression) := do
+private def step (j : Json) : Except String (Option ProofTerm × ProofExpression) := do
   let [p, how] ← arr j | throw "invalid proof step"
-  let goal ← opt (operand 128) p
+  let goal ← opt proofTerm p
   match how with
   | .str "auto" => return (goal, .auto)
   | .str "hole" => return (goal, .hole)
   | _ =>
     if let [.str "rule", .str name, args, premises] ← arr how then
-      return (goal, .rule name (← many (operand 128) args) (← many (opt (operand 128)) premises))
+      return (goal, .rule name (← many proofTerm args) (← many (opt proofTerm) premises))
     let [.str "exact", fact] ← arr how | throw "invalid inline evidence"
-    return (goal, .exact (← operand 128 fact))
+    return (goal, .exact (← proofTerm fact))
 
 private def script (j : Json) : Except String ProofSite := do
   let [.str "proof", p, visible, steps] ← arr j | throw "invalid proof at MIR point"

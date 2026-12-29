@@ -11,10 +11,9 @@ use rustc_hir::{ExprKind, def::DefKind, def_id::LocalDefId};
 use rustc_middle::ty::TyCtxt;
 use std::collections::HashMap;
 use svr_ir::{
-    annotation::{Explicit, Mode, ProofExpression as Action, ProofSite},
-    cfg::{Operand, number},
+    annotation::{Explicit, Mode, ProofExpression as Action, ProofSite, ProofTerm, number},
     extraction::SourceLocation,
-    types::{bin, scalar},
+    types::bin,
 };
 use syn::{BinOp, Expr, UnOp};
 
@@ -113,7 +112,7 @@ enum Sort {
     Bool,
 }
 
-fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<Operand> {
+fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<ProofTerm> {
     let (kind, value) = term(site, e)?;
     if expected != kind {
         return Err(match expected {
@@ -125,7 +124,7 @@ fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<Operand> {
     Ok(value)
 }
 
-fn term(site: &Marker, e: &Expr) -> Check<(Sort, Operand)> {
+fn term(site: &Marker, e: &Expr) -> Check<(Sort, ProofTerm)> {
     use Sort::{Bool, Int};
     let int = |x| expect(site, x, Int);
     let boolean = |x| expect(site, x, Bool);
@@ -142,21 +141,21 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, Operand)> {
                 BinOp::Eq(_) | BinOp::Ne(_) => {
                     let (kind, x) = term(site, a)?;
                     let op = if matches!(expr.op, BinOp::Eq(_)) {
-                        Operand::Eq
+                        ProofTerm::Eq
                     } else {
-                        Operand::Ne
+                        ProofTerm::Ne
                     };
                     (Bool, bin(op, x, expect(site, b, kind)?))
                 }
-                BinOp::Lt(_) => (Bool, bin(Operand::Lt, int(a)?, int(b)?)),
-                BinOp::Le(_) => (Bool, bin(Operand::Le, int(a)?, int(b)?)),
-                BinOp::Gt(_) => (Bool, bin(Operand::Lt, int(b)?, int(a)?)),
-                BinOp::Ge(_) => (Bool, bin(Operand::Le, int(b)?, int(a)?)),
-                BinOp::Add(_) => (Int, bin(Operand::Add, int(a)?, int(b)?)),
-                BinOp::Sub(_) => (Int, bin(Operand::Sub, int(a)?, int(b)?)),
-                BinOp::Mul(_) => (Int, bin(Operand::Mul, int(a)?, int(b)?)),
-                BinOp::And(_) => (Bool, bin(Operand::And, boolean(a)?, boolean(b)?)),
-                BinOp::Or(_) => (Bool, bin(Operand::Or, boolean(a)?, boolean(b)?)),
+                BinOp::Lt(_) => (Bool, bin(ProofTerm::Lt, int(a)?, int(b)?)),
+                BinOp::Le(_) => (Bool, bin(ProofTerm::Le, int(a)?, int(b)?)),
+                BinOp::Gt(_) => (Bool, bin(ProofTerm::Lt, int(b)?, int(a)?)),
+                BinOp::Ge(_) => (Bool, bin(ProofTerm::Le, int(b)?, int(a)?)),
+                BinOp::Add(_) => (Int, bin(ProofTerm::Add, int(a)?, int(b)?)),
+                BinOp::Sub(_) => (Int, bin(ProofTerm::Sub, int(a)?, int(b)?)),
+                BinOp::Mul(_) => (Int, bin(ProofTerm::Mul, int(a)?, int(b)?)),
+                BinOp::And(_) => (Bool, bin(ProofTerm::And, boolean(a)?, boolean(b)?)),
+                BinOp::Or(_) => (Bool, bin(ProofTerm::Or, boolean(a)?, boolean(b)?)),
                 _ => return Err("unsupported proof operator".into()),
             }
         }
@@ -173,17 +172,17 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, Operand)> {
             (
                 Bool,
                 bin(
-                    Operand::Or,
-                    bin(Operand::Eq, boolean(&c.args[0])?, number(0)),
+                    ProofTerm::Or,
+                    bin(ProofTerm::Eq, boolean(&c.args[0])?, number(0)),
                     boolean(&c.args[1])?,
                 ),
             )
         }
         Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => {
-            (Int, bin(Operand::Sub, number(0), int(&u.expr)?))
+            (Int, bin(ProofTerm::Sub, number(0), int(&u.expr)?))
         }
         Expr::Unary(u) if matches!(u.op, UnOp::Not(_)) => {
-            (Bool, bin(Operand::Eq, number(0), boolean(&u.expr)?))
+            (Bool, bin(ProofTerm::Eq, number(0), boolean(&u.expr)?))
         }
         _ => {
             let (a, shape, reference) = local(site, e)?;
@@ -195,14 +194,18 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, Operand)> {
                 Shape::Bool => Bool,
                 _ => return Err("expected an integer or boolean proof operand".into()),
             };
-            (kind, scalar(a.read(shape))?)
+            let value = match a {
+                Address::Slot(i) => ProofTerm::Slot(i),
+                Address::Deref(local, offset) => ProofTerm::Deref(local, offset),
+            };
+            (kind, value)
         }
     })
 }
 
 pub(crate) fn bind(site: &mut Marker, script: &Script) -> Check<ProofSite> {
     let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
-    let mut facts: Vec<Option<Operand>> = Vec::new();
+    let mut facts: Vec<Option<ProofTerm>> = Vec::new();
     let mut checked = Vec::new();
     for step in steps {
         let goal = step

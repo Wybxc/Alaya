@@ -69,7 +69,7 @@ impl Address {
         }
     }
 
-    pub fn read(self, shape: &Shape) -> Vec<Operand> {
+    fn read(self, shape: &Shape) -> Vec<Operand> {
         match self {
             Self::Slot(i) => (i..i + shape.width()).map(Operand::Slot).collect(),
             Self::Deref(local, offset) => (0..shape.width())

@@ -27,10 +27,13 @@ def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) (width : Nat) : 
   emit (.access kind p base width)
   return base
 
-def operand (b : Body) (refs : Refs) : Operand → Decode Scalar
+def readExpr {α : Type} (lower : α → Op) (b : Body) (refs : Refs) : PlaceExpr α → Decode Scalar
   | .num n => pure (.num n)
   | .read p => do return .slot (← locate b refs .read p 1)
-  | .bin op a c => do return .bin op (← operand b refs a) (← operand b refs c)
+  | .bin op a c => do return .bin (lower op) (← readExpr lower b refs a) (← readExpr lower b refs c)
+
+def operand (b : Body) (refs : Refs) : Operand → Decode Scalar :=
+  readExpr TestOp.toOp b refs
 
 /-- Flatten mutable arguments in parameter order. The destination mapping
 is fixed now, while the caller still holds the original references. -/

@@ -28,6 +28,8 @@ MODULES = {
     "Svr/Rust": ("Svr.Rust",),
     "Svr/Semantics": ("Svr.Rust", "Svr.Semantics"),
     "Svr/Semantics/Radium": ("Svr.Semantics.Radium",),
+    "Svr/Spec/Annotation": ("Svr.Rust", "Alaya.Language.IR"),
+    "Svr/Spec/Facts": ("Svr.Rust",),
     "Svr/Protocol": ("Svr.Protocol", "Svr.Rust", "Svr.Spec", "Alaya"),
     "Svr/Logic/Primitive": ("Svr.Semantics.Rvalue",),
     "Svr/Logic/Symbolic": ("Svr.Logic.Symbolic", "Svr.Spec.Contract"),
