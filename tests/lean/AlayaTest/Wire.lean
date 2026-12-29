@@ -3,7 +3,7 @@ import Alaya.Transform.Reduction
 import AlayaTest.Math.Modules
 
 namespace AlayaTest.Wire
-open Alaya Alaya.Wire Alaya.Inputs
+open AlayaTest.Math Alaya Alaya.Wire Laws.Math.Inputs AlayaTest.Inputs
 
 /-- Check the exact serialized bytes, decode the independent sample, then check
 the result against the default library. The files include a final newline. -/

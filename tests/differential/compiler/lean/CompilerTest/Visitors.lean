@@ -2,15 +2,16 @@ import CompilerTest.Value
 import Transforms.Runtime.Correct
 import TransformProof
 
-namespace Svr.Model
+namespace CompilerTest.Model
+open Transforms
 open Laws.Math.Expressions
 
 /-- Apply the actual execution theorem to an owned input. The witness for
 the output uses the same relation, including the selected Box instance. -/
 theorem simplify_owned {v : Tree} {input output : Expr}
-    (inputOwn : Own selected v input) (run : Owned.Runs Owned.simplify input output) :
+    (inputOwn : Own selected v input) (run : Runtime.Runs Runtime.simplify input output) :
     (∃ w, Own selected w output) ∧ ∀ ρ, input.eval ρ = output.eval ρ := by
-  have h := Owned.correct.2 input output ((valid_iff _).mpr ⟨v, inputOwn⟩) run
+  have h := Runtime.correct.2 input output ((valid_iff _).mpr ⟨v, inputOwn⟩) run
   exact ⟨(valid_iff _).mp h.1, h.2⟩
 
 theorem substitute_owned {v u : Tree} {input value output : Expr} {slot : UInt64}
@@ -22,4 +23,4 @@ theorem substitute_owned {v u : Tree} {input value output : Expr} {slot : UInt64
     ⟨(valid_iff _).mpr ⟨v, inputOwn⟩, slot.toNat_lt, (valid_iff _).mpr ⟨u, valueOwn⟩⟩ run
   exact ⟨(valid_iff _).mp h.1, h.2⟩
 
-end Svr.Model
+end CompilerTest.Model

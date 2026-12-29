@@ -1,6 +1,6 @@
 import BorrowTest.Borrow.Authority
 
-namespace Svr.Borrow.Authority
+namespace BorrowTest.Borrow.Authority
 
 theorem step_triple {s t : State} {k : Region} {p : Pair} {i : Side} {γ : Name} {a : Action}
     (inv : Tracks k p i s) (ok : step s γ a = .ok t) :
@@ -10,4 +10,4 @@ theorem step_triple {s t : State} {k : Region} {p : Pair} {i : Side} {γ : Name}
 
 run_meta Alaya.Language.audit [``Triple.sound, ``Triple.frame, ``Triple.bind, ``Triple.no_failure, ``step_triple]
 
-end Svr.Borrow.Authority
+end BorrowTest.Borrow.Authority

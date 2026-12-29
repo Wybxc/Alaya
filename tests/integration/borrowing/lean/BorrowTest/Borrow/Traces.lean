@@ -1,7 +1,7 @@
 import BorrowTest.Borrow.Observation
 
 /-! Concrete tests carry exact success or diagnostic equations. -/
-namespace Svr.Borrow.Traces
+namespace BorrowTest.Borrow.Traces
 
 def k : Region := ⟨7, 2⟩
 def outer := LifetimeLogic.Name.field k 0
@@ -36,4 +36,4 @@ run_meta Alaya.Language.audit [``early, ``early_parent, ``parent_suspended, ``ou
   ``no_child_reuse, ``no_double_return, ``foreign_generation, ``too_large,
   ``nested_retained, ``outer_retained, ``pair_returned]
 
-end Svr.Borrow.Traces
+end BorrowTest.Borrow.Traces

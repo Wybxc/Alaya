@@ -1,6 +1,6 @@
 import BorrowTest.Borrow.Pointer
 
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 namespace Negative
 private def l : Layout := ⟨.left⟩
@@ -21,4 +21,4 @@ run_meta Alaya.Language.audit [``Negative.invalid_provenance,
   ``Negative.no_write, ``Negative.out_of_bounds, ``Negative.unaligned, ``Negative.field_mismatch,
   ``Negative.suspended]
 
-end Svr.Borrow
+end BorrowTest.Borrow

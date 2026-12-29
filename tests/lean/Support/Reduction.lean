@@ -1,6 +1,6 @@
 import Lean.Elab.Tactic.BuiltinTactic
 
-namespace Laws.Math
+namespace Support
 
 open Lean in
 /-- Build reflexivity on the explicit right side. The kernel checks conversion
@@ -15,4 +15,4 @@ def byReduction : Elab.Tactic.TacticM Unit := do
   else
     throwError "expected an equality or equivalence"
 
-end Laws.Math
+end Support

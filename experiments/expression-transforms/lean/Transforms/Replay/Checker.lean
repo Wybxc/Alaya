@@ -1,13 +1,13 @@
 import Transforms.Replay.Targets
 
-namespace Svr.Replay
+namespace Transforms.Replay
 open Alaya.Proof Lean
 abbrev Tree := Laws.Math.Expressions.Expr
 
 deriving instance ToExpr, BEq for Laws.Math.Expressions.Expr
 
 def ruleID := "svr.runtime.simplify.correct/v1"
-def theoremName : Name := `Svr.Owned.correct
+def theoremName : Name := `Transforms.Runtime.correct
 
 structure Receipt where
   rule : String
@@ -36,13 +36,13 @@ private def inspectRun (claim : Claim) (r : Receipt) : CheckedResult Unit := do
   unless claim.params == 0 && claim.context.vars.isEmpty && claim.context.hypotheses.isEmpty &&
       claim.definitions.isEmpty && claim.allowed == ["Int.add_zero"] do
     throw (reject "profile" "expected closed arithmetic in the standard library")
-  unless Owned.fits r.input && Owned.fits r.output do
+  unless Runtime.fits r.input && Runtime.fits r.output do
     throw (reject "representation" "outside i64 or 64-bit usize")
   let .ok (ty, body) := binder "Forall" claim.target | throw (reject "target" "expected environment")
   let .ok (result, lhs, rhs) := equation body | throw (reject "target" "expected equation")
   unless ty == envTy && result == .con "Int" && lhs == reflect r.input do
     throw (reject "reification" "input does not reify the original left side")
-  match Owned.run Owned.simplify r.depth r.input with
+  match Runtime.run Runtime.simplify r.depth r.input with
   | .error .exhausted => throw (reject "execution" "insufficient depth")
   | .error .invalidMove => throw (reject "execution" "invalid move")
   | .ok actual =>
@@ -54,8 +54,8 @@ pass is bypassed, the kernel has to establish the exact computation and goal. -/
 def kernelRun (claim : Claim) (r : Receipt) (name : Name) : MetaM (CheckedResult Lean.Environment) := do
   let a := toExpr r.input
   let n := toExpr r.depth
-  let run := mkApp3 (mkConst ``Owned.run) (mkConst ``Owned.simplify) n a
-  let proof := mkApp6 (mkConst ``Owned.use_run) (mkConst theoremName) a (toExpr r.output) n
+  let run := mkApp3 (mkConst ``Runtime.run) (mkConst ``Runtime.simplify) n a
+  let proof := mkApp6 (mkConst ``Runtime.use_run) (mkConst theoremName) a (toExpr r.output) n
     (← Meta.mkEqRefl (mkConst ``Bool.true)) (← Meta.mkEqRefl run)
   let type ← Meta.mkAppM ``Claim.holds #[mkConst ``Alaya.Collections.lib, toExpr claim]
   let decl := Declaration.thmDecl { name, levelParams := [], type, value := proof }
@@ -84,4 +84,4 @@ def validateRequest (route : Route) (claim : Claim) (data : Json) (name : Name) 
       return (← validateAndStage Catalog.standard claim cert name).map fun (_,ready) =>
         (ready, cert.dependencies)
 
-end Svr.Replay
+end Transforms.Replay

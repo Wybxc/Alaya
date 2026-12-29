@@ -3,7 +3,7 @@ import BorrowTest.Borrow.Pointer
 /-! The allowed state changes of a spatial proof program. In particular,
 the resource algebra's frame-preserving update alone cannot activate
 a suspended reference, revive a loan or skip a release. -/
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 inductive Advances (s : State) : State → Prop where
   | now : Advances s s
@@ -72,4 +72,4 @@ end Advances
 run_meta Alaya.Language.audit [``Advances.trans, ``Advances.region, ``Advances.after_projection,
   ``Advances.stable, ``Advances.preserves]
 
-end Svr.Borrow
+end BorrowTest.Borrow

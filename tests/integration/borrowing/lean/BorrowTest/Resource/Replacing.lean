@@ -7,7 +7,7 @@ operational adequacy proof in Effect. -/
 namespace BorrowTest.Resource.Effect
 open Svr
 open Svr.Logic Svr.Spec
-open Svr.Borrow
+open BorrowTest.Borrow
 open scoped Noel.Logic
 
 variable {A B : Type}

@@ -1,6 +1,6 @@
-import Transforms.Transform.Goals
+import Transforms.Compose.Goals
 
-namespace Svr.Compose
+namespace Transforms.Compose
 open Lean Alaya.Proof
 
 def decode (j : Json) : Except String Receipt := do
@@ -60,4 +60,4 @@ def install (c : Claim) (r : Receipt) (name : Name) : MetaM Json := do
   return Json.mkObj [("ok", true), ("name", c.name), ("dependencies", toJson allowed),
     ("axioms", toJson (deps.toList.map Name.toString))]
 
-end Svr.Compose
+end Transforms.Compose

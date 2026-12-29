@@ -1,6 +1,6 @@
 import CompilerTest.Selection
 
-namespace Svr.Model.Selection
+namespace CompilerTest.Model.Selection
 
 /-- Matching the same mathematical bound does not make two dictionaries
 interchangeable, even when both are implemented by the same Rust type. -/
@@ -14,4 +14,4 @@ theorem wrong_target :
 theorem ambiguous_dispatch :
     meaning .first instances.first (dispatch ++ dispatch) = none := rfl
 
-end Svr.Model.Selection
+end CompilerTest.Model.Selection

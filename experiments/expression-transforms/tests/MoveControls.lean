@@ -1,12 +1,12 @@
-import Transforms.Transform.Refinement
+import Transforms.Substitution.Refinement
 
 namespace MoveControls
-open Svr.Owned Laws.Math.Expressions
+open Transforms.Runtime Laws.Math.Expressions
 
 example (a b : Expr) : exec (fun e => .ok e) (boxes a b)
     (.node .add (.move (.unbox .lhs)) (.move (.unbox .lhs))) = .error .invalidMove := rfl
 
-open Svr.Substitution
+open Transforms.Substitution
 
 /-- A malformed extractor cannot silently duplicate a moved child. -/
 example (a b : Expr) :
@@ -15,7 +15,8 @@ example (a b : Expr) :
 
 end MoveControls
 
-namespace Svr.Owned
+namespace MoveControls.Runtime
+open Transforms.Runtime
 
 def dropLeft : Program :=
   { simplify with
@@ -33,10 +34,10 @@ theorem counterexample :
 
 run_meta Alaya.Language.audit [``bad_source, ``counterexample]
 
-end Svr.Owned
+end MoveControls.Runtime
 
-namespace Svr.Substitution
-open Laws.Math.Expressions Owned
+namespace MoveControls.Substitution
+open Laws.Math.Expressions Transforms.Substitution
 
 theorem swapped : render {code with test := .ne} ≠ source := by decide +kernel
 
@@ -47,4 +48,4 @@ theorem wrong_guard :
 
 run_meta Alaya.Language.audit [``swapped, ``wrong_guard]
 
-end Svr.Substitution
+end MoveControls.Substitution

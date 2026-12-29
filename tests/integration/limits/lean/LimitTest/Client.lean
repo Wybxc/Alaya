@@ -2,7 +2,7 @@ import LimitTest.Public
 
 /-! Runtime client with a pure relational trace. No provider implementation
 or choice of a mathematical witness occurs in this module. -/
-namespace Svr.Limits.Client
+namespace LimitTest.Client
 open Alaya.Language
 
 abbrev Fn := Int → Int → Int
@@ -94,4 +94,4 @@ theorem link {v : Revision} (checked : WP v) (f : Fn) (implementation : Implemen
 
 run_meta Alaya.Language.audit [``inOrder_iff, ``combined, ``wp_iff, ``link]
 
-end Svr.Limits.Client
+end LimitTest.Client

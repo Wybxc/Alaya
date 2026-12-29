@@ -3,7 +3,7 @@ import LimitTest.Public
 /-! The client links this checked public module. The Rust implementation,
 its private IR and its proof module are absent from the import graph. -/
 namespace LimitExports
-open Svr.Limits
+open LimitTest
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 

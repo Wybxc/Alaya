@@ -7,7 +7,7 @@ import AlayaTest.Support
 All scheduling decisions and the cache live here, outside Alaya. -/
 
 namespace AlayaTest.Incremental
-open Alaya Alaya.Inputs
+open Alaya Laws.Math.Inputs AlayaTest.Inputs
 
 abbrev Registry := ValidRegistry Arithmetic.model
 

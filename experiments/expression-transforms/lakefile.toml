@@ -67,7 +67,7 @@ needs = ["runtimeSources", "ownedProgram"]
 [[lean_lib]]
 name = "TransformSource"
 srcDir = "lean"
-roots = ["Transforms.Transform.Source"]
+roots = ["Transforms.Substitution.Source"]
 needs = ["transformSource", "transformProgram"]
 
 [[lean_lib]]

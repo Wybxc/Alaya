@@ -66,8 +66,8 @@ def pair(work, name):
 
 def regressions(work):
     c, r = pair(work, "copy")
-    replay(work, c, r, "dependency: missing Svr.Substitution.correct", "without-subst")
-    replay(work, c, r, "dependency: missing Svr.Owned.correct", "without-simplify")
+    replay(work, c, r, "dependency: missing Transforms.Substitution.correct", "without-subst")
+    replay(work, c, r, "dependency: missing Transforms.Runtime.correct", "without-simplify")
     replay(work, {**c, "allowed": ALLOW[1:]}, r, "permission:")
     replay(work, {**c, "target": ["app", ["lam", ["prop"], ["var", 0]], c["target"]]},
            r, "reification:")

@@ -4,7 +4,8 @@ import Alaya.Module.Linking
 import Alaya.Typing.Checker
 
 /-! A client-defined inductive and its eliminator. No change to Ty, Term or denote. -/
-namespace Alaya.Trees
+namespace Laws.Math.Trees
+open Alaya
 
 inductive Tree (A : Type) where
   | leaf (x : A)
@@ -15,7 +16,7 @@ def Tree.fold {A B : Type} (onLeaf : A → B) (onNode : B → B → B) : Tree A 
   | .leaf a => onLeaf a
   | .node l r => onNode (l.fold onLeaf onNode) (r.fold onLeaf onNode)
 
-def treeD : TypeDecl := ⟨"Tree", 1, "Alaya.Trees.Tree"⟩
+def treeD : TypeDecl := ⟨"Tree", 1, "Laws.Math.Trees.Tree"⟩
 def types : TypeSig := treeD :: Prelude.types
 theorem incl : Prelude.types ⊆ types := fun _ h => List.mem_cons_of_mem _ h
 
@@ -32,12 +33,12 @@ def nat {n : Nat} : Ty types n :=
   .con ⟨Arithmetic.natD, by simp [types, Prelude.types, Arithmetic.types]⟩ Fin.elim0
 
 def entries : List (Entry model) := [
-  ⟨⟨"Tree.leaf", "leaf", "Alaya.Trees.Tree.leaf", 1, .param 0 ⇒ᵀ tree (.param 0)⟩,
+  ⟨⟨"Tree.leaf", "leaf", "Laws.Math.Trees.Tree.leaf", 1, .param 0 ⇒ᵀ tree (.param 0)⟩,
     fun η => @Tree.leaf (η 0)⟩,
-  ⟨⟨"Tree.node", "node", "Alaya.Trees.Tree.node", 1,
+  ⟨⟨"Tree.node", "node", "Laws.Math.Trees.Tree.node", 1,
       tree (.param 0) ⇒ᵀ tree (.param 0) ⇒ᵀ tree (.param 0)⟩,
     fun η => @Tree.node (η 0)⟩,
-  ⟨⟨"Tree.fold", "fold", "Alaya.Trees.Tree.fold", 2,
+  ⟨⟨"Tree.fold", "fold", "Laws.Math.Trees.Tree.fold", 2,
       (.param 0 ⇒ᵀ .param 1) ⇒ᵀ (.param 1 ⇒ᵀ .param 1 ⇒ᵀ .param 1) ⇒ᵀ
         tree (.param 0) ⇒ᵀ .param 1⟩,
     fun η => @Tree.fold (η 0) (η 1)⟩
@@ -80,4 +81,4 @@ theorem size_fold {A : Type} :
     size (.node l r) = Nat.succ (size l + size r) := by
   rw [size_fold]; rfl
 
-end Alaya.Trees
+end Laws.Math.Trees

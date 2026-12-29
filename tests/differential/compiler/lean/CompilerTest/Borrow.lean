@@ -4,8 +4,8 @@ import CompilerTest.Contract
 
 /-! An exclusive loan has one live authority and a relation on its possible
 completions. Only a sealed execution supplies a particular final value. -/
-namespace Svr.Model
-open Svr.Borrow Svr.Borrow.Authority Noel
+namespace CompilerTest.Model
+open BorrowTest.Borrow BorrowTest.Borrow.Authority Noel
 open scoped Noel.Logic
 
 structure Loan (α : Type) where
@@ -124,4 +124,4 @@ theorem larger_owned {image : Svr.Semantics.Image}
   obtain ⟨v, ownFinal⟩ := (pair_iff q).mp validFinal
   exact ⟨q, v, ends, fields, ownFinal⟩
 
-end Svr.Model
+end CompilerTest.Model

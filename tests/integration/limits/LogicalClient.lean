@@ -4,7 +4,7 @@ import LimitTest.Consumer
 /-! The same artifacts will also be submitted to the runtime linker.
 This check is strictly about the abstract relational statement. -/
 namespace LogicalClient
-open Alaya.Language Svr.Limits
+open Alaya.Language LimitTest
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000

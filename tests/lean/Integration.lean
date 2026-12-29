@@ -5,8 +5,8 @@ import Transforms.Runtime.Refinement
 import Laws.Runtime.Law
 import Laws.Runtime.Smart
 import Transforms.Runtime.Correct
-import Transforms.Transform.Interface
-import Transforms.Transform.Refinement
+import Transforms.Substitution.Interface
+import Transforms.Substitution.Refinement
 import Transforms.Replay.Checker
 import BorrowTest.Borrow
 import BorrowTest.Borrow.Scope

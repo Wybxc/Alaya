@@ -1,6 +1,6 @@
 import BorrowTest.Borrow.Machine
 
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 def Lifecycle (s : State) (i : Side) : Prop :=
   match s.phase with
@@ -87,4 +87,4 @@ theorem no_early_read (h : Tracks k p i s) {j : Side} {stack : Frames}
 
 run_meta Alaya.Language.audit [``begins, ``Tracks.preserved, ``Tracks.future, ``no_early_read]
 
-end Svr.Borrow
+end BorrowTest.Borrow

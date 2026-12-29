@@ -2,8 +2,8 @@ import Support.Reduction
 import Laws.Math.Tree
 import Alaya.Module.Fact
 
-namespace Alaya.Trees
-open Inputs
+namespace Support.TreeFacts
+open Alaya Laws.Math.Inputs Laws.Math.Trees
 
 private def A := RawTy.param 0
 private def R := RawTy.param 1
@@ -41,19 +41,19 @@ private theorem leafMeaning (η : TyEnv 2) :
     denote I η Env.empty leafTerm ↔
       ∀ (f : η 0 → η 1) (g : η 1 → η 1 → η 1) (x : η 0),
         Tree.fold f g (.leaf x) = f x := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
 private theorem nodeMeaning (η : TyEnv 2) :
     denote I η Env.empty nodeTerm ↔
       ∀ (f : η 0 → η 1) (g : η 1 → η 1 → η 1) (l r : Tree (η 0)),
         Tree.fold f g (.node l r) = g (Tree.fold f g l) (Tree.fold f g r) := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
 private theorem inductionMeaning (η : TyEnv 1) :
     denote I η Env.empty inductionTerm ↔
       ∀ p : Tree (η 0) → Prop, (∀ x, p (.leaf x)) →
         (∀ l r, p l → p r → p (.node l r)) → ∀ t, p t := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
 def leafEq : Fact I where
   id := "Tree.fold_leaf"
@@ -81,4 +81,4 @@ def inductionFact : Fact I where
 
 def facts : List (Fact I) := [leafEq, nodeEq, inductionFact]
 
-end Alaya.Trees
+end Support.TreeFacts

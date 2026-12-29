@@ -4,7 +4,7 @@ import Alaya.Language.Audit
 /-! Public, relational interface. No pointer representation or implementation
 module is available here. An escape chooses one field once, before its caller
 decides the eventual contents of the returned reference. -/
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 abbrev Pair := Int × Int
 def word (n : Int) : Prop := -2147483648 ≤ n ∧ n ≤ 2147483647
@@ -51,4 +51,4 @@ theorem first_spec {p : Pair} {r : View} (h : first.post p r) :
 
 run_meta Alaya.Language.audit [``first_spec]
 
-end Svr.Borrow
+end BorrowTest.Borrow

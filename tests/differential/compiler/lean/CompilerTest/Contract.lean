@@ -5,8 +5,8 @@ import Svr.Logic.View
 /-! Interpret the resolved trait dictionary on the actual function result.
 The selected field is fixed by the linked CFG before any caller write.
 The same pair used in Field is returned by the Noel release step. -/
-namespace Svr.Model.Selection
-open Svr.Borrow Svr.Semantics Svr.Logic
+namespace CompilerTest.Model.Selection
+open BorrowTest.Borrow Svr.Semantics Svr.Logic
 open Svr.Logic.Spatial (HasView Model SpatialProp)
 open Noel Jingle.Std
 open scoped Noel.Logic
@@ -15,7 +15,7 @@ def i32 : Svr.Rust.Range := ⟨-2147483648, 2147483647⟩
 def input (p : Pair) : Store := fun | 0 => p.1 | 1 => p.2 | _ => 0
 def index : Side → Nat | .left => 0 | .right => 1
 
-def selectedField (p : Pair) (i : Side) : Svr.Borrow.View where
+def selectedField (p : Pair) (i : Side) : BorrowTest.Borrow.View where
   entry := get p i
   ends z q := word z ∧ [q.1, q.2] = [p.1, p.2].set (index i) z
 
@@ -108,7 +108,7 @@ theorem first_verified {image : Image} (h : VerifiedView image .first) :
   intro p hp
   obtain ⟨r, i, ok, chosen⟩ := delivered h p hp
   refine ⟨r, i, ok, ?_⟩
-  cases i <;> simp [Policy.accepts, index, Svr.Borrow.get] at chosen ⊢
+  cases i <;> simp [Policy.accepts, index, BorrowTest.Borrow.get] at chosen ⊢
 
 theorem check_larger {image : Image} (h : VerifiedView image .maximum) :
     Implements .larger instances.larger image := by
@@ -117,7 +117,7 @@ theorem check_larger {image : Image} (h : VerifiedView image .maximum) :
   obtain ⟨r, i, ok, chosen⟩ := delivered h p hp
   refine ⟨r, i, ok, ?_⟩
   change p.1 ≤ get p i ∧ p.2 ≤ get p i
-  cases i <;> simp [Policy.accepts, index, Svr.Borrow.get] at chosen ⊢ <;> omega
+  cases i <;> simp [Policy.accepts, index, BorrowTest.Borrow.get] at chosen ⊢ <;> omega
 
 theorem as_larger {image : Image} (h : Implements .larger instances.larger image)
     (p : Pair) (hp : valid p) :
@@ -126,7 +126,7 @@ theorem as_larger {image : Image} (h : Implements .larger instances.larger image
   refine ⟨r, i, ok, ?_, i, ok.relation⟩
   change p.1 ≤ get p i ∧ p.2 ≤ get p i at bounds
   change get p i = max p.1 p.2
-  cases i <;> simp only [Svr.Borrow.get] at bounds ⊢ <;> omega
+  cases i <;> simp only [BorrowTest.Borrow.get] at bounds ⊢ <;> omega
 
 theorem wrong_instance {image : Image} (h : VerifiedView image .first) :
     ¬ Implements .larger instances.larger image := by
@@ -140,6 +140,6 @@ theorem wrong_instance {image : Image} (h : VerifiedView image .first) :
   rw [left.target, right.target] at eq
   have result := post.1
   cases i <;> cases j <;>
-    simp [index, selectedField, Svr.Borrow.get, maximum, Policy.accepts] at eq chosen result <;> omega
+    simp [index, selectedField, BorrowTest.Borrow.get, maximum, Policy.accepts] at eq chosen result <;> omega
 
-end Svr.Model.Selection
+end CompilerTest.Model.Selection

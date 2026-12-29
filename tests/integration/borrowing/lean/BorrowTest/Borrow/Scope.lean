@@ -2,7 +2,7 @@ import BorrowTest.Borrow.Commands
 
 /-! A scoped return must restore the exact suspended stack. A fresh
 serial on a different stack is insufficient, even for the same field. -/
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 export LifetimeLogic (Above)
 namespace Above
@@ -131,4 +131,4 @@ run_meta Alaya.Language.audit [``Above.pending, ``LifetimeLogic.Above.top_unique
   ``restored]
 
 end Commands
-end Svr.Borrow
+end BorrowTest.Borrow

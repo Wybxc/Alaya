@@ -3,8 +3,8 @@ import Transforms.Runtime.Source
 /-! A second user of the owned expression semantics. Its read-only
 environment carries the slot and a shared expression. Only a clone may
 transfer that expression to the owned result. -/
-namespace Svr.Substitution
-open Owned
+namespace Transforms.Substitution
+open Transforms.Runtime
 
 inductive Test where
   | eq | ne
@@ -66,4 +66,4 @@ theorem linked : render code = source := by decide +kernel
 
 run_meta Alaya.Language.audit [``linked]
 
-end Svr.Substitution
+end Transforms.Substitution

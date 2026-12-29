@@ -4,7 +4,7 @@ import BorrowTest.Borrow.Triple
 admits either ordering. Source field projection supplies the layout offset.
 There are no pointer casts, arithmetic, forged provenance or deallocation
 instructions in this language. -/
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 /-- The field at the lower address. Both orders satisfy our obligations. -/
 structure Layout where
@@ -71,4 +71,4 @@ theorem no_alias {l : Layout} {s t : State} {a : Pointer} (b : Pointer)
 
 run_meta Alaya.Language.audit [``projected, ``deref_safe, ``no_alias]
 
-end Svr.Borrow
+end BorrowTest.Borrow

@@ -1,7 +1,8 @@
 import Alaya.Syntax.Raw
 
 /-! Raw term constructors shared by the tree interpretation and its clients. -/
-namespace Alaya.Inputs
+namespace Laws.Math.Inputs
+open Alaya
 open Raw
 
 def N : RawTy := .con "Nat"
@@ -13,4 +14,4 @@ def bin (id : Id) (x y : Raw) (args : List RawTy := []) : Raw :=
 def eq (a : RawTy) (x y : Raw) := bin "Eq" x y [a]
 def all (a : RawTy) (p : Raw) := app (.const "Forall" [a]) (lam a p)
 
-end Alaya.Inputs
+end Laws.Math.Inputs

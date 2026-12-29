@@ -164,7 +164,7 @@ assign one to a leaf and one plus the sizes of the two children to a node.
 import AlayaTest.Math.Definitions
 import AlayaTest.Math.Inputs
 
-open Alaya Alaya.Trees
+open Alaya Laws.Math.Trees
 
 #guard (sizeEquations.check sig foldView).toOption.isSome
 #guard (sizeEquations.lower sig foldView).toOption.map SpecFn.body ==

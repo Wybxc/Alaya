@@ -2,8 +2,8 @@ import Alaya.Language.Checking.Account
 
 /-! Reach the kernel with proofs for genuinely provable programs.
 The variants in the first group share the same public mathematical statement. -/
-namespace Alaya.Language.AccountTest
-open Alaya Alaya.Proof Lean
+namespace AlayaTest.Language.AccountTest
+open Alaya Alaya.Language Alaya.Proof Lean
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 8000000
@@ -46,34 +46,34 @@ private def compare (candidate : Program) (out : Name) (matchesAuthor : Bool)
     if let .ok _ := Intent.align original expected t.jobs then throwError "diagnostics failed"
 
 run_meta do
-  compare ⟨site, d, endProof⟩ `Alaya.Language.AccountTest.dropped false
-  compare (program (.var 0)) `Alaya.Language.AccountTest.changed false
-  compare (program (.var 1) ⟨9,1⟩) `Alaya.Language.AccountTest.relocated false
-  compare (program (.var 1) site ⟨"assumption", none, [], false⟩) `Alaya.Language.AccountTest.strategy false
-  compare (program (.var 1) site ⟨"auto", some ["hp"], [], false⟩) `Alaya.Language.AccountTest.permission false
+  compare ⟨site, d, endProof⟩ `AlayaTest.Language.AccountTest.dropped false
+  compare (program (.var 0)) `AlayaTest.Language.AccountTest.changed false
+  compare (program (.var 1) ⟨9,1⟩) `AlayaTest.Language.AccountTest.relocated false
+  compare (program (.var 1) site ⟨"assumption", none, [], false⟩) `AlayaTest.Language.AccountTest.strategy false
+  compare (program (.var 1) site ⟨"auto", some ["hp"], [], false⟩) `AlayaTest.Language.AccountTest.permission false
   let evidence : Alaya.Evidence.Expression := ⟨[], [⟨"h",none,.localFact "hp",[]⟩], "h"⟩
-  compare (program (.var 1) site {proofs := [evidence]}) `Alaya.Language.AccountTest.pinned false
+  compare (program (.var 1) site {proofs := [evidence]}) `AlayaTest.Language.AccountTest.pinned false
   let duplicate := program (.var 1) site {proofs := [evidence, evidence]}
   unless (plan input duplicate).toOption.isNone do throwError "discarded a second expression"
   unless (Intent.schedule (Intent.registry input duplicate) duplicate).toOption.isNone do
     throwError "intent discarded a second expression"
   let relabelled := {author with law := {d with requires := [("left", .var 1), ("hq", .var 0)]}}
-  compare relabelled `Alaya.Language.AccountTest.relabelled false
+  compare relabelled `AlayaTest.Language.AccountTest.relabelled false
   -- Both hypotheses have type Prop. Reverse their public names and
   -- repair the hint so the candidate proof still succeeds by itself.
   let swapped := {d with requires := [("hq", .var 1), ("hp", .var 0)]}
   let last := Code.ret ⟨8,5⟩ none ⟨"assumption", some ["hp"], [], false⟩
   let other := Program.mk site swapped (.letE ⟨6,5⟩ (.var 1)
     (.establish site "chosen" (.var 0) {} last))
-  compare other `Alaya.Language.AccountTest.swapped false
+  compare other `AlayaTest.Language.AccountTest.swapped false
   let masked := {author with code := .restrict site ["hp", "hq"] author.code}
-  compare masked `Alaya.Language.AccountTest.narrow true masked
-  compare author `Alaya.Language.AccountTest.widened false masked
+  compare masked `AlayaTest.Language.AccountTest.narrow true masked
+  compare author `AlayaTest.Language.AccountTest.widened false masked
   let restored := {author with code := .restrict site ["hp"] (.restrict site ["hq"] author.code)}
   unless (plan input restored).toOption.isNone do throwError "restored hidden premise"
   unless (Intent.schedule (Intent.registry input restored) restored).toOption.isNone do
     throwError "intent restored hidden premise"
-  compare author `Alaya.Language.AccountTest.original true
+  compare author `AlayaTest.Language.AccountTest.original true
 
 theorem same_type (p q : Prop) (hp : p) (hq : q) : q ∧ q ∧ q :=
   ⟨dropped p q hp hq, changed p q hp hq, original p q hp hq⟩
@@ -103,7 +103,7 @@ run_meta do
   let .ok t := plan input p | throwError "missing structural plan"
   let .ok jobs := Intent.align r p t.jobs | throwError "bad structural intent"
   let .ok answers := t.jobs.toList.mapM reflAnswer | throwError "non-reflexive goal"
-  let out := `Alaya.Language.AccountTest.traversed
+  let out := `AlayaTest.Language.AccountTest.traversed
   let lib := Standard.profile.env.baseName
   let _ ← t.check Standard.profile.env answers out
   let .ok _ ← accountability lib r p t.claim jobs out | throwError "positive traversal failed"
@@ -131,7 +131,7 @@ run_meta do
   let r := Intent.registry input mixed
   let .ok t := plan input mixed | throwError "no mixed calculation"
   let .ok jobs := Intent.align r mixed t.jobs | throwError "different mixed schedule"
-  let out := `Alaya.Language.AccountTest.mixedResult
+  let out := `AlayaTest.Language.AccountTest.mixedResult
   let lib := Standard.profile.env.baseName
   let _ ← t.check Standard.profile.env (t.jobs.toList.map assumption) out
   let .ok _ ← accountability lib r mixed t.claim jobs out | throwError "missing positive result"
@@ -170,7 +170,7 @@ run_meta do
   let r := Intent.registry input p
   let .ok t := plan input p | throwError "no endpoint calculation"
   let .ok jobs := Intent.align r p t.jobs | throwError "different endpoint schedule"
-  let out := `Alaya.Language.AccountTest.endpointResult
+  let out := `AlayaTest.Language.AccountTest.endpointResult
   let lib := Standard.profile.env.baseName
   let _ ← t.check Standard.profile.env (t.jobs.toList.map assumption) out
   let .ok _ ← accountability lib r p t.claim jobs out | throwError "missing transport result"
@@ -186,4 +186,4 @@ run_meta do
       | throwError "kernel accepted changed endpoint calculation"
     unless reason.endsWith "(mismatched obligation)" do throwError "{reason}"
 
-end Alaya.Language.AccountTest
+end AlayaTest.Language.AccountTest

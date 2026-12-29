@@ -25,6 +25,45 @@ for data and computation. It can run a faulty program independently of a
 proof search or a permission check. Alaya's [logical rules](../Alaya/Logic.lean)
 work independently of executable blocks, Rust types and the borrow checker.
 
+## How does LifetimeLogic relate to RefinedRust?
+
+Both systems have to justify what a borrower may access and what the lender
+recovers. For example, writing through a reborrow can change the value that
+the parent observes when access resumes.
+
+[RefinedRust §5.4 and §6](https://plv.mpi-sws.org/refinedrust/paper-refinedrust.pdf#page=18)
+interpret a refined type system in Iris. Its front end translates Polonius
+information into lifetime operations. RustBelt's full borrow splits ownership
+of a separation logic assertion across time. A live token permits access and
+a proof of death lets the lender recover the assertion. RefinedRust's
+[pinned borrow](https://plv.mpi-sws.org/refinedrust/appendix.pdf#page=5)
+distinguishes the current assertion from the one owed to the lender.
+
+In SVR the corresponding responsibilities live at three boundaries.
+
+* The [compiler adapter](../crates/svr-rustc/src/borrowck.rs) supplies loan
+  identities and program points from rustc's region inference. A region
+  index alone grants no resource. [SVR](../Svr/Logic/Protocol.lean)
+  translates actual machine events, including the address and width of an
+  access, into language-independent operations.
+* [LifetimeLogic](../LifetimeLogic/Protocol.lean) defines legal transitions
+  on an exclusive permission graph. [Replay soundness](../LifetimeLogic/Soundness.lean)
+  connects executable checks to these rules. [Realization](../LifetimeLogic/Realization.lean)
+  relates the graph to cells and records the values read at release.
+  The separate [Observation](../LifetimeLogic/Observation.lean) abstraction
+  quantifies over all legal completions and needs an actual completion to
+  resolve a claim. A returned reference can still be written before release.
+* [LifetimeLogic.Noel](../LifetimeLogic/Noel.lean) offers a generic exclusive
+  state per allocation with framing. The [SVR heap interpretation](../Svr/Logic/World.lean)
+  uses Noel's heap and program logic directly for execution, writeback and
+  [returned views](programs/borrowing.md). It keeps the owner locked until release.
+
+The proved connection here is between SVR executions and the concrete
+permission protocol. General borrowing of arbitrary assertions, the pinned
+borrow rules and a correspondence theorem with RefinedRust are outside
+these results. Such rules would need a separate interpretation of the
+lender's obligation and proofs that access, reborrowing and release preserve it.
+
 ## Follow a Rust body
 
 1. The [compiler adapter](../crates/svr-rustc/src/extraction.rs)

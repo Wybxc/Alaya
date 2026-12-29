@@ -1,8 +1,8 @@
 import Laws.Math.Inputs
 
 /-! Closed inputs and deliberately malformed terms for the language tests. -/
-namespace Alaya.Inputs
-open Raw
+namespace AlayaTest.Inputs
+open Alaya Alaya.Raw Laws.Math.Inputs
 
 def B : RawTy := .con "Bool"
 def L (t : RawTy) : RawTy := .con "List" [t]
@@ -27,4 +27,4 @@ def assoc (a : RawTy) : Raw :=
     (append (append (.var 2) (.var 1)) (.var 0))
     (append (.var 2) (append (.var 1) (.var 0))))))
 
-end Alaya.Inputs
+end AlayaTest.Inputs

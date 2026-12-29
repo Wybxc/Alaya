@@ -3,7 +3,8 @@ import Alaya.Evidence
 import Alaya.Library.Proof
 import Lean
 
-namespace Alaya.Proof.Tests
+namespace AlayaTest.Certificates
+open Alaya Alaya.Proof
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
@@ -111,7 +112,7 @@ inductive Token : Prop where
   | present
 
 def tokenLib : Library TypeInterp.empty :=
-  ⟨[⟨⟨"token", "token", "Alaya.Proof.Tests.Token", 0, .prop⟩, fun _ => Token⟩]⟩
+  ⟨[⟨⟨"token", "token", "AlayaTest.Certificates.Token", 0, .prop⟩, fun _ => Token⟩]⟩
 
 def external : Environment :=
   ⟨[], TypeInterp.empty, tokenLib, ``tokenLib,
@@ -125,4 +126,4 @@ run_meta do
   reject claim cert "kernel" (some 0)
     {external with rules := [⟨"present", 0, .const "token", ``True.intro⟩]}
 
-end Alaya.Proof.Tests
+end AlayaTest.Certificates

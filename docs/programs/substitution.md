@@ -17,12 +17,12 @@ checks the typed entry and resolves each recursive call, slot, shared
 argument and clone method in HIR. The [projector](../../tests/differential/compiler/driver/src/trees.rs)
 emits a program containing the guard, actions, constructors and operands.
 Each branch takes its effect from that program. The source renderer and
-evaluator share the same data. The [source theorem](../../experiments/expression-transforms/lean/Transforms/Transform/Source.lean)
+evaluator share the same data. The [source theorem](../../experiments/expression-transforms/lean/Transforms/Substitution/Source.lean)
 requires byte equality including the crate root and qualified import.
 The implementation theorem also requires the linked expression declaration
 and its runtime crate root.
 
-[Execution](../../experiments/expression-transforms/lean/Transforms/Transform/Execute.lean) reuses the owned store, moves,
+[Execution](../../experiments/expression-transforms/lean/Transforms/Substitution/Execute.lean) reuses the owned store, moves,
 binary construction, left-to-right faults and recursive calls of the first
 visitor. Cloning the immutable replacement traverses its tree into fresh
 owned boxes. The model abstracts unobservable addresses, allocation failure
@@ -31,7 +31,7 @@ standard derived Clone semantics and the source-to-machine boundary in
 [runtime.md](runtime.md). The typed projection guards the frontend experimentally.
 The proof concerns the source semantics.
 
-[Refinement](../../experiments/expression-transforms/lean/Transforms/Transform/Refinement.lean) characterizes **every** depth
+[Refinement](../../experiments/expression-transforms/lean/Transforms/Substitution/Refinement.lean) characterizes **every** depth
 budget, including the clone traversal. If a leaf matches, its cost is one
 plus the height of the replacement. If the slot never occurs, depth is
 independent of that height. This implies determinism, termination under
@@ -65,7 +65,7 @@ Removing the variable equation also prevents review.
 [The link](../../experiments/expression-transforms/proofs/substitution_law/TransformProof.lean) supplies an independent Lean type for
 the public theorem and specializes it to the one-slot replacement.
 [Dependency checks](../../tests/lean/CheckAxioms.lean) trace
-`Svr.Compose.inline_and_simplify` through the public theorem and the
+`Transforms.Compose.inline_and_simplify` through the public theorem and the
 private helper.
 
 ```sh
@@ -76,7 +76,7 @@ cargo build --manifest-path examples/laws/Cargo.toml --locked
 lake -d tests env python3 -m tests.integration.laws.books
 ```
 
-`Svr.Substitution.correct` proves that for every legal request, normal
+`Transforms.Substitution.correct` proves that for every legal request, normal
 result and environment ρ, evaluating the input in ρ updated at the slot
 with the value of the replacement in **the old ρ** equals evaluating
 the returned tree in ρ. The output satisfies the machine bounds.
@@ -85,7 +85,7 @@ execution refinement, and audits the resulting transitive axioms.
 
 ## Combining calls
 
-The checker writes three ordinary arithmetic [goals](../../experiments/expression-transforms/lean/Transforms/Transform/Goals.lean)
+The checker writes three ordinary arithmetic [goals](../../experiments/expression-transforms/lean/Transforms/Compose/Goals.lean)
 under universally quantified environments. Each left side uses a local
 integer, encoded as an application of a lambda. The search tool chooses
 a fresh slot for this binder, reifies the free indices separately, runs
@@ -100,9 +100,9 @@ lake -d experiments/expression-transforms env python3 experiments/expression-tra
 lake -d experiments/expression-transforms exe svr-check compose experiments/expression-transforms experiments/expression-transforms/proofs/composition/copy.claim.json experiments/expression-transforms/proofs/composition/copy.compose.json
 ```
 
-[The continuation](../../experiments/expression-transforms/lean/Transforms/Transform/Interface.lean) is valid for every
+[The continuation](../../experiments/expression-transforms/lean/Transforms/Substitution/Interface.lean) is valid for every
 intermediate and output satisfying the two contracts. `use_both` specializes
-it to the two computations. [The checker](../../experiments/expression-transforms/lean/Transforms/Transform/Replay.lean)
+it to the two computations. [The checker](../../experiments/expression-transforms/lean/Transforms/Compose/Replay.lean)
 uses explicit references to both implementation theorems. The result
 `Verified claim receipt` contains the permissions, **syntactic** equality to
 the original claim target, input bounds, both execution equations and the

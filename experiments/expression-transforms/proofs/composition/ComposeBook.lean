@@ -1,8 +1,8 @@
-import Transforms.Transform.Replay
+import Transforms.Compose.Replay
 import TransformProof
 import Transforms.Runtime.Correct
 
-namespace Svr.Compose
+namespace Transforms.Compose
 open Alaya Alaya.Proof
 set_option maxRecDepth 16384
 set_option maxHeartbeats 16000000
@@ -18,7 +18,7 @@ def receipt : Receipt := by_elab
   return Lean.toExpr r
 
 run_meta do
-  let _ ← install copyGoal receipt `Svr.Compose.checked
+  let _ ← install copyGoal receipt `Transforms.Compose.checked
 
 def original : Prop :=
   ∀ ρ : Nat → Int,
@@ -49,7 +49,7 @@ run_meta do
   for (g, e) in [(betaGoal, r), ({copyGoal with allowed := [subID]}, r),
       (copyGoal, padded r), (copyGoal, {r with firstDepth := r.firstDepth - 1}),
       (copyGoal, {r with secondDepth := r.secondDepth - 1})] do
-    let .error reason ← kernel g e `Svr.Compose.Invalid
+    let .error reason ← kernel g e `Transforms.Compose.Invalid
       | throwError "invalid execution or substituted request reached the kernel"
     unless reason.startsWith "kernel:" do throwError "{reason}"
 
@@ -57,4 +57,4 @@ run_meta Alaya.Language.audit [``exact_request, ``checked, ``correspondence, ``i
   ``alternative_simplifies]
 #print axioms inline_and_simplify
 
-end Svr.Compose
+end Transforms.Compose

@@ -2,7 +2,7 @@
 
 `experiments/expression-transforms/programs/expressions/src/simplifier.rs` is the module compiled into the search tool.
 Its fixed prelude contains the four constructors and their Rust field types.
-`Svr.Owned.render` prints the entire file from a small syntax with three locals,
+`Transforms.Runtime.render` prints the entire file from a small syntax with three locals,
 match arms, by-value moves, dereferencing an owned box, recursive calls, boxing,
 let and zero testing. `linked` proves string equality to the included module
 using kernel reduction. Lake tracks the source as a build input. This deliberately
@@ -18,7 +18,7 @@ constants and 64-bit indices. The logic evaluates with mathematical integers
 in arbitrary total environments.
 
 The [type model](models.md) connects these checks to Rust trait selection.
-`Svr.Model.valid_iff` identifies exactly the expressions representable by
+`CompilerTest.Model.valid_iff` identifies exactly the expressions representable by
 an owned tree. Both visitors preserve that representation on actual runs.
 
 The checked chain is

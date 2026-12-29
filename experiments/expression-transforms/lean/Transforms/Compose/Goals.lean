@@ -1,12 +1,12 @@
-import Transforms.Transform.Interface
+import Transforms.Substitution.Interface
 import Transforms.Replay.Checker
 
 /-! The verifier fixes ordinary arithmetic syntax. Neither the source
 expressions nor the filled or simplified trees are trusted inputs. -/
-namespace Svr.Compose
-open Alaya Alaya.Proof Svr.Replay
+namespace Transforms.Compose
+open Alaya Alaya.Proof Transforms.Replay
 
-def subName : Lean.Name := `Svr.Substitution.correct
+def subName : Lean.Name := `Transforms.Substitution.correct
 def subID := "svr.transform.substitute.correct/v1"
 def allowed := [subID, ruleID]
 
@@ -62,7 +62,7 @@ def Receipt.first (r : Receipt) :=
   Substitution.execute Substitution.code r.request.slot r.request.value r.firstDepth r.request.input
 
 def Receipt.second (r : Receipt) :=
-  Owned.run Owned.simplify r.secondDepth r.intermediate
+  Runtime.run Runtime.simplify r.secondDepth r.intermediate
 
 def permitted (c : Claim) (r : Receipt) :=
   c.params == 0 && c.context.vars.isEmpty && c.context.hypotheses.isEmpty &&
@@ -78,4 +78,4 @@ structure Verified (c : Claim) (r : Receipt) : Prop where
   simplified : r.second = .ok r.output
   conclusion : c.holds Collections.lib
 
-end Svr.Compose
+end Transforms.Compose

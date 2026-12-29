@@ -1,6 +1,6 @@
-import Transforms.Transform.Replay
+import Transforms.Compose.Replay
 import Alaya.Language.Runner
-open Lean Alaya.Proof Svr.Replay
+open Lean Alaya.Proof Transforms.Replay
 
 private def failCheck (d : Diagnostic) : IO UInt32 := do
   IO.println (Protocol.report d).compress
@@ -12,7 +12,7 @@ private def readJSON (path : String) : IO (Except String Json) := do
 
 private def install (route : Route) (claim : Claim) (data : Json) :
     MetaM (CheckedResult Json) := do
-  let name := `Svr.Replayed
+  let name := `Transforms.Replayed
   match ← validateRequest route claim data name with
   | .error e => return .error e
   | .ok (ready, deps) =>
@@ -46,19 +46,19 @@ private def check (route : Route) (withCorrect : Bool) (request proof : String) 
     return 0
 
 private def compose (mode : String) (base : System.FilePath) (request proof : String) : IO UInt32 := do
-  let files := [("expressions/src/lib.rs", Svr.Owned.crateRoot),
-    ("expressions/src/simplifier.rs", Svr.Owned.source), ("substitution/src/lib.rs", Svr.Substitution.source)]
+  let files := [("expressions/src/lib.rs", Transforms.Runtime.crateRoot),
+    ("expressions/src/simplifier.rs", Transforms.Runtime.source), ("substitution/src/lib.rs", Transforms.Substitution.source)]
   for (path, expected) in files do
     unless (← IO.FS.readFile (base / "programs" / path)) == expected do
       return ← Alaya.Language.Cli.report (.error s!"source: mismatch in {path}")
   let .ok c := (← readJSON request).bind Protocol.decodeClaim
     | return ← Alaya.Language.Cli.report (.error "protocol: invalid Alaya claim")
-  let .ok r := (← readJSON proof).bind Svr.Compose.decode
+  let .ok r := (← readJSON proof).bind Transforms.Compose.decode
     | return ← Alaya.Language.Cli.report (.error "protocol: invalid composite receipt")
-  let mut mods : Array Import := #[{module := `Transforms.Transform.Replay}]
+  let mut mods : Array Import := #[{module := `Transforms.Compose.Replay}]
   if mode != "without-subst" then mods := mods.push {module := `TransformProof}
   if mode != "without-simplify" then mods := mods.push {module := `Transforms.Runtime.Correct}
-  Alaya.Language.Cli.report (← Alaya.Language.Cli.inKernel mods request (Svr.Compose.install c r `Svr.ReplayedBoth))
+  Alaya.Language.Cli.report (← Alaya.Language.Cli.inKernel mods request (Transforms.Compose.install c r `Transforms.ReplayedBoth))
 
 def main (args : List String) : IO UInt32 := do
   try
@@ -66,7 +66,7 @@ def main (args : List String) : IO UInt32 := do
     | [action, dir] =>
       unless action == "goals" || action == "compose-goals" do return 2
       IO.FS.createDirAll dir
-      for claim in (if action == "goals" then suite else Svr.Compose.suite) do
+      for claim in (if action == "goals" then suite else Transforms.Compose.suite) do
         IO.FS.writeFile (System.FilePath.mk dir / (claim.name ++ ".claim.json"))
           ((Protocol.encodeClaim claim).compress ++ "\n")
       return 0
@@ -75,7 +75,7 @@ def main (args : List String) : IO UInt32 := do
       if ["compose", "without-subst", "without-simplify"].contains mode then
         return ← compose mode file request proof
       unless mode == "run" || mode == "without-correct" do return 2
-      unless (← IO.FS.readFile file) == Svr.Owned.source do
+      unless (← IO.FS.readFile file) == Transforms.Runtime.source do
         return ← failCheck (reject "source" "source differs from the checked program")
       check .run (mode == "run") request proof
     | _ =>

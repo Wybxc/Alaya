@@ -2,7 +2,7 @@ import Transforms.Runtime.Source
 
 /-! Execution refines a separately declared Alaya function. Neither the
 specification nor its proof is used by the interpreter. -/
-namespace Svr.Owned
+namespace Transforms.Runtime
 open Laws.Math.Expressions
 
 /-- Left-to-right result of two fallible computations. -/
@@ -92,4 +92,4 @@ theorem valid_result {e : Expr} (h : Valid e) : Valid e.simplify := by
 
 run_meta Alaya.Language.audit [``computes, ``runs_iff, ``valid_result]
 
-end Svr.Owned
+end Transforms.Runtime

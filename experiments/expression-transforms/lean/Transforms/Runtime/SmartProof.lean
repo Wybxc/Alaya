@@ -5,8 +5,8 @@ import Svr.DependencyAudit
 
 /-! Publish the checked Rust proof of the addition helper. The consuming
 simplifier script and all of its certificates are unchanged. -/
-namespace Svr.Owned.Smart
-open Laws.Math.Expressions Alaya.Language
+namespace Transforms.Runtime.Smart
+open Laws.Runtime Laws.Runtime.Smart Laws.Math.Expressions Alaya.Language
 open Laws.Math.Expressions.Expr
 
 set_option maxRecDepth 16384
@@ -16,7 +16,7 @@ run_meta do
   let result ← Alaya.Evidence.Surface.checkClosed {basis := profile}
     (include_str "../../../proofs/smart_add/program.json")
     (include_str "../../../proofs/smart_add/proof.rs")
-    `Svr.Owned.Smart.Checked
+    `Transforms.Runtime.Smart.Checked
   unless result.exports.map (·.1.id) == ["addition::value_sum"] do
     throwError "expected only the addition helper"
 
@@ -39,4 +39,4 @@ run_meta do
 run_meta Alaya.Language.audit [``Checked.value_sum.complete, ``Checked.value_sum.accounted,
   ``value_sum, ``same_catalog]
 #print axioms value_sum
-end Svr.Owned.Smart
+end Transforms.Runtime.Smart

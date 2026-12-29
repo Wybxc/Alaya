@@ -5,7 +5,7 @@ import Svr.DependencyAudit
 /-! Both judgments are independently reconstructed from the explicit
 Rust program alone. Use the explicit cast providers in this comparison. -/
 namespace TypingBook
-open Alaya.Language Svr.Stlc
+open Alaya.Language Laws.Stlc
 
 set_option maxRecDepth 32768
 set_option maxHeartbeats 64000000

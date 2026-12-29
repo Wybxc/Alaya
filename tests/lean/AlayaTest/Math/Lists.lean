@@ -11,7 +11,7 @@ open Prelude
 def mapped := readTerm sig 0 [] Inputs.sample (list bool) (by decide +kernel)
 
 theorem map_even : closed I mapped = [true, false, true] := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
 def assocTerm := readTerm sig 1 [] (Inputs.assoc (.param 0)) .prop (by decide +kernel)
 
@@ -20,7 +20,7 @@ attribute [local irreducible] assocTerm
 theorem assoc_correspondence (η : TyEnv 1) :
     denote I η Env.empty assocTerm ↔
       ∀ xs ys zs : List (η 0), (xs ++ ys) ++ zs = xs ++ (ys ++ zs) := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
 def appendAssoc : Fact I where
   id := "List.append_assoc"

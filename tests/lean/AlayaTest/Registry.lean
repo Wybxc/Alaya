@@ -1,7 +1,7 @@
 import AlayaTest.Math.Lists
 import AlayaTest.Support
 
-open Alaya Alaya.Prelude Alaya.Inputs
+open Alaya Alaya.Prelude Laws.Math.Inputs AlayaTest.Inputs
 
 namespace AlayaTest.Registry
 

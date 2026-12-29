@@ -4,7 +4,7 @@ import BorrowTest.Borrow.Interface
 /-! A region is one invocation's input reborrow of an exclusive pair.
 The parent loan ends on return of the last field loan. A later reborrow
 of the caller's pair uses a new generation. -/
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 export LifetimeLogic (Region Name Frames record Fresh)
 abbrev Phase := LifetimeLogic.Phase Side
@@ -92,4 +92,4 @@ theorem resolve {s : State} {P : Finals → Prop} (obs : Observation s P)
     (done : s.phase = .sealed) : P (valuation s) :=
   LifetimeLogic.Observation.resolve obs done
 
-end Svr.Borrow
+end BorrowTest.Borrow

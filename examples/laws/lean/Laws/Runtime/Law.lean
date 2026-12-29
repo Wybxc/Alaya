@@ -2,7 +2,7 @@ import Laws.Math.Profile
 
 /-! Independent policy for the universal statement shared by all four
 runtime examples. Both proof styles get the very same ambient catalog. -/
-namespace Svr.Owned
+namespace Laws.Runtime
 open Alaya.Proof Alaya.Language
 
 def lawRules : List String := [
@@ -24,4 +24,4 @@ theorem law_default (id : String) :
 run_meta Alaya.Language.audit [``law_rule, ``law_default]
 #print axioms law_rule
 
-end Svr.Owned
+end Laws.Runtime

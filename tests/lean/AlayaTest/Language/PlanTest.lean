@@ -1,7 +1,7 @@
 import Laws.Math.Profile
 import Alaya.Language.Planning.Plan
-namespace Alaya.Language.Tests
-open Alaya Alaya.Proof Lean
+namespace AlayaTest.Language.PlanTest
+open Alaya Alaya.Language Alaya.Proof Lean
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
@@ -33,7 +33,7 @@ private def run (p : Program) (out : Name) : MetaM Unit := do
   unless e.startsWith "coverage: missing" do throwError "wrong failure {e}"
   let _ ← plan.check Standard.profile.env answers.reverse out
 
-run_meta run client `Alaya.Language.Tests.copyTwice
+run_meta run client `AlayaTest.Language.PlanTest.copyTwice
 
 example (x : Int) : ∃ y, y = x := copyTwice x
 
@@ -56,10 +56,10 @@ run_meta do
   let .ok p := plan {basis := Laws.Math.profile} structural
     | throwError "{repr (plan {basis := Laws.Math.profile} structural)}"
   let .ok answers := p.jobs.toList.mapM reflexive | throwError "non-equation"
-  let _ ← p.check Laws.Math.profile.env answers `Alaya.Language.Tests.traverse
+  let _ ← p.check Laws.Math.profile.env answers `AlayaTest.Language.PlanTest.traverse
   unless p.jobs.size == 4 && p.jobs[2]?.map (·.facts.length) == some 2 do
     throwError "wrong induction contexts"
 
 example (n : Int) (e : Laws.Math.Expressions.Expr) : e = e := traverse n e
 
-end Alaya.Language.Tests
+end AlayaTest.Language.PlanTest

@@ -1,7 +1,7 @@
 import Alaya.Language.Metatheory.Elaboration.Congruence
 
-namespace Alaya.Language.Congruence.Tests
-open Alaya
+namespace AlayaTest.Language.Congruence
+open Alaya Alaya.Language Alaya.Language.Congruence
 
 /-- Even two reasons proving the same equality occupy different slots. -/
 private def repeated (ids : List Nat) : Option (List Nat) :=
@@ -13,4 +13,4 @@ example : repeated [7, 3] = some [7, 3] := by decide
 example : repeated [7] = none := by decide
 example : repeated [7, 3, 7] = none := by decide
 
-end Alaya.Language.Congruence.Tests
+end AlayaTest.Language.Congruence

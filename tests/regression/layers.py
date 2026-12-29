@@ -30,6 +30,10 @@ MODULES = {
     "Checker": ("Alaya", "Svr"),
 }
 IMPORTS = re.compile(r"^\s*(?:(?:public|meta) )*import\s+(\S+)", re.M)
+DECLARATIONS = re.compile(
+    r"^[ \t]*(?:(?:public|private|protected|noncomputable|unsafe|partial|opaque) +)*"
+    r"(?:namespace|def|abbrev|structure|inductive|class|theorem|lemma|axiom) +"
+    r"(?:_root_\.)?([A-Za-z_]\w*)\b", re.M)
 RUST_INPUTS = re.compile(r'(?:#\s*\[\s*path\s*=|include(?:_str|_bytes)?!\s*\()\s*"([^"]+)"')
 LEAN_INPUTS = re.compile(r'\binclude_(?:str|bytes)\s+"([^"]+)"')
 EXTERNAL = ("Lean", "Init", "Std")
@@ -75,6 +79,20 @@ def lean():
     require(all(p["type"] == "git" for p in manifest["packages"]), "local Lean dependency")
     for name in ("examples", "experiments", "benchmarks", "tests"):
         base = ROOT / name
+        # Importing a tool or a library should never put new client declarations
+        # in that library's namespace. Include the standalone proof entry points.
+        reserved = set(libs)
+        if name != "examples":
+            reserved.add("Laws")
+        if name != "experiments":
+            reserved.add("Transforms")
+        for directory, children, files in os.walk(base):
+            children[:] = [d for d in children if d not in ("target", ".lake", ".git")]
+            for file in files:
+                if file.endswith(".lean"):
+                    source = Path(directory) / file
+                    foreign = reserved.intersection(DECLARATIONS.findall(source.read_text()))
+                    require(not foreign, (source, "declarations in a dependency", foreign))
         for path in base.rglob("lakefile.toml"):
             if {"target", ".lake"}.intersection(path.parts):
                 continue

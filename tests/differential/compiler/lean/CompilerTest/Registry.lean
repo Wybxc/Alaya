@@ -3,7 +3,7 @@ import Alaya.Language.Audit
 
 /-! Typed output of Rust trait selection. These declarations carry no proof.
 The tree interpreter and the borrow semantics give them meaning separately. -/
-namespace Svr.Model
+namespace CompilerTest.Model
 
 inductive Shape where
   | int
@@ -58,4 +58,4 @@ def selected : Registry := by_elab
     | throwError "invalid type or predicate in the model registry"
   return Lean.toExpr r
 
-end Svr.Model
+end CompilerTest.Model

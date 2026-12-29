@@ -5,7 +5,7 @@ import Alaya.Protocol.Proof
 
 /-! Instance identities select a dictionary. Its mathematical members and
 the shared postcondition use the same checked Alaya denotation as proofs. -/
-namespace Svr.Model.Selection
+namespace CompilerTest.Model.Selection
 open Alaya Alaya.Proof
 
 local instance : Lean.FromJson SpecFn := ⟨Protocol.decodeDefinition⟩
@@ -97,14 +97,14 @@ def meaning (s : Service) (d : Dictionary) (calls : List Call := dispatch) : Opt
     (Integers.int ⇒ᵀ Integers.int ⇒ᵀ Integers.int ⇒ᵀ .prop)).toOption
 
 theorem first_meaning : meaning .first instances.first = some (fun x _ z => z = x) := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
 theorem larger_meaning :
     meaning .larger instances.larger = some (fun x y z => Int.le x z ∧ Int.le y z) := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
 theorem combine_meaning :
     meaning .combine instances.combine = some (fun x y z => Int.le x z ∧ Int.le y z) := by
-  run_tac Laws.Math.byReduction
+  run_tac Support.byReduction
 
-end Svr.Model.Selection
+end CompilerTest.Model.Selection

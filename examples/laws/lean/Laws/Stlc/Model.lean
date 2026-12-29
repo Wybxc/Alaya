@@ -2,7 +2,7 @@ import Alaya.Language.Audit
 
 /-! Simply typed lambda terms with de Bruijn indices and explicit domain
 annotations. Substitution is simultaneous and shifts images at a binder. -/
-namespace Svr.Stlc
+namespace Laws.Stlc
 
 inductive Tp where
   | base
@@ -100,4 +100,4 @@ theorem capture_is_wrong (a : Tp) :
 run_meta Alaya.Language.audit [``map_under, ``rename_typed, ``weaken, ``liftEnv, ``singletonEnv,
   ``avoids_capture, ``capture_is_wrong]
 
-end Svr.Stlc
+end Laws.Stlc

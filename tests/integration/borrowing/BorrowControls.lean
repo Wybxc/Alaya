@@ -2,7 +2,7 @@ import BorrowExperiment
 import BorrowTest.Borrow.Scope
 
 namespace BorrowControls
-open Svr.Borrow BorrowTest.Resource Svr.Borrow.Commands
+open BorrowTest.Borrow BorrowTest.Resource BorrowTest.Borrow.Commands
 open scoped Noel.Logic
 
 private def k : Region := ⟨5,7⟩
@@ -60,7 +60,7 @@ run_meta Alaya.Language.audit [``nested, ``reactivated, ``suspended, ``skipped_c
   ``double_return, ``leaked_name, ``erased_assertion, ``duplicate]
 
 open BorrowExperiment
-open Svr.Model.Selection (input)
+open CompilerTest.Model.Selection (input)
 
 -- Run the very same linked images on a tie. Fuel is used only by these
 -- executable tests. All theorems above are independent of a test budget.

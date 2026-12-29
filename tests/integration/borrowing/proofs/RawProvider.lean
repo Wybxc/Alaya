@@ -9,7 +9,7 @@ set_option maxRecDepth 16384
 
 #svr_link "../../../../examples/target/alaya/borrowing/raw.json" using BorrowClients
 
-open Svr.Model.Selection
+open CompilerTest.Model.Selection
 
 theorem chosen : VerifiedView checked.«borrowing::raw::larger_mut».image .maximum := by
   refine view_of_contract checked.«borrowing::raw::larger_mut».view rfl ?_ ?_

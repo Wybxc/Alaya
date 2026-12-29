@@ -8,7 +8,7 @@ runs. Each proof route has its own obligations.
   permitted. It needs no theorem about Rust execution.
 * The execution route checks the source, input bounds, actual result, call
   depth and theorem ID. It reconstructs both sides of the original claim,
-  uses `Svr.Owned.correct` and requires the interpreter equation to reduce.
+  uses `Transforms.Runtime.correct` and requires the interpreter equation to reduce.
   A mathematically equal answer that the implementation did not produce
   fails this check.
 

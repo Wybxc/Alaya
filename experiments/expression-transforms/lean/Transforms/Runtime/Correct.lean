@@ -6,7 +6,7 @@ import Transforms.Runtime.Refinement
 
 /-! The mathematical part of the verification is a replayed Rust proof
 program. Execution refinement and the source link are separate premises. -/
-namespace Svr.Owned
+namespace Transforms.Runtime
 open Laws.Math.Expressions Alaya.Language
 
 set_option maxRecDepth 16384
@@ -18,7 +18,7 @@ run_meta do
   let checked ← Alaya.Evidence.Surface.checkClosed {basis := Smart.client}
     (include_str "../../../proofs/simplify_law/program.json")
     (include_str "../../../proofs/simplify_law/proof.rs")
-    `Svr.Owned.Checked
+    `Transforms.Runtime.Checked
   unless checked.exports.map (·.1.id) == ["simplification::eval_simplify"] do
     throwError "expected a single public simplifier law"
 
@@ -52,11 +52,11 @@ run_meta do
 
 run_meta do
   Svr.DependencyAudit.check [``correct]
-    [``Smart.value_sum, ``Smart.Checked.value_sum.judgment, ``Smart.drop_zero, ``Smart.keep_add]
+    [``Smart.value_sum, ``Smart.Checked.value_sum.judgment, ``Laws.Runtime.Smart.drop_zero, ``Laws.Runtime.Smart.keep_add]
     [``Laws.Math.Expressions.evalSmartAdd]
 
 run_meta Alaya.Language.audit [``Checked.eval_simplify.complete, ``Checked.eval_simplify.accounted,
   ``model_sound, ``correct, ``total, ``deterministic, ``callable]
-#print axioms Svr.Owned.correct
+#print axioms Transforms.Runtime.correct
 
-end Svr.Owned
+end Transforms.Runtime

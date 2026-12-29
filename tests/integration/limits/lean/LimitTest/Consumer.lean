@@ -2,7 +2,7 @@ import LimitTest.Client
 import Svr.Link.Trace
 import Alaya.Language.Surface.ModuleClosed
 
-namespace Svr.Limits
+namespace LimitTest
 open Alaya Alaya.Proof Alaya.Language Svr.Link Lean
 
 /-- Synchronously validate a native specialization against the kernel.
@@ -14,7 +14,7 @@ def publish (name : Name) (type value : Expr) : MetaM Unit := do
   setEnv ready
   Alaya.Language.audit [name]
 
-def checkHeader (api : String) (out : Name := `Svr.Limits.LoadedHeader) : MetaM Unit := do
+def checkHeader (api : String) (out : Name := `LimitTest.LoadedHeader) : MetaM Unit := do
   let saved := mkConst `LimitExports.header
   let current := toExpr api
   publish out (← Meta.mkEq saved current) (← Meta.mkEqRefl current)
@@ -32,7 +32,7 @@ inductive EvidenceInput where
 
 def directSource (api program : String) : Except String String := do
   let (h, _) ← fromPublic api
-  Alaya.Evidence.Surface.moduleSource (consumer h) program `Svr.Limits.Explicit.Consuming
+  Alaya.Evidence.Surface.moduleSource (consumer h) program `LimitTest.Explicit.Consuming
 
 def verifyClient (api program source crate : String) (e : EvidenceInput) : MetaM Json := do
   let (h, v) ← match fromPublic api with
@@ -41,8 +41,8 @@ def verifyClient (api program source crate : String) (e : EvidenceInput) : MetaM
   unless source == Client.code.render && crate == Client.root do
     throwError "source: different client or crate root"
   let dest := match e with
-    | .suggestions _ => `Svr.Limits
-    | .closed _ => `Svr.Limits.Explicit
+    | .suggestions _ => `LimitTest
+    | .closed _ => `LimitTest.Explicit
   checkHeader api (dest ++ `LoadedHeader)
   h.checkImports profile exported (dest ++ `Imports)
   let .ok book := (Json.parse program).bind Codec.book | throwError "client: malformed program"
@@ -69,4 +69,4 @@ def clientWP (api program evidence source crate : String) : MetaM Json :=
 def closedWP (api program text source crate : String) : MetaM Json :=
   verifyClient api program source crate (.closed text)
 
-end Svr.Limits
+end LimitTest

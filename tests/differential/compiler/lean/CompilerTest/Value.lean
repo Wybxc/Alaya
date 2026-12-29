@@ -3,7 +3,8 @@ import Transforms.Runtime.Owned
 
 /-! By-value ownership for the 64-bit expression fragment. Each child stands
 for the contents of a separate owned box. Addresses cannot be observed. -/
-namespace Svr.Model
+namespace CompilerTest.Model
+open Transforms
 open Laws.Math.Expressions
 
 inductive Tree where
@@ -59,13 +60,13 @@ theorem interpreted (v : Tree) : interpret selected v = some v.model := by
 theorem own_iff (v : Tree) (e : Expr) : Own selected v e ↔ v.model = e := by
   rw [Own, interpreted, Option.some.injEq]
 
-theorem Tree.valid (v : Tree) : Owned.Valid v.model := by
+theorem Tree.valid (v : Tree) : Runtime.Valid v.model := by
   induction v with
   | const n => exact ⟨n.le_toInt, n.toInt_lt⟩
   | var i => exact i.toNat_lt
   | add _ _ left right | mul _ _ left right => exact ⟨left, right⟩
 
-theorem representable {e : Expr} (h : Owned.Valid e) : ∃ v : Tree, v.model = e := by
+theorem representable {e : Expr} (h : Runtime.Valid e) : ∃ v : Tree, v.model = e := by
   induction e with
   | const c =>
     exact ⟨.const (.ofInt c), congrArg Expr.const (Int64.toInt_ofInt_of_le h.1 h.2)⟩
@@ -82,8 +83,8 @@ theorem representable {e : Expr} (h : Owned.Valid e) : ∃ v : Tree, v.model = e
 
 /-- This identifies the existing verifier domain exactly, including both
 machine bounds. A mathematical expression alone cannot create an owned tree. -/
-theorem valid_iff (e : Expr) : Owned.Valid e ↔ ∃ v, Own selected v e := by
+theorem valid_iff (e : Expr) : Runtime.Valid e ↔ ∃ v, Own selected v e := by
   simp only [own_iff]
   exact ⟨representable, by rintro ⟨v, rfl⟩; exact v.valid⟩
 
-end Svr.Model
+end CompilerTest.Model

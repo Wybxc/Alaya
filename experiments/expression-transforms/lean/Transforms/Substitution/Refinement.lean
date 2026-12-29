@@ -1,7 +1,7 @@
-import Transforms.Transform.Execute
+import Transforms.Substitution.Execute
 
-namespace Svr.Substitution
-open Laws.Math.Expressions Owned
+namespace Transforms.Substitution
+open Laws.Math.Expressions Transforms.Runtime
 
 private theorem combine (f : Expr → Expr → Expr) (a b : Expr) (l r n : Nat) :
     both f (if l ≤ n then .ok a else .error .exhausted)
@@ -81,4 +81,4 @@ theorem valid_result (k : Nat) {v e : Expr} (hv : Valid v) (he : Valid e) :
 run_meta Alaya.Language.audit [``cloning, ``computes, ``runs_iff, ``total, ``deterministic,
   ``valid_result]
 
-end Svr.Substitution
+end Transforms.Substitution

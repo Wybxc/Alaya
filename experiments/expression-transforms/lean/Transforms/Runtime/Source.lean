@@ -4,7 +4,7 @@ import Alaya.Language.Audit
 /-! Translation validation by printing the *interpreted* syntax tree. The
 surface is deliberately canonical. Every byte of the module, including the
 type declaration, comes from the grammar or its fixed prelude. -/
-namespace Svr.Owned
+namespace Transforms.Runtime
 
 def Local.rust : Local → String
   | .arg => "e"
@@ -68,4 +68,4 @@ theorem linked : render simplify = source := by decide +kernel
 
 run_meta Alaya.Language.audit [``root_linked, ``linked]
 
-end Svr.Owned
+end Transforms.Runtime

@@ -2,7 +2,7 @@ import BorrowTest.Resource.Effect
 
 /-! The primitives available to the scoped client. A name identifies a
 loan, but only the unique live top can use or return it. -/
-namespace Svr.Borrow.Commands
+namespace BorrowTest.Borrow.Commands
 open BorrowTest.Resource
 open Effect
 
@@ -79,4 +79,4 @@ theorem checks_scope {A : Type} (γ : Name) (body : Name → Effect A) (s : Stat
 
 run_meta Alaya.Language.audit [``checks_load, ``checks_perform, ``checks_reborrow, ``checks_scope]
 
-end Svr.Borrow.Commands
+end BorrowTest.Borrow.Commands

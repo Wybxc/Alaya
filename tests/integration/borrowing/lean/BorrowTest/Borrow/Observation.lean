@@ -1,6 +1,6 @@
 import BorrowTest.Borrow.Invariant
 
-namespace Svr.Borrow
+namespace BorrowTest.Borrow
 
 def resolvedAs (k : Region) (z : Int) (q : Pair) (π : Finals) : Prop :=
   π (.field k 0) = some (.scalar z) ∧ π (.pair k) = some (.pair q)
@@ -123,4 +123,4 @@ theorem completed_stable (inv : Tracks k p i s) {n : Nat} {z : Int}
 run_meta Alaya.Language.audit [``observed, ``sealed_view, ``field_verified, ``double_return,
   ``sealed_stable, ``can_seal, ``completed_stable]
 
-end Svr.Borrow
+end BorrowTest.Borrow

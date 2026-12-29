@@ -1,7 +1,7 @@
 import Svr.Spec.Contract
 import Transforms.Runtime.Source
 
-namespace Svr.Owned
+namespace Transforms.Runtime
 open Laws.Math.Expressions
 
 def spec : Svr.Spec.Contract Expr Expr where
@@ -31,4 +31,4 @@ theorem use_run (sound : Implements source simplify spec)
 
 run_meta Alaya.Language.audit [``fits_iff, ``use_run]
 
-end Svr.Owned
+end Transforms.Runtime

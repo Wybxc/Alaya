@@ -2,13 +2,13 @@ import Svr.Logic.Semantics
 import Alaya.Language.Surface.ModuleClosed
 import Svr.DependencyAudit
 import Laws.Transform.Law
-import Transforms.Transform.Interface
-import Transforms.Transform.Refinement
+import Transforms.Substitution.Interface
+import Transforms.Substitution.Refinement
 
 /-! Link the separately checked higher-order Rust theorem to the source
 semantics. No simplifier correctness theorem is needed for this part. -/
-namespace Svr.Substitution
-open Laws.Math.Expressions
+namespace Transforms.Substitution
+open Laws.Transform Laws.Math.Expressions
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 18000000
@@ -17,7 +17,7 @@ run_meta do
   let result ← Alaya.Evidence.Surface.checkModule {basis := lawBasis}
     (include_str "program.json")
     (include_str "proof.rs")
-    `Svr.Substitution.Checked
+    `Transforms.Substitution.Checked
   unless result.exports.map (·.1.id) == ["substitution::eval_subst"] do
     throwError "expected only the public substitution law"
 
@@ -27,7 +27,7 @@ theorem model_sound (e : Expr) (s : Nat → Expr) (ρ : Nat → Int) :
   Checked.eval_subst e s ρ
 
 theorem correct : Implements source code spec := by
-  refine ⟨⟨linked, Owned.linked, Owned.root_linked⟩, ?_⟩
+  refine ⟨⟨linked, Runtime.linked, Runtime.root_linked⟩, ?_⟩
   intro r out pre normal
   obtain rfl := (runs_iff _ _).mp normal
   refine ⟨valid_result r.slot pre.2.2 pre.1, ?_⟩
@@ -60,4 +60,4 @@ run_meta Alaya.Language.audit [``Checked.eval_with.complete, ``Checked.eval_with
 #print axioms model_sound
 #print axioms correct
 
-end Svr.Substitution
+end Transforms.Substitution

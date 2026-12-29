@@ -4,7 +4,7 @@ import Transforms.Runtime.Interface
 
 /-! Verifier input. No results of simplification or proof search are used
 to define these arithmetic identities. -/
-namespace Svr.Replay
+namespace Transforms.Replay
 open Alaya Alaya.Proof
 
 private def small : Nat → Raw
@@ -63,4 +63,4 @@ def reflect : Laws.Math.Expressions.Expr → Raw
   | .add l r => add (reflect l) (reflect r)
   | .mul l r => mul (reflect l) (reflect r)
 
-end Svr.Replay
+end Transforms.Replay

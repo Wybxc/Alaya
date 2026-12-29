@@ -2,7 +2,7 @@ import Laws.Math.Profile
 
 /-! The execution contract uses one mathematical theorem. Its proof
 may use only the constructor equations and structural rules below. -/
-namespace Svr.Substitution
+namespace Laws.Transform
 open Alaya.Proof Alaya.Language
 
 def lawRules : List String := [
@@ -30,4 +30,4 @@ theorem no_shortcut (r : Rule) (h : r ∈ lawBasis.env.rules) :
 
 run_meta Alaya.Language.audit [``law_rule, ``law_default, ``no_shortcut]
 #print axioms no_shortcut
-end Svr.Substitution
+end Laws.Transform

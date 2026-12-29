@@ -2,7 +2,7 @@ import Laws.Runtime.Law
 
 /-! Constructor equations for the smart addition experiment. Neither rule
 mentions evaluation. The caller must justify both the zero test and the sum. -/
-namespace Svr.Owned.Smart
+namespace Laws.Runtime.Smart
 open Alaya Alaya.Proof Laws.Math.Expressions Alaya.Language
 open Laws.Math.Expressions.Expr
 
@@ -55,4 +55,4 @@ theorem other_can_be_zero (x : Expr) :
 run_meta Alaya.Language.audit [``other_can_be_zero, ``drop_zero, ``keep_add, ``permitted, ``no_shortcut]
 #print axioms no_shortcut
 
-end Svr.Owned.Smart
+end Laws.Runtime.Smart

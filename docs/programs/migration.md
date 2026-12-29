@@ -21,7 +21,7 @@ checked graph. Regenerate old artifacts from Rust before replay.
 | Execute a graph | Start from [`Svr.Semantics`](../../Svr/Semantics.lean) and use [`Image.run`](../../Svr/Semantics/Run.lean). |
 | Reuse an automatic client proof | Run [`cargo alaya build`](pure.md#reuse-a-client-proof) and then `cargo alaya check` with the same target directory. |
 | Prove an ownership or frame rule | Use [`Svr.Logic.Spatial`](../../Svr/Logic/Spatial.lean) with [`Svr.Logic.World`](../../Svr/Logic/World.lean). |
-| Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Transform`](../../experiments/expression-transforms/lean/Transforms/Transform). |
+| Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Substitution`](../../experiments/expression-transforms/lean/Transforms/Substitution). |
 | Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |
 
 ## Author model

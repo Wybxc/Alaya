@@ -6,10 +6,10 @@ import BorrowTest.Borrow.Traces
 /-! The same client theorems apply to two different linked images. All
 results below are observations of the normalized CFG machine. -/
 namespace BorrowExperiment
-open Svr.Borrow Svr.Semantics Svr.Spec
+open BorrowTest.Borrow Svr.Semantics Svr.Spec
 open Svr.Logic (Execution)
 open Svr.Logic.Spatial (FrameTheorem Total)
-open Svr.Model.Selection (input)
+open CompilerTest.Model.Selection (input)
 open Svr.Link (CFGCorrect Provides)
 
 abbrev provider (raw : Bool) :=
@@ -28,26 +28,26 @@ noncomputable abbrev incrementSpec := BorrowClients.checked.«borrowing::client:
 noncomputable abbrev scopedSpec := BorrowClients.checked.«borrowing::scoped::bump_twice».spec
 
 theorem owned_result (raw : Bool) (p : Pair) (hp : valid p) :
-    Svr.Model.OwnedResult (provider raw) p := by
+    CompilerTest.Model.OwnedResult (provider raw) p := by
   cases raw
-  · exact Svr.Model.larger_owned SafeProvider.verified p hp
-  · exact Svr.Model.larger_owned RawProvider.verified p hp
+  · exact CompilerTest.Model.larger_owned SafeProvider.verified p hp
+  · exact CompilerTest.Model.larger_owned RawProvider.verified p hp
 
 theorem first (raw : Bool) :
     let image := if raw then RawProvider.checked.«borrowing::first::first».image
                  else SafeProvider.checked.«borrowing::first::first».image
-    Svr.Model.Selection.Implements .first Svr.Model.Selection.instances.first image ∧
-    ¬ Svr.Model.Selection.Implements .larger Svr.Model.Selection.instances.larger image := by
+    CompilerTest.Model.Selection.Implements .first CompilerTest.Model.Selection.instances.first image ∧
+    ¬ CompilerTest.Model.Selection.Implements .larger CompilerTest.Model.Selection.instances.larger image := by
   cases raw
   · exact ⟨SafeProvider.first,
-      Svr.Model.Selection.wrong_instance SafeProvider.firstView⟩
+      CompilerTest.Model.Selection.wrong_instance SafeProvider.firstView⟩
   · exact ⟨RawProvider.first,
-      Svr.Model.Selection.wrong_instance RawProvider.firstView⟩
+      CompilerTest.Model.Selection.wrong_instance RawProvider.firstView⟩
 
 /-- Witness the field projected in the pointer model with the index
 returned by the actual raw CFG. Either physical field order is possible. -/
 theorem projected_field (l : Layout) (k : Region) (p : Pair) (hp : valid p) :
-    ∃ r i, Svr.Model.Selection.Delivered (provider true) p r i ∧
+    ∃ r i, CompilerTest.Model.Selection.Delivered (provider true) p r i ∧
       rawBorrow l (init k p) i = .ok (loan k p i) ∧
       ∀ ptr t, deref l (loan k p i) ptr ≠ .ok t := by
   obtain ⟨r, i, actual, _⟩ := owned_result true p hp
@@ -114,11 +114,11 @@ theorem nested (raw : Bool) (s : Store) (pre : scopedSpec.contract.pre s) :
   rcases post with ⟨bounds, (⟨⟨⟨ge, rest⟩, mid⟩, last⟩ | ⟨⟨⟨ge, rest⟩, mid⟩, last⟩)⟩
   · refine ⟨r, .left, actual, ?_⟩
     rw [Int.max_eq_left ge, ← step_value mid, ← step_value last]
-    simp [valid, word, Svr.Borrow.get, Final]
+    simp [valid, word, BorrowTest.Borrow.get, Final]
     omega
   · refine ⟨r, .right, actual, ?_⟩
     rw [Int.max_eq_right ge, ← step_value mid, ← step_value last]
-    simp [valid, word, Svr.Borrow.get, Final]
+    simp [valid, word, BorrowTest.Borrow.get, Final]
     omega
 
 run_meta Alaya.Language.audit [``first, ``owned_result, ``projected_field, ``replacement, ``framed,

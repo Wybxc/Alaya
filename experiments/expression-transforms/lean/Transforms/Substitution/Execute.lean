@@ -1,8 +1,8 @@
-import Transforms.Transform.Source
+import Transforms.Substitution.Source
 import Transforms.Runtime.Refinement
 
-namespace Svr.Substitution
-open Laws.Math.Expressions Owned
+namespace Transforms.Substitution
+open Laws.Math.Expressions Transforms.Runtime
 
 /-- The derived Clone traverses the borrowed value. It never takes
 a place from the owned store and it cannot call substitute. Box
@@ -54,4 +54,4 @@ theorem onMul (k : Nat) (v a b : Expr) (n : Nat) :
     both Expr.mul (execute code k v n a) (execute code k v n b) :=
   same_branch .mul a b _
 
-end Svr.Substitution
+end Transforms.Substitution

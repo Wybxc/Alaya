@@ -6,7 +6,7 @@ import Svr.DependencyAudit
 propositional transport. The two convenience lemmas are absent from
 the verifier's profile, even for substitution. -/
 namespace TransportBook
-open Alaya.Language Svr.Stlc
+open Alaya.Language Laws.Stlc
 
 set_option maxRecDepth 32768
 set_option maxHeartbeats 96000000

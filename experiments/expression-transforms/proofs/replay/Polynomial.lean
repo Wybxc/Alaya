@@ -1,7 +1,7 @@
 import Transforms.Replay.Checker
 import Transforms.Runtime.Correct
 
-namespace Svr.Replay
+namespace Transforms.Replay
 open Alaya Alaya.Proof
 
 set_option maxRecDepth 16384
@@ -21,18 +21,18 @@ theorem correspondence : polynomial.holds Collections.lib ↔ goal :=
 run_meta do
   let .ok data := Lean.Json.parse (include_str "polynomial.run.json")
     | throwError "invalid run data"
-  let name := `Svr.Replay.viaRun
+  let name := `Transforms.Replay.viaRun
   let .ok ready ← validateRun polynomial data name
     | throwError "failed to prove the fixed arithmetic identity via execution"
   let some (.thmInfo t) := ready.toKernelEnv.find? name | throwError "expected theorem"
-  unless t.value.getUsedConstants.contains ``Owned.correct do
+  unless t.value.getUsedConstants.contains ``Runtime.correct do
     throwError "implementation theorem missing from the actual proof"
   Lean.setEnv ready
 
 run_meta do
   let .ok data := Lean.Json.parse (include_str "polynomial.rewrite.json")
     | throwError "invalid rewrite data"
-  let .ok (ready, deps) ← validateRequest .rewrite polynomial data `Svr.Replay.viaRewrite
+  let .ok (ready, deps) ← validateRequest .rewrite polynomial data `Transforms.Replay.viaRewrite
     | throwError "rewrite proof failed"
   unless deps == ["Int.add_zero"] do throwError "unexpected rewrite dependency"
   Lean.setEnv ready
@@ -46,19 +46,19 @@ run_meta do
   let single := singleGoal
   let x : Tree := .var 0
   let start : Tree := .add x (.const 0)
-  let .ok _ ← kernelRun single ⟨ruleID, start, x, 2⟩ `Svr.PositiveControl
+  let .ok _ ← kernelRun single ⟨ruleID, start, x, 2⟩ `Transforms.Replay.PositiveControl
     | throwError "kernel positive control failed"
   for r in [Receipt.mk ruleID start (.const 0) 2,
             Receipt.mk ruleID start (.add (.const 0) x) 2,
             Receipt.mk ruleID start x 1] do
-    let .error err ← kernelRun single r `Svr.Bad | throwError "forged execution reached kernel"
+    let .error err ← kernelRun single r `Transforms.Replay.Bad | throwError "forged execution reached kernel"
     unless err.phase == "kernel" do throwError "wrong rejection phase"
   let .error err ← kernelRun {single with target := .const "True"}
-    ⟨ruleID, start, x, 2⟩ `Svr.BadTarget | throwError "accepted unrelated goal"
+    ⟨ruleID, start, x, 2⟩ `Transforms.Replay.BadTarget | throwError "accepted unrelated goal"
   unless err.phase == "kernel" do throwError "wrong target rejection phase"
 
 run_meta Alaya.Language.audit [``correspondence, ``viaRun, ``viaRewrite,
   ``polynomial_by_execution, ``polynomial_by_rewrite]
-#print axioms Svr.Replay.polynomial_by_execution
+#print axioms Transforms.Replay.polynomial_by_execution
 
-end Svr.Replay
+end Transforms.Replay

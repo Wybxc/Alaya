@@ -7,7 +7,7 @@ The operational interpretation must follow the actual borrow protocol. -/
 namespace BorrowTest.Resource
 open Svr
 open Svr.Logic Svr.Spec
-open Svr.Borrow
+open BorrowTest.Borrow
 open scoped Noel.Logic
 
 abbrev Machine (A : Type) := State → Except Fault (A × State)

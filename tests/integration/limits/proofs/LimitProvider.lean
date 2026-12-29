@@ -2,7 +2,7 @@ import LimitTest.Assemble
 import CompilerTest.Selection
 
 namespace LimitProvider
-open Svr.Limits
+open LimitTest
 
 def header := include_str "public/api.json"
 def source := include_str "../../../../examples/limits/provider/src/implementation.rs"
@@ -11,7 +11,7 @@ def dispatch := include_str "../../../../examples/limits/provider/src/lib.rs"
 run_meta do
   let _ ← verifyProvider header source dispatch
 
-open Svr.Model.Selection
+open CompilerTest.Model.Selection
 
 def program : Implementation.Program :=
   (Implementation.parse source).toOption.get (by rfl)
@@ -35,6 +35,6 @@ private theorem of_provider {v : Revision} {f : Client.Fn} (h : Client.Implement
 theorem combined : Combines instances.combine (Implementation.run program) :=
   of_provider VerifiedProvider.2.2
 
-run_meta Alaya.Language.audit [``combined, ``Svr.Limits.VerifiedProvider]
+run_meta Alaya.Language.audit [``combined, ``LimitTest.VerifiedProvider]
 
 end LimitProvider

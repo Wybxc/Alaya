@@ -2,7 +2,7 @@ import Laws.Tree.Registry
 import Alaya.Language.Checking.Module
 
 namespace TreeBook
-open Alaya.Language Svr.TreeRegistry Alaya.Trees
+open Alaya.Language Laws.Tree.Registry Laws.Math.Trees
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
 

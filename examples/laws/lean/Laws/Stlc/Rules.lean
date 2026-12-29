@@ -1,6 +1,6 @@
 import Laws.Stlc.Model
 
-namespace Svr.Stlc
+namespace Laws.Stlc
 
 theorem induction (P : Tm → Prop) (v : ∀ i, P (.var i))
     (l : ∀ a t, P t → P (.abs a t))
@@ -69,4 +69,4 @@ theorem appCases (f x u : Tm) (P : Prop) (h : Step (.app f x) u)
 run_meta Alaya.Language.audit [``induction, ``varInv, ``absInv, ``appInv, ``arrowInv, ``castTm, ``castTp,
   ``image, ``makeAbs, ``makeApp, ``noVar, ``bodyStep, ``appCases]
 
-end Svr.Stlc
+end Laws.Stlc

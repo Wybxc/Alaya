@@ -14,18 +14,18 @@ def source := include_str "../../../../examples/limits/client/src/consumer.rs"
 def dispatch := include_str "../../../../examples/limits/client/src/lib.rs"
 
 run_meta do
-  let _ ← Svr.Limits.clientWP (include_str "public/api.json")
+  let _ ← LimitTest.clientWP (include_str "public/api.json")
     (include_str "client/program.json")
     (include_str "client/evidence.json")
     source dispatch
 
 run_meta do
-  let _ ← Svr.Limits.closedWP (include_str "public/api.json")
+  let _ ← LimitTest.closedWP (include_str "public/api.json")
     (include_str "direct/program.json")
     (include_str "direct/proof.rs")
     source dispatch
 
-open Svr.Limits
+open LimitTest
 
 -- This call has no premise jobs. A site policy must still authorize it.
 -- Test the three consumers of the fixed IR separately.

@@ -3,8 +3,8 @@ import Alaya.Library.Prelude
 import Alaya.Module.Linking
 import Alaya.Typing.Checker
 
-namespace Alaya.Modules
-open Prelude
+namespace AlayaTest.Math.Modules
+open Alaya Alaya.Prelude
 
 /-- Select only arithmetic and logical declarations in the combined type table. -/
 def arithmetic : Library model := ⟨logic ++ arith⟩
@@ -63,4 +63,4 @@ theorem linkedLeft : closed lib.interp (source.promote intoLeft) :=
 theorem linkedRight : closed reverseLib.interp (source.promote intoRight) :=
   reuse intoRight reverseLib.interp right_compatible
 
-end Alaya.Modules
+end AlayaTest.Math.Modules

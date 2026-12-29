@@ -3,7 +3,7 @@ import Svr.Spec.Contract
 
 /-! Verifier-side ABI for the bounds library. This module does not import a
 Rust implementation or an implementation theorem. -/
-namespace Svr.Limits
+namespace LimitTest
 open Alaya Alaya.Proof Alaya.Language Lean
 
 inductive Revision where
@@ -92,4 +92,4 @@ def checkedExports (api program proof : String) : MetaM Json := do
 
 run_meta Alaya.Language.audit [``stronger, ``strict_change]
 
-end Svr.Limits
+end LimitTest

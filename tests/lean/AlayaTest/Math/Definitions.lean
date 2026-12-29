@@ -3,8 +3,8 @@ import Laws.Math.Tree
 
 /-! Define a polymorphic tree function by its two constructor equations. -/
 
-namespace Alaya.Trees
-open Inputs
+namespace AlayaTest.Math.Definitions
+open Alaya Laws.Math.Inputs Laws.Math.Trees
 
 def foldView : Eliminator where
   typeId := "Tree"
@@ -29,4 +29,4 @@ def withSize : Except EquationError (Library model) :=
   | .ok ⟨_, d⟩ => .ok (lib.define d)
   | .error e => .error e
 
-end Alaya.Trees
+end AlayaTest.Math.Definitions

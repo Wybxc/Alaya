@@ -97,7 +97,7 @@ def toggle : Equations where
   some (.app (.app (.app (.const "Bool.cases" [.con "Bool"]) (.const "Bool.false"))
     (.const "Bool.true")) (.var 0))
 
-open Alaya.Trees
+open Laws.Math.Trees AlayaTest.Math.Definitions
 
 #guard (sizeEquations.lower sig foldView).toOption.map SpecFn.body ==
   some (.app sizeIR (.var 0))
@@ -105,7 +105,7 @@ open Alaya.Trees
 def boolLeaf : Raw := .app (.const "Tree.leaf" [Inputs.B]) (.const "Bool.true")
 def treeSize : Raw := .app (.const "Tree.size" [Inputs.B]) boolLeaf
 #guard (match withSize with
-  | .ok extended => (typeOf extended.sig treeSize).toOption == some Inputs.N
+  | .ok extended => (typeOf extended.sig treeSize).toOption == some Laws.Math.Inputs.N
   | .error _ => false)
 #guard matchesError (typeOf sig treeSize) (.unknownConst "Tree.size")
 #guard ({ sizeEquations with branches := sizeEquations.branches.reverse }.check sig foldView).toOption.isSome
@@ -115,16 +115,16 @@ private def rejects (branches : List Equation) (reason : EquationError) : Bool :
   | .error actual => actual == reason
   | .ok _ => false
 
-def leaf : Equation := ⟨"Tree.leaf", Inputs.num 1⟩
+def leaf : Equation := ⟨"Tree.leaf", Laws.Math.Inputs.num 1⟩
 def node (body : Raw) : Equation := ⟨"Tree.node", body⟩
 
 #guard rejects [leaf] (.missingBranch "Tree.node")
 #guard rejects [leaf, leaf] (.duplicateBranch "Tree.leaf")
 #guard rejects [⟨"Tree.other", .var 0⟩] (.unknownBranch "Tree.other")
 #guard rejects [leaf, node (.var 0)] (.needsOriginalField 0)
-#guard rejects [leaf, node (.app (.const "Tree.size" [.param 0]) (Inputs.num 1))]
+#guard rejects [leaf, node (.app (.const "Tree.size" [.param 0]) (Laws.Math.Inputs.num 1))]
   (.invalidRecursion "Tree.size")
-#guard rejects [leaf, node (.lam Inputs.N (.app (.const "Tree.size" [.param 0]) (.var 0)))]
+#guard rejects [leaf, node (.lam Laws.Math.Inputs.N (.app (.const "Tree.size" [.param 0]) (.var 0)))]
   (.invalidRecursion "Tree.size")
 #guard rejects [leaf, node (.var 2)] (.typing (.unbound 2))
 

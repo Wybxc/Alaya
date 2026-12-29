@@ -9,8 +9,8 @@ The [compiler comparison](../../tests/differential/compiler/driver/src/trees.rs)
 projects typed HIR and compares it with the [reviewed syntax](fixtures).
 Lean checks the actual Rust text against that syntax in
 [Runtime.Source](lean/Transforms/Runtime/Source.lean) and
-[Transform.Source](lean/Transforms/Transform/Source.lean). The
-[refinement proof](lean/Transforms/Transform/Refinement.lean) connects
+[Substitution.Source](lean/Transforms/Substitution/Source.lean). The
+[refinement proof](lean/Transforms/Substitution/Refinement.lean) connects
 execution with the [mathematical library](../../examples/laws).
 The [producer](producer) supplies candidate evidence. The
 [replay checker](lean/Transforms/ReplayMain.lean) consumes the recorded

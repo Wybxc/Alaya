@@ -7,7 +7,7 @@ import Svr.DependencyAudit
 the exact program, evidence, public IDs and authorization of the runtime
 proof. Fail for the right reason even though the old theorem is in scope. -/
 namespace ProviderControls
-open Lean Alaya.Language Svr.Owned
+open Lean Alaya.Language Laws.Runtime
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 12000000
@@ -30,9 +30,9 @@ private def expect (decl : Name) (reason : String) : MetaM Unit := do
   logInfo m!"rejected {decl}: {msg}"
 
 run_meta do
-  let required := `Svr.Owned.Smart.value_sum
+  let required := `Transforms.Runtime.Smart.value_sum
   if (← getEnv).contains required then throwError "verified provider already imported"
-  expect required "Unknown constant `Svr.Owned.Smart.value_sum`"
+  expect required "Unknown constant `Transforms.Runtime.Smart.value_sum`"
   expect ``Smart.keep_add "/ kernel: proof does not establish the original claim"
   let _ ← check lawBasis `ProviderControls.Baseline
   Svr.DependencyAudit.check [`ProviderControls.Baseline.eval_simplify]

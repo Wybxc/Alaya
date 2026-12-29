@@ -1,8 +1,8 @@
 import Alaya.Language.Checking.Export
 import Alaya.Library.Proof
 
-namespace Alaya.Language.Tests
-open Alaya Alaya.Proof
+namespace AlayaTest.Language.ExportTest
+open Alaya Alaya.Language Alaya.Proof
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
@@ -21,7 +21,7 @@ def proof : Proof.Certificate := {steps := #[⟨0, .hyp 0⟩, ⟨0, .symm 0⟩],
 -- nor let Lean's error recovery introduce an axiom under the requested name.
 open Lean in
 run_meta do
-  let name := `Alaya.Language.Tests.badWrapper
+  let name := `AlayaTest.Language.ExportTest.badWrapper
   let bad := Declaration.thmDecl {
     name, levelParams := [], type := mkConst ``False, value := mkConst ``True.intro }
   let accepted ← try
@@ -31,7 +31,7 @@ run_meta do
   if accepted || (← getEnv).contains name then throwError "failed theorem was published"
 
 run_meta do
-  let r ← install Catalog.standard openClaim proof "example.flip" `Alaya.Language.Tests.flipLocal
+  let r ← install Catalog.standard openClaim proof "example.flip" `AlayaTest.Language.ExportTest.flipLocal
   let useRule : Claim := {
     name := "example.instantiated"
     target := quote%[Collections.lib] (∀ (f : Nat → Int) (x : Nat) (y : Int), f x = y → y = f x)
@@ -40,7 +40,7 @@ run_meta do
   let receipt : Proof.Certificate := {
     steps := #[⟨0, .fact "example.flip" [.con "Nat", .con "Int"]⟩]
     conclusion := 0 }
-  let _ ← install env useRule receipt "example.instantiated" `Alaya.Language.Tests.flipAtInt
+  let _ ← install env useRule receipt "example.instantiated" `AlayaTest.Language.ExportTest.flipAtInt
   -- An incompatible native rule under the same nominal ID has to fail in
   -- the kernel even if the schema itself still matches.
   let bad := {env with rules := [{r with theoremName := ``True.intro}]}
@@ -61,4 +61,4 @@ example (A B : Type) (f : A → B) (x : A) (y : B) (h : f x = y) : y = f x :=
 example (f : Nat → Int) (x : Nat) (y : Int) (h : f x = y) : y = f x :=
   flipAtInt f x y h
 
-end Alaya.Language.Tests
+end AlayaTest.Language.ExportTest

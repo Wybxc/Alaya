@@ -4,7 +4,7 @@ import Laws.Math.ExpressionModel
 /-! By-value fragment. Each operand consumes a live local. Destructuring a
 binary node transfers ownership of two disjoint boxes. Allocation is abstract
 and no pointer identity can be observed. The fuel bounds active call depth. -/
-namespace Svr.Owned
+namespace Transforms.Runtime
 open Laws.Math.Expressions
 
 /-- Value representation for 64-bit Rust. Arithmetic is confined to the spec. -/
@@ -118,4 +118,4 @@ deriving instance Lean.FromJson, Lean.ToExpr for Value
 deriving instance Lean.FromJson, Lean.ToExpr for Body
 deriving instance Lean.FromJson, Lean.ToExpr for Program
 
-end Svr.Owned
+end Transforms.Runtime

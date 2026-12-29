@@ -1,7 +1,7 @@
 import LimitTest.Consumer
 import LimitTest.Implementation
 
-namespace Svr.Limits
+namespace LimitTest
 open Lean Svr.Link Alaya.Language
 
 theorem compose {v : Revision} {file crate : String} {p : Implementation.Program}
@@ -22,8 +22,8 @@ def verifyProvider (api file crate : String) : MetaM Json := do
   let value := mkAppN (mkConst ``Implementation.correct) #[
     toExpr v, toExpr file, toExpr crate, toExpr p, ← Meta.mkEqRefl (toExpr true),
     ← Meta.mkEqRefl (toExpr file), ← Meta.mkEqRefl (toExpr crate)]
-  publish `Svr.Limits.VerifiedProvider ty value
-  let deps ← collectAxioms `Svr.Limits.VerifiedProvider
+  publish `LimitTest.VerifiedProvider ty value
+  let deps ← collectAxioms `LimitTest.VerifiedProvider
   return Json.mkObj [("ok", true), ("revision", toString (repr v)), ("program", toString (repr p)),
     ("axioms", toJson (deps.toList.map Name.toString))]
 
@@ -39,4 +39,4 @@ def finish (v : Revision) (p : Implementation.Program) (file crate source dispat
 
 run_meta Alaya.Language.audit [``compose]
 
-end Svr.Limits
+end LimitTest

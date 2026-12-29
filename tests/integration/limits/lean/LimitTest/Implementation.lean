@@ -1,6 +1,6 @@
 import LimitTest.Client
 
-namespace Svr.Limits.Implementation
+namespace LimitTest.Implementation
 open Client Lean
 
 inductive Test where
@@ -100,4 +100,4 @@ theorem rejected (v : Revision) (p : Program) (bad : accepts p = false) :
 
 run_meta Alaya.Language.audit [``selected, ``implements, ``correct, ``rejected]
 
-end Svr.Limits.Implementation
+end LimitTest.Implementation

@@ -347,7 +347,7 @@ def negatives(public, stale, built, proof, cache):
     forced[3] = force_cache_hit(cache, cur, old, "client")
     errors["old_client"] = run(LINK, *forced, env=env, reject="target mismatch")
     errors["old_olean"] = run(LINK, *proof, env=artifact_env(stale),
-                               reject="incompatible native statement Svr.Limits.LoadedHeader")
+                               reject="incompatible native statement LimitTest.LoadedHeader")
     for kind, diagnostic in [("opacity", "incompatible transparency"),
                              ("body", "predicate interpretation differs"),
                              ("model", "incompatible interpretation"),

@@ -5,7 +5,7 @@ import LimitTest.Consumer
 logical proofs obtain a fresh witness by opening a package or by a
 direct invocation of the same local proof. -/
 namespace Repack
-open Svr.Limits Alaya.Evidence.Surface
+open LimitTest Alaya.Evidence.Surface
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 24000000

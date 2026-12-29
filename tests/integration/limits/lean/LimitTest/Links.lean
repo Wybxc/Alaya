@@ -1,7 +1,7 @@
 import Alaya.Language.Runner
 import LimitTest.Assemble
 
-open Lean Alaya.Language Svr.Limits
+open Lean Alaya.Language LimitTest
 
 private def prepare (lib : Bool) (api data : String) : Except String Json := do
   let h ← input api

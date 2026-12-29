@@ -5,7 +5,7 @@ import Alaya.Transform.Pattern
 import AlayaTest.Math.Inputs
 
 namespace AlayaTest.Transform
-open Alaya Alaya.Prelude Alaya.Inputs
+open Alaya Alaya.Prelude Laws.Math.Inputs AlayaTest.Inputs
 
 def nestedTerm := readTerm sig 0 [] nested (nat ⇒ᵀ nat ⇒ᵀ nat)
 #guard (match nestedTerm.normalize 0 with | .exhausted _ => true | _ => false)

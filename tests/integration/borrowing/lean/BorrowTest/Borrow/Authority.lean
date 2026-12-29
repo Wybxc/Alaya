@@ -1,7 +1,7 @@
 import BorrowTest.Borrow.Observation
 import LifetimeLogic.Noel
 
-namespace Svr.Borrow.Authority
+namespace BorrowTest.Borrow.Authority
 
 instance : LifetimeLogic.Authority.Located State where
   region := State.region
@@ -17,4 +17,4 @@ end Triple
 
 run_meta Alaya.Language.audit [``exclusive, ``inhabit, ``strong, ``adequate]
 
-end Svr.Borrow.Authority
+end BorrowTest.Borrow.Authority
