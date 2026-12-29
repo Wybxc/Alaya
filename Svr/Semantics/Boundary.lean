@@ -65,6 +65,7 @@ theorem View.observe_pack (v : View) (xs : List Int) (bound : v.index < xs.lengt
 
 inductive Expr where
   | active (port : Option Port) (c : Svr.Semantics.Config)
+  | read (key : Allocation) (view : View)
   | write (key : Allocation) (view : View) (z : Int)
   | release (key : Allocation) (view : View)
   | value (r : Values)
@@ -81,6 +82,10 @@ inductive Physical {M : Type} (mem : MemoryOps M) : Expr → M → Expr → M �
   | commit {p : Port} {r} {h : M} : mem.lookup h p.key.allocation = some p.before →
       Physical mem (.active (some p) (.returning r [])) h (.value r)
         (mem.set h p.key.allocation (some (p.after r))) []
+  | read {key : Allocation} {v : View} {data : Radium.Chunk} {z} {h : M} :
+      mem.lookup h key.allocation = some ⟨key.generation, data, some v⟩ →
+      v.type.word.readAt data v.index = some z →
+      Physical mem (.read key v) h (.value (ofFields [z])) h []
   | write {key : Allocation} {v : View} {data next : Radium.Chunk} {z} {h : M} :
       mem.lookup h key.allocation = some ⟨key.generation, data, some v⟩ →
       v.type.lo ≤ z → z ≤ v.type.hi → v.type.word.writeAt data v.index z = some next →

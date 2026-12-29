@@ -42,7 +42,8 @@ theorem first : Implements .first instances.first checked.«borrowing::first::fi
 run_meta do
   Svr.DependencyAudit.check [``verified]
     [``checked.«borrowing::safe::larger_mut».view, ``checked.«borrowing::safe::larger_mut».discharged,
-     ``Svr.Logic.Spatial.writeRelease, ``Svr.Semantics.Radium.IntType.readAt_pack,
+     ``Svr.Logic.Spatial.SelectedField.modifyRelease, ``Svr.Logic.Spatial.readModifyRelease,
+     ``Svr.Logic.Spatial.read, ``Svr.Logic.Spatial.writeRelease, ``Svr.Semantics.Radium.IntType.readAt_pack,
      ``Svr.Semantics.Radium.IntType.writeAt_pack, ``Svr.Semantics.Radium.load_at,
      ``Svr.Semantics.Radium.store_at, ``larger_meaning] []
   Svr.DependencyAudit.check [``checked.«borrowing::client::increase_max».total]

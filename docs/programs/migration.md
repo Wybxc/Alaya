@@ -35,6 +35,7 @@ accepts local call slots and resolved predicates. Use
 | Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Main.lean). |
 | Execute a graph | Start from [`Svr.Semantics`](../../Svr/Semantics.lean) and use [`Image.run`](../../Svr/Semantics/Run.lean) or [`Image.runBytes`](../../Svr/Semantics/ABI.lean). |
 | Reuse an automatic client proof | Run [`cargo alaya build`](pure.md#reuse-a-client-proof) and then `cargo alaya check` with the same target directory. |
+| Use a returned `&mut` | Unpack the exported `.view` result into an index and a [`SelectedField`](../../Svr/Logic/MutRef/View.lean). Use `read`, `release`, `writeRelease` or `modifyRelease` on that proof. |
 | Prove an ownership or frame rule | Use [`Svr.Logic.Program.Lifting`](../../Svr/Logic/Program/Lifting.lean) with [`Svr.Logic.Program.World`](../../Svr/Logic/Program/World.lean). |
 | Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Substitution`](../../experiments/expression-transforms/lean/Transforms/Substitution). |
 | Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |

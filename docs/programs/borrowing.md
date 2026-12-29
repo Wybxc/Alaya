@@ -62,12 +62,21 @@ the other field on a tie. Both satisfy this contract. The
 other homogeneous owners too. The [integration tests](../../tests/regression/verification.py)
 also use a three-field owner that changes before returning the third field.
 
-The spatial [`.view` theorem](../../Svr/Logic/MutRef/View.lean) has the order
-`∃ i, ∀ z`. The returned index is fixed before the client supplies any
-representable write. [Write and release](../../Svr/Logic/MutRef/Rules.lean)
-return the new owner, leave every other field unchanged from the callee's
-writeback, and resolve the observation to `z`. A second release and writes
-through a stale generation are excluded.
+The spatial [`.view` theorem](../../Svr/Logic/MutRef/View.lean) supplies a
+`SelectedField` at a fixed index. It starts from the contents the callee
+actually returned. A client can choose how to use the loan.
+
+* `read` loads the selected field and keeps the loan. `release` returns the
+  owner without changing it.
+* `writeRelease` accepts any representable write at the selected index.
+* `modifyRelease` first reads the field, uses that value to compute a
+  representable replacement, then writes and releases it. The proof
+  preserves the caller's frame and identifies the final observation.
+
+The [rules](../../Svr/Logic/MutRef/Rules.lean) preserve every other field.
+The [physical checks](../../tests/lean/SvrTest/MutRef.lean) reject reads
+from a released loan, the wrong field, a stale allocation generation or
+unreadable bytes.
 
 ## Check the concrete provider proofs
 

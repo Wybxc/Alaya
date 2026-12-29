@@ -40,6 +40,14 @@ structure Delivered (image : Image) (p : Pair) (r : Store) (i : Side) : Prop whe
         twp Spatial.world E (.write k ⟨index i,i32⟩ z) (fun _ =>
           twp Spatial.world E (.release k ⟨index i,i32⟩) (fun observed =>
             (Connectives.pure (observed 0 = z) ∗ₙ Spatial.returned k i32 [q.1,q.2]) ∗ₙ F))
+  modify : ∀ change : Int → Int, word (change (get p i)) →
+    ∀ [_m : Model] (k : Boundary.Allocation) (E : CoPset) (F : SpatialProp),
+      Spatial.post (Boundary.port k image (input p)) r ∗ₙ F ⊢ₙ
+        twp Spatial.world E (.read k ⟨index i,i32⟩) (fun before =>
+          twp Spatial.world E (.write k ⟨index i,i32⟩ (change (before 0))) (fun _ =>
+            twp Spatial.world E (.release k ⟨index i,i32⟩) (fun observed =>
+              (Connectives.pure (observed 0 = change (get p i)) ∗ₙ
+                Spatial.returned k i32 ([p.1,p.2].set (index i) (change (get p i)))) ∗ₙ F)))
 
 inductive Policy where
   | first
@@ -76,18 +84,22 @@ theorem delivered {image : Image} {policy} (h : VerifiedView image policy) (p : 
   obtain ⟨r, run, layout, allowed, view⟩ := h p hp
   unfold HasView at view
   rw [layout] at view
-  obtain ⟨n, bound, target, update⟩ := view
-  have bound : n < 2 := bound
+  obtain ⟨n, access⟩ := view
+  have bound : n < 2 := access.bound
+  have target := access.target
   rw [target] at allowed
   have side : ∃ i, n = index i := by
     rcases (show n = 0 ∨ n = 1 by omega) with left | right
     · exact ⟨.left, left⟩
     · exact ⟨.right, right⟩
   obtain ⟨i, rfl⟩ := side
-  refine ⟨r, i, ⟨run, target, field hp i, ?_⟩, allowed⟩
-  rintro z q ⟨hz, cells⟩ m k E F
-  rw [cells]
-  exact (update z hz).2.2 k E F
+  refine ⟨r, i, ⟨run, target, field hp i, ?_, ?_⟩, allowed⟩
+  · rintro z q ⟨hz, cells⟩ m k E F
+    rw [cells]
+    exact access.writeRelease z hz k E F
+  · intro change fits m k E F
+    have selected : [p.1,p.2][index i]? = some (get p i) := by cases i <;> rfl
+    exact access.modifyRelease selected change fits k E F
 
 def Meets (image : Image) (accepts : Accepts) : Prop :=
   ∀ p, valid p → ∃ r i, Delivered image p r i ∧ accepts p.1 p.2 (get p i)

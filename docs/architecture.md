@@ -75,13 +75,13 @@ Rust types. SVR uses Noel and Lean for these layers.
 | Module | Responsibility |
 | --- | --- |
 | [Semantics.Radium](../Svr/Semantics/Radium.lean) | Describe scalar layouts, bytes, pointer provenance, locks and allocation history independently of the Rust CFG and the logic. |
-| [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Outer calls publish owner fields. A returned reference permits a subsequent write and a release operation. The relation is parameterized by heap lookup and update. |
+| [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Outer calls publish owner fields. A returned reference permits reads and writes until release. The relation is parameterized by heap lookup and update. |
 | [Logic.Program.Language](../Svr/Logic/Program/Language.lean) | Instantiate the transition system with a finite map and prove the value laws required by Noel. |
 | [Logic.Program.World](../Svr/Logic/Program/World.lean) | Interpret memory as an authoritative heap with exclusive ownership fragments. |
 | [Logic.Program.Lifting](../Svr/Logic/Program/Lifting.lean) and [Adequacy](../Svr/Logic/Program/Adequacy.lean) | Derive weakest preconditions, framing and total execution with a compatible initial heap. |
 | [Logic.Primitive](../Svr/Logic/Primitive.lean) | Connect a machine instruction to its mathematical result under a proved range condition. |
 | [Logic.Borrow](../Svr/Logic/Borrow.lean) | Interpret program events using LifetimeLogic and relate the permission stack to actual execution. |
-| [Logic.MutRef](../Svr/Logic/MutRef.lean) | Derive write and release rules for the selected field of a returned mutable reference. |
+| [Logic.MutRef](../Svr/Logic/MutRef.lean) | Derive read, write and release rules for the selected field of a returned mutable reference. |
 | [Logic.Symbolic](../Svr/Logic/Symbolic.lean) | Compose logical commands and discharge the assertions used by the VC rules. |
 
 Both a plain function and a function with mutable arguments use the same
@@ -124,8 +124,9 @@ The NLL schedule affects the separate permission proof.
 
 The [boundary](../Svr/Semantics/Boundary.lean) packs mutable fields into
 byte cells. A returned mutable reference designates one field in
-a homogeneous array. [Writing](../Svr/Logic/MutRef/Rules.lean) changes
-exactly that word. Release reads the complete owner and publishes the
+a homogeneous array. [Reading](../Svr/Logic/MutRef/Rules.lean) loads the selected
+word and preserves the loan. The client may choose a write based on that
+value. A write changes exactly that word. Release reads the complete owner and publishes the
 value actually stored in the selected field. The [array proofs](../Svr/Semantics/Radium/Array.lean)
 relate those operations to list lookup and update in the client contract.
 
@@ -263,7 +264,7 @@ resource frame in [Noel](../Svr/Logic/Program/Lifting.lean). For a pure interfac
 `pureFrame` exposes just the mathematical postcondition and the original
 frame. For mutable arguments the physical heap owns the entire allocation.
 A [returned view](../Svr/Logic/MutRef/View.lean) fixes the selected index before
-the client's write. The [adequacy proof](../Svr/Logic/Program/Adequacy.lean)
+the client's first access. The [adequacy proof](../Svr/Logic/Program/Adequacy.lean)
 constructs an initial world and derives `.total` from `.framed`.
 
 The [byte entry point](../Svr/Semantics/ABI.lean) `.runBytes` decodes
