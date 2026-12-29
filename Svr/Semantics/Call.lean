@@ -3,8 +3,6 @@ import Svr.Semantics.State
 namespace Svr.Semantics
 open Svr.Rust
 
-/-- Fetch computes the storage of the successor from the actual instruction.
-No proof or lifetime information is needed to reject an uninitialized read. -/
 structure FetchState where
   storage : Storage
   events : Events := []
@@ -17,84 +15,100 @@ def emit (e : Event) : Decode Unit :=
 def nextEdge (pc : Point) (refs : Refs) : Decode Edge := do
   return ⟨⟨pc,refs,(← get).storage⟩,[]⟩
 
-def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) (width : Nat) : Decode Nat := do
+def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located := do
   let storage := (← get).storage
-  let base ← address storage refs p width
-  if base + width > b.slots.length then throw "invalid place outside the frame"
-  storage.check base width (kind != .write)
+  let x ← resolve b storage refs p
+  let width := x.type.scalars.length
   if kind == .write then
-    modify fun f => {f with storage := storage.written b.slots.length base width}
-  emit (.access kind p base width)
-  return base
+    modify fun f => {f with storage := storage.written b.fields.length x.base width}
+  else storage.check x.base width
+  if width > 0 then emit (.access kind x.view x.base width)
+  return x
 
 def readExpr {α : Type} (lower : α → Op) (b : Body) (refs : Refs) : PlaceExpr α → Decode Scalar
+  | .unit => throw "expected a scalar operand"
   | .num n => pure (.num n)
-  | .read p => do return .slot (← locate b refs .read p 1)
+  | .read p => do
+    let x ← locate b refs .read p
+    unless x.type.scalars.length == 1 do throw "expected a scalar place"
+    return .slot x.base
   | .bin op a c => do return .bin (lower op) (← readExpr lower b refs a) (← readExpr lower b refs c)
 
 def operand (b : Body) (refs : Refs) : Operand → Decode Scalar :=
   readExpr TestOp.toOp b refs
 
-/-- Flatten mutable arguments in parameter order. The destination mapping
-is fixed now, while the caller still holds the original references. -/
+def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
+  | .unit => pure []
+  | .read p => do
+    let x ← locate b refs .read p
+    return (List.range' x.base x.type.scalars.length).map Scalar.slot
+  | e => do return [← operand b refs e]
+
+def register (b : Body) (h : Nat) (raw : Bool) : Decode RustType := do
+  (← get).storage.require h true
+  let some (.pointer _ mode ty) := b.cfg.declarations[h]? | throw s!"expected pointer _{h}"
+  if mode != raw then throw "wrong pointer kind"
+  return ty
+
+/-- Bind one whole argument per MIR operand. Only here is an aggregate
+enumerated for the public mathematical relation. The implementation lends
+addresses for the reference arguments. -/
 def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     (dest : Destination) (next : Nat) : Decode Action := do
   let some abi := b.imports[slot]? | throw "unknown, recursive or forward call"
+  unless args.length == abi.parameters.length do throw "incompatible call arity"
   let mut xs := []
-  let mut loans : List (Nat × Copy) := []
-  let mut roots := abi.roots
-  let mut offset := abi.resultWidth
-  for arg in args do
+  let mut lent := []
+  let mut holders := []
+  for (arg,ty) in args.zip abi.parameters do
     match arg with
-    | .value a => xs := xs ++ [← operand b refs a]
-    | .mutable h w =>
-      let r :: rs := roots | throw "unexpected reference argument"
-      unless r.base == xs.length && r.width == w do throw "incompatible loan argument"
-      let base ← locate b refs .lend ⟨some h, 0⟩ w
-      if loans.any (fun (_, c) => c.dst < base + w && base < c.dst + c.width) then
-        throw "overlapping mutable arguments"
-      unless (b.slots.drop base).take w == (abi.inputs.drop r.base).take w do
-        throw "incompatible borrowed type"
-      roots := rs
-      loans := loans ++ [(h, ⟨offset, base, w⟩)]
-      offset := offset + w
-      xs := xs ++ (List.range w).map (fun i => Scalar.slot (base + i))
-  unless xs.length == abi.inputs.length && roots.isEmpty && offset == abi.outputs.length do
-    throw "incompatible call signature"
-  let writes := loans.map Prod.snd
+    | .value a =>
+      if ty.pointee?.isSome then throw "expected a mutable argument"
+      let values ← readValue b refs a
+      unless values.length == ty.scalars.length do throw "incompatible value argument"
+      if let .read p := a then
+        let x ← resolve b (← get).storage refs p
+        unless x.type == ty do throw "incompatible value argument type"
+      xs := xs ++ values
+    | .mutable h =>
+      let field ← locate b refs .lend (.indirect h)
+      unless ty.reference && ty.target == field.type do throw "incompatible borrowed type"
+      let indices := List.range' field.base field.type.scalars.length
+      if indices.any lent.contains then throw "overlapping mutable arguments"
+      lent := lent ++ indices
+      holders := (h,field.type) :: holders
+      xs := xs ++ indices.map Scalar.slot
   let pc : Point := ⟨next,0⟩
   match dest with
   | .reference dst =>
-    let [(src, c)] := loans | throw "ambiguous returned reference"
-    unless abi.returnsRef do throw "unexpected returned reference"
+    let [(src,ty)] := holders | throw "ambiguous returned reference"
+    unless abi.returnsRef && (← register b dst false) == abi.result.target do
+      throw "unexpected returned reference"
     let storage := (← get).storage
-    let choices ← (List.range c.width).mapM fun i => do
+    let choices ← (List.range ty.scalars.length).mapM fun i => do
       let moved ← relocate storage refs src dst (some i)
       return ((i : Int), ⟨⟨pc, moved, storage⟩, [.transfer src dst (some i)]⟩)
-    return .call slot xs ⟨writes, .select choices⟩
+    return .call slot xs ⟨lent,0,[],.select choices⟩
   | .value dst =>
     if abi.returnsRef then throw "lost returned reference"
-    let w := abi.resultWidth
-    let base ← locate b refs .write dst w
-    unless (b.slots.drop base).take w == abi.outputs.take w do throw "incompatible return type"
-    let writes := if w == 0 then writes else writes ++ [⟨0, base, w⟩]
-    return .call slot xs ⟨writes, .direct (← nextEdge pc refs)⟩
+    let result ← locate b refs .write dst
+    unless result.type == abi.result do throw "incompatible return type"
+    return .call slot xs ⟨lent,result.base,result.type.scalars,.direct (← nextEdge pc refs)⟩
 
-/-- Only the result and the final owner cells cross the ABI. A returned
-reference is encoded by the field selected in its unique owner. -/
 def finish (b : Body) (refs : Refs) : Decode Action := do
-  let sig := b.cfg.layout
-  let mut result := (List.range sig.resultWidth).map fun i => Scalar.slot (sig.inputs.length + i)
+  let sig := b.cfg.signature
+  let mut result := []
   if sig.returnsRef then
-    let [r] := sig.roots | throw "ambiguous returned loan"
+    let [r] := sig.bindings | throw "ambiguous returned loan"
     let some view := refs.find? (·.holder == 0) | throw "missing returned reference"
     unless view.width == 1 && r.base ≤ view.base && view.base < r.base + r.width do
       throw "returned loan escapes its owner"
-    let base ← locate b refs .lend ⟨some 0, 0⟩ 1
-    result := [.num (base - r.base : Nat)]
+    let target ← locate b refs .lend (.indirect 0)
+    result := [.num (target.base - r.base : Nat)]
   else
-    let _ ← locate b refs .read ⟨none, sig.inputs.length⟩ sig.resultWidth
-  for r in sig.roots do (← get).storage.check r.base r.width true
-  return .ret (result ++ sig.tail.map Scalar.slot) sig.outputs
+    let x ← locate b refs .read (.direct 0)
+    result := (List.range' x.base x.type.scalars.length).map Scalar.slot
+  (← get).storage.check 0 sig.ownedTypes.length
+  return .ret (result ++ (List.range sig.ownedTypes.length).map Scalar.slot)
 
 end Svr.Semantics

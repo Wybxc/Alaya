@@ -1,22 +1,34 @@
-import Svr.Semantics.Representation
+import Svr.Semantics.Storage
 import Svr.Semantics.Radium.Arithmetic
 
-/-! The machine writes a wrapped word. The checked MIR form also writes
-the hardware overflow bit, which can be inspected before an assert. -/
+/-! A decoded expression refers to a field of this activation. Each read
+loads from the addressed allocation and validates the returned bytes. -/
 namespace Svr.Semantics
 open Svr.Rust
+
+def Fields.load (h : Radium.Heap) (xs : Fields) (i : Nat) : Option Int := do
+  (← xs[i]?).load h
+
+def evaluate (h : Radium.Heap) (xs : Fields) : Scalar → Option Int
+  | .num v => some v
+  | .slot i => Fields.load h xs i
+  | .bin op a b => do return op.apply (← evaluate h xs a) (← evaluate h xs b)
+
+def operands (h : Radium.Heap) (xs : Fields) (args : List Scalar) : Option Values := do
+  return ofFields (← args.mapM (evaluate h xs))
 
 inductive Rvalue where
   | fields (xs : List Scalar)
   | arithmetic (op : Arithmetic) (lhs rhs : Scalar) (withOverflow : Bool)
   deriving Lean.ToExpr
 
-def Rvalue.store (s : Store) (types : List Range) : Rvalue → Option Store
-  | .fields xs => materialize s xs types
+def Rvalue.eval (h : Radium.Heap) (xs : Fields) (types : List ScalarType) :
+    Rvalue → Option Values
+  | .fields es => operands h xs es
   | .arithmetic op a b flag => do
     let ty :: _ := types | none
-    let n := op.op.apply (a.eval s) (b.eval s)
+    let n := op.op.apply (← evaluate h xs a) (← evaluate h xs b)
     let (v, overflow) := ty.word.overflowing n
-    storeValues (if flag then [v, if overflow then 1 else 0] else [v]) types
+    return ofFields (if flag then [v, if overflow then 1 else 0] else [v])
 
 end Svr.Semantics

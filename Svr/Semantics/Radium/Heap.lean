@@ -64,12 +64,16 @@ def allocateAt (h : Heap) (kind : Kind) (base : Int) (l : Layout) (v : Value) :
   guard (h.blocks.all (·.disjoint base l.size))
   return (p, ⟨h.blocks ++ [⟨base,l.size,kind,some (bytes v)⟩]⟩)
 
+def high (h : Heap) : Nat := h.blocks.foldl (fun n a => max n a.limit.toNat) 1
+
+def LayoutCost (l : Layout) := l.size + l.align
+
+def address (h : Heap) (l : Layout) := ((h.high + l.align - 1) / l.align) * l.align
+
 /-- A deterministic choice for the executable interpreter. The primitive
 above also permits reusing a freed address with a fresh identity. -/
 def allocate (h : Heap) (kind : Kind) (l : Layout) (v : Value) : Option (Loc × Heap) :=
-  let first := h.blocks.foldl (fun n a => max n a.limit.toNat) 1
-  let base := ((first + l.align - 1) / l.align) * l.align
-  h.allocateAt kind base l v
+  h.allocateAt kind (h.address l) l v
 
 def reserve (h : Heap) (kind : Kind) (l : Layout) :=
   h.allocate kind l (List.replicate l.size .poison)
@@ -85,7 +89,7 @@ def free (h : Heap) (kind : Kind) (p : Loc) (l : Layout) : Option Heap := do
 
 /-- Reads and writes use the same alignment, bounds and provenance check.
 The continuation receives a byte offset within exactly one live block. -/
-private def access {α : Type} (h : Heap) (p : Loc) (l : Layout)
+def access {α : Type} (h : Heap) (p : Loc) (l : Layout)
     (f : Chunk → Nat → Option (α × Chunk)) : Option (α × Heap) := do
   guard (p.aligned l && h.inBounds p l.size)
   match p.provenance with
@@ -131,10 +135,29 @@ theorem perform_provenance {h h' : Heap} {a : MemoryAccess} {result}
     simp [decodeRawPtr, decoded] at raw
     exact ⟨q, id, rfl, raw.symm ▸ tag⟩
 
+/-- End a stack scope. The language has exclusive access to its private
+stack and performs only completed SC accesses within an instruction.
+Heap and global allocations are unaffected, even in the same scope. -/
+def close (h : Heap) (first : Nat) : Heap :=
+  ⟨h.blocks.mapIdx fun i a =>
+    if first ≤ i && a.kind == .stack then {a with contents := none} else a⟩
+
+@[simp] theorem close_length (h : Heap) (first : Nat) :
+    (h.close first).blocks.length = h.blocks.length := by simp [close]
+
+theorem close_old {h : Heap} {i first : Nat} (prior : i < first) :
+    (h.close first).blocks[i]? = h.blocks[i]? := by
+  simp [close, List.getElem?_mapIdx, Nat.not_le.mpr prior]
+
 /-- Retired allocations stay in the history, including when their old
 addresses are reused. All pointers into the dead block become unusable. -/
 def Retired (h : Heap) (p : Loc) : Prop :=
   ∃ id a, p.provenance = .alloc id ∧ h.blocks[id]? = some a ∧ a.contents = none
+
+theorem close_retired {h : Heap} {first i : Nat} {b : Allocation} {addr : Int}
+    (new : first ≤ i) (found : h.blocks[i]? = some b) (owned : b.kind = .stack) :
+    (h.close first).Retired ⟨.alloc i,addr⟩ := by
+  exact ⟨i,{b with contents := none},rfl,by simp [close,List.getElem?_mapIdx,found,new,owned],rfl⟩
 
 private theorem free_block {h h' : Heap} {k p l} (freed : h.free k p l = some h') :
     ∃ id a v, p.provenance = .alloc id ∧ h.blocks[id]? = some a ∧ a.contents = some v ∧

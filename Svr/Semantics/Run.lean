@@ -2,39 +2,53 @@ import Svr.Semantics.Step
 
 namespace Svr.Semantics
 
-/-- A fault is a non-value without a transition. A budget is a property
-of this test runner alone and never an assumption of a correctness proof. -/
 inductive Result where
   | timeout
   | fault
-  | returned (output : Store)
+  | returned (output : Values)
+  deriving DecidableEq, Repr
 
-def run (fuel : Nat) (c : Config) : Result :=
-  match c with
+def run (fuel : Nat) (m : Machine) : Result :=
+  match m.config with
   | .returning r [] => .returned r
   | _ =>
     match fuel with
     | 0 => .timeout
     | n + 1 =>
-      match step c with
+      match step m with
       | none => .fault
       | some (_, d) => run n d
 
-def Image.run (image : Image) (fuel : Nat) (input : Store) :=
-  Semantics.run fuel (start image input)
+structure Owners where
+  fields : Fields
+  heap : Radium.Heap
+  deriving DecidableEq, Repr
 
-/-- The trace is finite and must reach its specified destination. -/
-inductive Path : Config → Config → Prop where
+def ownInputs (abi : Rust.Signature) (s : Values) : Option Owners := do
+  let (owners,h) ← reserveObjects .empty abi.owners
+  let t ← storeFields h owners (abi.tail.map s.get)
+  return ⟨owners,t⟩
+
+def Image.launch (image : Image) (s : Values) : Option Machine := do
+  let o ← ownInputs image.body.cfg.signature s
+  start image o.heap o.fields s
+
+def Image.run (image : Image) (fuel : Nat) (s : Values) :=
+  match image.launch s with
+  | some m => Semantics.run fuel m
+  | none => Result.fault
+
+/-- A finite path must reach the specified machine, including the heap. -/
+inductive Path : Machine → Machine → Prop where
   | refl (c) : Path c c
   | cons {c d t events} : Step c events d → Path d t → Path c t
 
-theorem Path.trans {c d t : Config} (p : Path c d) (q : Path d t) : Path c t := by
+theorem Path.trans {c d t : Machine} (p : Path c d) (q : Path d t) : Path c t := by
   induction p with
   | refl => exact q
   | cons h _ ih => exact .cons h (ih q)
 
-/-- All possible immediate successors follow this suffix. -/
-theorem Path.progress {c t : Config} (p : Path c t) (ne : c ≠ t) :
+theorem Path.progress {c t : Machine} (p : Path c t) (ne : c ≠ t) :
     (∃ es d, Step c es d) ∧ ∀ es d, Step c es d → Path d t := by
   cases p with
   | refl => exact (ne rfl).elim
@@ -42,21 +56,22 @@ theorem Path.progress {c t : Config} (p : Path c t) (ne : c ≠ t) :
     refine ⟨⟨_, _, h⟩, fun es d actual => ?_⟩
     exact (deterministic h actual).2 ▸ tail
 
-theorem run_step {c d : Config} {es : Events} (h : Step c es d) (n : Nat) :
+theorem run_step {c d : Machine} {es : Events} (h : Step c es d) (n : Nat) :
     run (n+1) c = run n d := by
   unfold Step at h
-  cases c with
+  obtain ⟨cfg,t⟩ := c
+  cases cfg with
   | running => simp only [run, h]
   | returning r stack =>
     cases stack with
     | nil => contradiction
     | cons => simp only [run, h]
 
-theorem Path.returns {c : Config} {r : Store} (p : Path c (.returning r [])) :
+theorem Path.returns {c : Machine} {r : Values} {h : Radium.Heap} (p : Path c ⟨.returning r [],h⟩) :
     ∃ bound, ∀ fuel ≥ bound, run fuel c = .returned r := by
-  generalize he : Config.returning r [] = t at p
+  generalize he : Machine.mk (.returning r []) h = t at p
   induction p with
-  | refl => subst_vars; exact ⟨0, fun _ _ => by simp [run]⟩
+  | refl => cases he; exact ⟨0, fun n _ => by cases n <;> rfl⟩
   | cons h _ ih =>
     obtain ⟨n, hn⟩ := ih he
     refine ⟨n+1, ?_⟩
@@ -65,14 +80,18 @@ theorem Path.returns {c : Config} {r : Store} (p : Path c (.returning r [])) :
     | zero => omega
     | succ m => exact (run_step h m).trans (hn m (by omega))
 
-/-- The same result is delivered in every calling context. -/
-def Runs (image : Image) (input output : Store) : Prop :=
-  ∀ k, Path (start image input k) (.returning output k)
+def Runs (image : Image) (input output : Values) : Prop :=
+  ∃ m h, image.launch input = some m ∧ Path m ⟨.returning output [],h⟩
 
-theorem Runs.unique {image : Image} {s r t : Store} (first : Runs image s r)
+theorem Runs.returns {image : Image} {s r : Values} (ran : Runs image s r) :
+    ∃ bound, ∀ fuel ≥ bound, image.run fuel s = .returned r := by
+  obtain ⟨m,_,start,trace⟩ := ran
+  simpa only [Image.run,start] using trace.returns
+
+theorem Runs.unique {image : Image} {s r t : Values} (first : Runs image s r)
     (second : Runs image s t) : r = t := by
-  obtain ⟨m, hm⟩ := (first []).returns
-  obtain ⟨n, hn⟩ := (second []).returns
+  obtain ⟨m, hm⟩ := first.returns
+  obtain ⟨n, hn⟩ := second.returns
   exact Result.returned.inj ((hm (max m n) (Nat.le_max_left ..)).symm.trans
     (hn (max m n) (Nat.le_max_right ..)))
 

@@ -1,75 +1,97 @@
-import Svr.Rust.CFG
+import Svr.Rust
+import Svr.Semantics.Frame
 
-/-! StorageLive and StorageDead govern physical storage independently of the
-borrow checker. A fresh stack slot starts uninitialized. A retired slot
-cannot be read or written, even if the old store still contains its bits.
-Locals without markers are live for the entire activation. -/
+/-! Map MIR locals to their objects. The order used to enumerate fields is
+independent of physical offsets. Borrowed parameters come first so the
+suspended caller can lend just those locations. -/
+namespace Svr.Rust
+
+namespace Signature
+
+def owners (l : Signature) := (l.parameters.filter RustType.reference).map RustType.target
+def arguments (l : Signature) := l.parameters.filter (!·.reference)
+def ownedTypes (l : Signature) := Svr.Semantics.objectTypes l.owners
+def valueTypes (l : Signature) := Svr.Semantics.objectTypes l.arguments
+def byValue (l : Signature) := (List.range l.inputs.length).filter fun i => !l.tail.contains i
+def order (l : Signature) := l.tail ++ l.byValue
+
+/-- An argument's starting field in the active frame. -/
+def parameterBase (l : Signature) (i : Nat) : Nat :=
+  let before := l.parameters.take i
+  if l.parameters[i]?.any RustType.reference then
+    (before.filter RustType.reference).foldl (fun n t => n + t.target.scalars.length) 0
+  else
+    l.ownedTypes.length + (Svr.Semantics.objectTypes (before.filter (!·.reference))).length
+
+def bindings (l : Signature) : List Root :=
+  l.roots.map fun r => {r with base := l.parameterBase (r.holder-1)}
+
+end Signature
+
+namespace CFG
+
+/-- Pointers in this fragment are non-addressable registers. Objects
+whose address can be taken have disjoint native stack allocations. -/
+def privateObjects (b : CFG) :=
+  (b.signature.result :: b.locals).filter (·.pointee?.isNone)
+
+def objects (b : CFG) := b.signature.arguments ++ b.privateObjects
+def fieldTypes (b : CFG) := b.signature.ownedTypes ++ Svr.Semantics.objectTypes b.objects
+
+def base (b : CFG) (id : Nat) : Nat :=
+  let s := b.signature
+  if id != 0 && id ≤ s.parameters.length then s.parameterBase (id - 1) else
+    let before := if id == 0 then [] else s.result :: b.locals.take (id-1-s.parameters.length)
+    s.ownedTypes.length + s.valueTypes.length + (before.flatMap RustType.scalars).length
+
+end CFG
+end Svr.Rust
+
 namespace Svr.Semantics
 open Svr.Rust
 
 structure Storage where
-  vacant : List Local
+  vacant : List Nat
   initialized : List Nat
   deriving DecidableEq, Lean.ToExpr, Repr
 
-def _root_.Svr.Rust.Local.overlaps (place : Local) (base width : Nat) : Bool :=
-  match place with
-  | .slots start size => width != 0 && size != 0 && start < base + width && base < start + size
-  | .pointer _ => false
-
 def validateStorage (cfg : CFG) : Except String Unit := do
-  let managed := cfg.managed
-  for place in managed do
-    match place with
-    | .pointer h =>
-      if h == 0 || cfg.layout.roots.any (·.holder == h) then
-        throw "invalid storage marker for an argument or return pointer"
-    | .slots base width =>
-      let start := cfg.layout.inputs.length + cfg.layout.outputs.length
-      unless start ≤ base && 0 < width && base + width ≤ start + cfg.locals.length do
-        throw "storage marker outside the local frame"
-      if managed.any fun p => p != place && p.overlaps base width then
-        throw "overlapping local storage markers"
+  for id in cfg.managed do
+    unless cfg.signature.parameters.length < id && id < cfg.declarations.length do
+      throw "storage marker outside the local frame"
 
 def Storage.entry (cfg : CFG) : Storage :=
-  ⟨cfg.managed, List.range cfg.layout.inputs.length⟩
+  ⟨cfg.managed, List.range (cfg.signature.ownedTypes.length + cfg.signature.valueTypes.length)⟩
 
-def Storage.change (m : Storage) (place : Local) (live : Bool) : Storage :=
-  let vacant := if live then m.vacant.erase place
-    else if m.vacant.contains place then m.vacant else place :: m.vacant
-  let ready := match place with
-    | .slots base width => m.initialized.filter fun i => i < base || base + width ≤ i
-    | .pointer _ => m.initialized
-  ⟨vacant, ready⟩
+def Storage.change (m : Storage) (id base width : Nat) (live : Bool) : Storage :=
+  let vacant := if live then m.vacant.erase id
+    else if m.vacant.contains id then m.vacant else id :: m.vacant
+  ⟨vacant, m.initialized.filter fun i => i < base || base + width ≤ i⟩
 
-def Storage.register (m : Storage) (h : Nat) : Except String Unit := do
-  if m.vacant.contains (.pointer h) then throw s!"unallocated pointer _{h}"
+def Storage.require (m : Storage) (h : Nat) (pointer : Bool) : Except String Unit := do
+  if m.vacant.contains h then
+    if pointer then throw s!"unallocated pointer _{h}" else throw s!"unallocated local _{h}"
 
-def Storage.check (m : Storage) (base width : Nat) (read : Bool) : Except String Unit := do
-  if m.vacant.any (·.overlaps base width) then throw s!"unallocated storage at slot {base}"
-  if read then
-    if let some i := (List.range width).find? (fun i => !m.initialized.contains (base+i)) then
-      throw s!"uninitialized slot {base+i}"
+def Storage.check (m : Storage) (base width : Nat) : Except String Unit := do
+  if let some i := (List.range width).find? (fun i => !m.initialized.contains (base+i)) then
+    throw s!"uninitialized field {base+i}"
 
 /-- A canonical order keeps a join independent of the order of unrelated writes. -/
 def Storage.written (m : Storage) (size base width : Nat) : Storage :=
   {m with initialized := (List.range size).filter fun i =>
     (base ≤ i && i < base + width) || m.initialized.contains i}
 
-theorem Storage.fresh {m : Storage} {base width i : Nat} (bound : i < width) (live : Bool) :
-    base+i ∉ (m.change (.slots base width) live).initialized := by
+theorem Storage.fresh {m : Storage} {id base width i : Nat} (bound : i < width) (live : Bool) :
+    base+i ∉ (m.change id base width live).initialized := by
   simp [change]
   omega
 
-theorem Storage.dead {m : Storage} {base width : Nat} (pos : 0 < width) (read : Bool) :
-    (m.change (.slots base width) false).check base width read =
-      .error s!"unallocated storage at slot {base}" := by
-  have present : Local.slots base width ∈ (m.change (.slots base width) false).vacant := by
+theorem Storage.dead (m : Storage) (id base width : Nat) :
+    (m.change id base width false).require id false = .error s!"unallocated local _{id}" := by
+  have present : id ∈ (m.change id base width false).vacant := by
     simp [change]
     split <;> simp_all
-  have blocked : (m.change (.slots base width) false).vacant.any (·.overlaps base width) := by
-    exact List.any_eq_true.mpr ⟨_, present, by simp [Local.overlaps, pos, Nat.ne_of_gt pos]⟩
-  simp [check, blocked]
+  simp [require,present]
   rfl
 
 end Svr.Semantics
