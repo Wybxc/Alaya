@@ -27,6 +27,7 @@ MODULES = {
     "Svr": ("Svr", "Alaya", "LifetimeLogic", "Noel", "Jingle"),
     "Svr/Rust": ("Svr.Rust",),
     "Svr/Semantics": ("Svr.Rust", "Svr.Semantics"),
+    "Svr/Semantics/Radium": ("Svr.Semantics.Radium",),
     "Svr/Protocol": ("Svr.Protocol", "Svr.Rust", "Svr.Spec", "Alaya"),
     "Svr/Logic/Symbolic": ("Svr.Logic.Symbolic", "Svr.Spec.Contract"),
     "Svr/Logic/Borrow": ("Svr.Logic.Borrow", "Svr.Rust", "Svr.Semantics", "Svr.Spec.Facts", "LifetimeLogic"),

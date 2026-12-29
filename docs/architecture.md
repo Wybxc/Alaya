@@ -74,6 +74,7 @@ Rust types. SVR uses Noel and Lean for these layers.
 
 | Module | Responsibility |
 | --- | --- |
+| [Semantics.Radium](../Svr/Semantics/Radium.lean) | Describe scalar layouts, bytes, pointer provenance, locks and allocation history independently of the Rust CFG and the logic. |
 | [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Outer calls publish owner fields. A returned reference permits a subsequent write and a release operation. The relation is parameterized by heap lookup and update. |
 | [Logic.Program.Language](../Svr/Logic/Program/Language.lean) | Instantiate the transition system with a finite map and prove the value laws required by Noel. |
 | [Logic.Program.World](../Svr/Logic/Program/World.lean) | Interpret memory as an authoritative heap with exclusive ownership fragments. |
@@ -85,6 +86,32 @@ Rust types. SVR uses Noel and Lean for these layers.
 Both a plain function and a function with mutable arguments use the same
 machine and the same framing theorem. For a plain interface the boundary
 owns no heap cells. The proof of `pureFrame` specializes the general rule.
+
+## How are mutable fields stored?
+
+[Radium's operational rules](https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev/-/blob/16087d8b56d59b745c459b4b2583a366f667af9c/theories/refinedrust/radium/lang.v)
+guide the [Lean memory operations](../Svr/Semantics/Radium/Memory.lean).
+A byte contains data, a fragment of a pointer with its provenance, or
+uninitialized storage. Reading an integer requires plain bytes. Decoding a
+pointer requires all eight fragments in order. An outstanding non-atomic
+write blocks a competing read or write. The [allocation history](../Svr/Semantics/Radium/Heap.lean)
+distinguishes a freed pointer from a new one with the same address.
+
+The [boundary](../Svr/Semantics/Boundary.lean) packs mutable fields into
+byte cells. The [normalized ABI](../Svr/Semantics/Representation.lean)
+chooses an 8, 16, 32, 64 or 128 bit word for each scalar range and uses
+little-endian order. A returned mutable reference designates one field in
+a homogeneous array. [Writing](../Svr/Logic/MutRef/Rules.lean) changes
+exactly that word. Release reads the complete owner and publishes the
+value actually stored in the selected field. The [array proofs](../Svr/Semantics/Radium/Array.lean)
+relate those operations to list lookup and update in the client contract.
+
+The model fixes 64-bit pointers. The compiler adapter flattens tuples and
+exports ranges, so these offsets describe SVR's normalized fields. Native
+Rust layout, arbitrary pointer arithmetic in source programs and a
+concurrent scheduler are outside the current CFG translation. The Noel
+world owns whole allocations by key and generation. It uses the same byte
+operations as the finite allocation model.
 
 ## Follow a Rust body
 

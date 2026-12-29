@@ -39,7 +39,7 @@ structure Delivered (image : Image) (p : Pair) (r : Store) (i : Side) : Prop whe
       Spatial.post (Boundary.port k image (input p)) r ∗ₙ F ⊢ₙ
         twp Spatial.world E (.write k ⟨index i,i32⟩ z) (fun _ =>
           twp Spatial.world E (.release k ⟨index i,i32⟩) (fun observed =>
-            (Connectives.pure (observed 0 = z) ∗ₙ Spatial.returned k [q.1,q.2]) ∗ₙ F))
+            (Connectives.pure (observed 0 = z) ∗ₙ Spatial.returned k i32 [q.1,q.2]) ∗ₙ F))
 
 inductive Policy where
   | first
