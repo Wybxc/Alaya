@@ -2,6 +2,7 @@
 //! statement, including erased bookkeeping. A terminator is at statements.len().
 use super::layout::{Shape, bin, number, scalar, slot};
 use crate::{Check, identity};
+use alaya_elab::language::Associated;
 use rustc_borrowck::consumers::{
     BodyWithBorrowckFacts, TwoPhaseActivation, calculate_borrows_out_of_scope_at_location,
 };
@@ -31,7 +32,7 @@ use svr_ir::{
 pub(crate) struct Body {
     pub args: Vec<Shape>,
     pub result: Shape,
-    pub function: Function,
+    pub function: Function<Associated>,
     pub calls: Vec<DefId>,
     pub markers: Vec<Marker>,
 }

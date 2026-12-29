@@ -2,7 +2,7 @@
 use crate::Check;
 use serde_json::Value;
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
@@ -93,6 +93,8 @@ pub struct Session {
     pub verbose: bool,
     pub json: bool,
     pub(crate) packages: HashMap<String, Package>,
+    // Do not put providers from other workspaces in the root package set.
+    external_logic: RefCell<HashMap<(String, PathBuf), Value>>,
 }
 
 impl Drop for Session {
@@ -187,6 +189,7 @@ impl Session {
             invocation: Cell::new(0),
             json,
             packages,
+            external_logic: RefCell::default(),
             quiet: args.iter().any(|a| matches!(a.as_str(), "-q" | "--quiet")),
             verbose: args.iter().any(|a| {
                 a == "--verbose"
@@ -201,6 +204,10 @@ impl Session {
     pub(crate) fn logic(&self, id: &str, manifest: &Path) -> Check<Value> {
         if let Some(package) = self.packages.get(id) {
             return Ok(package.logic.clone());
+        }
+        let key = (id.to_owned(), manifest.to_path_buf());
+        if let Some(logic) = self.external_logic.borrow().get(&key) {
+            return Ok(logic.clone());
         }
         let metadata = output(
             cargo()
@@ -225,7 +232,9 @@ impl Session {
                         .is_some_and(|p| Path::new(p) == manifest)
             })
             .ok_or_else(|| format!("Cargo did not identify {id} in {}", manifest.display()))?;
-        Ok(package["metadata"]["alaya"]["logic"].clone())
+        let logic = package["metadata"]["alaya"]["logic"].clone();
+        self.external_logic.borrow_mut().insert(key, logic.clone());
+        Ok(logic)
     }
 
     pub fn artifacts(&self) -> PathBuf {

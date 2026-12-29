@@ -17,6 +17,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+use svr_ir::contract::Application;
 
 /// A local solver shares the selected package's features. A separate
 /// workspace tool owns its dependencies and selects its own features.
@@ -201,7 +202,12 @@ pub(crate) fn proof_crates(
         }
         for function in report["functions"].as_array().into_iter().flatten() {
             for item in function["using"].as_array().into_iter().flatten() {
-                pending.insert(item[0].as_str().ok_or("invalid proof module")?.to_owned());
+                // Discover the module before its profile is loaded. The
+                // linker resolves the associated instance with that profile.
+                let Application(owner, ..) =
+                    Application::<serde::de::IgnoredAny>::deserialize(item)
+                        .map_err(|e| format!("invalid theorem application: {e}"))?;
+                pending.insert(owner);
             }
         }
     }

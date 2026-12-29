@@ -2,6 +2,7 @@
 //! compilation. External names are diagnostic. Neither a published
 //! contract nor a same-named function can stand in for a missing body.
 use crate::Check;
+use alaya::language::Associated;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use svr_ir::{
@@ -43,7 +44,7 @@ pub(crate) fn missing_crates(reports: &[Value]) -> BTreeMap<&str, BTreeSet<&str>
 
 struct Definition<'a> {
     report: &'a Value,
-    function: Function,
+    function: Function<Associated>,
 }
 
 #[derive(Default)]
@@ -54,7 +55,7 @@ pub(crate) struct Registry<'a> {
 
 pub(crate) struct Bundle<'a> {
     pub unsupported: Vec<(String, String)>,
-    pub functions: Vec<Linked>,
+    pub functions: Vec<Linked<Associated>>,
     pub sources: BTreeMap<String, &'a Value>,
 }
 

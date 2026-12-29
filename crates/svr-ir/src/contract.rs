@@ -2,13 +2,14 @@ use crate::{
     permissions::Root,
     types::{Expr, Range},
 };
+use alaya_ir::program::Law;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// Owner, theorem, integer arguments and an optional associated signature.
-/// The final field belongs to the selected proof language.
+/// Extraction records the selected implementation. Only a resolved law
+/// can appear in a verification program.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Application(pub String, pub String, pub Vec<Expr>, pub Option<Value>);
+pub struct Application<A = Law>(pub String, pub String, pub Vec<Expr>, pub Option<A>);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -1,5 +1,6 @@
 //! Associated theorem modules and their rustc-selected interpretations.
 use super::{Check, DefId, TyCtxt, Value, json, literal, path, ty};
+use alaya_elab::language::Associated;
 
 pub(crate) fn owner(tcx: TyCtxt<'_>, implementation: DefId, trait_id: DefId) -> Check<String> {
     let t = tcx
@@ -22,11 +23,9 @@ pub(crate) fn owner(tcx: TyCtxt<'_>, implementation: DefId, trait_id: DefId) -> 
 /// Always obtain signatures from the original trait, even when a concrete
 /// implementation overrides a default constant. Read the selected definitions
 /// afresh when checking a client against a previously published book.
-pub(crate) fn binding(tcx: TyCtxt<'_>, id: DefId, trait_id: DefId) -> Check<Value> {
-    let decode = |id, name| -> Check<Value> {
-        serde_json::from_str(&literal(tcx, id, name)?).map_err(|e| format!("{name}: {e}"))
-    };
-    let signatures = decode(trait_id, "__ALAYA_STATEMENTS")?;
+pub(crate) fn binding(tcx: TyCtxt<'_>, id: DefId, trait_id: DefId) -> Check<Associated> {
+    let signatures = serde_json::from_str(&literal(tcx, trait_id, "__ALAYA_STATEMENTS")?)
+        .map_err(|e| format!("invalid associated law signatures: {e}"))?;
     let sort = tcx
         .associated_items(id)
         .in_definition_order()
@@ -44,8 +43,13 @@ pub(crate) fn binding(tcx: TyCtxt<'_>, id: DefId, trait_id: DefId) -> Check<Valu
         "alaya::spec::math::Nat" => "Nat",
         _ => return Err("expected mathematical Int or Nat".into()),
     };
-    Ok(json!({"signatures":signatures,"value":value,
-        "members":decode(id, "__ALAYA_DEFINITIONS")?}))
+    let members = serde_json::from_str(&literal(tcx, id, "__ALAYA_DEFINITIONS")?)
+        .map_err(|e| format!("invalid ghost definitions: {e}"))?;
+    Ok(Associated {
+        signatures,
+        value: value.to_owned(),
+        members,
+    })
 }
 
 pub(crate) fn laws(tcx: TyCtxt<'_>, books: &mut Vec<Value>) -> Check<()> {

@@ -79,6 +79,46 @@ fn pair() -> (Program, Report) {
 }
 
 #[test]
+fn a_compiler_binding_cannot_decode_as_an_elaborated_law() {
+    let mut data = to_value(linked("c", vec!["p-id".into()]).function).unwrap();
+    data["using"] = json!([
+        ["math", "plain", [], null],
+        ["trait", "bound", [], "instance"]
+    ]);
+    assert!(from_value::<Function>(data.clone()).is_err());
+    let extracted = || Linked {
+        function: from_value::<Function<String>>(data.clone()).unwrap(),
+        identity: "c-id".into(),
+        imports: vec!["p-id".into()],
+        evidence: None,
+    };
+    assert!(
+        extracted()
+            .resolve_laws(|_, _| Err("unknown law".into()))
+            .is_err()
+    );
+    let resolved = extracted()
+        .resolve_laws(|instance, name| {
+            assert_eq!((instance.as_str(), name), ("instance", "bound"));
+            Ok(alaya_ir::program::Law {
+                id: name.into(),
+                params: 0,
+                args: vec![],
+                requires: vec![],
+                result: None,
+                ensures: alaya_ir::Term::symbol("True"),
+                decreases: None,
+            })
+        })
+        .unwrap();
+    assert!(resolved.using[0].3.is_none());
+    assert_eq!(resolved.using[1].3.as_ref().unwrap().id, "bound");
+    let encoded = to_value(&resolved.function).unwrap();
+    assert!(from_value::<Function<String>>(encoded.clone()).is_err());
+    assert_eq!(from_value::<Function>(encoded).unwrap(), resolved.function);
+}
+
+#[test]
 fn attachment_rejects_incomplete_or_stale_results_atomically() {
     for mutate in [
         (|r: &mut Report| r.ok = false) as fn(&mut Report),

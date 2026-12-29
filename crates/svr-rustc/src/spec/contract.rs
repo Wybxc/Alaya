@@ -2,6 +2,7 @@
 //! function. All bindings use HIR identities, including renamed variants.
 use crate::layout::{Shape, bin, number, scalar, slot};
 use crate::{Check, path};
+use alaya_elab::language::Associated;
 use rustc_ast::LitKind;
 use rustc_hir::{
     BinOpKind as B, Expr, ExprKind as E, HirId, PatKind, Stmt, StmtKind, UnOp,
@@ -130,9 +131,7 @@ impl<'tcx> Clauses<'tcx> {
             _ => return Err("expected a #[logic] function or qualified ghost predicate".into()),
         };
         let (implementation, trait_id) = self.instance(entry, slot)?;
-        let selected: alaya_elab::language::Associated =
-            serde_json::from_value(crate::declarations::binding(tcx, implementation, trait_id)?)
-                .map_err(|e| format!("invalid ghost definition: {e}"))?;
+        let selected = crate::declarations::binding(tcx, implementation, trait_id)?;
         let name = format!("Self.{}", tcx.item_name(slot));
         let definition = selected
             .members
@@ -161,7 +160,7 @@ impl<'tcx> Clauses<'tcx> {
         ))
     }
 
-    fn application(&self, item: &'tcx Expr<'tcx>) -> Check<Application> {
+    fn application(&self, item: &'tcx Expr<'tcx>) -> Check<Application<Associated>> {
         let E::Tup([owner, law, args]) = item.kind else {
             return Err("expected a proof application".into());
         };
@@ -202,7 +201,7 @@ impl<'tcx> Clauses<'tcx> {
         Ok(Application(module, name.to_string(), args, expectation))
     }
 
-    fn applications(&self, stmts: &'tcx [Stmt<'tcx>]) -> Check<Vec<Application>> {
+    fn applications(&self, stmts: &'tcx [Stmt<'tcx>]) -> Check<Vec<Application<Associated>>> {
         if stmts.is_empty() {
             return Ok(vec![]);
         }
@@ -425,7 +424,7 @@ pub(crate) struct Contract {
     pub requires: Vec<Scalar>,
     pub ensures: Vec<Scalar>,
     pub names: Vec<String>,
-    pub using: Vec<Application>,
+    pub using: Vec<Application<Associated>>,
 }
 
 pub(crate) fn read<'tcx>(

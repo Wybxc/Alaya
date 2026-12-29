@@ -5,11 +5,11 @@ use crate::{
     Definition, Result,
     logic::{error, message},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use syn::{Item, Signature};
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Associated {
     /// Signatures come from the trait, even when a concrete impl repeats them.

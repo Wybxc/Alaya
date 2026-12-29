@@ -7,6 +7,7 @@ use crate::{
     types::{Expr, Range},
     wire::Report,
 };
+use alaya_ir::program::Law;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -16,7 +17,7 @@ use std::{
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Function {
+pub struct Function<A = Law> {
     pub name: String,
     pub inputs: Vec<Range>,
     pub outputs: Vec<Range>,
@@ -24,35 +25,67 @@ pub struct Function {
     pub body: Body,
     pub requires: Vec<Expr>,
     pub ensures: Vec<Expr>,
-    pub using: Vec<Application>,
+    pub using: Vec<Application<A>>,
     pub proofs: Vec<Script>,
 }
 
-impl Function {
+impl<A> Function<A> {
     pub fn references(&mut self) -> Vec<&mut Expr> {
         crate::contract::references(self.requires.iter_mut().chain(&mut self.ensures))
     }
 }
 
 #[derive(Debug, Serialize)]
-pub struct Linked {
+pub struct Linked<A = Law> {
     #[serde(flatten)]
-    pub function: Function,
+    pub function: Function<A>,
     pub identity: String,
     pub imports: Vec<String>,
     pub evidence: Option<Receipt>,
 }
 
-impl Deref for Linked {
-    type Target = Function;
-    fn deref(&self) -> &Function {
+impl<A> Deref for Linked<A> {
+    type Target = Function<A>;
+    fn deref(&self) -> &Self::Target {
         &self.function
     }
 }
 
-impl DerefMut for Linked {
-    fn deref_mut(&mut self) -> &mut Function {
+impl<A> DerefMut for Linked<A> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.function
+    }
+}
+
+impl<A> Linked<A> {
+    /// Resolve each associated use against the selected profile. Plain
+    /// proof modules already carry the name of their public interface.
+    pub fn resolve_laws(
+        self,
+        mut resolve: impl FnMut(A, &str) -> Result<Law, String>,
+    ) -> Result<Linked, String> {
+        let f = self.function;
+        let mut using = Vec::with_capacity(f.using.len());
+        for Application(owner, name, args, instance) in f.using {
+            let law = instance.map(|a| resolve(a, &name)).transpose()?;
+            using.push(Application(owner, name, args, law));
+        }
+        Ok(Linked {
+            function: Function {
+                name: f.name,
+                inputs: f.inputs,
+                outputs: f.outputs,
+                locals: f.locals,
+                body: f.body,
+                requires: f.requires,
+                ensures: f.ensures,
+                using,
+                proofs: f.proofs,
+            },
+            identity: self.identity,
+            imports: self.imports,
+            evidence: self.evidence,
+        })
     }
 }
 

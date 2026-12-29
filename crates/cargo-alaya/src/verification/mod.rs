@@ -174,7 +174,7 @@ impl<'a> Program<'a> {
         rejected: &mut Vec<String>,
     ) -> Check<()> {
         let report = self.report;
-        let mut functions = std::mem::take(&mut self.body.functions);
+        let mut functions = Vec::with_capacity(self.body.functions.len());
         let catalog = std::cell::OnceCell::new();
         let mut profile = || {
             catalog
@@ -182,18 +182,12 @@ impl<'a> Program<'a> {
                 .as_ref()
                 .map_err(Clone::clone)
         };
-        for f in &mut functions {
+        for mut f in std::mem::take(&mut self.body.functions) {
             let origin = self.body.sources[&f.name];
             for reference in f.references() {
                 predicates::bind(reference, origin, registry, profile()?)?;
             }
-            for application in &mut f.using {
-                if let Some(expected) = application.3.take() {
-                    let selected: alaya::language::Associated = serde_json::from_value(expected)
-                        .map_err(|e| format!("invalid associated law: {e}"))?;
-                    application.3 = Some(json!(selected.required(profile()?, &application.1)?));
-                }
-            }
+            functions.push(f.resolve_laws(|selected, name| selected.required(profile()?, name))?);
         }
         let mut imports = Vec::new();
         for (name, path) in &self.imports {
