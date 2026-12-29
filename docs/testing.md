@@ -108,14 +108,23 @@ lake -d benchmarks exe proofBench 0 100
 
 The extended suite compiles a [Rust program](../tests/differential/programs/dispatch.rs)
 in release mode and verifies its annotated function without search.
-An [independent runner](../tests/differential/programs/Dispatch.lean) executes the
-exported IR for all 393,216 inputs (two `i8` values, a boolean and a
-three-way enum). It compares both outputs with the release binary.
-A [second runner](../tests/differential/programs/Borrow.lean) checks the selected field,
-visible writeback and nested results for 729 inputs per provider.
-This exercises the translation of signed match values, branches,
-tuple fields and an integer newtype with a named field. It tests this compiler boundary on one complete finite
-domain and leaves the general correctness of MIR extraction open.
+Three Lean executables compare the exported IR with independent Rust results.
+
+* [Dispatch](../tests/differential/programs/Dispatch.lean) runs all 393,216
+  inputs (two `i8` values, a boolean and a three-way enum). It compares
+  both mathematical outputs and the encoded bytes with the release binary.
+* [Arithmetic](../tests/differential/programs/Arithmetic.lean) checks all
+  393,216 pairs and operations for addition, subtraction and multiplication
+  over `i8` and `u8`. The [Rust driver](../tests/differential/programs/arithmetic.rs)
+  compares its release results against `overflowing_*`. Both profiles are
+  verified under explicit preconditions. The interpreter also runs inputs
+  outside those preconditions to test debug asserts and release wrapping.
+* [Borrow](../tests/differential/programs/Borrow.lean) checks the selected field,
+  visible writeback and nested results for 729 inputs per provider.
+
+These comparisons exercise signed match values, branches, tuple fields,
+overflow, owner updates and newtypes. General correctness of MIR extraction
+remains open.
 
 The language experiments check replacement, placement under binders, captured
 induction hypotheses, mixed solver and authored work, and agreement of

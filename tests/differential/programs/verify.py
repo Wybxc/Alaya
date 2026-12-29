@@ -419,6 +419,23 @@ alaya = {{path = {json.dumps(str(ROOT / 'crates/alaya'))}}}
     return out, env
 
 
+def build_program(root, out, env, release):
+    profile = ["--release"] if release else []
+    output = run("cargo", "alaya", "build", "--lib", *profile, "--no-search", "--deny-unverified",
+                 "--message-format=json", cwd=root, env=env)
+    published = published_program(output, out, "lib")
+    # Both profiles publish to the same target. Keep each complete artifact.
+    return shutil.copyfile(published, root / ("release.json" if release else "debug.json"))
+
+
+def run_release(root, env):
+    expected = root / "rust.bin"
+    with expected.open("wb") as f:
+        subprocess.run(["cargo", "run", "--locked", "--release", "--quiet"],
+                       cwd=root, env=env, stdout=f, check=True, timeout=300)
+    return expected
+
+
 def differential(root, out, env):
     tests = ROOT / "tests/differential/programs"
     # Verify the implementation as a library. The driver streams results
@@ -428,14 +445,20 @@ def differential(root, out, env):
     (root / "src/lib.rs").write_text(library.replace("use std::io::Write;", "")
                                     .replace("    value: i8,", "    pub value: i8,"))
     (root / "src/main.rs").write_text("use downstream::{Mode, choose};\nuse std::io::Write;\nfn main()" + driver)
-    output = run("cargo", "alaya", "build", "--lib", "--release", "--no-search", "--message-format=json",
-                 cwd=root, env=env)
-    program = published_program(output, out, "lib")
-    expected = root / "rust.bin"
-    with expected.open("wb") as f:
-        subprocess.run(["cargo", "run", "--locked", "--release", "--quiet"],
-                       cwd=root, env=env, stdout=f, check=True, timeout=300)
-    print(run("lake", "env", "lean", "--run", tests / "Dispatch.lean", program, expected).strip())
+    program = build_program(root, out, env, release=True)
+    expected = run_release(root, env)
+    print(run("lake", "-d", "tests", "exe", "compare-dispatch", program, expected).strip())
+
+
+def arithmetic_differential(root, out, env):
+    source = (ROOT / "tests/differential/programs/arithmetic.rs").read_text()
+    library, driver = source.split("fn main()")
+    (root / "src/lib.rs").write_text(library)
+    (root / "src/main.rs").write_text("use downstream::*;\nfn main()" + driver)
+    debug = build_program(root, out, env, release=False)
+    release = build_program(root, out, env, release=True)
+    expected = run_release(root, env)
+    print(run("lake", "-d", "tests", "exe", "compare-arithmetic", debug, release, expected).strip())
 
 
 def borrowing_differential(root, out, env):
@@ -452,7 +475,7 @@ def borrowing_differential(root, out, env):
         expected = root / "borrowing.txt"
         expected.write_text(run("cargo", "run", "--release", "--quiet",
                                 *(["--features", "borrowing/raw"] if raw else []), cwd=root, env=env))
-        print(run("lake", "env", "lean", "--run", tests / "Borrow.lean", program, expected).strip())
+        print(run("lake", "-d", "tests", "exe", "compare-borrow", program, expected).strip())
 
 
 def exercise(root, out, env):
@@ -540,4 +563,5 @@ if __name__ == "__main__":
         out, env = project(root)
         test(root, out, env)
         if test == differential:
+            arithmetic_differential(root, out, env)
             borrowing_differential(root, out, env)

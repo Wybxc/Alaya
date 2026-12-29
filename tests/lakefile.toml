@@ -40,6 +40,21 @@ srcDir = "lean"
 globs = ["Support.Reduction", "Support.TreeFacts"]
 
 [[lean_exe]]
+name = "compare-dispatch"
+root = "Dispatch"
+srcDir = "differential/programs"
+
+[[lean_exe]]
+name = "compare-arithmetic"
+root = "Arithmetic"
+srcDir = "differential/programs"
+
+[[lean_exe]]
+name = "compare-borrow"
+root = "Borrow"
+srcDir = "differential/programs"
+
+[[lean_exe]]
 name = "test-batch"
 root = "Support.Batch"
 srcDir = "lean"
