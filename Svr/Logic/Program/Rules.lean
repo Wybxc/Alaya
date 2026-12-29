@@ -11,9 +11,9 @@ open scoped Noel.Logic
 open Memory (Footprint Intact Piece Claim Asset)
 
 section
-variable [m : Model] {E : CoPset} {Q : Values → SpatialProp}
+variable [m : Model] {E : CoPset} {Q : Output → SpatialProp}
 
-theorem mono {e : Expr} {P : Values → SpatialProp} (f : ∀ v, P v ⊢ₙ Q v) :
+theorem mono {e : Expr} {P : Output → SpatialProp} (f : ∀ v, P v ⊢ₙ Q v) :
     twp world E e P ⊢ₙ twp world E e Q :=
   Complete.trans BI.sep_emp.mpr (twp_post_frame world fun v => Complete.trans BI.sep_emp.mp (f v))
 
@@ -100,7 +100,7 @@ abbrev Outcome := Machine → Accounts → Prop
 its mask, model and postcondition. It receives the updated resources
 and the audit record as evidence of the steps that delivered them. -/
 structure Triple (F : Footprint) (c : Machine) (gs : Accounts) (post : Outcome) : Prop where
-  prove : ∀ [_m : Model] (E : CoPset) (Q : Values → SpatialProp),
+  prove : ∀ [_m : Model] (E : CoPset) (Q : Output → SpatialProp),
     (∀ d hs, post d hs → Audited c gs d hs →
       owns F d.heap hs ⊢ₙ twp world E (.active d.config) Q) →
     owns F c.heap gs ⊢ₙ twp world E (.active c.config) Q

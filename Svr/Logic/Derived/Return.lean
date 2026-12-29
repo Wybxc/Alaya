@@ -39,8 +39,10 @@ theorem Entered.finish {image : Image} {loans : Fields} (entry : Entered image.b
 theorem Holds.exit {c : Control} {xs : List Scalar} (a : Holds b f h c s)
     (ok : Checked b c (.ret xs)) :
     operands h f.fields xs = some (values s xs) ∧
+    ReturnsValue b.cfg.signature (borrowed b f)
+      (output b.cfg.signature (f.pointers b c) (values s xs)) ∧
     Exit b f h (values s xs) (h.close f.first) := by
-  obtain ⟨read,known,tail⟩ := ok
+  obtain ⟨read,known,result,tail⟩ := ok
   have size : b.cfg.signature.ownedTypes.length ≤ f.fields.length := by
     rw [a.length]; simp [Body.fields,CFG.fieldTypes]
   have sel := firstFields size
@@ -51,7 +53,8 @@ theorem Holds.exit {c : Control} {xs : List Scalar} (a : Holds b f h c s)
     intro x hx
     obtain ⟨native,v,r⟩ := live.valid x hx
     exact ⟨native,v,r.close (a.old x hx)⟩
-  refine ⟨Knows.operands a.known (fun i hi => read i hi),⟨⟨after,?_,?_⟩,?_,rfl⟩⟩
+  refine ⟨Knows.operands a.known (fun i hi => read i hi),result.output s a.placed a.types sel,
+    ⟨⟨after,?_,?_⟩,?_,rfl⟩⟩
   · rw [borrowed, List.map_take,a.types, Body.fields,CFG.fieldTypes,List.take_left]
   · have eq : (values s xs).data.drop b.cfg.signature.resultWidth =
         (List.range b.cfg.signature.ownedTypes.length).map s.get := by
@@ -114,7 +117,7 @@ theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
         (r.data.take d.result.length) = some u ∧
       Holds b f u e.target (resumed b.fields.length s d image.body.cfg.signature.resultWidth r) ∧
       Keeps h u f.fields ∧ u.active = h.active := by
-  obtain ⟨_,_,_,_,_,_,wt,layout,arms⟩ := check
+  obtain ⟨_,_,_,_,_,_,wt,layout,_,arms⟩ := check
   have sel := choose_iff.mp fields
   have ready := sel.restore a.ready result.retained.ready result.kept
   have known := Knows.changed a.known a.ready sel result.kept result.retained.contents

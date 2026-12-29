@@ -6,6 +6,7 @@ A client can continue to use the supplied addresses after return. -/
 namespace Svr.Semantics.Boundary
 
 abbrev Values := Svr.Semantics.Values
+abbrev Output := Svr.Semantics.Output
 
 structure Arguments where
   input : Values
@@ -17,10 +18,10 @@ inductive Expr where
   | read (x : Field)
   | write (x : Field) (z : Int)
   | observe (xs : Fields)
-  | seq (e : Expr) (next : Values → Expr)
-  | value (r : Values)
+  | seq (e : Expr) (next : Output → Expr)
+  | value (r : Output)
 
-def toVal : Expr → Option Values
+def toVal : Expr → Option Output
   | .value r => some r
   | _ => none
 
@@ -32,11 +33,11 @@ inductive Physical : Expr → Radium.Heap → Expr → Radium.Heap → List Expr
       Step ⟨c,h⟩ es d → Physical (.active c) h (.active d.config) d.heap []
   | finish {r h} : Physical (.active (.returning r [])) h (.value r) h []
   | read {x : Field} {h z} :
-      x.load h = some z → Physical (.read x) h (.value (ofFields [z])) h []
+      x.load h = some z → Physical (.read x) h (.value ⟨ofFields [z],none⟩) h []
   | write {x : Field} {h z t} :
-      x.store h z = some t → Physical (.write x z) h (.value (ofFields [z])) t []
+      x.store h z = some t → Physical (.write x z) h (.value ⟨ofFields [z],none⟩) t []
   | observe {xs h vs} : loadFields h xs = some vs →
-      Physical (.observe xs) h (.value (ofFields vs)) h []
+      Physical (.observe xs) h (.value ⟨ofFields vs,none⟩) h []
   | move {e h d t fs k} : Physical e h d t fs → Physical (.seq e k) h (.seq d k) t fs
   | resume {r h k} : Physical (.seq (.value r) k) h (k r) h []
 

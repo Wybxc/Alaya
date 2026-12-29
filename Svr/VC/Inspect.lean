@@ -36,6 +36,8 @@ private def Source.validateBody (t : Source) : Except String Unit := do
       throw "invalid returned projection"
     let owner := (sig.inputs.drop r.base).take r.width
     let [ty] := sig.result.target.scalars | throw "expected a scalar loan result"
+    if ty.layout.size == 0 && sig.projections.length > 1 then
+      throw "multiple zero-sized return projections may have the same pointer"
     if sig.projections.isEmpty || !sig.projections.all (fun i => owner[i]? == some ty) then
       throw "no compatible returned field"
   for script in t.proofs do

@@ -88,7 +88,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     let choices ← abi.projections.mapM fun i => do
       let moved ← relocate storage refs src dst (some i)
       return ((i : Int), ⟨⟨pc, moved, storage⟩, [.transfer src dst (some i)]⟩)
-    return .call slot xs ⟨lent,0,[],.select choices⟩
+    return .call slot xs ⟨lent,0,[],.pointer dst choices⟩
   | .value dst =>
     if abi.returnsRef then throw "lost returned reference"
     let result ← locate b refs .write dst

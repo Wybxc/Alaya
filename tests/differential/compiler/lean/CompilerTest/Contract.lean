@@ -40,15 +40,15 @@ structure Delivered (image : Image) (p : Pair) (r : Values) (i : Side) : Prop wh
       xs[index i]? = some x →
       Spatial.post n xs image r ∗ₙ F ⊢ₙ
         twp Spatial.world E (.write x z) (fun observed =>
-          (Connectives.pure (Values.get observed 0 = z) ∗ₙ Spatial.contents n xs [q.1,q.2]) ∗ₙ F)
+          (Connectives.pure (Values.get observed.observation 0 = z) ∗ₙ Spatial.contents n xs [q.1,q.2]) ∗ₙ F)
   modify : ∀ change : Int → Int, word (change (get p i)) →
     ∀ [_m : Model] (n : Nat) (xs : Fields) (x : Svr.Semantics.Field) (E : CoPset) (F : SpatialProp),
       xs.map Svr.Semantics.Field.type = image.body.cfg.signature.ownedTypes →
       xs[index i]? = some x →
       Spatial.post n xs image r ∗ₙ F ⊢ₙ
         twp Spatial.world E
-          (.seq (.read x) fun before => .write x (change (Values.get before 0))) (fun observed =>
-            (Connectives.pure (Values.get observed 0 = change (get p i)) ∗ₙ
+          (.seq (.read x) fun before => .write x (change (Values.get before.observation 0))) (fun observed =>
+            (Connectives.pure (Values.get observed.observation 0 = change (get p i)) ∗ₙ
               Spatial.contents n xs ([p.1,p.2].set (index i) (change (get p i)))) ∗ₙ F)
 
 inductive Policy where

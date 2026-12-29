@@ -15,7 +15,7 @@ set_option maxRecDepth 16384
 theorem preserves [Model] (s : Values)
     (h : checked.«inline::step».spec.contract.pre s) (F : SpatialProp) (E : CoPset) :
     space checked.«inline::step».image.cost ∗ₙ F ⊢ₙ twp world E (.call checked.«inline::step».image ⟨s,[]⟩)
-      (fun r => (Connectives.pure (checked.«inline::step».spec.contract.post s r) ∗ₙ
+      (fun r => (Connectives.pure (checked.«inline::step».spec.contract.post s r.observation) ∗ₙ
         space checked.«inline::step».image.cost) ∗ₙ F) :=
   pureFrame checked.«inline::step».provides rfl s h F
 
@@ -51,9 +51,10 @@ theorem twice [Model] (xs : Svr.Semantics.Fields)
   refine h.sequence h (a := args xs 0) (fun _ => args xs 1) ?_ (fun _ _ => Complete.refl)
   intro r
   refine BI.sep_mono_left ?_
-  refine BI.pure_elim (contract.contract.post (Svr.Semantics.ofFields [0]) r)
+  refine BI.pure_elim (contract.contract.post (Svr.Semantics.ofFields [0]) r.observation ∧
+      Svr.Logic.Memory.ReturnsValue contract.signature xs r)
     (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp) fun ok => ?_
-  rw [first_result _ ok]
+  simp only [typedSpec,first_result _ ok.1]
   refine BI.sep_mono_left (BI.pure_intro ?_)
   have pre : contract.contract.pre (Svr.Semantics.ofFields [1]) := by
     exact ⟨⟨by decide,by decide,trivial⟩,rfl,by

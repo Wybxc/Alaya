@@ -36,12 +36,12 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Optio
 private theorem delivery {d : Delivery} {out : Values} {width : Nat}
     (ready : Alternatives loans i ps (continuations d.resume) ds)
     (h : resumeVC i.body.fields.length width d ds s K out) :
-    ∃ e, d.resume.choose out = some e ∧ Follows loans i ps e
+    ∃ e, continuation out d.resume = some e ∧ Follows loans i ps e
       (resumed i.body.fields.length s d width out) K := by
   rcases d with ⟨lent,dest,result,resume⟩
   cases resume with
   | direct e => exact ⟨e,rfl,direct ready h⟩
-  | select cases =>
+  | pointer dst cases =>
     have ready' : Alternatives loans i ps (cases.map Prod.snd ++ (none : Option Edge).toList) ds := by
       simpa only [continuations, Option.toList, List.append_nil] using ready
     exact selected (key := out 0) ready' h

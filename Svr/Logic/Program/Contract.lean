@@ -24,11 +24,11 @@ def outputs (api : PublicSpec) (r : Values) := r.data.drop api.signature.resultW
 physical footprint. The guard is used to specialize adequacy at a known
 initial state. An ordinary caller only needs the space bound. -/
 structure CallTrace (i : Image) (a : Arguments) (G : Svr.Semantics.Radium.Heap → Prop)
-    (r : Values) : Prop where
+    (r : Output) : Prop where
   initial : LifetimeLogic.Trace [] (acquire i.body) (roots i.body)
   run : ∃ h loans m t, G h ∧ validateSchedule i.body loans = .ok () ∧
     Svr.Semantics.start i h a.lent a.input = some m ∧
-    Audited m [⟨loans,roots i.body⟩] ⟨.returning r [],t⟩ [] ∧ Memory.Delivered i h a.lent r t
+    Audited m [⟨loans,roots i.body⟩] ⟨.returning r [],t⟩ [] ∧ Memory.Delivered i h a.lent r.observation t
 
 variable [model : Model] {E : CoPset} {i : Image} {api : PublicSpec} {a : Arguments}
   {n : Nat} {G : Svr.Semantics.Radium.Heap → Prop}
@@ -38,8 +38,9 @@ def traced (i : Image) (api : PublicSpec) (n : Nat) (G : Svr.Semantics.Radium.He
   signature := api.signature
   pre a := Connectives.pure (Accepts api a) ∗ₙ
     Memory.owns resources (.bundle G a.lent (inputs api a))
-  post a r := Connectives.pure (CallTrace i a G r ∧ api.contract.post a.input r) ∗ₙ
-    Memory.owns resources (.bundle (Room · n) a.lent (outputs api r))
+  post a r := Connectives.pure (CallTrace i a G r ∧ api.contract.post a.input r.observation ∧
+      Memory.ReturnsValue api.signature a.lent r) ∗ₙ
+    Memory.owns resources (.bundle (Room · n) a.lent (outputs api r.observation))
 
 /-- Ordinary clients need no particular heap history. Their precondition
 uses just a capacity bound and ownership of the lent fields. -/
@@ -47,16 +48,18 @@ def typedSpec (api : PublicSpec) (n : Nat) : FunctionSpec where
   signature := api.signature
   pre a := Connectives.pure (Accepts api a) ∗ₙ
     space n ∗ₙ Memory.fields resources a.lent (inputs api a)
-  post a r := Connectives.pure (api.contract.post a.input r) ∗ₙ
-    space n ∗ₙ Memory.fields resources a.lent (outputs api r)
+  post a r := Connectives.pure (api.contract.post a.input r.observation ∧
+      Memory.ReturnsValue api.signature a.lent r) ∗ₙ
+    space n ∗ₙ Memory.fields resources a.lent (outputs api r.observation)
 
-private theorem finish {h t : Svr.Semantics.Radium.Heap} {r : Values}
+private theorem finish {h t : Svr.Semantics.Radium.Heap} {r : Output}
     (room : Room h n) (sig : i.body.cfg.signature = api.signature)
-    (result : Memory.Delivered i h a.lent r t)
-    (trace : CallTrace i a G r) (post : api.contract.post a.input r) :
+    (result : Memory.Delivered i h a.lent r.observation t)
+    (trace : CallTrace i a G r) (ptr : Memory.ReturnsValue i.body.cfg.signature a.lent r)
+    (post : api.contract.post a.input r.observation) :
     Memory.owns resources (executing t (exterior h a.lent)) ⊢ₙ
       twp world E (.active (.returning r [])) ((traced i api n G).post a) := by
-  have read : Svr.Semantics.loadFields t a.lent = some (outputs api r) := by
+  have read : Svr.Semantics.loadFields t a.lent = some (outputs api r.observation) := by
     rw [outputs,← sig]; exact result.retained.contents
   refine twp_primitive world (· = t) rfl (fun env => current t env _) ?_ ?_
   · rintro _ rfl
@@ -77,7 +80,7 @@ private theorem finish {h t : Svr.Semantics.Radium.Heap} {r : Values}
         | asset x =>
           exact ⟨hc,(Piece.bundle_allows (Memory.traverse.mp read).1.symm).mpr ext.2⟩
       · exact MaskedUpdate.mono (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
-          (BI.sep_mono_left (BI.pure_intro ⟨trace,post⟩))))
+          (BI.sep_mono_left (BI.pure_intro ⟨trace,post,sig ▸ ptr⟩))))
 
 theorem verified (p : Provides i api) (budget : i.cost ≤ n)
     (bound : ∀ h, G h → Room h n) : Satisfies i (traced i api n G) := by
@@ -111,12 +114,12 @@ theorem verified (p : Provides i api) (budget : i.cost ≤ n)
       refine before (Complete.trans (BI.sep_mono_left (acquireAccount initial loans []))
         (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm))) ?_
       refine rule.prove E _ ?_
-      rintro ⟨cfg,u⟩ gs ⟨r,eq,saved,result,post⟩ trace
+      rintro ⟨cfg,u⟩ gs ⟨r,eq,saved,result,ptr,post⟩ trace
       change cfg = _ at eq
       subst cfg gs
       have done : CallTrace i a G r := ⟨initial,h,loans,m,u,guard,checked,start,trace,result⟩
       rw [owns,ownedAccounts,BI.sep_emp.to_eq]
-      exact finish (bound h guard) p.signature result done post
+      exact finish (bound h guard) p.signature result done ptr post
 
 theorem typed (p : Provides i api) (budget : i.cost ≤ n) :
     Satisfies i (typedSpec api n) := by
@@ -138,7 +141,7 @@ theorem spatialTheorem (p : Provides i api) : SpatialTheorem i api :=
 theorem pureFrame (p : Provides i api) (pureABI : api.signature.roots = [])
     (x : Values) (input : api.contract.pre x) (F : SpatialProp) :
     space i.cost ∗ₙ F ⊢ₙ twp world E (.call i ⟨x,[]⟩) (fun r =>
-      (Connectives.pure (api.contract.post x r) ∗ₙ space i.cost) ∗ₙ F) := by
+      (Connectives.pure (api.contract.post x r.observation) ∗ₙ space i.cost) ∗ₙ F) := by
   have own : api.signature.owners = [] := by
     unfold Svr.Rust.Signature.owners
     rw [List.map_eq_nil_iff,List.filter_eq_nil_iff]
@@ -158,6 +161,7 @@ theorem pureFrame (p : Provides i api) (pureABI : api.signature.roots = [])
   intro r
   change _ ∗ₙ Memory.owns resources ((capacity i.cost).join _) ⊢ₙ _
   rw [← Memory.owns_join]
-  exact BI.sep_mono_right (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)
+  exact BI.sep_mono (BI.pure_mono And.left)
+    (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)
 
 end Svr.Logic.Spatial

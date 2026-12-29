@@ -14,7 +14,7 @@ variable [m : Model]
 structure FunctionSpec where
   signature : Svr.Rust.Signature
   pre : Arguments → SpatialProp
-  post : Arguments → Values → SpatialProp
+  post : Arguments → Output → SpatialProp
 
 structure Satisfies (i : Image) (spec : FunctionSpec) : Prop where
   signature : i.body.cfg.signature = spec.signature
@@ -24,7 +24,7 @@ def FunctionSpec.frame (s : FunctionSpec) (R : Arguments → SpatialProp) : Func
   { s with pre := fun a => s.pre a ∗ₙ R a, post := fun a r => s.post a r ∗ₙ R a }
 
 variable {i j : Image} {s t : FunctionSpec} {E : CoPset} {a : Arguments}
-  {Q : Values → SpatialProp}
+  {Q : Output → SpatialProp}
 
 theorem Satisfies.frame (h : Satisfies i s) (R : Arguments → SpatialProp) :
     Satisfies i (s.frame R) :=
@@ -36,7 +36,7 @@ theorem Satisfies.consequence (h : Satisfies i s)
   ⟨h.signature.trans same,fun args _ =>
     Complete.trans (pre args) (Complete.trans (h.call args _) (mono (post args)))⟩
 
-theorem sequence {P : SpatialProp} {e : Expr} {k : Values → Expr} {R : Values → SpatialProp}
+theorem sequence {P : SpatialProp} {e : Expr} {k : Output → Expr} {R : Output → SpatialProp}
     (first : P ⊢ₙ twp world E e R)
     (next : ∀ r, R r ⊢ₙ twp world E (k r) Q) :
     P ⊢ₙ twp world E (.seq e k) Q := by
@@ -47,7 +47,7 @@ theorem sequence {P : SpatialProp} {e : Expr} {k : Values → Expr} {R : Values 
 /-- The second function runs in the heap left by the first. A client
 only has to establish the next assertion and pass on the result. -/
 theorem Satisfies.sequence (one : Satisfies i s) (two : Satisfies j t)
-    (args : Values → Arguments) (link : ∀ r, s.post a r ⊢ₙ t.pre (args r))
+    (args : Output → Arguments) (link : ∀ r, s.post a r ⊢ₙ t.pre (args r))
     (done : ∀ r v, t.post (args r) v ⊢ₙ Q v) :
     s.pre a ⊢ₙ twp world E (.seq (.call i a) fun r => .call j (args r)) Q :=
   Spatial.sequence (one.call a _) fun r =>

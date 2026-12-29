@@ -10,7 +10,7 @@ inductive Result where
 
 def run (fuel : Nat) (m : Machine) : Result :=
   match m.config with
-  | .returning r [] => .returned r
+  | .returning r [] => .returned r.observation
   | _ =>
     match fuel with
     | 0 => .timeout
@@ -68,8 +68,8 @@ theorem run_step {c d : Machine} {es : Events} (h : Step c es d) (n : Nat) :
     | nil => contradiction
     | cons => simp only [run, h]
 
-theorem Path.returns {c : Machine} {r : Values} {h : Radium.Heap} (p : Path c ⟨.returning r [],h⟩) :
-    ∃ bound, ∀ fuel ≥ bound, run fuel c = .returned r := by
+theorem Path.returns {c : Machine} {r : Output} {h : Radium.Heap} (p : Path c ⟨.returning r [],h⟩) :
+    ∃ bound, ∀ fuel ≥ bound, run fuel c = .returned r.observation := by
   generalize he : Machine.mk (.returning r []) h = t at p
   induction p with
   | refl => cases he; exact ⟨0, fun n _ => by cases n <;> rfl⟩
@@ -82,11 +82,11 @@ theorem Path.returns {c : Machine} {r : Values} {h : Radium.Heap} (p : Path c �
     | succ m => exact (run_step h m).trans (hn m (by omega))
 
 def Runs (image : Image) (input output : Values) : Prop :=
-  ∃ m h, image.launch input = some m ∧ Path m ⟨.returning output [],h⟩
+  ∃ m h ptr, image.launch input = some m ∧ Path m ⟨.returning ⟨output,ptr⟩ [],h⟩
 
 theorem Runs.returns {image : Image} {s r : Values} (ran : Runs image s r) :
     ∃ bound, ∀ fuel ≥ bound, image.run fuel s = .returned r := by
-  obtain ⟨m,_,start,trace⟩ := ran
+  obtain ⟨m,_,_,start,trace⟩ := ran
   simpa only [Image.run,start] using trace.returns
 
 theorem Runs.unique {image : Image} {s r t : Values} (first : Runs image s r)

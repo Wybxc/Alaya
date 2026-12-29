@@ -152,7 +152,7 @@ structure Edge where
 
 inductive Resume where
   | direct (edge : Edge)
-  | select (choices : List (Int × Edge))
+  | pointer (dst : Nat) (choices : List (Int × Edge))
   deriving ToExpr
 
 /-- Only a by-value result needs a physical store. Lent locations stay
@@ -168,9 +168,12 @@ def select (key : Int) : List (Int × Edge) → Option Edge → Option Edge
   | [], other => other
   | (v, e) :: es, other => if key = v then some e else select key es other
 
-def Resume.choose (r : Values) : Resume → Option Edge
-  | .direct e => some e
-  | .select cases => Semantics.select (r 0) cases none
+/-- The mathematical observation is exported to the contract ABI.
+A pointer result travels separately as the actual bytes of register 0. -/
+structure Output where
+  observation : Values
+  pointer : Option Radium.Value := none
+  deriving DecidableEq, Repr
 
 inductive Action where
   | ret (result : List Scalar)
@@ -191,6 +194,12 @@ structure Frame where
 addresses cannot be taken. Registers hold pointer fragments, including the
 original allocation identity. Field zero need not start at byte zero. -/
 abbrev Registers := List (Nat × Radium.Value)
+
+def readRegister (regs : Registers) (holder : Nat) : Option Radium.Value :=
+  (regs.find? (fun p => p.1 == holder)).map Prod.snd
+
+def output (sg : Svr.Rust.Signature) (regs : Registers) (r : Values) : Output :=
+  ⟨r,if sg.returnsRef then readRegister regs 0 else none⟩
 
 def Control.registers (c : Control) : Refs :=
   c.refs.filter fun r => !c.storage.vacant.contains r.holder
@@ -246,6 +255,28 @@ def forward (b : Body) (r : Binding) (fresh : Radium.Value) : Refs → Registers
 def Frame.carry (f : Frame) (b : Body) (old : Refs) (vs : Registers) (c : Control) : Registers :=
   c.registers.map fun r => (r.holder,forward b r ((f.pointer b r).getD []) old vs)
 
+/-- A return transfers bytes into the destination register. The control
+annotation of that continuation must describe the same physical address.
+No scalar result or ordinal is consulted to resume a pointer call. -/
+def receive (dst : Nat) (v : Radium.Value) (next : Control → Registers) (c : Control) :
+    Registers :=
+  (next c).map fun (i,w) => (i,if i == dst then v else w)
+
+def matchPointer (dst : Nat) (v : Radium.Value) (next : Control → Registers) :
+    List (Int × Edge) → Option Edge
+  | [] => none
+  | (_,e) :: rest =>
+    if readRegister (next e.target) dst = some v then some e
+    else matchPointer dst v next rest
+
+def Resume.deliver (r : Output) (next : Control → Registers) :
+    Resume → Option (Edge × (Control → Registers))
+  | .direct e => if r.pointer.isNone then some (e,next) else none
+  | .pointer dst choices => do
+    let v ← r.pointer
+    let e ← matchPointer dst v next choices
+    return (e,receive dst v next)
+
 structure Saved where
   caller : Image
   frame : Frame
@@ -258,7 +289,7 @@ abbrev Stack := List Saved
 
 inductive Config where
   | running (image : Image) (control : Control) (frame : Frame) (pointers : Registers) (stack : Stack)
-  | returning (result : Values) (stack : Stack)
+  | returning (result : Output) (stack : Stack)
 
 def running (i : Image) (c : Control) (f : Frame) (k : Stack) : Config :=
   .running i c f (f.pointers i.body c) k

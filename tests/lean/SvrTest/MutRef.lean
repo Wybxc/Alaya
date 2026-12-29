@@ -14,7 +14,7 @@ private def physical (bytes : Radium.Chunk) : Radium.Heap :=
   ⟨[⟨16,bytes.length,.stack,some bytes⟩]⟩
 
 example : let h := physical data
-    lang.step (.read right) h (.value (ofFields [22])) h [] := Physical.read rfl
+    lang.step (.read right) h (.value ⟨ofFields [22],none⟩) h [] := Physical.read rfl
 
 private theorem unreadable {c : Radium.Chunk} {field : Field}
     (bad : field.load (physical c) = none) : ¬lang.Reducible (.read field) (physical c) := by
@@ -58,7 +58,7 @@ theorem boot [Model] :
 theorem preserve [Model] (n : Nat) (E : CoPset) :
     (space n ∗ₙ Memory.field resources right 22) ∗ₙ Memory.field resources left 41 ⊢ₙ
       twp world E (.write right 77) (fun r =>
-        (Connectives.pure (Svr.Semantics.Values.get r 0 = 77) ∗ₙ
+        (Connectives.pure (Svr.Semantics.Values.get r.observation 0 = 77) ∗ₙ
           space n ∗ₙ Memory.field resources right 77) ∗ₙ Memory.field resources left 41) :=
   Complete.trans (BI.sep_mono_left (write 77 (by decide))) (twp_frame world _)
 

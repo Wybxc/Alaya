@@ -1,4 +1,5 @@
 import Svr.Logic.Typing.Entry
+import Svr.Logic.Typing.Result
 
 /-! Static premises of the local rules. All reads must be justified by
 the initialized part of the frame. Arithmetic uses the compiler's physical
@@ -27,7 +28,7 @@ def Same (c : Control) (e : Edge) :=
 
 def continuations : Resume → List Edge
   | .direct e => [e]
-  | .select cases => cases.map Prod.snd
+  | .pointer _ cases => cases.map Prod.snd
 
 def CallFits (b : Body) (c : Control) (sg : Signature) (args : List Scalar) (d : Delivery) :=
   (∀ i ∈ args.flatMap reads, i ∈ c.storage.initialized) ∧
@@ -36,7 +37,7 @@ def CallFits (b : Body) (c : Control) (sg : Signature) (args : List Scalar) (d :
   lends (frameObjects b) d.loans sg.owners = true ∧
   Selects args sg.tail (d.loans.map Scalar.slot) ∧
   Writes b d.dest d.result ∧ sg.outputs.take d.result.length = d.result ∧
-  ∀ e ∈ continuations d.resume, InitializedAfter c d.dest d.result.length e
+  DeliveryFits b sg d ∧ ∀ e ∈ continuations d.resume, InitializedAfter c d.dest d.result.length e
 
 instance (b c sg args d) : Decidable (CallFits b c sg args d) := by
   unfold CallFits Writes InitializedAfter
@@ -47,7 +48,7 @@ def Checked (b : Body) (c : Control) : Action → Prop
   | .ret xs =>
     (∀ i ∈ xs.flatMap reads, i ∈ c.storage.initialized) ∧
     (∀ i ∈ List.range b.cfg.signature.ownedTypes.length, i ∈ c.storage.initialized) ∧
-    xs.drop b.cfg.signature.resultWidth = (List.range b.cfg.signature.ownedTypes.length).map Scalar.slot
+    ReturnFits b c xs ∧ xs.drop b.cfg.signature.resultWidth = (List.range b.cfg.signature.ownedTypes.length).map Scalar.slot
   | .jump e => Same c e
   | .guard test e => (∀ i ∈ reads test, i ∈ c.storage.initialized) ∧ Same c e
   | .switch test cases other =>

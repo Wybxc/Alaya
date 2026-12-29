@@ -78,7 +78,7 @@ private def collect (plan : Plan) (posts : List (Signature × List Clause)) (inp
           let after := deliver env out delivery sg.resultWidth
           match delivery.resume, js with
           | .direct _, [j] => next j after path
-          | .select choices, _ =>
+          | .pointer _ choices, _ =>
             match out.head?.join with
             | some (test, _) => branches test path (fun j => next j after) (choices.map Prod.fst) js
             | none => []

@@ -20,7 +20,7 @@ abbrev contents (n : Nat) (xs : Fields) (vs : List Int) :=
 theorem writeRelease (atField : xs[i]? = some x) (atIndex : vs[i]? = some v)
     (z : Int) (valid : x.type.lo ≤ z ∧ z ≤ x.type.hi) :
     contents n xs vs ⊢ₙ twp world E (.write x z) (fun r =>
-      Connectives.pure (Svr.Semantics.Values.get r 0 = z) ∗ₙ contents n xs (vs.set i z)) := by
+      Connectives.pure (Svr.Semantics.Values.get r.observation 0 = z) ∗ₙ contents n xs (vs.set i z)) := by
   refine Complete.trans (BI.sep_mono_right (Memory.lend atField atIndex)) ?_
   refine Complete.trans BI.sep_assoc.mpr ?_
   refine Complete.trans (BI.sep_mono_left (write z valid)) (twp_post_frame world ?_)
@@ -31,8 +31,8 @@ theorem writeRelease (atField : xs[i]? = some x) (atIndex : vs[i]? = some v)
 theorem readModifyRelease (atField : xs[i]? = some x) (atIndex : vs[i]? = some v)
     (change : Int → Int) (valid : x.type.lo ≤ change v ∧ change v ≤ x.type.hi) :
     contents n xs vs ⊢ₙ twp world E
-      (.seq (.read x) fun before => .write x (change (Svr.Semantics.Values.get before 0))) (fun r =>
-        Connectives.pure (Svr.Semantics.Values.get r 0 = change v) ∗ₙ
+      (.seq (.read x) fun before => .write x (change (Svr.Semantics.Values.get before.observation 0))) (fun r =>
+        Connectives.pure (Svr.Semantics.Values.get r.observation 0 = change v) ∗ₙ
           contents n xs (vs.set i (change v))) := by
   refine Complete.trans (BI.sep_mono_right (Memory.lend atField atIndex)) ?_
   refine Complete.trans BI.sep_assoc.mpr ?_
@@ -40,7 +40,7 @@ theorem readModifyRelease (atField : xs[i]? = some x) (atIndex : vs[i]? = some v
   refine Complete.trans BI.sep_assoc.mp ?_
   refine sequence (Complete.trans (BI.sep_mono_left (read x v)) (twp_frame world _)) ?_
   intro before
-  refine BI.pure_elim (Svr.Semantics.Values.get before 0 = v) ?_ fun eq => ?_
+  refine BI.pure_elim (Svr.Semantics.Values.get before.observation 0 = v) ?_ fun eq => ?_
   · exact Complete.trans (BI.sep_mono_right BIAffine.drop) (Complete.trans BI.sep_emp.mp
       (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp))
   rw [(BI.pure_emp eq).to_eq,BI.emp_sep.to_eq,eq]

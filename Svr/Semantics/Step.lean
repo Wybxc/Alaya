@@ -107,7 +107,7 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
   | .fault => none
   | .ret xs => do
     let out ← operands h addresses xs
-    return (es,⟨.returning out k,h.close f.first⟩)
+    return (es,⟨.returning (output image.body.cfg.signature regs out) k,h.close f.first⟩)
   | .jump e => follow es image f h k e next
   | .clear base width e => do
     let t ← clearFields h ((addresses.drop base).take width)
@@ -139,11 +139,11 @@ def step (m : Machine) : Transition :=
   | .returning _ [] => none
   | .returning r (saved :: k) => do
     let d := saved.delivery
-    let e ← d.resume.choose r
-    let h ← storeFields m.heap ((saved.addresses.drop d.dest).take d.result.length)
-      (r.data.take d.result.length)
     let source := {saved.frame with fields := saved.addresses}
-    follow [] saved.caller saved.frame h k e (source.carry saved.caller.body saved.refs saved.registers)
+    let (e,next) ← d.resume.deliver r (source.carry saved.caller.body saved.refs saved.registers)
+    let h ← storeFields m.heap ((saved.addresses.drop d.dest).take d.result.length)
+      (r.observation.data.take d.result.length)
+    follow [] saved.caller saved.frame h k e next
 
 def Step (m : Machine) (events : Events) (d : Machine) : Prop := step m = some (events,d)
 

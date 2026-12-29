@@ -67,12 +67,12 @@ theorem Audited.progress (a : Audited c g t j) (ne : c ≠ t) :
 /-- Observable termination, including lifetime compliance of the complete run. -/
 structure Execution (image : Image) (s r : Values) : Prop where
   initial : Trace [] (acquire image.body) (roots image.body)
-  audited : ∃ loans m final, validateSchedule image.body loans = .ok () ∧
-    image.launch s = some m ∧ Audited m [⟨loans, roots image.body⟩] ⟨.returning r [],final⟩ []
+  audited : ∃ loans m final ptr, validateSchedule image.body loans = .ok () ∧
+    image.launch s = some m ∧ Audited m [⟨loans, roots image.body⟩] ⟨.returning ⟨r,ptr⟩ [],final⟩ []
 
 theorem Execution.runs {image : Image} {s r : Values} (e : Execution image s r) :
     Runs image s r := by
-  obtain ⟨_, _, _, _, launch, trace⟩ := e.audited
-  exact ⟨_,_,launch,trace.path⟩
+  obtain ⟨_, _, _, _, _, launch, trace⟩ := e.audited
+  exact ⟨_,_,_,launch,trace.path⟩
 
 end Svr.Logic

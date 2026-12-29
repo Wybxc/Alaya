@@ -41,7 +41,8 @@ structure FrameTheorem (i : Image) (api : PublicSpec) : Prop where
 
 def Total (i : Image) (api : PublicSpec) : Prop :=
   ∀ a : Arguments, api.contract.pre a.input → ∀ h, Compatible i a h →
-    lang.Total (.call i a) h (fun r => CallTrace i a (· = h) r ∧ api.contract.post a.input r)
+    lang.Total (.call i a) h (fun r => CallTrace i a (· = h) r ∧ api.contract.post a.input r.observation ∧
+      Memory.ReturnsValue api.signature a.lent r)
 
 variable {image : Image} {api : PublicSpec}
 
@@ -68,7 +69,7 @@ theorem total (frame : FrameTheorem image api) : Total image api := by
 
 /-- Read the functional result from progress and well-foundedness of
 the actual thread pool. This works even if a step may spawn threads. -/
-theorem outcome {e : Expr} {h : Svr.Semantics.Radium.Heap} {φ : Values → Prop}
+theorem outcome {e : Expr} {h : Svr.Semantics.Radium.Heap} {φ : Output → Prop}
     (t : lang.Total e h φ) : ∃ r, φ r := by
   suffices aux : ∀ x : lang.Config, Acc lang.Descends x →
       ∀ a ts env, x = (a :: ts,env) → lang.Reach [e] h (a :: ts) env → ∃ r, φ r by
@@ -88,17 +89,17 @@ theorem Total.result (t : Total image api) (frame : FrameTheorem image api)
     (x : Values) (input : api.contract.pre x) :
     ∃ r, Execution image x r ∧ api.contract.post x r := by
   obtain ⟨o,startup,ok⟩ := frame.prepare x input
-  obtain ⟨r,⟨initial,h,loans,m,final,eq,checked,start,trace,_⟩,post⟩ :=
+  obtain ⟨r,⟨initial,h,loans,m,final,eq,checked,start,trace,_⟩,post,_⟩ :=
     outcome (t ⟨x,o.fields⟩ input _ ok)
   subst h
   change Svr.Semantics.start image o.heap o.fields x = some m at start
-  exact ⟨r,⟨initial,loans,m,final,checked,by simp [Svr.Semantics.Image.launch,startup,start],trace⟩,post⟩
+  exact ⟨r.observation,⟨initial,loans,m,final,r.pointer,checked,by simp [Svr.Semantics.Image.launch,startup,start],trace⟩,post⟩
 
 run_meta Alaya.Language.audit [``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition,
   ``LifetimeLogic.Authority.replay_frame, ``acquireAccount, ``Authorized.update, ``Observations.update,
   ``instruction, ``compute, ``Triple.step, ``Triple.bind, ``Instruction.call, ``StmtWP.invoke,
   ``Memory.update, ``Memory.pointsTo_exclusive, ``Memory.allocation_distinct, ``Memory.fields_append,
-  ``Satisfies.sequence, ``Satisfies.frame, ``Satisfies.consequence, ``verified, ``typed,
+  ``Memory.Names.unique, ``Memory.DeliveryFits.deliver, ``Satisfies.sequence, ``Satisfies.frame, ``Satisfies.consequence, ``verified, ``typed,
   ``frameTheorem, ``pureFrame, ``inhabit, ``total, ``outcome, ``Total.result]
 
 end Svr.Logic.Spatial

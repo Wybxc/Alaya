@@ -10,7 +10,8 @@ open Svr.Semantics Svr.Rust Svr.Spec Memory Spatial LifetimeLogic
 
 def Returns (b : Body) (f : Frame) (h : Radium.Heap) (k : Stack) (gs : Accounts)
     (K : Values → Prop) : Outcome := fun m hs =>
-  ∃ r, m.config = .returning r k ∧ hs = gs ∧ Exit b f h r m.heap ∧ K r
+  ∃ r, m.config = .returning r k ∧ hs = gs ∧ Exit b f h r.observation m.heap ∧
+    ReturnsValue b.cfg.signature (borrowed b f) r ∧ K r.observation
 
 /-- Derived statement judgment, in the role of Radium's `stmt_wp`.
 It covers the current MIR statement or terminator through return to the
@@ -27,7 +28,8 @@ def Follows (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge)
 
 def ReturnedTo (image : Image) (h : Radium.Heap) (lent : Fields)
     (k : Stack) (gs : Accounts) (K : Values → Prop) : Outcome := fun m hs =>
-  ∃ r, m.config = .returning r k ∧ hs = gs ∧ Delivered image h lent r m.heap ∧ K r
+  ∃ r, m.config = .returning r k ∧ hs = gs ∧ Delivered image h lent r.observation m.heap ∧
+    ReturnsValue image.body.cfg.signature lent r ∧ K r.observation
 
 /-- A spatial contract can be instantiated under any existing call
 stack with any disjoint private data in the caller. -/
@@ -46,8 +48,8 @@ theorem Invoke.mono (p : Invoke i s K) (f : ∀ r, K r → Q r) : Invoke i s Q :
   intro h lent k gs F supplies budget intact free
   obtain ⟨schedule,x,checked,initial,begin,safe,rule⟩ := p h lent k gs F supplies budget intact free
   refine ⟨schedule,x,checked,initial,begin,safe,rule.mono ?_⟩
-  rintro t hs ⟨r,eq,same,result,post⟩
-  exact ⟨r,eq,same,result,f r post⟩
+  rintro t hs ⟨r,eq,same,result,ptr,post⟩
+  exact ⟨r,eq,same,result,ptr,f _ post⟩
 
 theorem StmtWP.invoke (ok : WellFormed i.body) (pre : fits s 0 i.body.cfg.signature.inputs)
     (schedule : validateSchedule i.body loans = .ok ())
@@ -60,8 +62,8 @@ theorem StmtWP.invoke (ok : WellFormed i.body) (pre : fits s 0 i.body.cfg.signat
   refine ⟨loans,⟨running i i.body.entry f k,t⟩,schedule,initial,by simp [start,entry],
     (ready.protect intact free).intact,
     (p f t k gs F ready.holds (budget.after ready.spent) (ready.protect intact free)).mono ?_⟩
-  rintro _ _ ⟨r,eq,same,out,post⟩
-  exact ⟨r,eq,same,Entered.finish ready out,post⟩
+  rintro _ _ ⟨r,eq,same,out,ptr,post⟩
+  exact ⟨r,eq,same,Entered.finish ready out,by rw [← ready.borrowed]; exact ptr,post⟩
 
 /-- Physically fetched code and the permission proof for its events. -/
 structure Instruction (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
@@ -94,18 +96,19 @@ theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values
   have protectedFrame := external.step frame stable
   refine Triple.step (p.actual hold action) (.localStep (p.covers.atPoint combined hold))
     protectedFrame.intact ((next f t k gs F ready (budget.restore stable) protectedFrame).mono ?_)
-  rintro _ _ ⟨r,eq,same,out,post⟩
-  exact ⟨r,eq,same,out.before frame stable,post⟩
+  rintro _ _ ⟨r,eq,same,out,ptr,post⟩
+  exact ⟨r,eq,same,out.before frame stable,ptr,post⟩
 
 theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret xs) es qs)
     (allowed : Returned i.body.cfg.signature qs) (ok : K (values s xs)) :
     StmtWP loans i c ps s K := by
   intro f h k gs F hold _ external
-  obtain ⟨read,out⟩ := hold.exit p.checked
-  have step : Step ⟨running i c f k,h⟩ es ⟨.returning (values s xs) k,h.close f.first⟩ :=
-    p.actual hold (by simp [advance,read])
+  obtain ⟨read,ptr,out⟩ := hold.exit p.checked
+  let r := output i.body.cfg.signature (f.pointers i.body c) (values s xs)
+  have step : Step ⟨running i c f k,h⟩ es ⟨.returning r k,h.close f.first⟩ :=
+    p.actual hold (by simp [advance,read,r])
   exact Triple.step step (.pop (p.covers.atPoint p.permits hold) allowed)
-    external.close (Triple.done ⟨_,rfl,rfl,out,ok⟩)
+    external.close (Triple.done ⟨_,rfl,rfl,out,ptr,ok⟩)
 
 theorem Instruction.jump (p : Instruction loans i c ps (.jump e) es qs)
     (after : Follows loans i qs e s K) : StmtWP loans i c ps s K :=

@@ -24,7 +24,7 @@ def resumeVC (size width : Nat) (d : Delivery) (ds : List Condition)
   let after := resumed size s d width out
   match d.resume with
   | .direct _ => first ds after K
-  | .select choices => casesVC (out 0) (choices.map Prod.fst) ds after K
+  | .pointer _ choices => casesVC (out 0) (choices.map Prod.fst) ds after K
 
 def requireThen (p : Prop) (s : Values) (ds : List Condition) (K : Values → Prop) :=
   p ∧ (p → first ds s K)

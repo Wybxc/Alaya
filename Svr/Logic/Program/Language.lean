@@ -8,7 +8,7 @@ open Svr.Semantics.Boundary
 
 def lang : Noel.Language where
   Expr := Expr
-  Val := Values
+  Val := Output
   State := Svr.Semantics.Radium.Heap
   ofVal := Expr.value
   toVal := toVal

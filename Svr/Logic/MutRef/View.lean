@@ -51,7 +51,7 @@ theorem writeRelease [Model] (h : SelectedField image ty s r cells i)
     (types : xs.map Field.type = image.body.cfg.signature.ownedTypes) (atField : xs[i]? = some x)
     (F : SpatialProp) :
     post n xs image r ∗ₙ F ⊢ₙ twp world E (.write x z) (fun observed =>
-      (Connectives.pure (Svr.Semantics.Values.get observed 0 = z) ∗ₙ
+      (Connectives.pure (Svr.Semantics.Values.get observed.observation 0 = z) ∗ₙ
         contents n xs (cells.set i z)) ∗ₙ F) := by
   obtain ⟨y,hy,typed⟩ := h.location types
   cases Option.some.inj (atField.symm.trans hy)
@@ -66,8 +66,8 @@ theorem modifyRelease [Model] (h : SelectedField image ty s r cells i) {old : In
     (types : xs.map Field.type = image.body.cfg.signature.ownedTypes) (atField : xs[i]? = some x)
     (F : SpatialProp) :
     post n xs image r ∗ₙ F ⊢ₙ twp world E
-      (.seq (.read x) fun before => .write x (change (Svr.Semantics.Values.get before 0)))
-      (fun observed => (Connectives.pure (Svr.Semantics.Values.get observed 0 = change old) ∗ₙ
+      (.seq (.read x) fun before => .write x (change (Svr.Semantics.Values.get before.observation 0)))
+      (fun observed => (Connectives.pure (Svr.Semantics.Values.get observed.observation 0 = change old) ∗ₙ
         contents n xs (cells.set i (change old))) ∗ₙ F) := by
   obtain ⟨y,hy,typed⟩ := h.location types
   cases Option.some.inj (atField.symm.trans hy)

@@ -14,7 +14,7 @@ variable [m : Model] {E : CoPset} {x : Field} {v : Int} {n : Nat}
 
 theorem read (x : Field) (v : Int) :
     field resources x v ⊢ₙ twp world E (.read x) (fun r =>
-      Connectives.pure (Svr.Semantics.Values.get r 0 = v) ∗ₙ field resources x v) := by
+      Connectives.pure (Svr.Semantics.Values.get r.observation 0 = v) ∗ₙ field resources x v) := by
   refine twp_primitive world (fun h => x.load h = some v) rfl ?_ ?_ ?_
   · intro h
     exact Complete.trans (Memory.lookup h _) (BI.pure_mono fun ok => (Memory.valid_cell.mp ok).2)
@@ -29,7 +29,7 @@ theorem read (x : Field) (v : Int) :
 
 theorem observe (xs : Fields) (vs : List Int) :
     Memory.fields resources xs vs ⊢ₙ twp world E (.observe xs) (fun r =>
-      Connectives.pure (r = Svr.Semantics.ofFields vs) ∗ₙ Memory.fields resources xs vs) := by
+      Connectives.pure (r.observation = Svr.Semantics.ofFields vs) ∗ₙ Memory.fields resources xs vs) := by
   refine twp_primitive world (fun h => Svr.Semantics.loadFields h xs = some vs) rfl ?_ ?_ ?_
   · intro h
     exact Complete.trans (Memory.fields_lookup h _ _) (BI.pure_mono And.right)
@@ -50,7 +50,7 @@ private theorem one (n : Nat) (x : Field) (z : Int) :
 
 theorem write (z : Int) (valid : x.type.lo ≤ z ∧ z ≤ x.type.hi) :
     space n ∗ₙ field resources x v ⊢ₙ twp world E (.write x z) (fun r =>
-      Connectives.pure (Svr.Semantics.Values.get r 0 = z) ∗ₙ space n ∗ₙ field resources x z) := by
+      Connectives.pure (Svr.Semantics.Values.get r.observation 0 = z) ∗ₙ space n ∗ₙ field resources x z) := by
   simp only [one]
   refine twp_primitive world (fun h => Room h n ∧ Available h x) rfl ?_ ?_ ?_
   · intro h

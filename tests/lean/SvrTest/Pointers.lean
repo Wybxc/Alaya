@@ -1,5 +1,6 @@
 import Svr.Semantics
 import Svr.Logic.Memory.Pointer
+import Svr.VC.Plan
 import Alaya.Language.Audit
 
 namespace SvrTest.Pointers
@@ -62,6 +63,49 @@ private def execute (change : Radium.Value → Radium.Loc → Radium.Value) : Op
 #guard execute (fun _ q => Radium.pointerBytes (q.shift 1)) == none
 #guard execute (fun _ q => Radium.pointerBytes {q with provenance := .alloc 99}) == none
 #guard (Address.ofPointer (refTo byte) (Radium.pointerBytes ⟨.alloc 0,3⟩)).isNone
+
+private def projectLeft : Body :=
+  ⟨⟨⟨[refTo pair],refTo byte⟩,[],[⟨[.borrow 0 ((Place.indirect 1).field 0)],.ret⟩]⟩,[]⟩
+
+private def caller := Image.link "caller"
+  ⟨⟨⟨[refTo pair],byte⟩,[refTo byte],[
+     ⟨[],.call 0 [.mutable 1] (.reference 2) 1⟩,
+     ⟨[.assign (.indirect 2) [.num 99], .assign (.direct 0) [.read (.indirect 2)]],.ret⟩]⟩,
+    [projectLeft.cfg.signature]⟩ [.link "projectLeft" projectLeft []]
+
+-- Mutate the native result or the ABI observation independently. A new
+-- pointer redirects the write. An inconsistent numeric tag cannot do so.
+private def transfer (change : Output → Radium.Loc → Output) : Option (List Int) := do
+  let m ← caller.launch (ofFields [11,22])
+  let (_,callee) ← step m
+  let (_,borrowed) ← step callee
+  let (_,done) ← step borrowed
+  let .returning out [saved] := done.config | none
+  let right ← saved.frame.fields[1]?
+  let (_,resumed) ← step ⟨.returning (change out right.loc) [saved],done.heap⟩
+  let (_,stored) ← step resumed
+  let (_,read) ← step stored
+  loadFields read.heap saved.frame.fields
+
+#guard transfer (fun r _ => r) == some [99,22,99]
+#guard transfer (fun r _ => {r with observation := ofFields [1,11,22]}) == some [99,22,99]
+#guard transfer (fun r p => {r with pointer := Radium.encodePtr p}) == some [11,99,99]
+#guard transfer (fun r _ => {r with pointer := none}) == none
+#guard transfer (fun r p => {r with pointer := Radium.encodePtr (p.shift 1)}) == none
+
+-- A single zero-sized choice has an unambiguous pointer. Distinct ZST
+-- fields can have equal addresses and cannot support an ordinal contract.
+private def zst := RustType.enumeration ⟨0,1⟩ "Tag" 1 false
+private def ambiguous := RustType.product ⟨0,1⟩ none [(0,zst),(0,zst)]
+private def aliasTest (owner : RustType) : Option String :=
+  let code : Body := ⟨⟨⟨[refTo owner],refTo zst⟩,[],[
+    ⟨[],.unreachable⟩]⟩,[]⟩
+  match (Svr.VC.Source.mk code [] []).validate with
+  | .error err => some err
+  | _ => none
+
+#guard aliasTest ambiguous == some "multiple zero-sized return projections may have the same pointer"
+#guard aliasTest (.product ⟨0,1⟩ none [(0,zst)]) == none
 
 run_meta Alaya.Language.audit [``Address.deref_origin, ``Address.decode,
   ``Svr.Logic.Memory.At.storePointer, ``Svr.Logic.Memory.pointsTo_deref]
