@@ -1,6 +1,6 @@
 import Alaya.Language.Linking.Provider
 import Alaya.Language.Surface.Closed
-import Svr.Runtime.Smart
+import Svr.Validation.Runtime.Smart
 import Svr.DependencyAudit
 
 /-! This fresh process deliberately lacks the verified provider. Keep

@@ -24,7 +24,14 @@ def layers():
             for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", source.read_text(), re.M):
                 modules = allowed + ("Init", "Lean", "Std")
                 require(any(item == m or item.startswith(m + ".") for m in modules), (source, item))
-    print("Checked import boundaries of Alaya, LifetimeLogic and Svr.Rust")
+    # Validation is a consumer. A core proof must never acquire an example
+    # implementation by way of an umbrella import or a convenience module.
+    for source in [ROOT / "Svr.lean", *(ROOT / "Svr").rglob("*.lean")]:
+        if source.relative_to(ROOT).with_suffix("").parts[:2] == ("Svr", "Validation"):
+            continue
+        for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", source.read_text(), re.M):
+            require(not item.startswith(("Svr.Validation", "Alaya.Examples")), (source, item))
+    print("Checked import boundaries of Alaya, LifetimeLogic, Rust and SVR validation")
 
 
 def driver(root, text, *args, reject=None):

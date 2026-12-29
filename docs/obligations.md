@@ -55,7 +55,7 @@ certificate suffices and no plan is part of the wire format.
 
 ## A small language with verification conditions
 
-The [optional Lean model](../Svr/Program/Block.lean) uses
+The [optional Lean model](../Svr/Logic/Block.lean) uses
 two continuations. Let `V(s,K,R)` denote the obligations for a block
 `s`. The proposition `K` applies on normal fallthrough and `R(x)` on
 returning a value. For a theorem with an existential result, set `K` to
@@ -77,7 +77,7 @@ existence theorem must work for **every** possible witness. A freely
 chosen assumption is unavailable. Local assumptions come from declared
 premises or a rule such as implication introduction.
 
-The [independent big-step semantics](../Svr/Program/BlockSemantics.lean)
+The [independent big-step semantics](../Svr/Logic/BlockSemantics.lean)
 gives each block possible outcomes of fallthrough, return or failure.
 `Safe` excludes failure and requires the appropriate continuation for every
 outcome. `total` proves there is an outcome, including when there is no
@@ -97,8 +97,8 @@ a separate [correspondence theorem](../Alaya/Language/Surface/Function.lean).
 
 ## Contracts and local replacement
 
-`import Svr.Program` provides the symbolic block model and the
-[executable semantics](../Svr/Program/Semantics.lean). The proof language
+`import Svr.Logic` provides the symbolic block model and the
+[executable semantics](../Svr/Logic/Semantics.lean). The proof language
 uses [general logical rules](../Alaya/Logic.lean) independently of SVR.
 
 A [relational contract](../Svr/Spec/Contract.lean) has precondition
@@ -106,27 +106,27 @@ A [relational contract](../Svr/Spec/Contract.lean) has precondition
 `∀ x, pre x → ∃ y, post x y`. A relation that constrains only normal
 returns also needs a separate totality proof to justify a logical call.
 A call requires `pre x ∧ ∀ y, post x y → K y`. The
-[call and local contract rules](../Svr/Program/WP.lean) establish
+[call and local contract rules](../Svr/Logic/WP.lean) establish
 that obligation from the two-continuation model above.
 
-A [logical return](../Svr/Program/LogicalReturn.lean) can introduce
+A [logical return](../Svr/Logic/LogicalReturn.lean) can introduce
 a concrete value by `ret` or use `conclude Q` at an existential goal.
-For a checked provider, [implementation](../Svr/Program/Composition.lean)
+For a checked provider, [implementation](../Svr/Logic/Composition.lean)
 equates calling through the contract with proving the precondition
 and binding the implementation at its postcondition. `byExistence`
 specializes this result to an abstract existential proof. Neither
 operation provides a way to compute the witness. For example,
 
 ```lean
-import Svr.Program
-open Svr.Spec Svr.Program
+import Svr.Logic
+open Svr.Spec Svr.Logic
 
 example (A : Type) (r s : A → Prop) (h : ∃ a, r a)
     (step : ∀ a, r a → s a) : wp (bindAt (conclude r) r ret) s :=
   (wp_bindAt ..).mpr ⟨(conclude_post r).mpr h, step⟩
 ```
 
-[Sequence](../Svr/Program/Sequence.lean) gives the substitution law
+[Sequence](../Svr/Logic/Sequence.lean) gives the substitution law
 for a plain bind. Binding at a declared postcondition additionally hides
 private choices from the continuation. `replace_under` permits a new
 provider at the same postcondition under every valuation of the visible
@@ -138,7 +138,7 @@ to select a branch index. The plan theorem assumes a fixed validity
 predicate and sound refinements. A concrete front end is responsible
 for assigning the right task to each position.
 
-[Recursion](../Svr/Program/Recursion.lean) admits recursive calls
+[Recursion](../Svr/Logic/Recursion.lean) admits recursive calls
 only at strictly smaller keys. Its induction motive quantifies over the
 remaining arguments. [Tests](../SvrTest/Program.lean) change an
 accumulator at each call, reject a self-call, check a context with an
@@ -187,5 +187,5 @@ that interpretations of the same output agree, at least up to the chosen
 equivalence. Prove termination and absence of failure separately when a
 total mathematical function is required. The [verified visitor](programs/runtime.md)
 implements this argument for a specific [Rust module](../examples/expressions/src/simplifier.rs).
-The [source and execution proof](../Svr/Runtime/Correct.lean) uses
+The [source and execution proof](../Svr/Validation/Runtime/Correct.lean) uses
 that module's representation and the supported execution model.

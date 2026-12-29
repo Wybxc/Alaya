@@ -13,10 +13,10 @@ Rebuild generated program artifacts with `cargo alaya build`. Replay expects
 | Write proof expressions | Use [Alaya's proof modules](../language.md), supported by [`Alaya.Proof`](../../Alaya/Proof) and [`Alaya.Language`](../../Alaya/Language). |
 | Use cut, existential elimination or a proof plan | Import [`Alaya.Logic`](../../Alaya/Logic.lean) or [`Alaya.Proof.Context`](../../Alaya/Proof/Context.lean). |
 | Define a contract or compute a WP | Import [`Svr.Spec.Contract`](../../Svr/Spec/Contract.lean) and [`Svr.Program`](../../Svr/Program.lean). |
-| Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`Svr.Borrow`](../../Svr/Borrow) for the concrete Rust model. |
+| Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`Svr.Validation.Borrow`](../../Svr/Validation/Borrow) for the concrete Rust model. |
 | Add a MIR operation | Extend the [extractor](../../crates/cargo-alaya/src/rust), [Rust graph](../../Svr/Rust) and [translation](../../Svr/Program/Lower.lean). |
 | Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [checker executables](../../Checker). |
-| Add resource effects or a runtime interpretation | Use [`Svr.Program.Resource`](../../Svr/Program/Resource), [`Svr.Runtime`](../../Svr/Runtime) and [`Svr.Transform`](../../Svr/Transform). |
+| Add resource effects or a runtime interpretation | Use [`Svr.Validation.Resource`](../../Svr/Validation/Resource), [`Svr.Validation.Runtime`](../../Svr/Validation/Runtime) and [`Svr.Validation.Transform`](../../Svr/Validation/Transform). |
 | Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |
 
 ## Author model
@@ -31,7 +31,7 @@ uses `auto()` at specific argument positions under the same convention.
 
 The shared [header](../../Alaya/Language/Linking/Interface.lean)
 has one list of laws. The producer cannot mark its own proof as an
-executable contract. [The verifier](../../Svr/Link/Public.lean) chooses the
+executable contract. [The verifier](../../Svr/Validation/Limits/Public.lean) chooses the
 runtime laws after checking the profile and the exact public declarations.
 [Trace checking](../../Svr/Link/Trace.lean) receives this separate list and
 compares it with actual calls and the returned operand.

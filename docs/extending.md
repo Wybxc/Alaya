@@ -64,7 +64,7 @@ unmodified Rust source and a mutation that violates the contract. Use
 [the release comparison](testing.md) to exercise lowering against actual
 Rust results across the input domain of a small example.
 
-The [SVR execution library](../Svr/Program/Resource) is the place for
+The [SVR execution library](../Svr/Validation/Resource) is the place for
 resources and borrow effects. The [review adapters](../crates/cargo-alaya/src/validation)
 bind particular experiments to frozen inputs. Run `cargo alaya extract`
 for those comparisons. Everyday checks of a new pure function need no

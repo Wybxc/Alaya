@@ -43,6 +43,6 @@ disjunction to pass through without choosing a side.
 For a Rust call, the [trace checker](../../Svr/Link/Trace.lean) also requires
 the callee, operands and actual returned value. The [logical control](../../validation/scripts/LogicalClient.lean)
 proves the same relation that the runtime linker rejects when the return
-operand is missing. [Resource transfer](../../Svr/Program/Resource/Effect.lean) has its
+operand is missing. [Resource transfer](../../Svr/Validation/Resource/Effect.lean) has its
 own execution obligations. The pure construction covers neither arbitrary
 Rust execution nor the resource semantics.

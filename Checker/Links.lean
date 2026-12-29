@@ -1,5 +1,5 @@
 import Alaya.Language.Runner
-import Svr.Link.Assemble
+import Svr.Validation.Limits.Assemble
 
 open Lean Alaya.Language Svr.Limits
 
@@ -12,7 +12,7 @@ private def prepare (lib : Bool) (api data : String) : Except String Json := do
   else requests (consumer h) book
 
 private def publicModules : Array Import :=
-  #[{module := `Svr.Link.Consumer}, {module := `LimitExports}]
+  #[{module := `Svr.Validation.Limits.Consumer}, {module := `LimitExports}]
 
 private def execute : List String → IO (Except String Json)
   | ["catalog"] => return .ok (Codec.basis profile)
@@ -27,12 +27,12 @@ private def execute : List String → IO (Except String Json)
     let api ← IO.FS.readFile header
     let book ← IO.FS.readFile ir
     let proof ← IO.FS.readFile evidence
-    Alaya.Language.Cli.inKernel #[{module := `Svr.Link.Public}] ir (checkedExports api book proof)
+    Alaya.Language.Cli.inKernel #[{module := `Svr.Validation.Limits.Public}] ir (checkedExports api book proof)
   | ["provider", header, file, crate] => do
     let api ← IO.FS.readFile header
     let body ← IO.FS.readFile file
     let root ← IO.FS.readFile crate
-    Alaya.Language.Cli.inKernel #[{module := `Svr.Link.Assemble}] file (verifyProvider api body root)
+    Alaya.Language.Cli.inKernel #[{module := `Svr.Validation.Limits.Assemble}] file (verifyProvider api body root)
   | [mode, header, ir, cert, source, root] => do
     unless mode == "verify" || mode == "verify-closed" do
       return .error "expected verify or verify-closed"

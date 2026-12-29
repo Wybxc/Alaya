@@ -5,11 +5,11 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "../examples/borrowing/src"
-LEAN = ROOT.parent / ".lake/build/lib/lean/Svr/Borrow"
-FIXED = [SRC / "client.rs", ROOT.parent / "Svr/Borrow/Client.lean", ROOT.parent / "Svr/Borrow/Interface.lean",
-         ROOT.parent / "Svr/Borrow/Link.lean", LEAN / "Client.olean", LEAN / "Link.olean",
-         SRC / "scoped.rs", ROOT.parent / "Svr/Borrow/Blocks.lean", ROOT.parent / "Svr/Borrow/Bump.lean",
-         ROOT.parent / "Svr/Borrow/BumpProof.lean", LEAN / "Blocks.olean", LEAN / "Bump.olean",
+LEAN = ROOT.parent / ".lake/build/lib/lean/Svr/Validation/Borrow"
+FIXED = [SRC / "client.rs", ROOT.parent / "Svr/Validation/Borrow/Client.lean", ROOT.parent / "Svr/Validation/Borrow/Interface.lean",
+         ROOT.parent / "Svr/Validation/Borrow/Link.lean", LEAN / "Client.olean", LEAN / "Link.olean",
+         SRC / "scoped.rs", ROOT.parent / "Svr/Validation/Borrow/Blocks.lean", ROOT.parent / "Svr/Validation/Borrow/Bump.lean",
+         ROOT.parent / "Svr/Validation/Borrow/BumpProof.lean", LEAN / "Blocks.olean", LEAN / "Bump.olean",
          LEAN / "BumpProof.olean", ROOT / "../examples/contracts/src/selectors.rs",
          ROOT / "../examples/contracts/tests/trait_client.rs", LEAN.parent / "Model/Contract.olean"]
 
@@ -37,8 +37,8 @@ def compile_provider(raw):
 
 
 def main():
-    run("lake", "build", "Svr.Borrow.Link", "Svr.Borrow.Traces", "Svr.Borrow.BumpProof",
-        "BorrowControls", "Svr.Model.Contract")
+    run("lake", "build", "Svr.Validation.Borrow.Link", "Svr.Validation.Borrow.Traces", "Svr.Validation.Borrow.BumpProof",
+        "BorrowControls", "Svr.Validation.Model.Contract")
     initial = snapshot()
     compile_provider(False)
     check(snapshot() == initial, "safe provider rebuilt or changed its client")

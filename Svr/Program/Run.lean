@@ -1,10 +1,11 @@
 import Svr.Program.Function
-import Svr.Program.Semantics
+import Svr.Logic.Semantics
 
 /-! Execute a closed, acyclic program directly. The machine receives
 only executable functions. A separate invariant relates those functions
 to the contracts the verifier used for modular reasoning. -/
 namespace Svr.Program
+open Svr.Logic
 open Svr.Spec Svr.Rust
 
 @[instance_reducible] private def fitsDec (s : Store) (i : Nat) (rs : List Range) : Decidable (fits s i rs) :=

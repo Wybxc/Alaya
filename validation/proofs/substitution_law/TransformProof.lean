@@ -1,9 +1,9 @@
-import Svr.Program.Semantics
+import Svr.Logic.Semantics
 import Alaya.Language.Surface.ModuleClosed
 import Svr.DependencyAudit
-import Svr.Transform.Law
-import Svr.Transform.Interface
-import Svr.Transform.Refinement
+import Svr.Validation.Transform.Law
+import Svr.Validation.Transform.Interface
+import Svr.Validation.Transform.Refinement
 
 /-! Link the separately checked higher-order Rust theorem to the source
 semantics. No simplifier correctness theorem is needed for this part. -/
@@ -37,7 +37,7 @@ theorem correct : Implements source code spec := by
   funext i
   by_cases h : i = r.slot <;> simp [update, replace, h, Expr.eval]
 
-def semantics : Svr.Program.Semantics Request Expr :=
+def semantics : Svr.Logic.Semantics Request Expr :=
   .ofContract spec (Runs code) (fun x _ => total x) correct.2
     (fun _ _ _ => deterministic _)
 

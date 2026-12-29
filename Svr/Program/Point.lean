@@ -1,10 +1,11 @@
-import Svr.Program.WP
+import Svr.Logic.WP
 import Svr.Program.Scalar
 import Svr.Rust.CFG
 
 /-! A proof point is an identity at execution time. Its logical interpretation
 keeps either the local cut or the WP of the remaining program as a named goal. -/
 namespace Svr.Program
+open Svr.Logic
 open Svr.Rust Lean
 
 inductive Method where

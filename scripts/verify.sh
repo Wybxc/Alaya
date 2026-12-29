@@ -47,7 +47,7 @@ links() (
     cargo fetch --locked
     cargo build --locked -p cargo-alaya
     python3 scripts/modules.py
-    lake build svr-link Alaya.Language.Metatheory.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f validation/scripts/lean-output.awk
+    lake build svr-link Alaya.Language.Metatheory.Permissions Svr.DependencyAudit Svr.Validation.Model.Selection 2>&1 | awk -f validation/scripts/lean-output.awk
     lake env python3 validation/scripts/links.py
 )
 

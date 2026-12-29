@@ -1,5 +1,5 @@
-import Svr.Borrow.Link
-import Svr.Model.Contract
+import Svr.Validation.Borrow.Link
+import Svr.Validation.Model.Contract
 
 namespace RawProvider
 open Svr.Borrow Svr.Model.Selection

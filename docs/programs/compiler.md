@@ -63,7 +63,7 @@ describes the additional, experiment-specific checks run by `extract`.
 
 ## Independent checks
 
-[Lean](../../Svr/Model/Selection.lean) matches the
+[Lean](../../Svr/Validation/Model/Selection.lean) matches the
 [logical declarations](../../validation/fixtures/selectors.json) against the dispatch
 table by trait, implementation and method. It checks the signature,
 public symbol and the meanings of all member definitions. Missing,

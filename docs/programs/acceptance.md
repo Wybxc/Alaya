@@ -7,7 +7,7 @@ for changes across the execution and public API boundary. Run the commands on th
 | --- | --- | --- |
 | [Models or trait methods](models.md) | `cargo alaya extract -p contracts --lib`, then `cargo alaya extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
 | Rust type or trait binding | [`cargo alaya verify compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
-| Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Svr.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
+| Runtime, MIR or visitor | `cargo alaya extract`, then `lake build Svr.Validation.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
 | Mathematical proof | `lake env python3 validation/scripts/books.py`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
 | Borrowing | `python3 validation/scripts/borrowing.py` | The client changed across providers, or an execution or resource law failed |
 | Cross-crate dependency | `cargo alaya verify links` | Stale evidence, public dependency, or return operand |

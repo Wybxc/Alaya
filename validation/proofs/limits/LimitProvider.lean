@@ -1,5 +1,5 @@
-import Svr.Link.Assemble
-import Svr.Model.Selection
+import Svr.Validation.Limits.Assemble
+import Svr.Validation.Model.Selection
 
 namespace LimitProvider
 open Svr.Limits

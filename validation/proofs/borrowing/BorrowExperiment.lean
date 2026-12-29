@@ -1,9 +1,9 @@
 import SafeProvider
 import RawProvider
-import Svr.Model.Borrow
-import Svr.Borrow.Traces
-import Svr.Borrow.BumpProof
-import Svr.Program.Resource.Replacing
+import Svr.Validation.Model.Borrow
+import Svr.Validation.Borrow.Traces
+import Svr.Validation.Borrow.BumpProof
+import Svr.Validation.Resource.Replacing
 
 namespace BorrowExperiment
 open Svr.Borrow
@@ -63,18 +63,18 @@ theorem nested (raw : Bool) :
 implementations preserves the WP seen through the selector contract. -/
 theorem replace_in_block (new old : Bool) (l : Layout) (k : Region) (p : Pair)
     (limit : Int) (body : Blocks.Block) :
-    Svr.Program.Resource.Effect.Refines
+    Svr.Validation.Resource.Effect.Refines
       (Blocks.execute (selector_contract new) l k p limit body)
       (Blocks.execute (selector_contract old) l k p limit body) := by
   unfold Blocks.execute Commands.select
-  exact Svr.Program.Resource.Effect.Refines.bind (.provider _ _) fun _ => .refl _
+  exact Svr.Validation.Resource.Effect.Refines.bind (.provider _ _) fun _ => .refl _
 
 open scoped Noel.Logic in
 theorem nested_frame (raw : Bool) (l : Layout) (k : Region) (p : Pair) (limit : Int)
     (pre : (Bump.spec limit).pre p) (F : Authority.Spatial) :
     Authority.own (init k p) ∗ₙ F ⊢ₙ
-      Svr.Program.Resource.Effect.spatial (Blocks.execute (selector_contract raw) l k p limit Bump.code)
-        (init k p) (fun x => Svr.Program.Resource.Effect.delivered (init k p) (Bump.Done k p limit) x ∗ₙ F) :=
+      Svr.Validation.Resource.Effect.spatial (Blocks.execute (selector_contract raw) l k p limit Bump.code)
+        (init k p) (fun x => Svr.Validation.Resource.Effect.delivered (init k p) (Bump.Done k p limit) x ∗ₙ F) :=
   (replace_in_block raw false l k p limit Bump.code).framed
     (Bump.checked (selector_contract false) l k pre) F
 

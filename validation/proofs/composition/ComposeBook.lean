@@ -1,6 +1,6 @@
-import Svr.Transform.Replay
+import Svr.Validation.Transform.Replay
 import TransformProof
-import Svr.Runtime.Correct
+import Svr.Validation.Runtime.Correct
 
 namespace Svr.Compose
 open Alaya Alaya.Proof

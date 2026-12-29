@@ -4,14 +4,14 @@
     "profile": "zero",
     "program": "proofs/smart_add/program.json",
     "quoted": "proofs/smart_add/proof.rs",
-    "target": "Svr.Runtime.SmartProof"
+    "target": "Svr.Validation.Runtime.SmartProof"
   },
   "laws::simplification::BOOK": {
     "name": "simplify_law",
     "profile": "simplify",
     "program": "proofs/simplify_law/program.json",
     "quoted": "proofs/simplify_law/proof.rs",
-    "target": "Svr.Runtime.Correct"
+    "target": "Svr.Validation.Runtime.Correct"
   },
   "laws::substitution::BOOK": {
     "name": "substitution_law",

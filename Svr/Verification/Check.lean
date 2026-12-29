@@ -1,6 +1,7 @@
 import Svr.Verification.Inline
 
 namespace Svr.Verification
+open Svr.Logic
 open Svr.Rust Svr.Program
 open Alaya Svr.Spec Lean Lean.Elab
 

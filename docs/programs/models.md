@@ -13,10 +13,10 @@ needs none of these macros.
 
 | Question | Rust declaration | Independent check |
 | --- | --- | --- |
-| What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../Svr/Model/Value.lean) |
+| What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../Svr/Validation/Model/Value.lean) |
 | How can a client use a private integer field? | [A counter and two free functions](../../examples/pure/examples/counter.rs) | [Typed integer projection](../../crates/cargo-alaya/src/spec/model.rs) and [pure program semantics](pure.md) |
-| What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../Svr/Model/Borrow.lean) |
-| What can a generic caller rely on? | [`#[alaya::model] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../Svr/Model/Selection.lean) and [the caller rule](../../Svr/Model/Contract.lean) |
+| What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../Svr/Validation/Model/Borrow.lean) |
+| What can a generic caller rely on? | [`#[alaya::model] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../Svr/Validation/Model/Selection.lean) and [the caller rule](../../Svr/Validation/Model/Contract.lean) |
 | What law must every order prove? | [`#[law] fn transitive`](../../examples/pure/examples/ordered.rs) | [Concrete trait obligations](../../Alaya/Language/Linking/Instance.lean) and [program applications](../../Svr/Verification/Evidence.lean) |
 | Which implementation supplies the observation? | [`#[alaya::model] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../validation/proofs/borrowing/SafeProvider.lean), [raw](../../validation/proofs/borrowing/RawProvider.lean) and [by-value](../../validation/proofs/limits/LimitProvider.lean) providers |
 
@@ -135,10 +135,10 @@ and exhaustiveness. The logical constructor names still need verification.
 
 In the expression example, `Box<Expr>` has the same mathematical value as
 `Expr`. Its ownership predicate transfers the contents of one owned box.
-The [interpreter](../../Svr/Model/Value.lean) reads the constructor table
+The [interpreter](../../Svr/Validation/Model/Value.lean) reads the constructor table
 selected by Rust. `interpreted` proves its meaning for every tree and
 `valid_iff` proves that its image is exactly the existing validity predicate
-on a 64-bit target. [Both visitors](../../Svr/Model/Visitors.lean) use this
+on a 64-bit target. [Both visitors](../../Svr/Validation/Model/Visitors.lean) use this
 equivalence on the inputs and actual execution outputs.
 
 ## Expose a private integer field

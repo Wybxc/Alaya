@@ -4,6 +4,7 @@ import Svr.Program.Run
 /-! The certificate refers to the entire decoded graph, including NLL facts
 and proof positions. An error in permission replay has no successful run. -/
 namespace Svr.Program
+open Svr.Logic
 
 def Translation.run (t : Translation) (machine : Machine) (s : Store) : Option Store :=
   match t.lower with

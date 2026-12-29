@@ -1,10 +1,10 @@
-import Svr.Program
+import Svr.Logic
 import Alaya.Logic
 import Svr.Spec.Predicate
 import Alaya.Language.Audit
 
 namespace SvrTest.Program
-open Svr.Spec Svr.Program
+open Svr.Spec Svr.Logic
 
 -- A native constant with the right type can still implement the wrong
 -- order. The model in the library must determine the contract's meaning.
@@ -75,7 +75,7 @@ run_meta Alaya.Language.audit [
   ``conclude_fails, ``checks_iff, ``continuation_iff, ``insufficient_for_existence, ``insufficient_for_runtime,
   ``asFact, ``asExistential,
   ``fact_equivalence, ``existential_equivalence, ``wp_bindAt, ``wp_cut, ``mandatory, ``replace,
-  ``replace_under, ``implementation, ``byExistence, ``wp_mono, ``Svr.Program.inline, ``no_choice_leak,
+  ``replace_under, ``implementation, ``byExistence, ``wp_mono, ``Svr.Logic.inline, ``no_choice_leak,
   ``recursive, ``wp_rec, ``self_call_rejected, ``abstractResult, ``client, ``changing_argument]
 
 end SvrTest.Program

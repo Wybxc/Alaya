@@ -61,7 +61,7 @@ proof and compiled client theorems throughout the experiment.
 
 ## What the client knows
 
-`Svr.Borrow.Interface` uses the shared `Contract` relation. A field borrow has an
+`Svr.Validation.Borrow.Interface` uses the shared `Contract` relation. A field borrow has an
 entry value and a relation on the eventual child value and eventual pair. Every
 representable write has a completion. The same side must work for every completion.
 
@@ -112,11 +112,11 @@ i32 limit. It borrows a maximal field and reborrows that reference inside
 a block. Each of the child and parent increments the field if it is below
 the limit. The function returns the value copied just before the child ends.
 
-[Blocks](../../Svr/Borrow/Blocks.lean) renders and evaluates the same syntax
+[Blocks](../../Svr/Validation/Borrow/Blocks.lean) renders and evaluates the same syntax
 of lexical blocks, checked integer assignments and conditionals. Its
 `projection` theorem relates the proof-program projection to a standalone
 evaluator with no correctness hypothesis in its inputs. The evaluator
-also accepts incorrect providers. The [client proof](../../Svr/Borrow/BumpProof.lean)
+also accepts incorrect providers. The [client proof](../../Svr/Validation/Borrow/BumpProof.lean)
 uses a single abstract `Provides` contract. If `b(x)` increments exactly
 when x is below the limit and m is the old maximum, the returned integer
 is `b(m)`, the final maximum is `b(b(m))`, and the unchosen component is

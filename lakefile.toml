@@ -149,7 +149,7 @@ text = true
 
 [[lean_lib]]
 name = "ModelRegistry"
-roots = ["Svr.Model.Registry"]
+roots = ["Svr.Validation.Model.Registry"]
 needs = ["modelInput"]
 
 [[input_file]]
@@ -164,7 +164,7 @@ text = true
 
 [[lean_lib]]
 name = "ModelSelection"
-roots = ["Svr.Model.Selection"]
+roots = ["Svr.Validation.Model.Selection"]
 needs = ["selectorInput", "dispatchInput"]
 
 [[input_file]]
@@ -199,22 +199,22 @@ text = true
 
 [[lean_lib]]
 name = "RuntimeSource"
-roots = ["Svr.Runtime.Source"]
+roots = ["Svr.Validation.Runtime.Source"]
 needs = ["runtimeSources", "ownedProgram"]
 
 [[lean_lib]]
 name = "TransformSource"
-roots = ["Svr.Transform.Source"]
+roots = ["Svr.Validation.Transform.Source"]
 needs = ["transformSource", "transformProgram"]
 
 [[lean_lib]]
 name = "SmartAddition"
-roots = ["Svr.Runtime.SmartProof"]
+roots = ["Svr.Validation.Runtime.SmartProof"]
 needs = ["smartAddition"]
 
 [[lean_lib]]
 name = "SimplifierLaw"
-roots = ["Svr.Runtime.Correct"]
+roots = ["Svr.Validation.Runtime.Correct"]
 needs = ["simplifierProgram", "simplifierEvidence"]
 
 [[lean_lib]]
@@ -248,17 +248,17 @@ text = true
 
 [[lean_lib]]
 name = "BorrowClient"
-roots = ["Svr.Borrow.Client"]
+roots = ["Svr.Validation.Borrow.Client"]
 needs = ["borrowClient"]
 
 [[lean_lib]]
 name = "ScopedClient"
-roots = ["Svr.Borrow.Bump"]
+roots = ["Svr.Validation.Borrow.Bump"]
 needs = ["scopedClient"]
 
 [[lean_lib]]
 name = "FirstField"
-roots = ["Svr.Borrow.Selector"]
+roots = ["Svr.Validation.Borrow.Selector"]
 needs = ["firstSource"]
 
 [[input_file]]

@@ -1,6 +1,6 @@
 import Svr.Program.Point
 import Svr.Program.Scalar
-import Svr.Program.WP
+import Svr.Logic.WP
 import Alaya.Language.Audit
 
 /-! A finite, first-order MIR fragment. Scalar slots denote mathematical
@@ -8,6 +8,7 @@ integers. The frontend flattens products and gives each slot a machine
 range. Each write must fit, including intermediate arithmetic whose
 result is subsequently discarded. -/
 namespace Svr.Program
+open Svr.Logic
 open Svr.Spec Svr.Rust
 open Lean
 
@@ -49,7 +50,7 @@ inductive Code where
 /-- Failing edges have no admissible normal exit. A call consumes just
 the checked contract. Its continuation handles every permitted result. -/
 def Code.denote (lib : List Provider) (s : Store) : Code → Block Store
-  | .ret base => Program.ret (fun i => s (base + i))
+  | .ret base => Svr.Logic.ret (fun i => s (base + i))
   | .fail => .skip
   | .assign base types xs next =>
     let t := update s base xs.length (values s xs)
@@ -57,7 +58,7 @@ def Code.denote (lib : List Provider) (s : Store) : Code → Block Store
   | .proof point how cut next => checkpoint point how s cut (next.denote lib s)
   | .guard p next => establish (p.eval s = 1) (next.denote lib s)
   | .branch p yes no =>
-    Program.branch (p.eval s = 1) (Classical.em _) (yes.denote lib s) (no.denote lib s)
+    Svr.Logic.branch (p.eval s = 1) (Classical.em _) (yes.denote lib s) (no.denote lib s)
   | .call target args base width next =>
     match lib[target]? with
     | none => .skip
@@ -75,7 +76,7 @@ def Function.Correct (f : Function) (lib : List Provider) : Prop :=
 
 theorem Function.valid (f : Function) (lib : List Provider) (h : f.Correct lib) :
     f.signature.contract.Valid :=
-  Program.valid (body := fun s => f.body.denote lib s) h
+  Svr.Logic.valid (body := fun s => f.body.denote lib s) h
 
 theorem Function.safe (f : Function) (lib : List Provider) (h : f.Correct lib) (s : Store)
     (pre : f.signature.contract.pre s) :

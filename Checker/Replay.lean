@@ -1,4 +1,4 @@
-import Svr.Transform.Replay
+import Svr.Validation.Transform.Replay
 import Alaya.Language.Runner
 open Lean Alaya.Proof Svr.Replay
 
@@ -30,8 +30,8 @@ private def check (route : Route) (withCorrect : Bool) (request proof : String) 
     | .error e => return ← failCheck (reject "protocol" e)
     | .ok j => pure j
   initSearchPath (← findSysroot)
-  let mut imports : Array Import := #[{module := `Svr.Replay.Checker}]
-  if withCorrect then imports := imports.push {module := `Svr.Runtime.Correct}
+  let mut imports : Array Import := #[{module := `Svr.Validation.Replay.Checker}]
+  if withCorrect then imports := imports.push {module := `Svr.Validation.Runtime.Correct}
   let env ← importModules imports {}
   let core : Core.Context := {
     fileName := request, fileMap := default, maxRecDepth := 16384
@@ -55,9 +55,9 @@ private def compose (mode : String) (base : System.FilePath) (request proof : St
     | return ← Alaya.Language.Cli.report (.error "protocol: invalid Alaya claim")
   let .ok r := (← readJSON proof).bind Svr.Compose.decode
     | return ← Alaya.Language.Cli.report (.error "protocol: invalid composite receipt")
-  let mut mods : Array Import := #[{module := `Svr.Transform.Replay}]
+  let mut mods : Array Import := #[{module := `Svr.Validation.Transform.Replay}]
   if mode != "without-subst" then mods := mods.push {module := `TransformProof}
-  if mode != "without-simplify" then mods := mods.push {module := `Svr.Runtime.Correct}
+  if mode != "without-simplify" then mods := mods.push {module := `Svr.Validation.Runtime.Correct}
   Alaya.Language.Cli.report (← Alaya.Language.Cli.inKernel mods request (Svr.Compose.install c r `Svr.ReplayedBoth))
 
 def main (args : List String) : IO UInt32 := do

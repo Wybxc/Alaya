@@ -1,5 +1,5 @@
 import Alaya.Language.Checking.Module
-import Svr.Stlc.Profile
+import Svr.Validation.Stlc.Profile
 import Svr.DependencyAudit
 
 /-! Both judgments are independently reconstructed from the explicit

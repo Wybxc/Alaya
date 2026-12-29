@@ -1,8 +1,8 @@
-import Svr.Program
+import Svr.Logic
 
 namespace SvrTest.Block
 
-open Svr.Spec Svr.Program Block
+open Svr.Spec Svr.Logic Block
 
 -- Truth of the external claim does not imply all the assertions were proved.
 example : True ∧ ¬ obligations (.haveFact False : Block Unit) True (fun _ => True) :=

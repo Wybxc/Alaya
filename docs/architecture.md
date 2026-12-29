@@ -59,9 +59,9 @@ work without an executable block, a Rust type or a borrow checker.
 
 ## What does a VC mean?
 
-A [`Block`](../Svr/Program/Block.lean) describes logical steps, including
+A [`Block`](../Svr/Logic/Block.lean) describes logical steps, including
 branching, local evidence and return. A [`Contract`](../Svr/Spec/Contract.lean)
-relates an input to permissible outputs. The [weakest precondition](../Svr/Program/WP.lean)
+relates an input to permissible outputs. The [weakest precondition](../Svr/Logic/WP.lean)
 `wp body K` says what must hold to return with `K`. A call requires
 `pre x ∧ ∀ y, post x y → K y`. The checker must handle every permitted
 return. Its caller cannot depend on a private implementation choice.
@@ -73,11 +73,11 @@ leaves the executable state unchanged. [Erasure](../Svr/Program/Run.lean)
 preserves execution. The [examples](programs/pure.md#prove-a-condition-at-a-statement)
 show how to inspect the VC and prove facts by name.
 
-The common [`Semantics`](../Svr/Program/Semantics.lean) relates a logical
+The common [`Semantics`](../Svr/Logic/Semantics.lean) relates a logical
 block to actual runs, any required protocol transition and a determinism
 proof. Its adequacy theorem yields a successful run whenever the WP holds.
-The [scalar interpreter](../Svr/Program/Run.lean), [owned visitor](../Svr/Runtime/Correct.lean)
-and [resource effects](../Svr/Program/Resource/Effect.lean) implement this
+The [scalar interpreter](../Svr/Program/Run.lean), [owned visitor](../Svr/Validation/Runtime/Correct.lean)
+and [resource effects](../Svr/Validation/Resource/Effect.lean) implement this
 interface. Each supplies its own execution relation.
 
 ## What do I write?

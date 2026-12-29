@@ -17,12 +17,12 @@ checks the typed entry and resolves each recursive call, slot, shared
 argument and clone method in HIR. The [projector](../../crates/cargo-alaya/src/validation/trees.rs)
 emits a program containing the guard, actions, constructors and operands.
 Each branch takes its effect from that program. The source renderer and
-evaluator share the same data. The [source theorem](../../Svr/Transform/Source.lean)
+evaluator share the same data. The [source theorem](../../Svr/Validation/Transform/Source.lean)
 requires byte equality including the crate root and qualified import.
 The implementation theorem also requires the linked expression declaration
 and its runtime crate root.
 
-[Execution](../../Svr/Transform/Execute.lean) reuses the owned store, moves,
+[Execution](../../Svr/Validation/Transform/Execute.lean) reuses the owned store, moves,
 binary construction, left-to-right faults and recursive calls of the first
 visitor. Cloning the immutable replacement traverses its tree into fresh
 owned boxes. The model abstracts unobservable addresses, allocation failure
@@ -31,7 +31,7 @@ standard derived Clone semantics and the source-to-machine boundary in
 [runtime.md](runtime.md). The typed projection guards the frontend experimentally.
 The proof concerns the source semantics.
 
-[Refinement](../../Svr/Transform/Refinement.lean) characterizes **every** depth
+[Refinement](../../Svr/Validation/Transform/Refinement.lean) characterizes **every** depth
 budget, including the clone traversal. If a leaf matches, its cost is one
 plus the height of the replacement. If the slot never occurs, depth is
 independent of that height. This implies determinism, termination under
@@ -54,7 +54,7 @@ passes the very same premise on to **both** smaller trees. The public
 theorem supplies the function `|i| eval(s(i), env)` and proves the
 premise by beta conversion.
 
-[The profile](../../Svr/Transform/Law.lean) authorizes the constructor
+[The profile](../../Svr/Validation/Transform/Law.lean) authorizes the constructor
 equations, induction, cut and equality transitivity.
 [The source checks](../../validation/scripts/books.py) regenerate the
 [program](../../validation/proofs/substitution_law/program.json) and its
@@ -83,7 +83,7 @@ execution refinement, and audits the resulting transitive axioms.
 
 ## Combining calls
 
-The checker writes three ordinary arithmetic [goals](../../Svr/Transform/Goals.lean)
+The checker writes three ordinary arithmetic [goals](../../Svr/Validation/Transform/Goals.lean)
 under universally quantified environments. Each left side uses a local
 integer, encoded as an application of a lambda. The search tool chooses
 a fresh slot for this binder, reifies the free indices separately, runs
@@ -98,9 +98,9 @@ lake env python3 validation/scripts/compose.py --replay-only
 lake exe svr-check compose . validation/proofs/composition/copy.claim.json validation/proofs/composition/copy.compose.json
 ```
 
-[The continuation](../../Svr/Transform/Interface.lean) is valid for every
+[The continuation](../../Svr/Validation/Transform/Interface.lean) is valid for every
 intermediate and output satisfying the two contracts. `use_both` specializes
-it to the two computations. [The checker](../../Svr/Transform/Replay.lean)
+it to the two computations. [The checker](../../Svr/Validation/Transform/Replay.lean)
 uses explicit references to both implementation theorems. The result
 `Verified claim receipt` contains the permissions, **syntactic** equality to
 the original claim target, input bounds, both execution equations and the

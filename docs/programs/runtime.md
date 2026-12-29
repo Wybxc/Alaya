@@ -34,10 +34,10 @@ The checked chain is
   equality proofs under the same rule ceiling.
   The [addition helper](../../examples/laws/src/smart_add.rs) proves
   the key evaluation rule by a separate split on the shape of the
-  right tree. [Its verifier](../../Svr/Runtime/SmartProof.lean) excludes
+  right tree. [Its verifier](../../Svr/Validation/Runtime/SmartProof.lean) excludes
   the existing evaluation rule. The [provider comparison](replay.md#replacing-the-proof-of-the-smart-constructor)
   holds the caller and its evidence fixed.
-  [Correct.lean](../../Svr/Runtime/Correct.lean) checks this proof against the
+  [Correct.lean](../../Svr/Validation/Runtime/Correct.lean) checks this proof against the
   independently written target `model_sound` and inspects actual proof terms
   along the path to `correct`. The original model derivation has its
   own [independent upstream replay](../../AlayaTest/ModelReplay.lean).
