@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from tests.integration.examples import verify as examples
+from tests.regression.layers import example_sources
 
 
 class ExampleDiscovery(unittest.TestCase):
@@ -48,6 +49,24 @@ class ExampleDiscovery(unittest.TestCase):
         self.assertCountEqual([p["name"] for p in groups[self.workspace]],
                               ["standalone", "independent"])
         self.assertEqual([p["name"] for p in groups[virtual]], ["third"])
+
+    def test_example_inputs_and_aliases(self):
+        (self.root / "local.rs").write_text("")
+        (self.root.parent / "fixture.rs").write_text("")
+        self.library.write_text('include!("../../local.rs");')
+        example_sources(self.root)
+        for name, text in (
+            ("outside.rs", 'include!("../fixture.rs");'),
+            ("Outside.lean", 'def s := include_str "../fixture.rs"'),
+            (".cargo/config.toml", '[alias]\nalaya = "xtask test"'),
+        ):
+            with self.subTest(name=name):
+                source = self.root / name
+                source.parent.mkdir(exist_ok=True)
+                source.write_text(text)
+                with self.assertRaises(AssertionError):
+                    example_sources(self.root)
+                source.unlink()
 
     def test_strict_coverage(self):
         packages = examples.packages(self.root)[self.workspace]

@@ -376,6 +376,43 @@ def negatives(public, stale, built, proof, cache):
     return errors
 
 
+def public_solver(repo):
+    """Select a named solver through Cargo metadata, then replay without it."""
+    project = repo / "with-solver"
+    shutil.copytree(repo.parent / "examples/limits", project)
+    solver = project / "solver"
+    shutil.copytree(repo / "integration/limits/solver/src", solver / "src")
+    edit(project / "Cargo.toml", '"provider", "client"', '"provider", "client", "solver"')
+    put(solver / "Cargo.toml", """[package]
+name = "limit-tools"
+edition = "2024"
+version = "0.1.0"
+
+[dependencies]
+alaya = { path = "../../../crates/alaya", default-features = false, features = ["language"] }
+limits = { path = "../provider", features = ["proofs"] }
+serde_json = "1"
+""")
+    for package, binary in (("provider", "limits-export"), ("client", "limits-client")):
+        with (project / package / "Cargo.toml").open("a") as manifest:
+            manifest.write(f'\n[package.metadata.alaya.logic.solver]\npackage = "limit-tools"\nbin = "{binary}"\n')
+
+    def verify(*args):
+        output = run(ROOT.parent / "target/debug/cargo-alaya", *args,
+                     "--offline", "--deny-unverified", "--message-format=json",
+                     env=rust_env(CARGO_TARGET_DIR=str(OUT / "solver")), cwd=project)
+        return sorted(event["module"] for event in map(json.loads, output.splitlines())
+                      if event["reason"] == "alaya-proof" and event["theorems"])
+
+    modules = verify("build", "-p", "limits", "-p", "limit-client", "--lib", "--all-features")
+    require(modules == ["limit_client::consumer_laws", "limits::verification::limits"], modules)
+    put(solver / "src/lib.rs", 'compile_error!("a closed proof tried to use search");\n')
+    direct = verify("-p", "limit-client", "--example", "direct", "--features", "proofs",
+                    "--locked", "--no-search")
+    require(direct == ["direct::consumer_laws"], direct)
+    print("Verified a project solver and replayed its public dependency without search.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="refresh the installed inputs after verification")
@@ -389,6 +426,7 @@ def main():
         # experiment substitutes its own named solver at the same proof sites.
         for crate, name in (("client", "proofs.rs"), ("provider", "laws.rs")):
             shutil.copyfile(FIXTURES / "enclose" / name, repo / "../examples/limits" / crate / "src" / name)
+        public_solver(repo)
         cache = repo / "cache"
         public = repo / "interface"
         stale = repo / "previous"

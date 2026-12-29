@@ -31,7 +31,7 @@ def sources(root):
         (folder / "src/lib.rs").write_text("\n".join(parts))
 
     for index, body in enumerate(rust("README.md")):
-        library(f"intro{index}", body)
+        library(f"intro{index}", body, deps="alaya.workspace = true" if "alaya::" in body else "")
 
     # The guide introduces the pieces of a library before its caller.
     plain, cut, maximum, three, peak, within, scale, scaled, span, inc = rust("docs/programs/pure.md")

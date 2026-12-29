@@ -1,5 +1,5 @@
 name = "transforms"
-defaultTargets = ["svr-check", "TransformProof"]
+defaultTargets = ["svr-check", "TransformProof", "SimplifierLaw"]
 
 [[require]]
 name = "svr"

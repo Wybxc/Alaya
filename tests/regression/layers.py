@@ -1,5 +1,6 @@
 """Check package ownership, the resolved tool graph and public entry points."""
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -28,7 +29,9 @@ MODULES = {
     "Svr/Semantics": ("Svr.Rust", "Svr.Semantics"),
     "Checker": ("Alaya", "Svr"),
 }
-IMPORTS = re.compile(r"^(?:(?:public|meta) )*import (\S+)", re.M)
+IMPORTS = re.compile(r"^\s*(?:(?:public|meta) )*import\s+(\S+)", re.M)
+RUST_INPUTS = re.compile(r'(?:#\s*\[\s*path\s*=|include(?:_str|_bytes)?!\s*\()\s*"([^"]+)"')
+LEAN_INPUTS = re.compile(r'\binclude_(?:str|bytes)\s+"([^"]+)"')
 EXTERNAL = ("Lean", "Init", "Std")
 FORBIDDEN = re.compile(r"(?:examples|experiments|validation|benchmarks|dev/xtask)/|"
                        r"tests/(?:lean|integration|fixtures|differential|regression)/|"
@@ -37,6 +40,12 @@ FORBIDDEN = re.compile(r"(?:examples|experiments|validation|benchmarks|dev/xtask
 
 def config(path):
     return tomllib.loads(path.read_text())
+
+
+def check_inputs(source, text, pattern, owner):
+    for rel in pattern.findall(text):
+        location = (source.parent / rel).resolve()
+        require(location.is_relative_to(owner) and location.is_file(), (source, location))
 
 
 def lean():
@@ -123,16 +132,37 @@ def rust():
             require(not re.search(r"^\s*//[/!]\s*(?:#\s*)?(?:pub\s+)?fn\s+\w+\(", text, re.M), source)
             if name != "svr-rustc":
                 require(not re.search(r"\bextern crate rustc_|\buse rustc_", text), source)
-            for rel in re.findall(r'(?:#\s*\[\s*path\s*=|include(?:_str|_bytes)?!\s*\()\s*"([^"]+)"', text):
-                imported = (source.parent / rel).resolve()
-                require(imported.is_relative_to(folder) and imported.is_file(), (source, imported))
+            check_inputs(source, text, RUST_INPUTS, folder)
     aliases = config(ROOT / ".cargo/config.toml")["alias"]
     require(shlex.split(aliases["alaya"]) == ["run", "--quiet", "--locked", "-p", "cargo-alaya", "--"],
             aliases)
     require("dev/xtask/Cargo.toml" in aliases["xtask"], aliases)
 
 
+def example_sources(base):
+    """Check direct loads and aliases, including those of virtual workspaces."""
+    for directory, children, files in os.walk(base):
+        children[:] = [d for d in children if d not in ("target", ".lake", ".git")]
+        folder = Path(directory)
+        for name in files:
+            path = folder / name
+            if path.suffix in (".rs", ".lean"):
+                require(path.resolve().is_relative_to(base), path)
+                inputs = RUST_INPUTS if path.suffix == ".rs" else LEAN_INPUTS
+                check_inputs(path, path.read_text(), inputs, base)
+            if folder.name != ".cargo" or name not in ("config", "config.toml"):
+                continue
+            alias = config(path).get("alias", {}).get("alaya")
+            if alias is None:
+                continue
+            args = shlex.split(alias) if isinstance(alias, str) else alias
+            require(args[:4] == ["run", "--quiet", "--locked", "--manifest-path"] and
+                    args[5:] == ["--"] and
+                    (folder.parent / args[4]).resolve() == ROOT / "crates/cargo-alaya/Cargo.toml", path)
+
+
 def examples():
+    example_sources(ROOT / "examples")
     for root, members in packages().items():
         for package in members:
             folder = Path(package["manifest_path"]).parent
@@ -148,15 +178,9 @@ def examples():
                 executables = config(host / "lakefile.toml")["lean_exe"]
                 [exe] = [e for e in executables if e["name"] == logic["checker"]]
                 entry = host / exe.get("srcDir", ".") / (exe["root"].replace(".", "/") + ".lean")
-                require("Svr.Verify.librar" in entry.read_text(), entry)
+                require(re.search(r"\bSvr\.Verify\.(?:library|libraries)\b", entry.read_text()), entry)
             for target in package["targets"]:
                 require(Path(target["src_path"]).is_relative_to(folder), target["src_path"])
-            alias = folder / ".cargo/config.toml"
-            if alias.exists():
-                args = shlex.split(config(alias)["alias"]["alaya"])
-                require(args[:4] == ["run", "--quiet", "--locked", "--manifest-path"] and
-                        args[5:] == ["--"] and
-                        (folder / args[4]).resolve() == ROOT / "crates/cargo-alaya/Cargo.toml", alias)
 
 
 if __name__ == "__main__":

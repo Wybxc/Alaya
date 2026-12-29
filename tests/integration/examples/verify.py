@@ -44,6 +44,10 @@ def target_key(package_id, target):
     return (package_id, tuple(target["kind"]), target["name"], target["src_path"])
 
 
+def counted(items, label):
+    return f"{len(items)} {label}{'' if len(items) == 1 else 's'}"
+
+
 def check(workspace, group, all_features, *, no_search=False):
     command = ["cargo", "alaya", "check", "--manifest-path", workspace / "Cargo.toml",
                "--locked", "--all-targets", "--deny-unverified", "--keep-going",
@@ -62,7 +66,7 @@ def check(workspace, group, all_features, *, no_search=False):
                 continue
             expected.add(target_key(package["id"], target))
     label = "all features" if all_features else "default features"
-    print(f"Checking {len(expected)} targets with {label} in {workspace.relative_to(ROOT)}",
+    print(f"Checking {counted(expected, 'target')} with {label} in {workspace.relative_to(ROOT)}",
           flush=True)
     result = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE)
     seen, bodies, proofs = set(), set(), set()
@@ -90,8 +94,8 @@ def check(workspace, group, all_features, *, no_search=False):
         raise RuntimeError(f"cargo alaya failed in {workspace} ({label})")
     if not success or expected - seen:
         raise RuntimeError(f"incomplete verification, missing {sorted(expected - seen)}")
-    print(f"Verified {len(seen)} targets ({len(bodies)} Rust "
-          f"function{'s' if len(bodies) != 1 else ''}, {len(proofs)} proofs)", flush=True)
+    print(f"Verified {counted(seen, 'target')} "
+          f"({counted(bodies, 'Rust function')}, {counted(proofs, 'proof')})", flush=True)
 
 
 def main():

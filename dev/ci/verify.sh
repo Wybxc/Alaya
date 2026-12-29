@@ -51,11 +51,9 @@ regression() (
     lake build alaya-proof Svr.DependencyAudit
     python3 -u -m tests.regression.verification
     python3 -u -m tests.differential.programs.verify
-    for mode in safe raw; do
-        flags=()
-        if [[ "$mode" == raw ]]; then flags+=(--features raw); fi
-        cargo alaya --manifest-path examples/borrowing/Cargo.toml --lib --deny-unverified --locked "${flags[@]}"
-    done
+    local borrowing=(--manifest-path examples/borrowing/Cargo.toml --lib --deny-unverified --locked)
+    cargo alaya "${borrowing[@]}"
+    cargo alaya "${borrowing[@]}" --features raw
 )
 
 extract() (
