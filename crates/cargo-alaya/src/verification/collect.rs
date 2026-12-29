@@ -36,6 +36,7 @@ pub(crate) fn collect(
     requested: Option<&BTreeSet<String>>,
 ) -> Check<()> {
     let mut bodies = borrowck::take();
+    let guarantees = crate::declarations::guarantees(tcx)?;
     let helpers: HashMap<_, _> = contract::functions(tcx)?.into_iter().collect();
     let mut scripts = inline::scripts(tcx)?;
     let mut pending = VecDeque::new();
@@ -49,7 +50,7 @@ pub(crate) fn collect(
     for id in tcx.hir_body_owners() {
         if !matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
             || helpers.values().any(|&h| h == id)
-            || descriptor(tcx, id)
+            || (descriptor(tcx, id) && !guarantees.contains_key(&id.to_def_id()))
         {
             continue;
         }
@@ -68,8 +69,10 @@ pub(crate) fn collect(
         let def = id.to_def_id();
         let name = label(tcx, def);
         let helper = helpers.get(&def);
+        let method = guarantees.get(&def);
         let has_proof = scripts.values().any(|s| s.owner == id);
-        let mut obligation = json!({"name":name,"contract":helper.is_some(),"proof":has_proof});
+        let mut obligation =
+            json!({"name":name,"contract":helper.is_some() || method.is_some(),"proof":has_proof});
         let snapshot = if tcx.generics_of(id).count() != 0 {
             Err("generic Rust bodies require monomorphization".to_string())
         } else {
@@ -117,6 +120,14 @@ pub(crate) fn collect(
             for key in ["requires", "ensures", "using"] {
                 body.function[key] = json!([]);
             }
+        }
+        if let Some(guarantee) = method {
+            if helper.is_some() {
+                return Err(format!("{name}: method guarantees belong to the trait"));
+            }
+            body.function["ensures"] = guarantee
+                .apply(&body.args, &body.result, &body.function["body"])
+                .map_err(|e| format!("{name}: {e}"))?;
         }
         let mut proofs = Vec::new();
         let mut marks = Vec::new();

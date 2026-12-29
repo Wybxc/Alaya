@@ -1,4 +1,7 @@
 //! Model, ownership and specification declarations in the selected Rust target.
+mod dictionary;
+pub use dictionary::Dictionary;
+pub(crate) use dictionary::guarantees;
 mod laws;
 pub(crate) use laws::{binding, laws, owner};
 
@@ -9,12 +12,17 @@ use rustc_middle::ty::{self, TyCtxt};
 use serde_json::{Value, json};
 
 pub fn is_contract(tcx: TyCtxt<'_>, id: DefId) -> bool {
-    tcx.associated_items(id)
-        .in_definition_order()
-        .any(|a| a.name().as_str() == "__ALAYA_IMPL")
+    let items = tcx.associated_items(id);
+    ["__ALAYA_TRAIT", "__ALAYA_MEMBERS", "__ALAYA_IMPL"]
+        .iter()
+        .all(|key| {
+            items
+                .in_definition_order()
+                .any(|a| a.name().as_str() == *key && tcx.def_kind(a.def_id) == DefKind::AssocConst)
+        })
 }
 
-pub fn literal(tcx: TyCtxt<'_>, owner: DefId, key: &str) -> Check<String> {
+fn literal(tcx: TyCtxt<'_>, owner: DefId, key: &str) -> Check<String> {
     let id = tcx
         .associated_items(owner)
         .in_definition_order()
@@ -71,7 +79,11 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<Value> {
     let mut declarations = Vec::new();
     for id in tcx.iter_local_def_id().map(|id| id.to_def_id()) {
         if tcx.def_kind(id) == DefKind::Trait && is_contract(tcx, id) {
-            declarations.push(json!({"kind": "trait", "trait": path(tcx, id)}));
+            let mut entry = json!({"kind": "trait", "trait": path(tcx, id)});
+            if tcx.all_local_trait_impls(()).contains_key(&id) {
+                entry["interpretation"] = json!("method-contracts");
+            }
+            declarations.push(entry);
         }
     }
     for (&trait_id, impls) in tcx.all_local_trait_impls(()) {
@@ -98,6 +110,7 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<Value> {
                     }
                 }
             } else if kind == "contract" {
+                entry["interpretation"] = json!("method-contracts");
                 entry["members"] = json!(
                     items
                         .into_iter()

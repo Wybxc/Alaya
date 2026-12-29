@@ -511,24 +511,7 @@ pub(crate) fn read<'tcx>(
             ctx.returned = Some(cell);
             clauses.push(parse("ensures", &ctx)?);
         }
-        let mut out = Vec::new();
-        for i in 0..clauses[0].as_array().unwrap().len() {
-            if clauses.iter().all(|row| row[i] == clauses[0][i]) {
-                out.push(clauses[0][i].clone());
-                continue;
-            }
-            let selected = clauses
-                .iter()
-                .enumerate()
-                .map(|(j, row)| {
-                    let chosen = bin("eq", json!(["slot", base - 1]), number(j));
-                    bin("and", chosen, row[i].clone())
-                })
-                .reduce(|a, b| bin("or", a, b))
-                .unwrap();
-            out.push(selected);
-        }
-        Value::Array(out)
+        select_result(base - 1, clauses)?
     } else {
         parse("ensures", &ctx)?
     };
@@ -544,4 +527,31 @@ pub(crate) fn read<'tcx>(
         names,
         using,
     })
+}
+
+/// A returned loan encodes the field number at the result slot, followed
+/// by every owner cell. Share clauses that are independent of the choice.
+pub(crate) fn select_result(index: usize, clauses: Vec<Value>) -> Check<Value> {
+    let row = clauses
+        .first()
+        .and_then(Value::as_array)
+        .ok_or("expected a nonempty owner")?;
+    let mut out = Vec::new();
+    for (i, clause) in row.iter().enumerate() {
+        if clauses.iter().all(|other| other[i] == *clause) {
+            out.push(clause.clone());
+            continue;
+        }
+        let selected = clauses
+            .iter()
+            .enumerate()
+            .map(|(j, row)| {
+                let chosen = bin("eq", json!(["slot", index]), number(j));
+                bin("and", chosen, row[i].clone())
+            })
+            .reduce(|a, b| bin("or", a, b))
+            .ok_or("missing returned field")?;
+        out.push(selected);
+    }
+    Ok(Value::Array(out))
 }

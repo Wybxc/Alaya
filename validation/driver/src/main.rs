@@ -18,7 +18,6 @@ use std::{path::Path, process::ExitCode};
 struct Project;
 mod borrow;
 mod check;
-mod dictionary;
 mod registry;
 mod selection;
 mod trees;

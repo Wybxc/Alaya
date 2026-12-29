@@ -76,6 +76,10 @@
     },
     "footprint": "value",
     "implId": "contracts::selectors::Larger",
+    "inputs": [
+      0,
+      1
+    ],
     "members": [
       {
         "args": [
@@ -173,6 +177,10 @@
     },
     "footprint": "fieldOf",
     "implId": "contracts::selectors::First",
+    "inputs": [
+      0,
+      1
+    ],
     "members": [
       {
         "args": [
@@ -281,6 +289,10 @@
     },
     "footprint": "fieldOf",
     "implId": "contracts::selectors::Larger",
+    "inputs": [
+      0,
+      1
+    ],
     "members": [
       {
         "args": [

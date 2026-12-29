@@ -77,6 +77,7 @@ pub struct Method {
     footprint: Footprint,
     trait_id: &'static str,
     impl_id: &'static str,
+    inputs: Vec<usize>,
     members: Vec<Definition>,
     ensures: Definition,
 }
@@ -87,6 +88,7 @@ impl Method {
         footprint: Footprint,
         trait_id: &'static str,
         impl_id: &'static str,
+        inputs: Vec<usize>,
         members: Vec<Definition>,
         ensures: Definition,
     ) -> Result<Self> {
@@ -95,13 +97,16 @@ impl Method {
             catalog.declare(member)?;
         }
         catalog.declare(&ensures)?;
-        if ensures.result != Ty::Prop {
-            return Err("a method guarantee must be a proposition".into());
+        if ensures.result != Ty::Prop || ensures.args.len() != inputs.len() + 1 {
+            return Err(
+                "a method guarantee must be a proposition over its inputs and result".into(),
+            );
         }
         Ok(Self {
             footprint,
             trait_id,
             impl_id,
+            inputs,
             members,
             ensures,
         })

@@ -7,6 +7,7 @@ use alaya_core::{
 };
 use quote::{format_ident, quote};
 use serde_json::json;
+use std::collections::BTreeSet;
 use syn::visit_mut::{self, VisitMut};
 use syn::{Attribute, Error, Expr, FnArg, Ident, Item, Result, ReturnType, Signature, parse_quote};
 
@@ -46,7 +47,7 @@ fn member(sig: &Signature) -> Result<Tokens> {
 /// Bind executable arguments to the positions of the interpreted contract.
 enum Call<'a> {
     Field(&'a Ident),
-    Words(&'a Ident, &'a Ident),
+    Words(Vec<&'a Ident>),
 }
 
 impl<'a> Call<'a> {
@@ -65,28 +66,25 @@ impl<'a> Call<'a> {
                 "result is reserved for the return value",
             ));
         }
-        match params.as_slice() {
-            [p] => Ok(Self::Field(p)),
-            [a, b] if a != b => Ok(Self::Words(a, b)),
-            _ => Err(Error::new_spanned(
-                sig,
-                "trait contracts currently accept a mutable (i32, i32) pair or two i32 arguments",
-            )),
-        }
-    }
-
-    // Let rustc check the signature after resolving types and imports.
-    fn signature(&self) -> Tokens {
-        match self {
-            Self::Field(_) => quote!(fn(&mut (i32, i32)) -> &mut i32),
-            Self::Words(_, _) => quote!(fn(i32, i32) -> i32),
+        if matches!(&sig.output, ReturnType::Type(_, ty)
+            if matches!(ty.as_ref(), syn::Type::Reference(r) if r.mutability.is_some()))
+        {
+            let [p] = params.as_slice() else {
+                return Err(Error::new_spanned(
+                    sig,
+                    "a returned field needs one mutable owner",
+                ));
+            };
+            Ok(Self::Field(p))
+        } else {
+            Ok(Self::Words(params))
         }
     }
 }
 
 struct Clause {
     field: bool,
-    signature: Tokens,
+    inputs: Vec<usize>,
     parameters: Signature,
     body: Expr,
 }
@@ -94,21 +92,25 @@ struct Clause {
 struct Places<'a> {
     call: Call<'a>,
     owner: &'a Ident,
+    projections: BTreeSet<usize>,
     error: Option<Error>,
 }
 
 impl VisitMut for Places<'_> {
     fn visit_expr_mut(&mut self, e: &mut Expr) {
         if let Call::Field(p) = self.call {
-            for (place, name) in [
-                (parse_quote!(#p.entry.0), parse_quote!(__left)),
-                (parse_quote!(#p.entry.1), parse_quote!(__right)),
-                (parse_quote!(result.entry), parse_quote!(__chosen)),
-            ] {
-                if *e == place {
-                    *e = name;
-                    return;
-                }
+            if *e == parse_quote!(result.entry) {
+                *e = parse_quote!(__chosen);
+                return;
+            }
+            if let Expr::Field(field) = e
+                && *field.base == parse_quote!(#p.entry)
+                && let syn::Member::Unnamed(i) = &field.member
+            {
+                self.projections.insert(i.index as usize);
+                let name = format_ident!("__entry_{}", i.index);
+                *e = parse_quote!(#name);
+                return;
             }
         }
         visit_mut::visit_expr_mut(self, e);
@@ -117,10 +119,7 @@ impl VisitMut for Places<'_> {
     fn visit_ident_mut(&mut self, ident: &mut Ident) {
         if ident == "Self" {
             *ident = self.owner.clone();
-        } else if matches!(
-            ident.to_string().as_str(),
-            "__left" | "__right" | "__chosen"
-        ) {
+        } else if ident == "__chosen" || ident.to_string().starts_with("__entry_") {
             self.error = Some(Error::new_spanned(ident, "reserved contract binder"));
         }
     }
@@ -163,30 +162,40 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause>
     let Some(mut e) = condition else {
         return Err(Error::new_spanned(sig, "expected a pure postcondition"));
     };
-    let args = match call {
-        Call::Field(_) if !field => {
-            return Err(Error::new_spanned(
-                sig,
-                "one-argument trait contracts currently require a mutable pair selector with field_of(result, input)",
-            ));
-        }
-        Call::Field(_) => quote!(__left: Int, __right: Int, __chosen: Int),
-        Call::Words(a, b) => quote!(#a: Int, #b: Int, result: Int),
-    };
-    let signature = call.signature();
+    if matches!(call, Call::Field(_)) && !field {
+        return Err(Error::new_spanned(
+            sig,
+            "a returned field requires field_of(result, input)",
+        ));
+    }
     let mut places = Places {
         call,
         owner,
+        projections: BTreeSet::new(),
         error: None,
     };
     places.visit_expr_mut(&mut e);
     if let Some(err) = places.error {
         return Err(err);
     }
+    // Preserve the field numbers even when the Rust type is an alias or
+    // the clause only mentions a subset of its fields. rustc checks shape.
+    let (inputs, args) = match places.call {
+        Call::Field(_) => {
+            let inputs: Vec<_> = places.projections.into_iter().collect();
+            let names = inputs.iter().map(|i| format_ident!("__entry_{}", i));
+            let args = quote!(#(#names: Int,)* __chosen: Int);
+            (inputs, args)
+        }
+        Call::Words(names) => (
+            (0..names.len()).collect(),
+            quote!(#(#names: Int,)* result: Int),
+        ),
+    };
     let id = &sig.ident;
     Ok(Clause {
         field,
-        signature,
+        inputs,
         parameters: parse_quote!(fn #id(#args) -> Prop),
         body: e,
     })
@@ -263,7 +272,7 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
         id,
         Clause {
             field,
-            signature,
+            inputs,
             parameters,
             body,
         },
@@ -275,14 +284,15 @@ fn interface(t: syn::ItemTrait) -> Result<Tokens> {
         } else {
             (quote!(Value), "value")
         };
-        schema["methods"][id.to_string()] = json!({"footprint":resource, "ensures":ensures});
+        schema["methods"][id.to_string()] =
+            json!({"footprint":resource, "inputs":inputs, "ensures":ensures});
         builders.push(quote! {
             #vis fn #id<T: #name>() -> ::alaya::spec::contract::Result<::alaya::spec::contract::Method> {
-                let _: #signature = <T as #name>::#id;
                 ::alaya::spec::contract::Method::new(
                     ::alaya::spec::contract::Footprint::#footprint,
                     concat!(module_path!(), "::", stringify!(#name)),
                     <T as #name>::__ALAYA_IMPL,
+                    ::std::vec![#(#inputs),*],
                     ::std::vec![#(<T as #name>::#members().definition()),*], #condition)
             }
         });

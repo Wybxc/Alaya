@@ -94,6 +94,42 @@ pub fn fill(p: &mut (u8, u8, u8), z: u8) { *reserve(p) = z; }
            reject="refers_to requires a returned mutable reference in a postcondition")
 
 
+def check_methods(root):
+    """Bind a trait promise to the resolved item, for values and for loans."""
+    source = """
+use alaya::spec::math::{Int, Prop};
+type Slots = (u16, u16, u16);
+#[alaya::model]
+pub trait Access {
+    #[ghost]
+    fn matches_cell(x: Int, y: Int) -> Prop;
+    #[ensures(field_of(result, storage))]
+    #[ensures(Self::matches_cell(storage.entry.2, result.entry))]
+    fn take(storage: &mut Slots) -> &mut u16;
+    #[ensures(Self::matches_cell(last, result))]
+    fn read(a: u16, b: u16, last: u16) -> u16;
+}
+
+pub struct Tail;
+#[alaya::model]
+impl Access for Tail {
+    #[ghost]
+    fn matches_cell(x: Int, y: Int) -> Prop { x == y }
+    fn take(storage: &mut Slots) -> &mut u16 { &mut storage.2 }
+    fn read(_a: u16, _b: u16, last: u16) -> u16 { last }
+}
+"""
+    strict = ("check", "--lib", "--deny-unverified")
+    good = driver(root, source, *strict)
+    require(good.stderr.count("Verified contract of consumer::") == 2, good.stderr)
+    for old, new in (("storage.2 }", "storage.0 }"), ("{ last }", "{ _b }"),
+                     ("x == y", "x < y")):
+        driver(root, source.replace(old, new), *strict,
+               reject="contract verification failed for consumer::")
+    driver(root, source.replace("storage.entry.2", "storage.entry.3"), *strict,
+           reject="invalid field_of argument or projection")
+
+
 def replay(root, data, reason):
     file = root / "proposal.json"
     file.write_text(json.dumps(data))
@@ -224,6 +260,7 @@ pub fn ordinary() {
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
     check_increase(root)
     check_views(root)
+    check_methods(root)
     inline = (ROOT / "examples/pure/examples/inline.rs").read_text().split("fn main()")[0]
     valid = inline + """
 pub fn three() -> u8 { two() + 1 }

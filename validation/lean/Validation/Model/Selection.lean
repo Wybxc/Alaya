@@ -18,6 +18,7 @@ structure Dictionary where
   traitId : String
   implId : String
   footprint : Footprint
+  inputs : List Nat
   members : List SpecFn
   ensures : SpecFn
   deriving Lean.FromJson, Lean.ToExpr
@@ -85,7 +86,7 @@ def bound (calls : List Call) (s : Service) (d : Dictionary) : Bool := Id.run do
     | .value => (["i32", "i32"], "i32")
   return c.inputs == args && c.result == result && c.target == s.symbol &&
     d.traitId == "contracts::selectors::" ++ owner && d.implId == s.implementation &&
-    d.footprint == footprint &&
+    d.footprint == footprint && d.inputs == [0,1] &&
     m.id == owner ++ ".accepts" && m.typeParams == 0 && m.args == List.replicate arity (.con "Int") &&
     m.result == .prop && d.ensures.id == owner ++ "." ++ method
 

@@ -1,6 +1,6 @@
 //! An optional, statically linked extension for workspace-specific reports.
 //! This API cannot mark a program verified or change its checked inputs.
-pub use crate::declarations::{is_contract, literal};
+pub use crate::declarations::{Dictionary, is_contract};
 use crate::{Check, session::Session};
 use rustc_middle::ty::TyCtxt;
 use serde_json::Value;
