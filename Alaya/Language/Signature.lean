@@ -1,5 +1,4 @@
 import Alaya.Language.Planning.Plan
-import Alaya.Program.Composition
 
 /-! Pure, staged function signatures. Evidence parameters are proof
 binders, never extra variables in the mathematical term context. -/
@@ -113,19 +112,9 @@ theorem ofSpecification (c : Specification) :
 
 end ProofSignature
 
-/-- Binding a logical package preserves its existential commitment and
-requires a continuation for every admissible witness. -/
-theorem unpack_wp {A B : Type} (p : A → Prop) (body : A → Alaya.Program.Block B)
-    (k : B → Prop) :
-    Alaya.Program.wp (Alaya.Program.bindAt (Alaya.Program.conclude p) p body) k ↔
-    (∃ x, p x) ∧ ∀ x, p x → Alaya.Program.wp (body x) k := by
-  rw [Alaya.Program.wp_bindAt, Alaya.Program.conclude_post]
-
 run_meta Alaya.Language.audit [``EvidenceType.output_ofOutput, ``EvidenceType.output_proposition,
   ``ProofSignature.lower_goal, ``ProofSignature.lower_statement, ``ProofSignature.fixed,
-  ``ProofSignature.lower_ofLaw, ``ProofSignature.ofSpecification,
-  ``unpack_wp]
+  ``ProofSignature.lower_ofLaw, ``ProofSignature.ofSpecification]
 #print axioms ProofSignature.lower_statement
-#print axioms unpack_wp
 
 end Alaya.Language

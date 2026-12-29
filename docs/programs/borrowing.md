@@ -1,12 +1,60 @@
 # Escaping mutable references
 
+## Check ordinary Rust
+
+```sh
+cargo alaya -p borrowing --lib --deny-unverified
+cargo alaya -p borrowing --lib --features raw --deny-unverified
+cargo alaya inspect -p pure --example inline
+```
+
+The [compiler callback](../../crates/cargo-alaya/src/rust/borrowck.rs)
+runs rustc's normal borrow check. Its consumer supplies the matching MIR
+body, borrow set and region inference context. A [loan](../../Svr/Rust/CFG.lean)
+carries the borrow and region indices, reservation, optional activation and
+NLL end points. A point identifies a statement or the terminator at
+`statements.len()`. End points can occur before the closing brace.
+
+[Translation](../../Svr/Program/Lower.lean) uses
+[LifetimeLogic permissions](../../LifetimeLogic/Permissions.lean) on
+each path. A two-phase reservation allows a parent read while evaluating
+arguments, as in `cell.set(cell.value)`. Activation suspends overlapping
+access through the parent. Disjoint fields remain available. A call
+cannot receive overlapping mutable arguments. An end event removes a
+live loan only after its children end.
+
+The verifier checks every projected read and write, including the places
+in an inline proof. The marker does not extend any borrow. Write the
+proof while the reference is still live in Rust. SVR also checks the
+marker’s list of initialized places, so moving one field leaves its
+unmoved siblings available to a proof.
+
+For a returned reference the finite model currently allows one input
+owner and a single scalar field with matching machine bounds. The callee
+returns the field index and final owner values. The caller transfers
+and narrows the loan to that field. A raw projection in the
+[raw provider](../../examples/borrowing/src/raw.rs) must come from an
+exclusive typed field. The projection is sealed until exclusive recovery.
+The verifier rejects general pointer operations.
+
+[`increase_max`](../../examples/borrowing/src/client.rs) requires both
+fields to be below `i32::MAX`. The maximum could otherwise overflow on
+the increment. [`bump_twice`](../../examples/borrowing/src/scoped.rs)
+guards both increments and verifies without a contract.
+
+The kernel checks the translation of the submitted data. The original
+borrow checking and the extraction of the correct events from rustc
+remain compiler responsibilities.
+
+## Check the concrete provider proofs
+
 Run `cargo alaya extract` to compare typed client MIR under both configurations.
-[The compiler hook](../../crates/cargo-alaya/src/review/borrow.rs) checks the selected provider,
+[The compiler hook](../../crates/cargo-alaya/src/validation/borrow.rs) checks the selected provider,
 the arithmetic, the guard and the control flow of `increase_max` and
 `bump_twice`. The providers must differ. Both clients must retain the
 same projected operations.
 
-From `svr/`, `python3 scripts/borrowing.py` runs the Rust clients under both
+From the repository root, `python3 validation/scripts/borrowing.py` runs the Rust clients under both
 providers and checks the corresponding Lean proofs in isolation. It
 checks both bytes and modification times for the client source, interface,
 proof and compiled client theorems throughout the experiment.
@@ -64,11 +112,11 @@ i32 limit. It borrows a maximal field and reborrows that reference inside
 a block. Each of the child and parent increments the field if it is below
 the limit. The function returns the value copied just before the child ends.
 
-[Blocks](../../svr/Svr/Borrow/Blocks.lean) renders and evaluates the same syntax
+[Blocks](../../Svr/Borrow/Blocks.lean) renders and evaluates the same syntax
 of lexical blocks, checked integer assignments and conditionals. Its
 `projection` theorem relates the proof-program projection to a standalone
 evaluator with no correctness hypothesis in its inputs. The evaluator
-also accepts incorrect providers. The [client proof](../../svr/Svr/Borrow/BumpProof.lean)
+also accepts incorrect providers. The [client proof](../../Svr/Borrow/BumpProof.lean)
 uses a single abstract `Provides` contract. If `b(x)` increments exactly
 when x is below the limit and m is the old maximum, the returned integer
 is `b(m)`, the final maximum is `b(b(m))`, and the unchosen component is

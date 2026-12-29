@@ -12,6 +12,10 @@ proofs() (
     lake build alaya-proof
     cargo build --locked -p alaya -p cargo-alaya
     python3 scripts/programs.py
+    python3 scripts/verification.py
+    cargo alaya -p pure --example inline --release --deny-unverified --locked
+    cargo alaya -p borrowing --lib --deny-unverified --locked
+    cargo alaya -p borrowing --lib --features raw --deny-unverified --locked
     python3 scripts/books.py
     cargo alaya -p proofs --example definitions --module bounds --no-search
     for suite in controls derivations placement; do
@@ -30,37 +34,34 @@ core() (
     cargo test --locked -p expression-search -p alaya-macros --features alaya-macros/spec -p substitution
     cargo build --locked -p alaya -p expression-search --bin alaya-elab --bin alaya-solve --bin expression-search
     cargo alaya extract
-    cd svr
-    bash scripts/build-lean.sh
-    lake env python3 scripts/books.py
-    lake env lean scripts/CheckAxioms.lean 2>&1 | awk -f scripts/lean-output.awk
-    lake env lean scripts/ProviderControls.lean 2>&1 | awk -f scripts/lean-output.awk
-    lake env python3 scripts/replay.py
-    lake env python3 scripts/compose.py
-    python3 scripts/borrowing.py
+    bash validation/scripts/build-lean.sh
+    lake env python3 validation/scripts/books.py
+    lake env lean validation/scripts/CheckAxioms.lean 2>&1 | awk -f validation/scripts/lean-output.awk
+    lake env lean validation/scripts/ProviderControls.lean 2>&1 | awk -f validation/scripts/lean-output.awk
+    lake env python3 validation/scripts/replay.py
+    lake env python3 validation/scripts/compose.py
+    python3 validation/scripts/borrowing.py
 )
 
 links() (
     cargo fetch --locked
     cargo build --locked -p cargo-alaya
     python3 scripts/modules.py
-    cd svr
-    lake build svr-link Alaya.Language.Metatheory.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f scripts/lean-output.awk
-    lake env python3 scripts/links.py
+    lake build svr-link Alaya.Language.Metatheory.Permissions Svr.DependencyAudit Svr.Model.Selection 2>&1 | awk -f validation/scripts/lean-output.awk
+    lake env python3 validation/scripts/links.py
 )
 
 compiler() (
     cargo build --locked -p cargo-alaya
-    python3 svr/scripts/compiler.py
+    python3 validation/scripts/compiler.py
 )
 
 comparison() (
     cargo build --locked -p alaya --bin alaya-elab
-    cd svr
-    lake build svr-proof svr-link LimitExports TypingBook Alaya.Examples.TreeFacts 2>&1 | awk -f scripts/lean-output.awk
-    lake env lean scripts/TreeSchema.lean
-    lake env python3 scripts/books.py --comparison
-    lake env python3 scripts/comparison.py
+    lake build svr-proof svr-link LimitExports TypingBook Alaya.Examples.TreeFacts 2>&1 | awk -f validation/scripts/lean-output.awk
+    lake env lean validation/scripts/TreeSchema.lean
+    lake env python3 validation/scripts/books.py --comparison
+    lake env python3 validation/scripts/comparison.py
 )
 
 extended() (

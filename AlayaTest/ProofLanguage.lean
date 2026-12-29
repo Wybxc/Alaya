@@ -1,30 +1,8 @@
-import Alaya.Program
+import Alaya.Proof.Context
+import Alaya.Language.Audit
 
 namespace AlayaTest.ProofLanguage
-
-open Alaya.Program Block
-
--- Truth of the external claim does not imply all the assertions were proved.
-example : True ∧ ¬ obligations (.haveFact False : Block Unit) True (fun _ => True) :=
-  ⟨trivial, fun h => h.1⟩
-
--- A return exits the proof. A statement following that exit is unreachable.
-example : obligations (.seq (.ret 5) (.haveFact False) : Block Nat) False (· = 5) := rfl
-example : ¬ obligations (.skip : Block Nat) False (· = 5) := id
-
-private def upperBound (x y : Nat) : Block Nat :=
-  .split (y ≤ x) (Decidable.em _) (.ret x) (.ret y)
-
-example (x y : Nat) : ∃ z, x ≤ z ∧ y ≤ z := by
-  apply returns (upperBound x y)
-  exact ⟨fun h => ⟨Nat.le_refl _, h⟩, fun h => ⟨Nat.le_of_not_ge h, Nat.le_refl _⟩⟩
-
--- The chosen witness is used locally. The external postcondition is independent.
-example (p : Nat → Prop) (h : ∃ n, p n) : ∃ n, p n :=
-  returns (.choose p (fun n => .ret n)) ⟨h, fun _ => id⟩
-
-example (P Q R : Prop) (p : P) (f : P → Q) (g : Q → R) : R :=
-  establishes (.seq (.call P Q f) (.call Q R g)) ⟨p, fun hq => ⟨hq, id⟩⟩
+open Alaya.Proof (Plan)
 
 -- Coverage is stronger than the validity of the root. A required child
 -- cannot be omitted even if the reconstruction ignores its result.
@@ -33,28 +11,27 @@ private def mandatory : Plan (fun b : Bool => b = true) true :=
 
 example : ¬ mandatory.Covered := fun h => Bool.false_ne_true (h ())
 
--- A possible successful run does not suffice. Opening an existential is
--- required to work for every permitted witness, including false.
-private def anyBool : Block Bool := .choose (fun _ : Bool => True) .ret
+-- One mandatory sibling may itself be unprovable. Changing the
+-- selected subtree can never erase the sibling from the package.
+private def SideGoal (ok : Bool) := ok = true
 
-example : Run anyBool (.returned true) := .choose trivial (.ret true)
-example : ¬ obligations anyBool False (· = true) := by
+private def withSibling (other : Bool) : Plan.Context SideGoal true true :=
+  .under (inferInstanceAs (DecidableEq Bool))
+    (fun i => if i then true else other) (fun _ => rfl)
+    true .here (fun _ _ => .need _)
+
+example (p : Plan SideGoal true) :
+    ¬ ((withSibling false).plug p).Covered := by
   intro h
-  exact Bool.false_ne_true (safe_of_obligations h _ (.choose trivial (.ret false)))
+  have rest := ((Plan.Context.coverage _ _).mp h).2
+  have missing := rest.2 false Bool.false_ne_true
+  simp [Plan.Covered, SideGoal] at missing
 
--- Failure is observable even when no witness exists. The universal
--- quantification over successful runs alone would be vacuous.
-example : Run (.choose (fun _ : Nat => False) .ret) .failed :=
-  .empty fun ⟨_, h⟩ => h
-example (K : Prop) (R : Nat → Prop) :
-    ¬ Safe (.choose (fun _ : Nat => False) .ret) K R :=
-  fun h => h _ (.empty fun ⟨_, hf⟩ => hf)
+example (p q : Plan SideGoal true) (old : ((withSibling true).plug p).Covered)
+    (new : q.Covered) : ((withSibling true).plug q).Covered :=
+  ((withSibling true).replace p q old new).1
 
-example : Safe (.seq (.ret 5) (.haveFact False)) False (· = (5 : Nat)) :=
-  safe_of_obligations rfl
-
-example (s : Block Nat) (K : Prop) (R : Nat → Prop) (pre : Prop)
-    (ok : pre → Safe s K R) : pre → obligations s K R :=
-  (weakest s K R pre).mp ok
+run_meta Alaya.Language.audit [
+  ``Plan.Context.coverage, ``Plan.Context.replace, ``Plan.sound, ``Plan.sound_judgment]
 
 end AlayaTest.ProofLanguage

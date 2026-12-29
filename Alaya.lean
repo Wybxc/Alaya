@@ -1,4 +1,6 @@
 import Alaya.Core
+import Alaya.Logic
+import Alaya.Proof.Context
 import Alaya.Spec.Equations
 import Alaya.Spec.Local
 import Alaya.Spec.Unfold

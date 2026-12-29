@@ -4,10 +4,12 @@
 #![forbid(unsafe_code)]
 
 extern crate rustc_ast;
+extern crate rustc_borrowck;
 extern crate rustc_driver;
 extern crate rustc_hir;
 extern crate rustc_interface;
 extern crate rustc_middle;
+extern crate rustc_mir_dataflow;
 extern crate rustc_span;
 
 mod archive;
@@ -16,10 +18,13 @@ mod declarations;
 mod definitions;
 mod diagnostics;
 mod library;
-mod pure;
-mod review;
+mod link;
+mod rust;
 mod session;
+mod spec;
 mod targets;
+mod validation;
+mod verification;
 mod verify;
 
 use rustc_ast::LitKind;
@@ -38,6 +43,18 @@ fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
         }
     }
     text
+}
+
+/// Generated descriptors and proof markers are recognized by the expanding
+/// macro as well as their typed shape. User-defined names remain ordinary Rust.
+fn generated_by(tcx: TyCtxt<'_>, id: rustc_hir::def_id::LocalDefId, names: &[&str]) -> bool {
+    let generated = |span: rustc_span::Span| {
+        span.ctxt().outer_expn_data().macro_def_id.is_some_and(|m| {
+            tcx.crate_name(m.krate).as_str() == "alaya_macros"
+                && names.contains(&tcx.item_name(m).as_str())
+        })
+    };
+    generated(tcx.def_span(id)) || tcx.def_ident_span(id).is_some_and(generated)
 }
 
 /// A DefId is local to one compiler invocation. The DefPathHash contains
@@ -66,7 +83,9 @@ fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
         let key = tcx.item_name(id.to_def_id());
         let (ty_name, items) = match key.as_str() {
             "BOOK" => ("alaya_core::language::Source", &mut books),
-            "__ALAYA_MATH" => ("alaya_core::math::Source", &mut math),
+            "__ALAYA_MATH" if generated_by(tcx, id, &["logic", "goal"]) => {
+                ("alaya_core::math::Source", &mut math)
+            }
             _ => continue,
         };
         let ty = tcx.type_of(id).instantiate_identity().skip_norm_wip();

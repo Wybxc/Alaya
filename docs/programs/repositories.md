@@ -1,32 +1,33 @@
-# One repository, independent verification libraries
+# Repository layout
 
-SVR is part of [Alaya](../../README.md). The import preserves both Git
-histories. [Rust libraries and the driver](../../crates) serve the
-[examples](../../examples). The [program verification package](../../svr)
-contains Lean semantics, provider proofs and replay inputs. The [original SVR commit](https://github.com/Wybxc/self-verified-rust/commit/d3a04bb9994bc8e01f78386ef58d2481454b04a4)
-is the second parent of the import. The Rust runtime and verification
-library remain separate packages.
+SVR is the root [Lake package](../../lakefile.toml). Its three libraries
+share one Lean toolchain and lockfile. The [Cargo workspace](../../Cargo.toml)
+contains the runtime crates, proofs, macros and compiler driver.
 
-A change to binders, definitions or a public law often requires a Rust
-consumer, a Lean interpretation and a counterexample to change together.
-Through [776e70d](https://github.com/Wybxc/self-verified-rust/commit/776e70d6863b7274d3777865fb7ff628c5627caa),
-102 first-parent SVR revisions had selected ten Alaya revisions. This
-describes the initial development period. It makes the cost of keeping
-two sets of dependency pins visible.
-
-| Boundary | Current layout |
+| Import | Responsibility |
 | --- | --- |
-| Rust workspace | One [manifest](../../Cargo.toml), lockfile, toolchain and [Cargo command](../compiler.md). Runtime crates can build without the proof frontend. |
-| Alaya | [Rust syntax and proof programs](../../crates/alaya-core/src) and [pure Lean checking](../../Alaya/Language) have no SVR or Noel dependency. |
-| SVR | [Compiler hooks](../../crates/cargo-alaya/src/review) and [execution and resource semantics](../../svr/Svr) use Alaya. The [SVR Lake project](../../svr/lakefile.toml) requires the parent directory. |
-| CI | [Independent groups](acceptance.md) run proof replay, SVR semantics, compiler controls and staged links. |
+| [`Alaya`](../../Alaya.lean) | Mathematical terms, checked rules and proof evidence. [`Alaya.Language`](../../Alaya/Language) handles proof modules. |
+| [`LifetimeLogic`](../../LifetimeLogic.lean) | Generic permissions, loan names and observations. [`LifetimeLogic.Noel`](../../LifetimeLogic/Noel.lean) adds a spatial interpretation. |
+| [`Svr`](../../Svr.lean) | Rust graphs, specifications, program semantics, verification and linking. |
+| [`Svr.Validation`](../../Svr/Validation.lean) | Concrete runtime and borrow models, example providers and reviewed inputs. |
 
-The two Lake roots share a [Lean pin](../../lean-toolchain) and keep the extra resource dependencies out of pure
-Lean builds. Run `lake test` from the root and `lake build Svr` from
-`svr/`. They share the library's compiled outputs locally.
+Run commands at the repository root.
 
-The [staging helper](../../svr/scripts/staging.py) supplies the root Cargo
-manifest, local sources and inherited metadata for isolated builds.
-The actual client replay still runs without the provider's proof,
-certificate or source. Cross-repository revision checks have been
-removed. Both resolvers use this checkout directly.
+```sh
+lake build Alaya Alaya.Language
+lake build LifetimeLogic
+lake build Svr
+lake test
+cargo alaya verify
+```
+
+[AlayaTest](../../AlayaTest.lean) exercises the independent proof language.
+[SvrTest](../../SvrTest.lean) includes those tests plus program and loan
+checks. The [validation directory](../../validation) holds additional
+[acceptance groups](acceptance.md). The [staging helper](../../validation/scripts/staging.py)
+assembles isolated Cargo workspaces for client replay. The client can
+be checked without access to the provider's private implementation.
+
+The [search-tree example](../../examples/search-tree/lakefile.toml)
+is a separate downstream Lake project depending on `svr`. It defines its
+own interpretation of the proof language.

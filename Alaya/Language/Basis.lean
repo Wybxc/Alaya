@@ -1,4 +1,4 @@
-import Alaya.Program.Basic
+import Alaya.Logic
 import Alaya.Language.Audit
 import Alaya.Protocol.Proof
 import Alaya.Examples.Expressions
@@ -99,10 +99,6 @@ def extra : List (Entry model) := [
 
 def library : Library model := ⟨extra ++ lib.entries⟩
 
-theorem conditional (P G : Prop) (yes : P → G) (no : (P → False) → G) : G :=
-  Alaya.Program.Block.establishes
-    (Alaya.Program.branch P (Classical.em P) (.ret ()) (.ret ())) ⟨yes, no⟩
-
 theorem disjunction (P Q G : Prop) (h : Or P Q) (left : P → G) (right : Q → G) : G :=
   h.elim left right
 
@@ -118,9 +114,9 @@ theorem orLeft (P Q : Prop) : P → Or P Q := Or.inl
 theorem orRight (P Q : Prop) : Q → Or P Q := Or.inr
 
 def coreRules : List Rule := [
-  rule%[library] "proof.cut" Alaya.Program.cut,
-  rule%[library] "proof.obtain" Alaya.Program.any_witness,
-  rule%[library] "proof.if" conditional,
+  rule%[library] "proof.cut" Alaya.Logic.cut,
+  rule%[library] "proof.obtain" Alaya.Logic.any_witness,
+  rule%[library] "proof.if" Alaya.Logic.conditional,
   rule%[library] "proof.or" disjunction,
   rule%[library] "Int.next_le_of_lt" nextBound,
   rule%[library] "Int.lt_of_le_of_lt" strictEnd,
@@ -161,7 +157,7 @@ def profile : Basis where
     ⟨"Int.le", "Int.le", "Int.le", "Int.le_trans"⟩,
     ⟨"Int.le", "Int.lt", "Int.lt", "Int.lt_of_le_of_lt"⟩]
 
-run_meta Alaya.Language.audit [``conditional, ``disjunction, ``leTrans, ``eqTrans, ``strictEnd,
+run_meta Alaya.Language.audit [``Alaya.Logic.cut, ``Alaya.Logic.any_witness, ``Alaya.Logic.conditional, ``disjunction, ``leTrans, ``eqTrans, ``strictEnd,
   ``CompositionRule.select_iff]
 
 end Standard

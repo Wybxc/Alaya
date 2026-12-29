@@ -1,12 +1,16 @@
-name = "alaya"
+name = "svr"
 version = "0.1.0"
-description = "An extensible, typed logic IR with denotational semantics and proof replay in Lean."
+description = "Self-verified Rust with an independent proof language and lifetime logic."
 keywords = ["logic", "reflection", "formal-verification"]
 homepage = "https://github.com/Wybxc/Alaya"
 license = "Apache-2.0"
 
-defaultTargets = ["Alaya", "Alaya.Language", "Alaya.Language.Metatheory", "Alaya.Program.Check"]
-testDriver = "AlayaTest"
+defaultTargets = ["Alaya", "Alaya.Language", "Alaya.Language.Metatheory", "LifetimeLogic", "Svr", "Svr.Validation",
+  "alaya-proof", "svr-check", "svr-proof", "svr-link", "BorrowExperiment", "LimitLink", "ComposeBook"]
+testDriver = "SvrTest"
+
+[[lean_lib]]
+name = "SvrTest"
 
 [[lean_lib]]
 name = "Alaya"
@@ -114,3 +118,292 @@ text = true
 name = "InductionBook"
 srcDir = "tests/language"
 needs = ["proofInduction"]
+
+[[lean_lib]]
+name = "LifetimeLogic"
+
+[[lean_lib]]
+name = "Svr"
+
+[[input_dir]]
+name = "smartAddition"
+path = "validation/proofs/smart_add"
+text = true
+
+[[input_file]]
+name = "transformSource"
+path = "examples/substitution/src/lib.rs"
+text = true
+
+[[input_dir]]
+name = "runtimeSources"
+path = "examples/expressions/src"
+text = true
+
+# Scope each external input to the module that actually reads it.
+# Other Svr modules inherit changes only along ordinary Lean imports.
+[[input_file]]
+name = "modelInput"
+path = "validation/fixtures/models.json"
+text = true
+
+[[lean_lib]]
+name = "ModelRegistry"
+roots = ["Svr.Model.Registry"]
+needs = ["modelInput"]
+
+[[input_file]]
+name = "selectorInput"
+path = "validation/fixtures/selectors.json"
+text = true
+
+[[input_file]]
+name = "dispatchInput"
+path = "validation/fixtures/dispatch.json"
+text = true
+
+[[lean_lib]]
+name = "ModelSelection"
+roots = ["Svr.Model.Selection"]
+needs = ["selectorInput", "dispatchInput"]
+
+[[input_file]]
+name = "ownedProgram"
+path = "validation/fixtures/runtime/owned.json"
+text = true
+
+[[input_file]]
+name = "transformProgram"
+path = "validation/fixtures/transform/substitution.json"
+text = true
+
+[[input_file]]
+name = "simplifierProgram"
+path = "validation/proofs/simplify_law/program.json"
+text = true
+
+[[input_file]]
+name = "simplifierEvidence"
+path = "validation/proofs/simplify_law/proof.rs"
+text = true
+
+[[input_file]]
+name = "polynomialRun"
+path = "validation/proofs/replay/polynomial.run.json"
+text = true
+
+[[input_file]]
+name = "polynomialRewrite"
+path = "validation/proofs/replay/polynomial.rewrite.json"
+text = true
+
+[[lean_lib]]
+name = "RuntimeSource"
+roots = ["Svr.Runtime.Source"]
+needs = ["runtimeSources", "ownedProgram"]
+
+[[lean_lib]]
+name = "TransformSource"
+roots = ["Svr.Transform.Source"]
+needs = ["transformSource", "transformProgram"]
+
+[[lean_lib]]
+name = "SmartAddition"
+roots = ["Svr.Runtime.SmartProof"]
+needs = ["smartAddition"]
+
+[[lean_lib]]
+name = "SimplifierLaw"
+roots = ["Svr.Runtime.Correct"]
+needs = ["simplifierProgram", "simplifierEvidence"]
+
+[[lean_lib]]
+name = "Polynomial"
+srcDir = "validation/proofs/replay"
+needs = ["polynomialRun", "polynomialRewrite"]
+
+[[lean_exe]]
+name = "svr-check"
+root = "Checker.Replay"
+
+[[require]]
+name = "noel"
+git = "https://github.com/Wybxc/Noel.git"
+rev = "a428b5eda14a506cb78e5a7831d5d46c6a8f973b"
+
+[[input_file]]
+name = "borrowClient"
+path = "examples/borrowing/src/client.rs"
+text = true
+
+[[input_file]]
+name = "scopedClient"
+path = "examples/borrowing/src/scoped.rs"
+text = true
+
+[[input_file]]
+name = "firstSource"
+path = "examples/borrowing/src/first.rs"
+text = true
+
+[[lean_lib]]
+name = "BorrowClient"
+roots = ["Svr.Borrow.Client"]
+needs = ["borrowClient"]
+
+[[lean_lib]]
+name = "ScopedClient"
+roots = ["Svr.Borrow.Bump"]
+needs = ["scopedClient"]
+
+[[lean_lib]]
+name = "FirstField"
+roots = ["Svr.Borrow.Selector"]
+needs = ["firstSource"]
+
+[[input_file]]
+name = "safeSource"
+path = "examples/borrowing/src/safe.rs"
+text = true
+
+[[input_file]]
+name = "rawSource"
+path = "examples/borrowing/src/raw.rs"
+text = true
+
+[[lean_lib]]
+name = "SafeProvider"
+srcDir = "validation/proofs/borrowing"
+needs = ["safeSource"]
+
+[[lean_lib]]
+name = "RawProvider"
+srcDir = "validation/proofs/borrowing"
+needs = ["rawSource"]
+
+[[input_file]]
+name = "borrowDispatch"
+path = "examples/borrowing/src/lib.rs"
+text = true
+
+[[lean_lib]]
+name = "BorrowExperiment"
+srcDir = "validation/proofs/borrowing"
+needs = ["borrowDispatch"]
+
+[[lean_lib]]
+name = "BorrowControls"
+srcDir = "validation/proofs/borrowing"
+
+[[lean_exe]]
+name = "svr-proof"
+root = "Checker.Proofs"
+supportInterpreter = true
+
+[[input_dir]]
+name = "limitInterface"
+path = "validation/proofs/limits/public"
+text = true
+
+[[lean_lib]]
+name = "LimitExports"
+srcDir = "validation/proofs/limits"
+needs = ["limitInterface"]
+
+[[lean_exe]]
+name = "svr-link"
+root = "Checker.Links"
+
+[[input_dir]]
+name = "limitClientBook"
+path = "validation/proofs/limits/client"
+text = true
+
+[[input_dir]]
+name = "limitDirectBook"
+path = "validation/proofs/limits/direct"
+text = true
+
+[[input_file]]
+name = "limitClientRoot"
+path = "examples/limit-client/src/lib.rs"
+text = true
+
+[[input_file]]
+name = "limitClientSource"
+path = "examples/limit-client/src/consumer.rs"
+text = true
+
+[[input_file]]
+name = "limitImplementation"
+path = "examples/limits/src/implementation.rs"
+text = true
+
+[[input_file]]
+name = "limitRoot"
+path = "examples/limits/src/lib.rs"
+text = true
+
+[[lean_lib]]
+name = "LimitClient"
+srcDir = "validation/proofs/limits"
+needs = ["limitClientBook", "limitDirectBook", "limitClientRoot", "limitClientSource", "limitInterface"]
+
+[[lean_lib]]
+name = "LimitProvider"
+srcDir = "validation/proofs/limits"
+needs = ["limitImplementation", "limitRoot", "limitInterface"]
+
+[[lean_lib]]
+name = "LimitLink"
+srcDir = "validation/proofs/limits"
+
+[[input_dir]]
+name = "substitutionLaw"
+path = "validation/proofs/substitution_law"
+text = true
+
+[[lean_lib]]
+name = "TransformProof"
+srcDir = "validation/proofs/substitution_law"
+needs = ["substitutionLaw"]
+
+[[input_file]]
+name = "compositionReceipt"
+path = "validation/proofs/composition/copy.compose.json"
+text = true
+
+[[lean_lib]]
+name = "ComposeBook"
+srcDir = "validation/proofs/composition"
+needs = ["compositionReceipt"]
+
+[[input_dir]]
+name = "treeEvidence"
+path = "validation/proofs/trees"
+text = true
+
+[[lean_lib]]
+name = "TreeBook"
+srcDir = "validation/proofs/trees"
+needs = ["treeEvidence"]
+
+[[input_file]]
+name = "typingProgram"
+path = "validation/proofs/typing/program.json"
+text = true
+
+[[lean_lib]]
+name = "TypingBook"
+srcDir = "validation/proofs/typing"
+needs = ["typingProgram"]
+
+[[input_file]]
+name = "typingTransport"
+path = "validation/proofs/typing/transport.json"
+text = true
+
+[[lean_lib]]
+name = "TransportBook"
+srcDir = "validation/proofs/typing"
+needs = ["typingTransport"]

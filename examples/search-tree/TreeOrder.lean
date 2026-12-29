@@ -1,4 +1,4 @@
-import Alaya.Cli
+import Svr.Verify
 
 /-! The interpretation owns the data type, its denotation and the small
 constructor rules. The induction proving preservation lives in Rust. -/
@@ -59,7 +59,7 @@ def library : Library model := ⟨[
 ] ++ Collections.lib.entries.map (Entry.lift compatible)⟩
 
 def rules : List Rule := [
-  rule%[library] "proof.cut" Alaya.Program.cut,
+  rule%[library] "proof.cut" Alaya.Logic.cut,
   rule%[library] "Int.le_cases" Catalog.leCases,
   rule%[library] "Int.le_of_lt" Catalog.leOfLt,
   rule%[library] "Int.le_trans" Catalog.intLeTrans,
@@ -82,4 +82,4 @@ def basis : Basis where
 
 end TreeOrder
 
-def main := Alaya.Cli.library TreeOrder.basis #[`TreeOrder]
+def main := Svr.Verify.library TreeOrder.basis #[`TreeOrder]

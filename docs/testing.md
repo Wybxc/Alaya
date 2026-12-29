@@ -5,7 +5,7 @@ Use [`cargo alaya`](compiler.md) for an ordinary verification run. The
 
 | Command | Checks |
 | --- | --- |
-| `cargo alaya verify proofs` | Alaya kernel, pure MIR contracts, proof language, exact source recovery and solver boundary |
+| `cargo alaya verify proofs` | Kernel, Rust bodies, permission replay, inline VCs, proof modules, source recovery and solver boundary |
 | `cargo alaya verify core` | SVR extraction, Rust and Lean integration, executable proofs, borrowing and replay |
 | `cargo alaya verify links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
 | `cargo alaya verify compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
@@ -16,13 +16,23 @@ The first four run in parallel in CI. A bare `cargo alaya verify` runs
 the same four locally in sequence. The last two are available on demand.
 
 Use `cargo alaya verify compiler` to check target selection without Lean.
-The [downstream workspace](../svr/scripts/compiler.py) reuses one Cargo
+The [downstream workspace](../validation/scripts/compiler.py) reuses one Cargo
 cache across feature changes, an excluded dependency becoming a root,
 a same-name library and binary, and `cfg(test)` builds. The program
 checks also protect `--lib` from a broken sibling binary and check that
 JSON reports a failed build for rejected contracts.
 The proofs group also checks that an error in a downstream crate
 highlights the exact `auto` token, even after multibyte source text.
+The [verification controls](../scripts/verification.py) start with a
+plain library without Alaya dependencies. They check release-mode overflow,
+unannotated methods and callees, moves and reinitialization at proof sites,
+two-phase borrows, precise diagnostics and published artifacts. They reject
+malformed graphs, loan facts and proof references. The proofs group also
+requires strict coverage of the release-mode inline example and both
+borrowing providers.
+The [permission tests](../SvrTest/Permissions.lean) check exclusive
+reborrows, release order, disjoint fields and sealed projections in Lean.
+
 The [pure function checks](../scripts/programs.py) run the installed-style
 subcommand in a new package, mutate implementations and preconditions,
 then replay and corrupt an exported program independently.
@@ -46,7 +56,7 @@ Changing the selected predicate must also change the program obligation.
 The same check applies to a renamed `#[logic]` predicate in another crate.
 Removing a dependency from its artifact or substituting an ordinary
 function with the same Rust type must fail.
-[The kernel test](../AlayaTest/Program.lean) replaces non-strict ordering
+[The kernel test](../SvrTest/Program.lean) replaces non-strict ordering
 with strict ordering of the same type and requires rejection.
 
 For individual language experiments, build the two independent executables once. The Python drivers use only the

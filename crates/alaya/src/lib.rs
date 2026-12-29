@@ -4,10 +4,10 @@
 //! proofs against the same catalog. Descriptor factories return errors for
 //! ill-typed mathematics even when the enclosing Rust parses successfully.
 //!
-//! Run `cargo alaya` from the package containing the proofs. Cargo selects
-//! the targets and features just as it does for `cargo check`. Use
-//! `cargo alaya inspect --lib` to see the active proof modules, mathematical
-//! definitions and model declarations before invoking Lean.
+//! Run `cargo alaya` to check Rust functions and proof modules selected by
+//! Cargo. Contracts and inline `proof!` blocks are optional. Use
+//! `cargo alaya inspect --lib` to see the selected bodies, loan facts,
+//! proof sites and declarations before invoking Lean.
 //!
 //! ```
 //! # #[cfg(feature = "syntax")]
@@ -28,9 +28,9 @@ pub use alaya_core::*;
 #[cfg(feature = "language")]
 pub use alaya_macros::module;
 #[cfg(feature = "syntax")]
-pub use alaya_macros::{goal, logic};
+pub use alaya_macros::{goal, logic, proof};
 
 #[cfg(feature = "spec")]
 pub mod spec;
 #[cfg(feature = "spec")]
-pub use alaya_macros::{model, predicate, spec};
+pub use alaya_macros::{ensures, model, predicate, requires, using};

@@ -31,3 +31,5 @@ pub use cache::*;
 
 mod evidence;
 pub use evidence::{ProofExpr, parse_proofs, print_proofs};
+
+pub mod inline;

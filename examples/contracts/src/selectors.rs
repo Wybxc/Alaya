@@ -1,17 +1,14 @@
 //! One pair selector contract with two implementations, and a separate
 //! by-value contract on the same Larger type. The implementation of
 //! `larger_mut` can independently be selected by the borrow crate's features.
-use alaya::spec::{
-    math::{Int, Prop},
-    spec,
-};
+use alaya::spec::math::{Int, Prop};
 
 use borrowing::{first, larger_mut as select_larger};
 use limits::maximum;
 
 type Pair = (i32, i32);
 
-#[spec]
+#[alaya::model]
 pub trait Select {
     #[ghost]
     fn accepts(x: Int, y: Int, chosen: Int) -> Prop;
@@ -24,7 +21,7 @@ pub trait Select {
 pub struct First;
 pub struct Larger;
 
-#[spec]
+#[alaya::model]
 impl Select for First {
     #[ghost]
     fn accepts(x: Int, y: Int, chosen: Int) -> Prop {
@@ -36,7 +33,7 @@ impl Select for First {
     }
 }
 
-#[spec]
+#[alaya::model]
 impl Select for Larger {
     #[ghost]
     fn accepts(x: Int, y: Int, chosen: Int) -> Prop {
@@ -50,7 +47,7 @@ impl Select for Larger {
 
 /// A separate trait on the same Rust type. Its member has a different
 /// signature and is applied once for each operand of the by-value call.
-#[spec]
+#[alaya::model]
 pub trait Combine {
     #[ghost]
     fn accepts(input: Int, chosen: Int) -> Prop;
@@ -59,7 +56,7 @@ pub trait Combine {
     fn combine(a: i32, b: i32) -> i32;
 }
 
-#[spec]
+#[alaya::model]
 impl Combine for Larger {
     #[ghost]
     fn accepts(input: Int, chosen: Int) -> Prop {

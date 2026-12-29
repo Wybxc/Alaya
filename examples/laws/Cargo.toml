@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [package.metadata.alaya.logic]
-lake = "../../svr"
+lake = "../.."
 checker = "svr-proof"
 
 [package.metadata.alaya.logic.modules]

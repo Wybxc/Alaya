@@ -1,16 +1,22 @@
-# Alaya
+# Self-verified Rust (SVR)
 
 [![Lean and Rust CI](https://github.com/Wybxc/Alaya/actions/workflows/ci.yml/badge.svg)](https://github.com/Wybxc/Alaya/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Write proofs in Rust, specify what a Rust type means and check the
-result in Lean 4. The same language describes a mathematical lemma and
-the evidence used by a verified program. The verifier fixes the statement,
-assumptions and allowed rules. Lean reconstructs each submitted derivation
-and checks a proof of the original claim.
+SVR verifies ordinary Rust functions with Lean 4. `cargo alaya` starts
+from the functions Cargo selects, reads the MIR used by the borrow checker
+and checks the supported bodies even when they have no contracts.
+Add clauses to state a stronger guarantee or put `proof! { ... }` at
+the statement where you need to prove a verification condition.
+
+[Alaya](Alaya) provides the independent mathematical proof language.
+[LifetimeLogic](LifetimeLogic) defines loan permissions and observations.
+[SVR](Svr) connects both to Rust execution and checks that each verified
+function meets its contract.
 
 | I want to | Start here |
 | --- | --- |
+| Check a function without a contract | [Ordinary Rust and inline proofs](examples/pure/examples/inline.rs) and the [verification guide](docs/programs/pure.md) |
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
 | Verify a Rust function | [A maximum with three postconditions](examples/pure/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
@@ -33,12 +39,14 @@ Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
 Run these commands from the checkout. The [Cargo command](docs/compiler.md)
 uses the [same pinned nightly](rust-toolchain.toml) for the driver, libraries,
 programs and proof modules. The first command checks the active proof
-modules and pure function contracts in the [worked examples](examples).
+modules and reports coverage of Rust bodies in the [workspace](Cargo.toml).
 
 ```sh
 cargo alaya
 cargo alaya -p proofs -p laws --lib
-cargo alaya -p pure --deny-unverified
+cargo alaya -p pure --lib --deny-unverified
+cargo alaya -p pure --example inline --deny-unverified
+cargo alaya -p borrowing --lib --deny-unverified
 cargo alaya -p pure --example scaled --no-search
 cargo alaya -p pure --example ordered --no-search
 cargo alaya -p laws --module addition --no-search
@@ -52,31 +60,44 @@ report per target in a `targets` array. `--no-search` skips solver calls for pro
 holes. The independent checker still verifies every proof and the arithmetic
 obligations of pure programs.
 
-`cargo alaya build` publishes [replayable interfaces](docs/modules.md).
-`--deny-unverified` rejects model and trait declarations without an
-interpretation, and selections with no active verification work.
-For the full acceptance suite use `cargo alaya verify`. The
-[test guide](docs/testing.md) lists smaller groups.
+`cargo alaya check` reports unsupported bodies and fails on an unproved
+verification condition. Use `--deny-unverified` to require coverage of
+the whole selection. [Publishing](docs/modules.md) with `cargo alaya build`
+also requires strict coverage. For the full acceptance suite use
+`cargo alaya verify`. The [test guide](docs/testing.md) lists smaller groups.
 
 ## Verify a Rust function
 
-```rust
-use alaya::spec;
+A plain library can start without any dependency on Alaya.
 
-#[spec]
-#[ensures(result >= a)]
-#[ensures(result >= b)]
-#[ensures(result == a || result == b)]
-pub fn maximum(a: i32, b: i32) -> i32 {
-    if a >= b { a } else { b }
+```rust
+pub fn step(x: u8) -> u8 {
+    if x < 255 { x + 1 } else { x }
 }
 ```
 
-Run `cargo alaya` in the [package](docs/compiler.md#a-separate-cargo-target).
-Change the `else` branch to `{ a }` to see a failure when `a < b`.
-The [pure function checker](docs/programs/pure.md) uses typed MIR,
-machine ranges and a common Lean semantics. A caller can use precisely
-the guarantees of a checked contract.
+Run `cargo alaya --lib` in the [package](docs/compiler.md#a-separate-cargo-target).
+The guard makes the addition safe. Returning `x + 1` unconditionally
+leaves an overflow obligation for `x = 255`, including in release builds.
+
+With the [Rust API](crates/alaya), the same program can explain a
+specific step and give callers a guarantee.
+
+```rust
+#[alaya::ensures(result >= x)]
+pub fn step(x: u8) -> u8 {
+    if x < 255 {
+        alaya::proof! { auto() }
+        x + 1
+    } else {
+        x
+    }
+}
+```
+
+Replace `auto()` with `_` to see the branch assumptions and remaining
+goal at this location. The [program guide](docs/programs/pure.md) covers
+named evidence, mutable references, optional contracts and replay.
 
 ## Try a proof
 
@@ -100,7 +121,7 @@ See [using another Cargo target](docs/compiler.md#a-separate-cargo-target).
 
 ## Try the expression library in Lean
 
-The pure Lean package uses Lean 4.34.1 and its bundled libraries.
+Alaya uses Lean 4.34.1 and its bundled libraries. The workspace also pins Noel for resource proofs.
 Run `lake build` and `lake test` from the root without installing Rust.
 
 Save the following as `Try.lean` in the checkout. Run `lake env lean Try.lean`
@@ -132,17 +153,17 @@ The type still matches, but the proof fails.
 ## Use Alaya in a Lean project
 
 Use the [same toolchain](lean-toolchain) and add this dependency to
-`lakefile.toml`. Run `lake update alaya` and then `lake build`. Commit the
+`lakefile.toml`. Run `lake update svr` and then `lake build`. Commit the
 resulting `lake-manifest.json` to keep the selected revision reproducible.
 
 ```toml
 [[require]]
-name = "alaya"
+name = "svr"
 git = "https://github.com/Wybxc/Alaya.git"
 rev = "main"
 ```
 
-Start with `import Alaya`. Use `import Alaya.Core` for the calculus and its
+Use `import Svr` for program verification or `import LifetimeLogic` for loan reasoning. For proofs, start with `import Alaya`. Use `import Alaya.Core` for the calculus and its
 proofs without the standard libraries, reflection notation or JSON support.
 
 ## What do you want to do?
@@ -171,7 +192,7 @@ proofs without the standard libraries, reflection notation or JSON support.
 Alaya supports simply typed functions with explicit type arguments on
 polymorphic declarations. It includes logic, booleans, natural numbers and
 lists. The checker also includes integers. The [tree example](Alaya/Examples/Tree.lean)
-shows how to add another datatype. [Self-verified Rust](svr/README.md)
+shows how to add another datatype. The [validation suite](validation/README.md)
 relates selected executable fragments to their mathematical models, with
 [explicit assumptions](docs/programs/compiler.md). The current theorems
 cover those fragments. Arbitrary Rust programs and unrestricted recursion
@@ -184,8 +205,8 @@ and how to inspect them in Lean.
 
 ## Contributing
 
-Run the relevant checks from the repository root. Import new Lean tests in
-[AlayaTest.lean](AlayaTest.lean). The Rust tests include the
+Run the relevant checks from the repository root. Add program tests to
+[SvrTest.lean](SvrTest.lean) and proof-language tests to [AlayaTest.lean](AlayaTest.lean). The Rust tests include the
 guide examples and cross-process replay. For changes to the checker,
 include a small accepted input and an example of the error it should reject.
 

@@ -1,7 +1,6 @@
-use alaya::spec;
 use alaya::spec::math::{Int, Prop};
 
-#[spec]
+#[alaya::model]
 pub trait Ordered {
     type Value;
 
@@ -20,7 +19,7 @@ pub trait Ordered {
 
 pub struct Descending;
 
-#[spec]
+#[alaya::model]
 impl Ordered for Descending {
     type Value = Int;
 
@@ -42,16 +41,15 @@ impl Ordered for Descending {
     }
 }
 
-#[spec]
-#[requires(<Descending as Ordered>::le(keys.0, keys.1))]
-#[requires(<Descending as Ordered>::le(keys.1, keys.2))]
-#[using(<Descending as Ordered>::transitive(keys.0, keys.1, keys.2))]
-#[ensures(result + keys.2 == keys.0)]
-#[ensures(<Descending as Ordered>::le(keys.0, result))]
+#[alaya::requires(<Descending as Ordered>::le(keys.0, keys.1))]
+#[alaya::requires(<Descending as Ordered>::le(keys.1, keys.2))]
+#[alaya::using(<Descending as Ordered>::transitive(keys.0, keys.1, keys.2))]
+#[alaya::ensures(result + keys.2 == keys.0)]
+#[alaya::ensures(<Descending as Ordered>::le(keys.0, result))]
 pub fn span(keys: (u32, u32, u32)) -> u32 {
     keys.0 - keys.2
 }
 
 fn main() {
-    assert_eq!(span((8, 4, 1)), 7);
+    assert!(span((8, 4, 1)) == 7);
 }

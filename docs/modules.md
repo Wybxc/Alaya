@@ -26,7 +26,7 @@ the larger tree induction certificate in `order`.
 ## Choose an interpretation
 
 Ordinary proofs use Alaya's standard interpretation without any metadata.
-To introduce another mathematical type, add a Lake dependency on Alaya
+To introduce another mathematical type, add a Lake dependency on `svr`
 and declare a Lean executable in [lakefile.toml](../examples/search-tree/lakefile.toml).
 [TreeOrder.lean](../examples/search-tree/TreeOrder.lean) shows every step.
 
@@ -38,12 +38,12 @@ and declare a Lean executable in [lakefile.toml](../examples/search-tree/lakefil
 3. Declare the interpretation ID and available rules in a `Basis`.
    A `Family` describes an eliminator and the recursive fields of each
    constructor. A `Cover` describes the alternatives of a case rule.
-4. Import `Alaya.Cli` and expose a typed entry point. Set
+4. Import `Svr.Verify` and expose a typed entry point. Set
    `supportInterpreter = true` on the Lean executable so it can run
    the program checker's tactics.
 
 ```lean
-def main := Alaya.Cli.library TreeOrder.basis #[`TreeOrder]
+def main := Svr.Verify.library TreeOrder.basis #[`TreeOrder]
 ```
 
 To enable method notation, name a constant `Sort.method` and put the
@@ -53,7 +53,7 @@ refer to the same native interpretation. The [client](../examples/search-tree/cl
 can call `t.insert(x).insert(y)` without registering another parser.
 
 The array names the compiled Lean modules needed by the kernel. For several
-profiles in one project, use [`Cli.libraries`](../svr/Checker/Proofs.lean).
+profiles in one project, use [`Svr.Verify.libraries`](../Checker/Proofs.lean).
 The package profile checks the program and every proof it uses. A host
 dedicated to mathematical modules can use `Alaya.Language.Cli.library`
 without interpreter support.
@@ -173,7 +173,7 @@ the executable's correctness theorem.
 import TreeOrder
 set_option maxHeartbeats 10000000
 set_option maxRecDepth 8192
-run_cmd Alaya.Program.Pure.checkFile TreeOrder.basis "target/alaya/contracts/tree_client/lib.json"
+run_cmd Svr.Verification.checkFile TreeOrder.basis "target/alaya/contracts/tree_client/lib.json"
 #check checked.«tree_client::scale_key».implements
 ```
 

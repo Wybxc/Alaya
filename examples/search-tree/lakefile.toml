@@ -2,7 +2,7 @@ name = "searchTree"
 defaultTargets = ["tree-proof"]
 
 [[require]]
-name = "alaya"
+name = "svr"
 path = "../.."
 
 [[lean_exe]]

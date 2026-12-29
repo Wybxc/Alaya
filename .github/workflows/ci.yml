@@ -1,4 +1,4 @@
-name: Alaya and SVR
+name: Self-verified Rust
 
 on:
   push:

@@ -24,7 +24,7 @@ impl<F> Ghost<F> {
     }
 }
 
-/// Imported only inside the uncalled predicate emitted by `#[spec]`.
+/// Imported only inside the uncalled predicate emitted by contract attributes.
 /// The result type gives rustc a common type for signed machine values.
 /// Lean interprets the projection and subsequent arithmetic over Int.
 #[doc(hidden)]
@@ -43,6 +43,12 @@ impl<T: super::Model<Value = super::math::Int>> IntegerModel for T {
 #[doc(hidden)]
 pub fn predicate<F, Args>(_member: fn() -> Ghost<F>, _args: Args) -> bool {
     unreachable!("ghost predicates are only available in specifications")
+}
+
+/// Refer to the entry state from a postcondition.
+#[doc(hidden)]
+pub fn old<T>(_: T) -> T {
+    unreachable!("entry values are only available in specifications")
 }
 
 /// Preserve a `#[logic]` function identity without running its factory.

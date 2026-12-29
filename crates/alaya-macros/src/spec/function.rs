@@ -16,6 +16,10 @@ impl VisitMut for GhostCalls {
         if let Expr::Call(call) = e
             && let Expr::Path(member) = &*call.func
         {
+            if member.qself.is_none() && member.path.is_ident("old") {
+                *call.func = parse_quote!(::alaya::spec::contract::old);
+                return;
+            }
             let marker = match &member.qself {
                 Some(q) if q.as_token.is_some() => quote!(predicate),
                 None => quote!(logic),
@@ -65,8 +69,9 @@ fn application(call: ExprCall) -> Result<Tokens> {
 
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let sig = &f.sig;
-    let ReturnType::Type(_, result) = &sig.output else {
-        return Err(Error::new_spanned(sig, "expected an explicit return type"));
+    let result: syn::Type = match &sig.output {
+        ReturnType::Type(_, ty) => *ty.clone(),
+        ReturnType::Default => parse_quote!(()),
     };
     if sig.constness.is_some()
         || sig.asyncness.is_some()
@@ -96,21 +101,23 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let mut ensures = Vec::new();
     let mut uses = Vec::new();
     for attr in std::mem::take(&mut f.attrs) {
-        if attr.path().is_ident("requires") {
+        let is = |name: &str| {
+            let path = attr.path();
+            let mut parts = path.segments.iter().map(|s| &s.ident);
+            path.is_ident(name)
+                || (parts.next().is_some_and(|p| p == "alaya")
+                    && parts.next().is_some_and(|p| p == name)
+                    && parts.next().is_none())
+        };
+        if is("requires") {
             requires.push(clause(&attr)?);
-        } else if attr.path().is_ident("ensures") {
+        } else if is("ensures") {
             ensures.push(clause(&attr)?);
-        } else if attr.path().is_ident("using") {
+        } else if is("using") {
             uses.push(application(attr.parse_args()?)?);
         } else {
             f.attrs.push(attr);
         }
-    }
-    if ensures.is_empty() {
-        return Err(Error::new_spanned(
-            sig,
-            "a free function specification needs at least one #[ensures(...)]",
-        ));
     }
     let (pre, post) = (requires.len(), ensures.len());
     let mut inputs = sig.inputs.clone();

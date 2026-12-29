@@ -9,3 +9,4 @@ description = "Compile Rust proof modules and bind SVR contracts to the selected
 alaya = { workspace = true, features = ["language"] }
 serde.workspace = true
 serde_json.workspace = true
+syn.workspace = true

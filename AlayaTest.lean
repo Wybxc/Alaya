@@ -16,7 +16,6 @@ import AlayaTest.Library
 import AlayaTest.LocalFacts
 import AlayaTest.Locality
 import AlayaTest.ModelReplay
-import AlayaTest.Program
 import AlayaTest.ProofLanguage
 import AlayaTest.Reflection
 import AlayaTest.Registry

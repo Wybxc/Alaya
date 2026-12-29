@@ -1,4 +1,4 @@
-import Alaya.Cli
+import Svr.Verify
 
 open Lean Alaya.Language
 
@@ -24,4 +24,4 @@ private def batch (file : String) : IO UInt32 := do
 def main (args : List String) : IO UInt32 :=
   match args with
   | ["--batch", file] => batch file
-  | _ => Alaya.Cli.library Standard.profile #[] args
+  | _ => Svr.Verify.library Standard.profile #[] args

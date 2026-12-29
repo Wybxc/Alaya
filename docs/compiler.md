@@ -15,7 +15,7 @@ cargo alaya --workspace --all-targets --all-features
 ```
 
 The [local alias](../.cargo/config.toml) builds the command from this
-checkout. It works at the root, under `svr/` and in a workspace package.
+checkout. It works at the root and in workspace packages.
 Use `cargo alaya --help` for an overview, `cargo alaya help check` for
 Cargo options and `cargo alaya -vV` for the toolchain versions.
 
@@ -32,7 +32,9 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 | Goal | Command |
 | --- | --- |
 | Check the current pure examples without a solver | `cargo alaya -p proofs --no-search` |
-| Check Rust functions with `#[spec]` | `cargo alaya -p pure --deny-unverified` |
+| Check Rust functions with or without clauses | `cargo alaya -p pure --lib --deny-unverified` |
+| Check inline proof blocks | `cargo alaya -p pure --example inline --deny-unverified` |
+| Verify mutable loans in the active build | `cargo alaya -p borrowing --lib --deny-unverified` |
 | Check an integer model and its caller | `cargo alaya -p pure --example counter --no-search` |
 | Check an example and its library calls | `cargo alaya -p pure --example peak --no-search` |
 | Publish proof interfaces | `cargo alaya build -p proofs --lib` |
@@ -51,24 +53,32 @@ A dependency can compile without becoming a verification target.
 For [pure calls](programs/pure.md#call-a-workspace-library) the driver
 also checks reachable workspace callees as part of the selected client.
 With `--keep-going`, Cargo builds the independent targets it can.
-Once compilation succeeds, a proof failure leaves other selected
-targets eligible for verification. A shared provider error is reported
-once per Cargo configuration, including when both a program and a proof
-depend on it. The command still reports failure.
+After a function fails verification, SVR marks its transitive callers
+unproved and continues checking independent functions in the same target
+and other selected targets. A shared provider error is reported once per
+Cargo configuration, including when both a program and a proof depend on
+it. The command still fails. A failed build does not publish partial results.
 The [limits crates](programs/cross-crate.md) have an optional `proofs`
-feature. Without it, Cargo checks the runtime code alone. The command
-reports when no proof or interpreted contract is active. Use `--module`
+feature. Without it, SVR still checks supported runtime bodies. The command
+reports when no checkable function or proof is active. Use `--module`
 when a particular module must be present.
 
 ## Check, publish and review
 
 Both `check` and `build` replay the edited modules selected by rustc.
+The driver collects executable functions and methods by default. A contract
+or a `proof!` block is optional. A failed obligation stops verification.
+An unsupported unannotated body is reported without a guarantee. For large
+targets the terminal shows three examples and a count. Use `-v` or
+`--message-format=json` for every function. A body with clauses or a
+proof block must be supported. For a strict coverage
+check, add `--deny-unverified`. `build` applies the same strict checks.
+
 `build` also publishes [replayable interfaces](modules.md) for dependents
 and [checked programs](programs/pure.md) for replay in Lean. It rejects
 unverified model or trait declarations. [Integer newtypes](programs/models.md#expose-a-private-integer-field)
 have a built-in interpretation. A declaration alone still supplies no
-proof or function check. Use `--deny-unverified`
-on `check` to apply the same strictness. It also rejects an empty selection.
+proof or function check. Strict checks also reject an empty selection.
 `--module` explicitly limits verification to one proof module.
 
 The [acceptance suite](testing.md) separately compares the experiments
@@ -95,8 +105,8 @@ a cached answer exists. [Imported proofs](modules.md#what-survives-the-boundary)
 can supply existing solver answers for Lean to check. [The tree example](../examples/laws/src/trees.rs) contains
 such a step. With search enabled, Lean plans the obligations and checks
 the solver's answers. See [the proof guide](language.md). The flag controls
-proof-language search. Verification of pure MIR always checks its arithmetic
-conditions, including bounds on intermediate results.
+proof-language search. The program verifier always checks arithmetic VCs, including
+bounds on intermediate results. Inline `auto()` uses this local Lean tactic.
 
 ## Read a compiler report
 
@@ -123,13 +133,19 @@ unchanged. If a client replays a broken workspace proof, the diagnostic uses
 the package, file and proof expression of the provider. This also works for
 a library used by `#[using]`. File snapshots cannot supply workspace spans.
 The command leaves the span empty when expansion changed the line.
+For verified and rejected functions, `svr-function` events carry `name`,
+`status` and diagnostic details. `Verified` records safety or an explicit
+contract. `Unsupported` reports a missing interpretation, `Unproved` an
+open goal, and `Failed` a verification error. `inspect` only collects
+obligations and can report `Pending` before verification runs.
 A single `build-finished` reports the final result, including Lean failures.
 A failed check exits with status 101.
 
 ## A separate Cargo target
 
 For a library next to this checkout, copy `rust-toolchain.toml` to the
-library's workspace root and add one dependency.
+library's workspace root. A plain library can be checked immediately.
+Add this dependency to use proof macros or contracts.
 
 ```toml
 [dependencies]
@@ -164,11 +180,10 @@ reads the source descriptor embedded in the compiled module. Ordinary
 targets use the standard Alaya profile. See the [module guide](modules.md)
 to select a project-owned interpretation or import an interface.
 Use `inspect` with the same target to see its resolved model types,
-ownership implementations and trait members. Add `#[spec]` and at least
-one `#[ensures(...)]` to [verify a pure function](programs/pure.md) in
-any Cargo package. Adjacent unannotated functions receive no guarantee.
-Programs with resources need their own interpretation and execution proof.
-The [program adapters](programs/compiler.md) cover the SVR experiments.
+ownership implementations and trait members. To [verify a Rust
+function](programs/pure.md), write its body and optionally state
+requirements, guarantees and inline proofs. The [program adapters](programs/compiler.md)
+provide additional interpretations for the SVR experiments.
 
 ## Compiler boundary
 
@@ -180,7 +195,9 @@ The [driver](../crates/cargo-alaya/src/targets.rs) runs as Cargo's
 [workspace wrapper](https://doc.rust-lang.org/cargo/reference/environment-variables.html)
 during `cargo check`. It records each target's report request in rustc's
 dependency information. A fresh request rechecks that unit, including
-when it was previously a dependency. Cargo retains its normal caches.
+when it was previously a dependency. For selected program units the
+[callback](../crates/cargo-alaya/src/rust/borrowck.rs) disables incremental
+query reuse so that even a warm build captures the current loan facts.
 
 The [HIR reader](../crates/cargo-alaya/src/main.rs) sees the actual
 edition, features, module graph and external crates. It collects expanded
@@ -188,12 +205,15 @@ descriptors in
 [`after_analysis`](https://doc.rust-lang.org/nightly/nightly-rustc/rustc_driver_impl/trait.Callbacks.html).
 The report separates proof modules (`books`), mathematical definitions
 and goal descriptors (`math`), model or trait implementations
-(`declarations`) and pure functions (`functions`). `function_sites` maps
-those functions to their source spans for diagnostics.
+(`declarations`), coverage (`obligations`) and candidate executable
+bodies (`functions`). `function_sites` and `proof_sites` map these to source
+locations. Each function carries normal control-flow blocks, arguments,
+locals, borrow facts and a separate proof table. The [MIR extractor](../crates/cargo-alaya/src/rust/mir.rs)
+and loan endpoints use the same pre-optimization body.
 
-A raw report uses local slots for calls in the current crate. External
-calls carry rustc's `DefPathHash`. `function_ids` records the functions
-in slot order and `math_ids` identifies the mathematical declarations.
+Both local and external calls carry rustc's `DefPathHash` in the raw report.
+`function_ids` records the definitions in report order and `math_ids`
+identifies the mathematical declarations.
 `external_functions` supplies the resolved paths of referenced functions,
 including `#[logic]` predicates used in program contracts.
 When a callee is missing, the driver asks for it in a further pass over

@@ -1,22 +1,96 @@
-# How the proof language fits together
+# How SVR verifies Rust
 
-An Alaya project can start with one Rust dependency and a single theorem.
-Add a model when the theorem needs to talk about a Rust type. Add a
-contract when callers need to rely on an operation. Establishing that
-the operation implements the contract also requires an interpretation of
-its execution and resources.
+[Self-verified Rust](../Svr.lean) is the host. [Alaya](../Alaya) checks
+mathematical proofs and [LifetimeLogic](../LifetimeLogic) tracks exclusive
+permissions. Each library builds on its own. SVR combines their results
+at program points in the graph selected by rustc.
+
+## What depends on what?
+
+| Module | Owns | Inputs |
+| --- | --- | --- |
+| [`Alaya.Logic`](../Alaya/Logic.lean), [`Alaya.Proof`](../Alaya/Proof), [`Alaya.Language`](../Alaya/Language) | Proof terms, scope, plans, evidence and checked mathematical rules | A verifier-selected interpretation |
+| [`LifetimeLogic`](../LifetimeLogic.lean) | Loan names, nested permissions, suspension, restoration and observations | Abstract tokens and storage ranges. [Noel](../LifetimeLogic/Noel.lean) is a separate import. |
+| [`Svr.Rust`](../Svr/Rust/CFG.lean) | Machine ranges, places, statements, basic blocks, calls, program points and loan facts | Data from the pinned Rust compiler |
+| [`Svr.Spec`](../Svr/Spec) | Relational contracts, ghost predicates and candidate summaries | Input and output layouts, mathematical interpretation and normalized program |
+| [`Svr.Program`](../Svr/Program) | Symbolic blocks, WP, permission replay, executable semantics and adequacy | Rust data, the elementary [contract relation](../Svr/Spec/Contract.lean) and lifetime logic |
+| [`Svr.Link`](../Svr/Link) | Checked call environments and runtime traces | Previously verified providers |
+| [`Svr.Verification`](../Svr/Verification) | Input validation, theorem application, pointwise VCs and checked declarations | Program semantics, checked facts and proof scripts |
+| [`Svr.Verify`](../Svr/Verify.lean) | Project-specific entry point for proofs and programs | A fixed basis and the project's compiled Lean modules |
+
+The basic contract relation has no program imports. Predicate binding and
+summary inference use the scalar semantics. The program logic can therefore
+depend on the relation without depending on the verifier. Alaya has no
+dependency on SVR. Its mathematical [cut and witness rules](../Alaya/Logic.lean)
+work without an executable block, a Rust type or a borrow checker.
+
+## Follow a Rust body
+
+1. The [Cargo driver](../crates/cargo-alaya/src/verification/collect.rs)
+   discovers function and method bodies in the selected units. It records
+   an obligation for each executable definition, including those with
+   no attributes. [Optional contracts](../crates/cargo-alaya/src/spec)
+   are typechecked separately in HIR.
+2. The [borrow checker callback](../crates/cargo-alaya/src/rust/borrowck.rs)
+   runs rustc's normal query and obtains MIR with its own borrow set
+   and region inference context. The [extractor](../crates/cargo-alaya/src/rust/mir.rs)
+   assigns each statement and terminator a point `(basic block, index)`.
+   Reservations, two-phase activations and NLL endpoints use those points.
+   At each proof marker, rustc's move paths and initialization analysis
+   determine which fields in scope the proof may read.
+   [Inline scripts](../crates/cargo-alaya/src/verification/inline.rs) have a
+   separate table, keyed to the marker's compiler identity.
+3. The [linker](../crates/cargo-alaya/src/link.rs) closes workspace calls
+   by rustc definition identity. The artifact carries the graph, loan facts,
+   clauses, scripts and proof libraries. A stale provider artifact cannot
+   stand in for the current Rust definition.
+4. [Translation](../Svr/Program/Lower.lean) explores normal control flow
+   from entry. Each path tracks initialization and a [permission state](../LifetimeLogic/Permissions.lean).
+   A two-phase reservation still permits reads through the parent until
+   activation. Active loans exclude overlapping parent access. A requested
+   end can release a loan only after all children end. At a join each
+   incoming path retains its own state. An inline read must pass both
+   the marker's visibility check and the current permission check.
+5. The [checker](../Svr/Verification/Check.lean) proves each function against
+   its specification. A provider contributes only its verified contract to
+   logical callers. [Execution](../Svr/Program/Run.lean) invokes the actual
+   linked body. A kernel equality connects the decoded graph to the code
+   used for both operations.
+
+## What does a VC mean?
+
+A [`Block`](../Svr/Program/Block.lean) describes logical steps, including
+branching, local evidence and return. A [`Contract`](../Svr/Spec/Contract.lean)
+relates an input to permissible outputs. The [weakest precondition](../Svr/Program/WP.lean)
+`wp body K` says what must hold to return with `K`. A call requires
+`pre x ∧ ∀ y, post x y → K y`. The checker must handle every permitted
+return. Its caller cannot depend on a private implementation choice.
+
+At `proof! { ... }` the goal is the WP of the remaining body under
+the path assumptions and current store. A local assertion of `P`
+requires `P ∧ (P → wp rest K)`. The [proof rule](../Svr/Program/Point.lean)
+leaves the executable state unchanged. [Erasure](../Svr/Program/Run.lean)
+preserves execution. The [examples](programs/pure.md#prove-a-condition-at-a-statement)
+show how to inspect the VC and prove facts by name.
+
+The common [`Semantics`](../Svr/Program/Semantics.lean) relates a logical
+block to actual runs, any required protocol transition and a determinism
+proof. Its adequacy theorem yields a successful run whenever the WP holds.
+The [scalar interpreter](../Svr/Program/Run.lean), [owned visitor](../Svr/Runtime/Correct.lean)
+and [resource effects](../Svr/Program/Resource/Effect.lean) implement this
+interface. Each supplies its own execution relation.
 
 ## What do I write?
 
 | Goal | Write | Example |
 | --- | --- | --- |
 | State and prove a fact | A function in `#[alaya::module]` that takes and returns proof values | [Forward an existential without choosing a witness](../examples/proofs/src/values.rs) |
-| Verify a pure function | A `#[spec]` free function with `#[ensures(...)]` and optional `#[requires(...)]` | [Maximum and its caller](../examples/pure/src/lib.rs) |
+| Verify a pure function | Ordinary Rust, optionally with `#[alaya::requires(...)]` and `#[alaya::ensures(...)]` | [Maximum and its caller](../examples/pure/src/lib.rs) |
 | Use mathematical evidence for a Rust operation | `#[using(module::lemma(arguments))]` on a specified function | [Scaling a key and its bounds](../examples/search-tree/client/src/lib.rs) |
 | Give a predicate a reusable name | `#[alaya::logic]` and an explicit `definitions(...)` list | [Two bounds and their conjunction](../examples/proofs/examples/definitions.rs) |
 | Describe the mathematical value of a Rust type | `impl Model` with an associated `Value` and a `#[model]` projection | [An expression and its logical constructors](../examples/expressions/src/model.rs) |
 | Describe an extra resource | `impl Ownable` with a `#[predicate]` | [Boxes and exclusive loans](../crates/alaya/src/spec/instances.rs) |
-| Give several implementations the same contract | A `#[spec]` trait with ghost members and shared method clauses | [Select and Combine](../examples/contracts/src/selectors.rs) |
+| Give several implementations the same contract | A `#[alaya::model]` trait with ghost members and shared method clauses | [Select and Combine](../examples/contracts/src/selectors.rs) |
 | Use another crate's theorem | Import the public mathematical interface and supply the required evidence | [A client with explicit arguments](../examples/limit-client/src/direct.rs) |
 | Write a custom proof search procedure | Implement `Solver` and return evidence for the requested statement | [Bounds](../examples/limits/src/verification.rs) |
 
@@ -53,9 +127,9 @@ lets a client use a law without reading a provider's private code.
   including its feature flags, expanded modules and resolved types.
   [Proof archives](modules.md) separate public signatures from the evidence
   a client must replay. Cargo package metadata selects the Lean interpretation.
-  [Pure MIR](../crates/cargo-alaya/src/pure) lowers typed clauses and
-  finite control flow for any selected package. Reviewed SVR
-  [program adapters](../crates/cargo-alaya/src/review) connect the
+  [Rust extraction](../crates/cargo-alaya/src/rust) preserves typed
+  control flow for any selected package. Reviewed SVR
+  [program adapters](../crates/cargo-alaya/src/validation) connect the
   supported examples to typed operations and concrete callees.
 
 The [extension guide](extending.md) maps language changes to the Rust and
@@ -64,51 +138,26 @@ Lean modules involved. `Alaya.Language` exposes verification and linking.
 
 ## What has been proved?
 
-[Alaya.Language](../Alaya/Language) checks proof programs against a fixed
-basis and permissions. Each step creates an obligation. An authored step
-must stand on its own even if a solver could prove the final conclusion.
-See [source recovery and its scope](programs/completeness.md).
+[Alaya.Language](../Alaya/Language) checks authored mathematical steps
+against the selected basis and permissions. See [source recovery and its
+scope](programs/completeness.md). A [project host](../Svr/Verify.lean)
+replays named proof archives under that same interpretation.
+[Predicate binding](../Svr/Spec/Predicate.lean) checks a ghost predicate
+against the denotation of its complete definition in the kernel.
 
-[Pure functions](programs/pure.md) share a fixed semantics in the Alaya
-package. Every contract is checked against a weakest precondition.
-The [project host](../Alaya/Cli.lean) replays the named proof archives
-under its own interpretation. An [integer predicate](programs/pure.md#share-a-predicate-with-a-proof)
-can be shared by mathematical statements and program clauses.
-[Predicate binding](../Alaya/Program/Predicate.lean) checks its interpretation
-against the denotation of the complete definition in the kernel.
-Only a checked public theorem can justify
-[a fact about the inputs](../Alaya/Program/Evidence.lean).
-[An execution theorem](../Alaya/Program/Run.lean) connects this modular
-proof to a deterministic interpreter that calls the verified bodies.
+For a [supported Rust function](programs/pure.md#what-is-supported),
+[`Translation.implements`](../Svr/Program/Adequacy.lean) proves that the
+decoded and linked program returns and satisfies the postcondition on
+every legal input. The correspondence between the Rust source and this
+graph depends on rustc and the driver. Loan events are compiler inputs.
+Lean checks their permission transitions. It does not derive rustc's
+region inference from Rust source.
 
-[Self-verified Rust](../svr) adds the interpretation of specific Rust types,
-runtime fragments, borrows and links. This is a separate Lean package
-that imports Alaya. Pure proofs need neither Noel nor the Rust compiler.
-The two packages share the same evidence and checking machinery.
+[Concrete models](../Svr/Validation.lean) add theorems for particular
+representations and providers. The [borrowing experiment](programs/borrowing.md)
+adds a spatial interpretation with frame rules. Its guarantees go beyond
+the finite scalar graph and apply to the linked implementations it checks.
+[Fixtures](../validation/fixtures) and [worked proofs](../validation/proofs)
+are inputs to these checks.
 
-The [module interface](../Alaya/Language/Linking/Interface.lean) and
-[archive verifier](../Alaya/Language/Linking/Archive.lean) are independent of
-the program package. A new logic library can define its own native types
-and rules, publish Rust proofs and verify a client in another crate.
-See [the search-tree example](../examples/search-tree).
-
-Inside the program package, [`Svr.Execution`](../svr/Svr/Execution)
-connects logical blocks to operational effects. [Checkers](../svr/Checker)
-select the interpretation. [Compiler fixtures](../svr/fixtures) record
-reviewed Rust inputs. [Worked proofs](../svr/proofs) keep the independent
-theorems near the evidence they consume. Importing the library does
-not run the example acceptance suite.
-
-At the command line, start with `cargo alaya` in your package. Cargo's
-usual selectors choose what to compile. `--module` narrows an active
-proof and `--no-search` requests explicit steps. A change of target
-flags preserves the selected target's proof obligations. The
-[verification command](compiler.md) does not execute a target program
-to discover its mathematical definitions or type models.
-
-Use [`cargo alaya inspect`](compiler.md) to see what rustc selected.
-An inspected declaration alone carries no proof. For a new execution
-fragment, supply a semantics, a correspondence check and a provider
-theorem. The [existing type models](programs/models.md) show all three.
-
-[Example index](../examples) · [Acceptance guide](testing.md) · [Repository history](programs/repositories.md)
+[Example index](../examples) · [Test guide](testing.md) · [Repository layout](programs/repositories.md)

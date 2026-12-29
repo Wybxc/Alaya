@@ -1,0 +1,98 @@
+import Svr.Rust.Scalar
+
+/-! Indexed normal control flow. A marker refers to a separate proof table.
+No predicate, proof script, WP or resource logic occurs in executable Rust. -/
+namespace Svr.Rust
+open Lean
+
+structure Point where
+  block : Nat
+  statement : Nat
+  deriving DecidableEq, Repr, ToExpr
+
+instance : ToString Point := ⟨fun p => s!"bb{p.block}[{p.statement}]"⟩
+
+structure Place where
+  holder : Option Nat
+  offset : Nat
+  deriving ToExpr, BEq
+
+inductive Operand where
+  | num (n : Int)
+  | read (place : Place)
+  | bin (op : Op) (left right : Operand)
+  deriving ToExpr
+
+inductive Argument where
+  | value (operand : Operand)
+  | mutable (holder width : Nat)
+  deriving ToExpr
+
+inductive Destination where
+  | value (place : Place)
+  | reference (holder : Nat)
+  deriving ToExpr
+
+inductive Statement where
+  | nop
+  | assign (dest : Place) (values : List Operand)
+  | borrow (loan holder : Nat) (source : Place) (width : Nat)
+  | raw (holder : Nat) (source : Place)
+  | recover (src dst : Nat)
+  | transfer (src dst : Nat)
+  | marker (site : Nat) (visible : List Place)
+  deriving ToExpr
+
+inductive Terminator where
+  | ret
+  | unreachable
+  | jump (target : Nat)
+  | assert (test : Operand) (target : Nat)
+  | switch (value : Operand) (cases : List (Int × Nat)) (fallback : Nat)
+  | call (target : Nat) (args : List Argument) (dest : Destination) (next : Nat)
+  deriving ToExpr
+
+def Terminator.successors : Terminator → List Nat
+  | .ret | .unreachable => []
+  | .jump n | .assert _ n | .call _ _ _ n => [n]
+  | .switch _ cases fallback => fallback :: cases.map Prod.snd
+
+structure BasicBlock where
+  statements : List Statement
+  terminator : Terminator
+  deriving ToExpr
+
+structure Loan where
+  id : Nat
+  region : Nat
+  issued : Point
+  activation : Option Point
+  ends : List Point
+  deriving ToExpr
+
+structure Root where
+  holder : Nat
+  base : Nat
+  width : Nat
+  deriving ToExpr
+
+structure Layout where
+  inputs : List Range
+  outputs : List Range
+  roots : List Root
+  returnsRef : Bool
+  deriving ToExpr
+
+def Layout.tail (l : Layout) : List Nat :=
+  l.roots.flatMap fun r => (List.range r.width).map (r.base + ·)
+
+def Layout.resultWidth (l : Layout) := l.outputs.length - l.tail.length
+
+structure CFG where
+  layout : Layout
+  locals : List Range
+  blocks : List BasicBlock
+  loans : List Loan
+  deriving ToExpr
+
+end Svr.Rust

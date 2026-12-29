@@ -91,6 +91,7 @@ pub(crate) struct Session {
     pub scratch: PathBuf,
     pub invocation: Cell<usize>,
     pub quiet: bool,
+    pub verbose: bool,
     pub json: bool,
     pub packages: HashMap<String, Package>,
 }
@@ -161,7 +162,7 @@ impl Session {
         // These adapters interpret the reviewed examples in this project.
         // Downstream packages cannot opt into them by sharing a crate name.
         let reviewed = root.join("crates/cargo-alaya/Cargo.toml").is_file()
-            && root.join("svr/fixtures").is_dir();
+            && root.join("validation/fixtures").is_dir();
         let mut packages = HashMap::new();
         for package in meta["packages"]
             .as_array()
@@ -197,6 +198,11 @@ impl Session {
             json,
             packages,
             quiet: args.iter().any(|a| matches!(a.as_str(), "-q" | "--quiet")),
+            verbose: args.iter().any(|a| {
+                a == "--verbose"
+                    || a.strip_prefix("-v")
+                        .is_some_and(|s| s.bytes().all(|c| c == b'v'))
+            }),
         })
     }
 
@@ -205,7 +211,7 @@ impl Session {
     }
 
     pub fn joint(&self) -> bool {
-        self.root.join("Alaya.lean").is_file() && self.root.join("svr/Svr.lean").is_file()
+        self.root.join("Alaya.lean").is_file() && self.root.join("Svr.lean").is_file()
     }
 
     pub fn status(&self, message: impl std::fmt::Display) {

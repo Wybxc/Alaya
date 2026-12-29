@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [package.metadata.alaya.logic]
-lake = "../../svr"
+lake = "../.."
 checker = "svr-proof"
 profile = "limits"
 solver = "limits-client"

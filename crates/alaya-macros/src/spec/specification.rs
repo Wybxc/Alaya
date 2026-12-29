@@ -374,12 +374,11 @@ fn implementation(i: syn::ItemImpl, body: Option<&proc_macro2::Group>) -> Result
 
 pub(super) fn expand(item: Item, body: Option<&proc_macro2::Group>) -> Result<Tokens> {
     match item {
-        Item::Fn(f) => super::function::expand(f),
         Item::Trait(t) => interface(t),
         Item::Impl(i) => implementation(i, body),
         _ => Err(Error::new_spanned(
             item,
-            "expected a free function, trait or trait implementation",
+            "expected a trait model or trait implementation",
         )),
     }
 }

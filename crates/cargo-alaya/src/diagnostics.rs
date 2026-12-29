@@ -142,6 +142,30 @@ impl FunctionSite {
         serde_json::from_value(report["function_sites"].get(label)?.clone()).ok()
     }
 
+    // An indexed proof goal points at the macro invocation, even when
+    // several invocations share a line or have identical scripts.
+    pub fn for_error(report: &Value, label: &str, message: &str) -> Option<Self> {
+        let mut site = Self::lookup(report, label)?;
+        let point = message.lines().rev().find_map(|line| {
+            line.strip_prefix("proof! at bb")
+                .or_else(|| line.strip_prefix("bb"))
+                .and_then(|p| p.split_once(']'))
+                .map(|(prefix, _)| prefix)
+        });
+        if let Some(point) = point
+            && let Some(sites) = report["proof_sites"][label].as_array()
+            && let Some(mark) = sites
+                .iter()
+                .find(|m| format!("{}[{}", m["point"][0], m["point"][1]) == point)
+        {
+            site.file = mark["file"].as_str()?.to_owned();
+            site.text = mark["text"].as_str()?.to_owned();
+            site.line = mark["line"].as_u64()? as usize;
+            site.column = mark["column"].as_u64()? as usize;
+        }
+        Some(site)
+    }
+
     pub fn diagnostic(&self, message: &str) -> String {
         // Omega names scalar expressions in its counterexample. Translate
         // only projections from the initial store, never a callee result.
@@ -155,6 +179,14 @@ impl FunctionSite {
                 && let Some(name) = self.inputs.get(index)
             {
                 result.push_str(&format!("{key} := input `{name}`"));
+            } else if message.contains("proof! at bb")
+                || message.contains("unproved verification condition")
+            {
+                let mut shown = line.to_string();
+                for (i, name) in self.inputs.iter().enumerate().rev() {
+                    shown = shown.replace(&format!("s✝ {i}"), &format!("entry({name})"));
+                }
+                result.push_str(&shown);
             } else {
                 result.push_str(line);
             }
@@ -167,7 +199,7 @@ impl FunctionSite {
             .lines()
             .next()?
             .split_once("contract verification failed for ")?;
-        let site = Self::lookup(report, label)?;
+        let site = Self::for_error(report, label, message)?;
         span(session, &site.file, site.line, site.column, &site.text)
     }
 }
@@ -208,6 +240,16 @@ fn span(
 }
 
 impl Session {
+    pub fn function_status(&self, report: &Value, name: &str, status: &str, detail: &str) {
+        if self.json {
+            println!(
+                "{}",
+                json!({"reason":"svr-function","package_id":report["package_id"],
+                "target":report["target"],"name":name,"status":status,"detail":detail})
+            );
+        }
+    }
+
     pub fn diagnostic(&self, report: &Value, message: &str) {
         if !self.json {
             return;

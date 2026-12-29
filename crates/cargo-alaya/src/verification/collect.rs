@@ -1,0 +1,186 @@
+//! Discover executable definitions independently of optional contracts.
+//! Only called bodies are taken from implicitly selected dependencies.
+use super::{inline, predicates};
+use crate::{
+    Check,
+    diagnostics::FunctionSite,
+    identity,
+    rust::{borrowck, label},
+    spec::contract,
+};
+use rustc_hir::{PatKind, def::DefKind, def_id::LocalDefId};
+use rustc_middle::ty::TyCtxt;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+
+fn descriptor(tcx: TyCtxt<'_>, id: LocalDefId) -> bool {
+    let parent = tcx.local_parent(id);
+    if tcx.is_automatically_derived(parent.to_def_id()) {
+        return true;
+    }
+    // Code generated to describe a proof, model or ghost law has no
+    // executable Rust counterpart. Do not filter by a user-chosen name.
+    let span = tcx.def_ident_span(id).unwrap_or_else(|| tcx.def_span(id));
+    if matches!(
+        span.ctxt().outer_expn_data().kind,
+        rustc_span::hygiene::ExpnKind::AstPass(rustc_span::hygiene::AstPass::TestHarness)
+    ) {
+        return true;
+    }
+    crate::generated_by(tcx, id, &["logic", "goal", "module", "model", "predicate"])
+}
+
+pub(crate) fn collect(
+    tcx: TyCtxt<'_>,
+    report: &mut Value,
+    requested: Option<&BTreeSet<String>>,
+) -> Check<()> {
+    let mut bodies = borrowck::take();
+    let helpers: HashMap<_, _> = contract::functions(tcx)?.into_iter().collect();
+    let mut scripts = inline::scripts(tcx)?;
+    let mut pending = VecDeque::new();
+    let mut visited = HashSet::new();
+    let mut obligations = vec![];
+    let mut functions = vec![];
+    let mut ids = vec![];
+    let mut external = BTreeMap::new();
+    let mut sites = BTreeMap::new();
+    let mut proof_sites = BTreeMap::new();
+    for id in tcx.hir_body_owners() {
+        if !matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
+            || helpers.values().any(|&h| h == id)
+            || descriptor(tcx, id)
+        {
+            continue;
+        }
+        let key = identity(tcx, id.to_def_id());
+        if !report["math_ids"][&key].is_null() {
+            continue;
+        }
+        if requested.is_none_or(|items| items.contains(&key)) {
+            pending.push_back(id);
+        }
+    }
+    while let Some(id) = pending.pop_front() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let def = id.to_def_id();
+        let name = label(tcx, def);
+        let helper = helpers.get(&def);
+        let has_proof = scripts.values().any(|s| s.owner == id);
+        let mut obligation = json!({"name":name,"contract":helper.is_some(),"proof":has_proof});
+        let snapshot = if tcx.generics_of(id).count() != 0 {
+            Err("generic Rust bodies require monomorphization".to_string())
+        } else {
+            bodies
+                .remove(&id)
+                .unwrap_or_else(|| Err("missing borrow-checked MIR".into()))
+        };
+        let mut body = match snapshot {
+            Ok(body) => body,
+            Err(why) => {
+                obligation["status"] = json!("Unsupported");
+                obligation["reason"] = json!(why);
+                obligations.push(obligation);
+                continue;
+            }
+        };
+        let mut names = Vec::new();
+        if let Some(h) = helper {
+            if body.function["body"]["returns_ref"] == true {
+                return Err(format!(
+                    "{name}: explicit returned-loan contracts require a relational model"
+                ));
+            }
+            let c = contract::read(tcx, *h, &body.args, &body.result)
+                .map_err(|e| format!("{name}: {e}"))?;
+            body.function["requires"] = c.requires;
+            body.function["ensures"] = c.ensures;
+            body.function["using"] = Value::Array(c.using);
+            names = c.names;
+        } else {
+            for (i, (param, ty)) in tcx
+                .hir_body_owned_by(id)
+                .params
+                .iter()
+                .zip(&body.args)
+                .enumerate()
+            {
+                let n = match param.pat.kind {
+                    PatKind::Binding(_, _, ident, _) => ident.name.to_string(),
+                    _ => format!("arg{i}"),
+                };
+                ty.labels(&n, &mut names);
+            }
+            for key in ["requires", "ensures", "using"] {
+                body.function[key] = json!([]);
+            }
+        }
+        let mut proofs = Vec::new();
+        let mut marks = Vec::new();
+        for site in body.markers {
+            let script = scripts
+                .remove(&site.key)
+                .filter(|s| s.owner == id)
+                .ok_or_else(|| {
+                    format!(
+                        "{name}: missing or ambiguous proof! marker at bb{}[{}]",
+                        site.block, site.index
+                    )
+                })?;
+            let mut location = script.location.clone();
+            location["point"] = json!([site.block, site.index]);
+            body.function["body"]["blocks"][site.block]["statements"][site.index] =
+                json!(["marker", proofs.len(), site.visible]);
+            let proof = inline::bind(&site, &script).map_err(|e| {
+                format!(
+                    "{name} proof! at {}:{}:{}: {e}",
+                    location["file"].as_str().unwrap_or_default(),
+                    location["line"],
+                    location["column"]
+                )
+            })?;
+            proofs.push(proof);
+            marks.push(location);
+        }
+        if scripts.values().any(|s| s.owner == id) {
+            return Err(format!("{name}: proof! has no unique executable MIR point"));
+        }
+        body.function["proofs"] = json!(proofs);
+        if !marks.is_empty() {
+            proof_sites.insert(name.clone(), marks);
+        }
+        for callee in body.calls {
+            if let Some(local) = callee.as_local() {
+                pending.push_back(local);
+            } else {
+                external.insert(identity(tcx, callee), label(tcx, callee));
+            }
+        }
+        for reference in predicates::references(&mut body.function)? {
+            reference.classify(report, &mut external)?;
+        }
+        if let Some(site) = FunctionSite::capture(tcx, def, names) {
+            sites.insert(name, site);
+        }
+        obligation["status"] = json!("Pending");
+        obligations.push(obligation);
+        ids.push(identity(tcx, def));
+        functions.push(body.function);
+    }
+    if requested.is_none() && scripts.values().any(|s| !visited.contains(&s.owner)) {
+        return Err("proof! must occur in a verified Rust function body".into());
+    }
+    if !ids.is_empty() {
+        report["function_ids"] = json!(ids);
+    }
+    if !external.is_empty() {
+        report["external_functions"] = json!(external);
+    }
+    report["functions"] = Value::Array(functions);
+    report["obligations"] = Value::Array(obligations);
+    report["function_sites"] = json!(sites);
+    report["proof_sites"] = json!(proof_sites);
+    Ok(())
+}

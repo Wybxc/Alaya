@@ -3,19 +3,15 @@
 mod function;
 mod specification;
 
-pub(super) fn spec(args: TokenStream, input: TokenStream) -> TokenStream {
-    if !args.is_empty() {
-        return Error::new(proc_macro2::Span::call_site(), "unexpected spec options")
-            .into_compile_error()
-            .into();
-    }
-    let tokens = Tokens::from(input);
-    let body = match tokens.clone().into_iter().last() {
-        Some(proc_macro2::TokenTree::Group(g)) => Some(g),
-        _ => None,
-    };
-    syn::parse2(tokens)
-        .and_then(|item| specification::expand(item, body.as_ref()))
+/// Expand the full set of clauses once, irrespective of their ordering.
+pub(super) fn clause(kind: &str, args: TokenStream, item: TokenStream) -> TokenStream {
+    let name = syn::Ident::new(kind, proc_macro2::Span::call_site());
+    let args = Tokens::from(args);
+    syn::parse(item)
+        .and_then(|mut f: syn::ItemFn| {
+            f.attrs.insert(0, parse_quote!(#[#name(#args)]));
+            function::expand(f)
+        })
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }
@@ -43,6 +39,21 @@ fn expand(
 
 /// Describe a value visible in contracts. No projection is callable at runtime.
 pub(super) fn model(args: TokenStream, input: TokenStream) -> TokenStream {
+    let tokens = Tokens::from(input.clone());
+    if let Ok(item @ (syn::Item::Trait(_) | syn::Item::Impl(_))) = syn::parse2(tokens.clone()) {
+        if !args.is_empty() {
+            return Error::new(proc_macro2::Span::call_site(), "unexpected model options")
+                .into_compile_error()
+                .into();
+        }
+        let body = match tokens.into_iter().last() {
+            Some(proc_macro2::TokenTree::Group(g)) => Some(g),
+            _ => None,
+        };
+        return specification::expand(item, body.as_ref())
+            .unwrap_or_else(Error::into_compile_error)
+            .into();
+    }
     expand(args, input, projection)
 }
 

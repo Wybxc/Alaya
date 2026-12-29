@@ -14,18 +14,15 @@ pub mod algebra {
     }
 }
 
-use alaya::spec;
-
-#[spec]
-#[requires(-100 <= x + y && x + y <= 100)]
-#[requires(-100 <= (x + y) * scale && (x + y) * scale <= 100)]
-#[ensures(result == (x + y) * scale)]
-#[using(algebra::drop_zero(x, y, scale))]
+#[alaya::requires(-100 <= x + y && x + y <= 100)]
+#[alaya::requires(-100 <= (x + y) * scale && (x + y) * scale <= 100)]
+#[alaya::ensures(result == (x + y) * scale)]
+#[alaya::using(algebra::drop_zero(x, y, scale))]
 pub fn scaled(x: i32, y: i32, scale: i32) -> i32 {
     if y == 0 { x * scale } else { (x + y) * scale }
 }
 
 fn main() {
-    assert_eq!(scaled(3, 0, 4), 12);
-    assert_eq!(scaled(3, -1, 4), 8);
+    assert!(scaled(3, 0, 4) == 12);
+    assert!(scaled(3, -1, 4) == 8);
 }

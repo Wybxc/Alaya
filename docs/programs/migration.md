@@ -1,20 +1,23 @@
-# One proof language and a separate execution model
+# Module map and migration
 
-[Alaya and SVR](repositories.md) share a single Cargo workspace. The
-SVR Lake project imports Alaya from its parent. The
-[compiler command](../compiler.md) selects Rust modules and
-resolves concrete types and calls before independent replay.
+Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
+Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
+Rebuild generated program artifacts with `cargo alaya build`. Replay expects
+`svr/program/1`, including indexed control flow, loans and a separate proof table.
 
-| Layer | Owner and implementation |
+| Task | Current entry point |
 | --- | --- |
-| Mathematical definitions and goal descriptors | Alaya's [`logic` and `goal` attributes](../../crates/alaya-macros) |
-| Rust module capture, name resolution, inference, scoped proof programs | [`alaya::language`](../../crates/alaya-core/src/language) |
-| Generic tactics, solver requests, cache keys, certificates and quotation | [Alaya Rust API](../rust.md) |
-| Permissions, obligation generation, independent review and exact source recovery | [`Alaya.Language`](../../Alaya/Language) |
-| Choice of interpreted profile | [SVR entry point](../../svr/Checker/Proofs.lean), [STLC](../../svr/Svr/Stlc/Profile.lean), [trees](../../svr/Svr/Tree/Registry.lean) and implementation laws |
-| Trait selection, value projections and ownership | [SVR specifications](models.md), the [Rust declarations](../../examples/contracts) and [Lean interpretations](../../svr/Svr/Model) |
-| Rust source correspondence, execution, ownership and resources | [Runtime](../../svr/Svr/Runtime), [transform](../../svr/Svr/Transform), [borrowing](../../svr/Svr/Borrow) and [effects](../../svr/Svr/Execution) |
-| Cargo public contracts, return operands and verified clients | [Link verifier](../../svr/Svr/Link) and [limits crates](../../examples/limits) |
+| Check ordinary functions | Run `cargo alaya`. Remove the old function opt-in attribute and use [optional clauses](pure.md) directly. |
+| Prove a local VC | Use [`proof!` in executable Rust](pure.md#prove-a-condition-at-a-statement). |
+| Define ghost members and associated laws | Put `#[alaya::model]` on the [trait and implementation](models.md). |
+| Write proof expressions | Use [Alaya's proof modules](../language.md), supported by [`Alaya.Proof`](../../Alaya/Proof) and [`Alaya.Language`](../../Alaya/Language). |
+| Use cut, existential elimination or a proof plan | Import [`Alaya.Logic`](../../Alaya/Logic.lean) or [`Alaya.Proof.Context`](../../Alaya/Proof/Context.lean). |
+| Define a contract or compute a WP | Import [`Svr.Spec.Contract`](../../Svr/Spec/Contract.lean) and [`Svr.Program`](../../Svr/Program.lean). |
+| Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`Svr.Borrow`](../../Svr/Borrow) for the concrete Rust model. |
+| Add a MIR operation | Extend the [extractor](../../crates/cargo-alaya/src/rust), [Rust graph](../../Svr/Rust) and [translation](../../Svr/Program/Lower.lean). |
+| Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [checker executables](../../Checker). |
+| Add resource effects or a runtime interpretation | Use [`Svr.Program.Resource`](../../Svr/Program/Resource), [`Svr.Runtime`](../../Svr/Runtime) and [`Svr.Transform`](../../Svr/Transform). |
+| Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |
 
 ## Author model
 
@@ -28,13 +31,13 @@ uses `auto()` at specific argument positions under the same convention.
 
 The shared [header](../../Alaya/Language/Linking/Interface.lean)
 has one list of laws. The producer cannot mark its own proof as an
-executable contract. [The verifier](../../svr/Svr/Link/Public.lean) chooses the
+executable contract. [The verifier](../../Svr/Link/Public.lean) chooses the
 runtime laws after checking the profile and the exact public declarations.
-[Trace checking](../../svr/Svr/Link/Trace.lean) receives this separate list and
+[Trace checking](../../Svr/Link/Trace.lean) receives this separate list and
 compares it with actual calls and the returned operand.
 
 There are no legacy parser modes, compatibility crates or re-export shims.
-Use `#[alaya::module]` and the `proof!` and `exists!` types throughout.
+Inside `#[alaya::module]`, use `proof!` and `exists!` as proof types.
 Use `#[logic]` to define predicates, as in [the public API](../../examples/limits/src/verification.rs).
 The verifier chooses what those predicates mean. The Rust strategy
 `Bounds` may propose certificates. It cannot change the chosen library.
@@ -53,7 +56,7 @@ calling convention for proof functions.
 lake build svr-proof
 cargo build --locked -p alaya -p laws
 cargo alaya extract
-lake env python3 scripts/books.py
+lake env python3 validation/scripts/books.py
 ```
 
 The staged inputs and pure wire formats use Alaya's names. Execution

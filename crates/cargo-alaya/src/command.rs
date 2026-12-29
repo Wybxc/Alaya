@@ -2,10 +2,11 @@
 use crate::{
     Check,
     library::Libraries,
-    pure::{Program, Registry},
-    review,
+    link::Registry,
     session::{Session, cargo, nightly, output},
     targets::Mode,
+    validation,
+    verification::Program,
     verify,
 };
 use serde_json::Value;
@@ -14,12 +15,12 @@ use std::{collections::HashSet, path::Path};
 const PROOF_OPTIONS: &str = "Proof options:
       --module <PATH>    Replay one active proof module by Rust path
       --no-search        Disable solver calls for proof holes
-      --deny-unverified  Reject uninterpreted declarations or an empty check";
+      --deny-unverified  Reject unsupported bodies, uninterpreted declarations and empty checks";
 
 fn help(verb: Option<&str>) -> Check<()> {
     match verb {
         None | Some("help") => println!(
-            "Check Rust proof modules and program contracts with Cargo and Lean
+            "Verify Rust functions and proof modules with Cargo and Lean
 
 Usage: cargo alaya [check] [OPTIONS]
        cargo alaya <COMMAND> [OPTIONS]
@@ -44,10 +45,10 @@ Cargo options:
       --test <NAME>      Check a named integration test
       --all-targets      Check all Cargo targets
   -F, --features <LIST>  Enable features
-      --keep-going       Check other targets after a failure
+      --keep-going       Continue checking independent functions and targets after a failure
   -m, --manifest-path <PATH>  Path to Cargo.toml
   -q, --quiet            Suppress progress
-  -v, --verbose...       Show Cargo details
+  -v, --verbose...       Show Cargo details and all unsupported functions
   -h, --help             Print help
   -V, --version          Print version
 
@@ -190,7 +191,7 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
         "verify" | "extract" if !session.joint() => {
             return Err(format!("{verb} runs in the Alaya workspace"));
         }
-        "extract" if args.is_empty() => review::extract(&session)?,
+        "extract" if args.is_empty() => validation::extract(&session)?,
         "verify" if args.len() <= 1 => {
             let status = nightly("bash")
                 .current_dir(&session.root)
@@ -281,8 +282,9 @@ fn check(
     let mut programs = Vec::new();
     let registry = Registry::new(&targets)?;
     for report in targets {
+        let mut rejected = Vec::new();
         let result = if mode == Mode::Extract {
-            review::check_target(session, report)
+            validation::check_target(session, report)
         } else {
             check_target(
                 session,
@@ -291,8 +293,12 @@ fn check(
                 deny || libraries.build,
                 &mut proofs,
                 &mut programs,
+                &mut rejected,
             )
         };
+        for message in rejected {
+            record_error(report, message)?;
+        }
         match result {
             Ok(active) => checked += usize::from(active),
             Err(error) => record_error(report, error)?,
@@ -303,7 +309,11 @@ fn check(
     let needed = programs.iter().flat_map(Program::dependencies).collect();
     let locations = libraries.check_all(session, proofs, needed, &mut record_error, None)?;
     for mut program in programs {
-        if let Err(e) = program.check(session, libraries, &registry) {
+        let mut rejected = Vec::new();
+        if let Err(e) = program.check(session, libraries, &registry, keep, &mut rejected) {
+            rejected.push(e);
+        }
+        for e in rejected {
             let (target, message) = program.diagnostic(&locations, e);
             record_error(target, message)?;
         }
@@ -317,8 +327,7 @@ fn check(
         if mode == Mode::Extract {
             return Err("no reviewed program inputs for the selected targets".into());
         }
-        let message =
-            "No active Alaya proofs or interpreted contracts in the selected Cargo targets";
+        let message = "No checkable Rust bodies or Alaya proofs in the selected Cargo targets";
         if deny || libraries.build {
             return Err(message.into());
         }
@@ -334,6 +343,7 @@ fn check_target<'a>(
     strict: bool,
     proofs: &mut Vec<(&'a Value, verify::Source)>,
     programs: &mut Vec<Program<'a>>,
+    rejected: &mut Vec<String>,
 ) -> Check<bool> {
     let sources = verify::sources(session, report)?;
     let active = !sources.is_empty();
@@ -351,11 +361,12 @@ fn check_target<'a>(
             report["crate"].as_str().unwrap_or_default()
         );
         if strict {
-            return Err(message);
+            rejected.push(message);
+        } else {
+            session.status(message);
         }
-        session.status(message);
     }
-    if let Some(program) = Program::read(session, registry, report)? {
+    if let Some(program) = Program::read(session, registry, report, strict, rejected)? {
         programs.push(program);
         return Ok(true);
     }

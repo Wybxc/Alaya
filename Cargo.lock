@@ -38,6 +38,9 @@ dependencies = [
 [[package]]
 name = "borrowing"
 version = "0.1.0"
+dependencies = [
+ "alaya",
+]
 
 [[package]]
 name = "cargo-alaya"
@@ -46,6 +49,7 @@ dependencies = [
  "alaya",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

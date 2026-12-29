@@ -1,9 +1,9 @@
 //! Cargo chooses the root units. rustc identifies the invocations that
 //! correspond to those units, including ordinary and test builds of a library.
 use crate::{
-    Check, review,
+    Check,
     session::{Session, cargo, output, read},
-    sources,
+    sources, validation,
 };
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::def_id::LOCAL_CRATE;
@@ -95,7 +95,7 @@ impl Session {
                 Mode::Module(path) => Some(path),
                 _ => return Ok(reports),
             };
-            let missing = crate::pure::missing_crates(&reports);
+            let missing = crate::link::missing_crates(&reports);
             let proofs = crate::library::proof_crates(self, &reports, focus)?;
             let mut changed = false;
             for (i, unit) in graph.units.iter().enumerate() {
@@ -324,8 +324,10 @@ impl Callbacks for Collect {
             self.report = Some(self.dir.join(&key));
             self.adapter = request.adapter;
             self.functions = request.functions;
-            // Inspect MIR before optimizations can inline an annotated call,
-            // fold its assert edge, or hide the discriminant of an enum.
+            // Frozen validation adapters still inspect optimized MIR.
+            if !self.functions.as_ref().is_some_and(BTreeSet::is_empty) {
+                crate::rust::borrowck::install(config);
+            }
             config.opts.unstable_opts.mir_opt_level = Some(0);
         }
         // The new directory makes a selected target dirty even on a warm
@@ -350,9 +352,9 @@ impl Callbacks for Collect {
                 report["adapter"] = json!(adapter);
             }
             report["declarations"] = Value::Array(crate::declarations::collect(tcx));
-            crate::pure::collect(tcx, &mut report, self.functions.as_ref())?;
+            crate::verification::collect(tcx, &mut report, self.functions.as_ref())?;
             if self.adapter.is_some() {
-                review::collect(tcx, self.adapter.as_deref(), &mut report)?;
+                validation::collect(tcx, self.adapter.as_deref(), &mut report)?;
             }
             crate::session::write(file, &report)
         })();

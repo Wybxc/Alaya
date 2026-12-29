@@ -46,6 +46,10 @@ cargo alaya extract -p contracts --lib
 
 ## Verify a program
 
+[Ordinary functions with inline proofs](pure/examples/inline.rs) demonstrate
+default safety verification, local assertions and reborrowing. Run
+`cargo alaya -p pure --example inline --deny-unverified` to check every body.
+
 [Pure functions](pure/src/lib.rs) cover integers, booleans, tuples,
 fieldless enums and calls. Run `cargo alaya -p pure` to check the current
 MIR and `cargo alaya build -p pure` to [export the program](../docs/programs/pure.md).
@@ -54,7 +58,7 @@ MIR and `cargo alaya build -p pure` to [export the program](../docs/programs/pur
 client. [Substitution](substitution/src) and [expression search](expression-search/src)
 use the same expression datatype. [Limits](limits/src) exports laws to
 a [separately checked client](limit-client/src). The
-[program verification library](../svr) supplies their execution models.
+[program verification library](../Svr) supplies their execution models.
 
 ```sh
 cargo alaya

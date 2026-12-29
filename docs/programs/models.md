@@ -13,12 +13,12 @@ needs none of these macros.
 
 | Question | Rust declaration | Independent check |
 | --- | --- | --- |
-| What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../svr/Svr/Model/Value.lean) |
-| How can a client use a private integer field? | [A counter and two free functions](../../examples/pure/examples/counter.rs) | [Typed integer projection](../../crates/cargo-alaya/src/pure/model.rs) and [pure program semantics](pure.md) |
-| What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../svr/Svr/Model/Borrow.lean) |
-| What can a generic caller rely on? | [`#[spec] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../svr/Svr/Model/Selection.lean) and [the caller rule](../../svr/Svr/Model/Contract.lean) |
-| What law must every order prove? | [`#[law] fn transitive`](../../examples/pure/examples/ordered.rs) | [Concrete trait obligations](../../Alaya/Language/Linking/Instance.lean) and [program applications](../../Alaya/Program/Evidence.lean) |
-| Which implementation supplies the observation? | [`#[spec] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../svr/proofs/borrowing/SafeProvider.lean), [raw](../../svr/proofs/borrowing/RawProvider.lean) and [by-value](../../svr/proofs/limits/LimitProvider.lean) providers |
+| What mathematical value does a contract see? | [`impl Model` and `type Value`](../../crates/alaya/src/spec/instances.rs) | [Expression interpreter and representation theorem](../../Svr/Model/Value.lean) |
+| How can a client use a private integer field? | [A counter and two free functions](../../examples/pure/examples/counter.rs) | [Typed integer projection](../../crates/cargo-alaya/src/spec/model.rs) and [pure program semantics](pure.md) |
+| What permission does a non-structural value carry? | [`impl Ownable` and `#[predicate] fn own`](../../crates/alaya/src/spec/instances.rs) | [Loan authority and release](../../Svr/Model/Borrow.lean) |
+| What can a generic caller rely on? | [`#[alaya::model] trait` with `#[ghost]` members and `#[ensures]`](../../examples/contracts/src/selectors.rs) | [Trait selection](../../Svr/Model/Selection.lean) and [the caller rule](../../Svr/Model/Contract.lean) |
+| What law must every order prove? | [`#[law] fn transitive`](../../examples/pure/examples/ordered.rs) | [Concrete trait obligations](../../Alaya/Language/Linking/Instance.lean) and [program applications](../../Svr/Verification/Evidence.lean) |
+| Which implementation supplies the observation? | [`#[alaya::model] impl`](../../examples/contracts/src/selectors.rs) | [Safe](../../validation/proofs/borrowing/SafeProvider.lean), [raw](../../validation/proofs/borrowing/RawProvider.lean) and [by-value](../../validation/proofs/limits/LimitProvider.lean) providers |
 
 ## Associated laws
 
@@ -28,10 +28,9 @@ interpretation of its ghost members to each implementation. In the
 of transitivity depends on the direction of the order.
 
 ```rust
-use alaya::spec;
 use alaya::spec::math::{Int, Prop};
 
-#[spec]
+#[alaya::model]
 pub trait Ordered {
     type Value;
 
@@ -47,7 +46,7 @@ pub trait Ordered {
 
 pub struct Descending;
 
-#[spec]
+#[alaya::model]
 impl Ordered for Descending {
     type Value = Int;
 
@@ -136,10 +135,10 @@ and exhaustiveness. The logical constructor names still need verification.
 
 In the expression example, `Box<Expr>` has the same mathematical value as
 `Expr`. Its ownership predicate transfers the contents of one owned box.
-The [interpreter](../../svr/Svr/Model/Value.lean) reads the constructor table
+The [interpreter](../../Svr/Model/Value.lean) reads the constructor table
 selected by Rust. `interpreted` proves its meaning for every tree and
 `valid_iff` proves that its image is exactly the existing validity predicate
-on a 64-bit target. [Both visitors](../../svr/Svr/Model/Visitors.lean) use this
+on a 64-bit target. [Both visitors](../../Svr/Model/Visitors.lean) use this
 equivalence on the inputs and actual execution outputs.
 
 ## Expose a private integer field
@@ -150,7 +149,7 @@ wrapper is the mathematical value of its field.
 
 ```rust
 use alaya::spec::{Model, math::Int};
-use alaya::{model, spec};
+use alaya::model;
 
 pub struct Counter(i32);
 
@@ -163,9 +162,8 @@ impl Model for Counter {
     }
 }
 
-#[spec]
-#[requires(n.model() < i32::MAX.model())]
-#[ensures(result.model() == n.model() + 1)]
+#[alaya::requires(n.model() < i32::MAX.model())]
+#[alaya::ensures(result.model() == n.model() + 1)]
 pub fn tick(n: Counter) -> Counter {
     Counter(n.0 + 1)
 }
@@ -174,7 +172,7 @@ pub fn tick(n: Counter) -> Counter {
 For a named field write `self.count.model()`. The macro generates an
 exhaustive Rust pattern and checks the field's associated mathematical
 type. A second field or an incompatible sort fails compilation. The
-[driver](../../crates/cargo-alaya/src/pure/model.rs) resolves the ghost
+[driver](../../crates/cargo-alaya/src/spec/model.rs) resolves the ghost
 method and the selected `Model::VIEW` constant through rustc, including
 across a crate boundary. It rejects an ordinary method of the same name.
 A valid model of this form appears as `"interpretation": "integer-newtype"`
@@ -219,7 +217,7 @@ produce a future value or an ownership token.
 ## Put guarantees on a trait
 
 ```rust
-#[spec]
+#[alaya::model]
 pub trait Select {
     #[ghost]
     fn accepts(x: Int, y: Int, chosen: Int) -> Prop;
@@ -248,7 +246,7 @@ rejects implementations that add their own clauses.
 
 Rust checks each ghost member's signature. Alaya's mathematical front end
 elaborates member and clause syntax during expansion. The compiler
-provides a separate [dispatch table](../../svr/fixtures/dispatch.json) from the
+provides a separate [dispatch table](../../validation/fixtures/dispatch.json) from the
 actual implementation body. The macro cannot nominate a function. Lean checks the trait,
 implementation, member, result kind and callee identities and interprets the
 definitions with [`Library.interpret`](../../Alaya/Spec/Definition.lean).
@@ -279,7 +277,7 @@ cargo run --locked -p contracts -- selectors
 ```
 
 The extraction check compares fresh declarations against the reviewed
-[models](../../svr/fixtures/models.json) and [methods](../../svr/fixtures/selectors.json).
+[models](../../validation/fixtures/models.json) and [methods](../../validation/fixtures/selectors.json).
 After a deliberate change, redirect the two individual commands into those
 files, inspect the changes and rerun the checks. Lake tracks each input.
 The [compiler adapter](compiler.md) resolves each field's original Rust type,
@@ -293,7 +291,7 @@ by-value contract across the three library snapshots.
 This is a checked fragment. Supported structural projections are signed
 integers, indices, pairs, owned boxes, expression constructors and loans.
 The current method interpreters handle a field of `&mut (i32, i32)` and a
-binary `i32` operation. Executable method bodies in `#[spec] impl` are direct forwarding
+binary `i32` operation. Executable method bodies in `#[alaya::model] impl` are direct forwarding
 calls. A new sort or execution shape needs its own interpretation and
 provider proof. The trait front end is an untrusted producer, just like
 the ordinary proof macro. The Lean theorems concern the checked declarations

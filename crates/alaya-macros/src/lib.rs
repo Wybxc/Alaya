@@ -193,11 +193,38 @@ pub fn predicate(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::predicate(args, item)
 }
 
-/// Declare a free function contract or a trait-based specification.
-/// For free functions, give one or more `#[ensures(...)]` clauses and
-/// optional `#[requires(...)]` clauses. Use `result` for the return value.
+/// Require a condition on the original arguments of a Rust function.
 #[cfg(feature = "spec")]
 #[proc_macro_attribute]
-pub fn spec(args: TokenStream, item: TokenStream) -> TokenStream {
-    spec::spec(args, item)
+pub fn requires(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::clause("requires", args, item)
+}
+
+/// Check a postcondition on the arguments and the returned `result`.
+#[cfg(feature = "spec")]
+#[proc_macro_attribute]
+pub fn ensures(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::clause("ensures", args, item)
+}
+
+/// Apply a checked Alaya theorem to a function’s verification conditions.
+#[cfg(feature = "spec")]
+#[proc_macro_attribute]
+pub fn using(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::clause("using", args, item)
+}
+
+/// Attach a verification script to this exact MIR location. The script
+/// is data, so it cannot capture, borrow or evaluate a Rust expression.
+/// The only executable binding is a zero-sized unit.
+#[proc_macro]
+pub fn proof(input: TokenStream) -> TokenStream {
+    let script = input.to_string();
+    quote! {{
+        const __ALAYA_PROOF: () = {
+            const __ALAYA_SCRIPT: &str = #script;
+        };
+        let __alaya_site = __ALAYA_PROOF;
+    }}
+    .into()
 }

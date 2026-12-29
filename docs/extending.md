@@ -9,7 +9,7 @@ execution model need a corresponding change in the independent checker.
 | Express a proof more concisely | [Rust evidence parser](../crates/alaya-core/src/language/evidence/parse.rs) | Replay with `--no-search` and compare the emitted steps |
 | Add a theorem or an inference rule to one library | [Guide to a project-owned basis](modules.md) | Remove the rule and try the same proof |
 | Introduce a mathematical type | [Tree model and induction principle](../examples/search-tree/TreeOrder.lean) | Prove and import a law in another crate |
-| Support another Rust instruction | [MIR lowering](../crates/cargo-alaya/src/pure/mir.rs), [semantics](../Alaya/Program/Pure.lean) and [execution](../Alaya/Program/Run.lean) | Show correspondence and reject a changed implementation |
+| Support another Rust instruction | [MIR lowering](../crates/cargo-alaya/src/rust/mir.rs), [semantics](../Svr/Program/Function.lean) and [execution](../Svr/Program/Run.lean) | Show correspondence and reject a changed implementation |
 | Study a property of the verifier | [Metatheory](../Alaya/Language/Metatheory.lean) | Build that module and audit the theorem's axioms |
 
 ## Add a proof expression
@@ -64,8 +64,8 @@ unmodified Rust source and a mutation that violates the contract. Use
 [the release comparison](testing.md) to exercise lowering against actual
 Rust results across the input domain of a small example.
 
-The [SVR execution library](../svr/Svr/Execution) is the place for
-resources and borrow effects. The [review adapters](../crates/cargo-alaya/src/review)
+The [SVR execution library](../Svr/Program/Resource) is the place for
+resources and borrow effects. The [review adapters](../crates/cargo-alaya/src/validation)
 bind particular experiments to frozen inputs. Run `cargo alaya extract`
 for those comparisons. Everyday checks of a new pure function need no
 fixture.

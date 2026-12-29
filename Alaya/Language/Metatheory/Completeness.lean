@@ -1,7 +1,6 @@
 import Alaya.Evidence.Acceptance
 import Alaya.Language.Surface.Module
 import Alaya.Language.Signature
-import Alaya.Program.LogicalReturn
 
 /-! Relative completeness of pure proof programs. Fix the interpreted
 library, its permitted imports, local definitions, open context, public

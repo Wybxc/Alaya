@@ -1,16 +1,76 @@
 # Verify a Rust function
 
-In a [new Cargo project](../compiler.md#a-separate-cargo-target) using
-`alaya` with the `spec` feature, put the contract on the function itself.
-The default features include `spec`.
+Run `cargo alaya --lib` in a [Cargo project](../compiler.md#a-separate-cargo-target).
+An ordinary Rust library needs no verification attributes and no Alaya dependency.
 
 ```rust
-use alaya::spec;
+pub fn one() -> u8 { 1 }
+pub fn two() -> u8 { one() + 1 }
+```
 
-#[spec]
-#[ensures(result >= a)]
-#[ensures(result >= b)]
-#[ensures(result == a || result == b)]
+The checker verifies both bodies. Without clauses, input bounds come
+from the machine types. SVR checks arithmetic, assertions, calls, permissions
+and normal return. It also proposes [bounded symbolic summaries](../../Svr/Spec/Default.lean),
+such as `one() == 1`. The same kernel check must establish each candidate
+before a caller can rely on it. The verifier never infers a stronger
+precondition to mask a failing operation.
+
+## Prove a condition at a statement
+
+Add the [`alaya` dependency](../compiler.md#a-separate-cargo-target) for
+inline scripts and optional clauses. The [inline example](../../examples/pure/examples/inline.rs)
+contains the following function.
+
+```rust
+use alaya::proof;
+
+pub fn cut(x: u8) -> u8 {
+    let y = x;
+    if y < 255 {
+        proof! {
+            let h: proof!(y < 255) = auto();
+            assert!(y + 1 <= 255, Int::next_le_of_lt(y, 255, h));
+            auto()
+        }
+        y + 1
+    } else {
+        y
+    }
+}
+```
+
+- `proof! { _ }` reports the open verification condition at the macro
+  invocation and fails the check. The context includes the branch test.
+- `proof! { auto() }` asks Lean to discharge the WP of the continuation
+  in the current store. Here that includes the range of `y + 1`.
+- `proof!(y < 255, { auto() });` proves a local assertion. The rest of
+  the function must still verify. The block form can name such facts and
+  apply an authorized monomorphic rule to integer operands and earlier
+  premises. `auto()` can also solve an individual arithmetic premise.
+
+These statements are proof-language syntax. SVR resolves names in the
+marker’s MIR scope. For each field, rustc’s move data identifies the
+closest tracked place and whether it could be uninitialized. Lean checks
+reads against this list of available places and the active loans. A
+boolean claim can mention integers, booleans, field projections and
+dereferences. A proof cannot write program state or create a loan.
+It does not count as a runtime use for Rust's unused-variable lint or
+extend a borrow. [Proof erasure](../../Svr/Program/Run.lean) preserves execution.
+
+## State a contract
+
+The default API features include `spec`. Put any combination of
+`#[alaya::requires]`, `#[alaya::ensures]` and `#[alaya::using]` directly
+on the function. Multiple requirements and guarantees are conjoined.
+The clause attributes currently accept safe, monomorphic free functions
+with plain parameter names. SVR also discovers methods with a `self`
+receiver without these attributes. See [trait models](models.md#associated-laws)
+for shared method laws.
+
+```rust
+#[alaya::ensures(result >= a)]
+#[alaya::ensures(result >= b)]
+#[alaya::ensures(result == a || result == b)]
 pub fn maximum(a: i32, b: i32) -> i32 {
     if a >= b { a } else { b }
 }
@@ -26,8 +86,8 @@ procedure. The reported constraints are candidates for investigation.
 The [complete example](../../examples/pure/src/lib.rs) includes a caller.
 
 ```rust
-#[spec]
-#[ensures(result >= a && result >= b && result >= c)]
+#[alaya::ensures(result >= a && result >= b && result >= c)]
+#[alaya::ensures(result == a || result == b || result == c)]
 pub fn three(a: i32, b: i32, c: i32) -> i32 {
     let ab = maximum(a, b);
     maximum(ab, c)
@@ -46,12 +106,11 @@ The [peak example](../../examples/pure/examples/peak.rs) is a separate
 binary crate. It calls `three` and imports `maximum` under a local name.
 
 ```rust
-use alaya::spec;
 use pure::{maximum as higher, three};
 
-#[spec]
-#[ensures(result >= samples.0 && result >= samples.1)]
-#[ensures(result >= samples.2 && result >= floor)]
+#[alaya::ensures(result >= samples.0 && result >= samples.1)]
+#[alaya::ensures(result >= samples.2 && result >= floor)]
+#[alaya::ensures(result == samples.0 || result == samples.1 || result == samples.2 || result == floor)]
 pub fn peak(samples: (i32, i32, i32), floor: i32) -> i32 {
     let observed = three(samples.0, samples.1, samples.2);
     higher(observed, floor)
@@ -69,12 +128,12 @@ reachable implementations and preconditions. A call uses only the
 callee's postconditions. For example, remove `&& result >= c` from
 `three`. Its body still checks but `peak` loses its bound on `samples.2`.
 
-The [linker](../../crates/cargo-alaya/src/pure/link.rs) shares the
+The [linker](../../crates/cargo-alaya/src/link.rs) shares the
 `maximum` implementation reached both directly and through `three`.
-`target/alaya/contracts/peak/example.json` carries all three functions in
-dependency order. It replays without looking up another contract file.
+`target/alaya/contracts/peak/example.json` carries the callees, `peak` and
+its executable `main` in dependency order. It replays without looking up another contract file.
 Only selected targets publish files. Select the library explicitly too
-when you want all its annotated functions checked and published.
+when you want all its functions checked and published.
 Cross-crate calls currently require a workspace library. The client's
 Lean interpretation must support any proof modules used by its callees.
 
@@ -95,12 +154,11 @@ pub fn within(lo: Int, x: Int, hi: Int) -> Prop {
 The program uses its ordinary Rust path.
 
 ```rust
-#[alaya::spec]
-#[requires(search_tree::within(lo, x, hi) && 0 <= k)]
-#[requires(i32::MIN <= lo * k && hi * k <= i32::MAX)]
-#[ensures(result == (lo * k, x * k, hi * k))]
-#[ensures(search_tree::within(result.0, result.1, result.2))]
-#[using(search_tree::keys::scale_bounds(lo, x, hi, k))]
+#[alaya::requires(search_tree::within(lo, x, hi) && 0 <= k)]
+#[alaya::requires(i32::MIN <= lo * k && hi * k <= i32::MAX)]
+#[alaya::ensures(result == (lo * k, x * k, hi * k))]
+#[alaya::ensures(search_tree::within(result.0, result.1, result.2))]
+#[alaya::using(search_tree::keys::scale_bounds(lo, x, hi, k))]
 pub fn scale_key(lo: i32, x: i32, hi: i32, k: i32) -> (i32, i32, i32) {
     (lo * k, x * k, hi * k)
 }
@@ -134,11 +192,10 @@ pub mod algebra {
     }
 }
 
-#[alaya::spec]
-#[requires(-100 <= x + y && x + y <= 100)]
-#[requires(-100 <= (x + y) * scale && (x + y) * scale <= 100)]
-#[ensures(result == (x + y) * scale)]
-#[using(algebra::drop_zero(x, y, scale))]
+#[alaya::requires(-100 <= x + y && x + y <= 100)]
+#[alaya::requires(-100 <= (x + y) * scale && (x + y) * scale <= 100)]
+#[alaya::ensures(result == (x + y) * scale)]
+#[alaya::using(algebra::drop_zero(x, y, scale))]
 pub fn scaled(x: i32, y: i32, scale: i32) -> i32 {
     if y == 0 { x * scale } else { (x + y) * scale }
 }
@@ -156,7 +213,7 @@ but its premise no longer holds on the shortcut path.
 
 Each `#[using]` supplies one application. Its arguments are integer
 expressions over the original inputs. The proof arguments stay implicit.
-Lean replays the [public theorem](../../Alaya/Program/Evidence.lean) and
+Lean replays the [public theorem](../../Svr/Verification/Evidence.lean) and
 specializes it at those inputs. In this example the resulting fact is
 `y = 0 → (x + y) * scale = x * scale`. All premises remain conditions.
 The published contract has exactly the author's preconditions.
@@ -174,12 +231,11 @@ An [ordering trait](models.md#associated-laws) can require transitivity
 for its own comparison. Use a qualified path to fix the implementation.
 
 ```rust
-#[spec]
-#[requires(<Descending as Ordered>::le(keys.0, keys.1))]
-#[requires(<Descending as Ordered>::le(keys.1, keys.2))]
-#[using(<Descending as Ordered>::transitive(keys.0, keys.1, keys.2))]
-#[ensures(result + keys.2 == keys.0)]
-#[ensures(<Descending as Ordered>::le(keys.0, result))]
+#[alaya::requires(<Descending as Ordered>::le(keys.0, keys.1))]
+#[alaya::requires(<Descending as Ordered>::le(keys.1, keys.2))]
+#[alaya::using(<Descending as Ordered>::transitive(keys.0, keys.1, keys.2))]
+#[alaya::ensures(result + keys.2 == keys.0)]
+#[alaya::ensures(<Descending as Ordered>::le(keys.0, result))]
 pub fn span(keys: (u32, u32, u32)) -> u32 {
     keys.0 - keys.2
 }
@@ -194,7 +250,7 @@ A `#[ghost]` call contributes a proposition. Its arguments are integer
 expressions and its result can occur under `!`, `&&`, `||`, `==` or `==>`.
 The driver records the [definition](../../Alaya/Spec/Definition.lean)
 and the actual arguments. Lean checks its type and [requires the kernel
-to identify](../../Alaya/Program/Predicate.lean) the predicate with its
+to identify](../../Svr/Spec/Predicate.lean) the predicate with its
 denotation in the project's library. Executable MIR cannot call a ghost.
 
 A `#[using]` application contributes an independently proved fact.
@@ -212,42 +268,52 @@ For separate crates in a workspace, `-p <client>` follows the selected
 implementation. Use `--workspace` to publish every package. As with module
 proofs, the current program interface expects `Int` arguments.
 
+## Mutate through a reference
+
+```rust
+#[alaya::requires(*x < u8::MAX)]
+#[alaya::ensures(*x == old(*x) + 1)]
+pub fn inc(x: &mut u8) {
+    *x += 1;
+}
+```
+
+A precondition reads the entry state. In a postcondition, `*x` refers
+to the final value and `old(*x)` to its entry value. Value parameters
+keep their entry meaning. The caller supplies the current contents of
+its loan and receives the final contents alongside the result.
+[Borrowing](borrowing.md) describes NLL end points and returned references.
+
 ## What is supported?
 
-- Annotate safe, monomorphic free functions with an explicit return type
-  and immutable parameter names. Supply at least one `#[ensures(...)]`.
-  Repeated clauses are conjoined. `result` is reserved for postconditions.
-- Use integers of any machine width, booleans, tuples and fieldless
-  enums with consecutive discriminants starting at zero and no destructor.
-  Clauses can project tuple fields, compare integers, use structural equality
-  and refer to constants or enum variants. Use `!`, `&&`, `||` and
-  `==>` as in [proof types](../language.md#connectives). Arithmetic in
-  clauses is mathematical. An integer literal must still fit its Rust
-  type, including when overflow warnings are disabled.
-  The parameters in a postcondition always refer to the inputs at entry.
-- Wrap a signed integer in a non-generic tuple struct or named struct
-  with one field and no destructor. Use [`impl Model`](models.md#expose-a-private-integer-field)
-  to expose `x.model()` to a client without making the field public.
-  A private representation still has the underlying machine bounds.
-- Write local bindings, assignments, `if`, simple `match` expressions and
-  direct calls to other annotated functions in the workspace. The driver
-  accepts a finite set of MIR operations. It rejects loops, recursive calls,
-  references and unsupported operations. A path depth and total expansion
-  budget bound tree construction. In particular, overloaded operators and
-  external functions do not gain contracts from their names.
-- Arithmetic includes `+`, `-`, negation and multiplication. Bounds are
-  checked at each write, including intermediate results and release builds.
-  For example, `n + 1` for `n: u8` needs `#[requires(n < u8::MAX)]`.
-  The checker reduces the resulting propositions with Lean simplification
-  and `omega`. General nonlinear arithmetic may require a stronger proof.
-  `--no-search` disables proof-language search. These built-in arithmetic
-  checks always run.
+- The driver discovers free functions and methods with bodies. The
+  finite interpreter accepts safe monomorphic bodies with supported
+  types and operations. Unit results and requirements without an explicit
+  postcondition are valid. `result` is reserved in contract clauses.
+- The scalar layout supports machine integers, booleans, tuples,
+  fieldless enums with consecutive discriminants from zero and
+  [signed integer newtypes](models.md#expose-a-private-integer-field)
+  without destructors. Clauses can project fields, compare integers, use
+  structural equality, `!`, `&&`, `||` and `==>`, and refer to constants or
+  enum variants. Arithmetic in clauses is mathematical. Typed literals
+  must still fit their Rust types.
+- Local assignments, `if`, simple `match`, direct calls, exclusive loans,
+  reborrows and certain returned scalar projections are supported. A
+  diverging call such as a failed assertion requires an impossible path.
+  Cycles, recursive calls, general pointer operations, shared loans and
+  generic bodies require further semantics. The current translator limits
+  path depth to 512 blocks and total expanded work to 16,384 units.
+- Arithmetic includes `+`, `-`, negation and multiplication. Every
+  intermediate write must fit its machine range in debug and release
+  builds. `x + 1` for an arbitrary `u8` needs a guard or a precondition.
+  Lean simplification and `omega` handle the built-in arithmetic goals.
+  Nonlinear arithmetic may require a proved lemma. `--no-search` controls
+  proof-module search. It leaves these arithmetic checks enabled.
 
-An unannotated Rust function can coexist with these functions. Only checked
-functions get a verification result. Use `cargo alaya --deny-unverified`
-to reject an empty selection or model and trait declarations requiring
-a separate interpretation. Use the [SVR guides](models.md) for types and
-resources that require a different execution model.
+`check` reports unsupported bodies. An unsupported function with a
+contract or an inline script fails the check. Use `--deny-unverified` or
+`build` to reject **any** unsupported body, uninterpreted declaration or
+empty selection. A supported body with an unproved VC always fails.
 
 ## Replay from Lean
 
@@ -256,7 +322,7 @@ file in the checkout root, the following command rechecks the artifact
 and installs theorems under the current namespace.
 
 ```lean
-import Alaya.Program.Check
+import Svr.Verification.Check
 set_option maxHeartbeats 10000000
 set_option maxRecDepth 8192
 #alaya_program "target/alaya/contracts/pure/lib.json"
@@ -264,6 +330,8 @@ set_option maxRecDepth 8192
 #check checked.«pure::three»
 #check checked.«pure::three».valid
 #check checked.«pure::three».implements
+#check checked.«pure::three».lowered
+#check checked.«pure::three».mir
 
 example : ((checked.«pure::three».run (fun | 0 => -8 | 1 => 12 | _ => 3)).map
     (fun out => out 0)) = some 12 := by rfl
@@ -282,46 +350,49 @@ example above. This client derives the arithmetic result on every admissible
 triple, using only the public `.implements` theorem.
 
 ```lean
-import Alaya.Program.Check
+import Svr.Verification.Check
 set_option maxHeartbeats 10000000
 set_option maxRecDepth 8192
 #alaya_program "target/alaya/contracts/ordered/example.json"
 
-open Alaya.Program.Pure
+open Svr.Program Svr.Rust
 
 example (a b c : Int) (ha : a ≤ 4294967295) (hab : b ≤ a) (hbc : c ≤ b) (hc : 0 ≤ c) :
     ∃ r, checked.«ordered::span».run (fun | 0 => a | 1 => b | _ => c) = some r ∧ r 0 + c = a := by
   obtain ⟨r, actual, post⟩ := checked.«ordered::span».implements
     (fun | 0 => a | 1 => b | _ => c) (by
-      simp [Signature.contract, fits, Expr.eval, Op.apply, bit]
+      simp [Signature.contract, fits, Scalar.eval, Op.apply, bit]
       <;> repeat' first | apply And.intro | assumption | omega)
   refine ⟨r, actual, ?_⟩
-  simp [Signature.contract, fits, Expr.eval, Op.apply, bit] at post
+  simp [Signature.contract, fits, Scalar.eval, Op.apply, bit] at post
   omega
 ```
 
 ## What does the theorem establish?
 
-1. The [attribute](../../crates/alaya-macros/src/spec/function.rs) emits a
+1. When clauses are present, the [attribute](../../crates/alaya-macros/src/spec/function.rs) emits a
    nested predicate function for rustc to typecheck. The driver reads those
-   [HIR expressions](../../crates/cargo-alaya/src/pure/contract.rs) and the
-   [executable MIR](../../crates/cargo-alaya/src/pure/mir.rs) in the same
+   [HIR expressions](../../crates/cargo-alaya/src/spec/contract.rs) and the
+   [executable MIR](../../crates/cargo-alaya/src/rust/mir.rs) in the same
    compiler session. Products occupy consecutive scalar slots. The target
    determines the integer ranges. `cargo alaya inspect` shows both the IR
    and the diagnostic source map.
-2. [The decoder](../../Alaya/Program/Check.lean) checks scopes, instruction
+2. [The decoder](../../Svr/Verification/Input.lean) checks scopes, instruction
    shapes, destinations and the dependency order. The JSON supplies data.
    Lean interprets each predicate in the selected basis and constructs
    the statement for each function from its contract and body.
-3. [The symbolic semantics](../../Alaya/Program/Pure.lean) gives each body
-   an Alaya block. `Function.Correct` is a weakest-precondition check with no
+3. [The symbolic semantics](../../Svr/Program/Function.lean) gives each body
+   a symbolic SVR block. `Function.Correct` is a weakest-precondition check with no
    fallthrough. `.valid` gives existence of a permitted result for every legal
    input. Only a checked signature and its validity cross a call boundary.
-4. [The interpreter](../../Alaya/Program/Run.lean) executes the bodies and
+4. [The interpreter](../../Svr/Program/Run.lean) executes the bodies and
    uses the actual result of each call. `.implements` proves that `.run`
    returns successfully and satisfies the postcondition on every input
    meeting the precondition. The kernel checks the proofs and the verifier
    audits their transitive axiom dependencies.
+5. `.lowered` proves the indexed [graph and permission replay](../../Svr/Program/Lower.lean)
+   produce the exact code checked above. `.mir` lifts the execution guarantee
+   to the decoded graph with its loan facts and proof point table.
 
 The checked statement covers the decoded IR. The relationship to Rust relies
 on the driver, rustc and the lowering of clauses, operations and layouts.

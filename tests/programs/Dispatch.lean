@@ -1,6 +1,6 @@
-import Alaya.Program.Check
+import Svr.Verification.Check
 
-open Alaya.Program.Pure
+open Svr.Program Svr.Verification
 
 -- Compare every byte pair returned by the release binary with the checked
 -- program's interpreter. Decode signed bytes before comparing mathematical

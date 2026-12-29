@@ -13,7 +13,7 @@ from replay import CHECK, ROOT, require, run
 
 def replay_contracts(root, data, index):
     entry = root / "Replay.lean"
-    entry.write_text("""import Alaya.Program.Check
+    entry.write_text("""import Svr.Verification.Check
 set_option maxHeartbeats 10000000
 set_option maxRecDepth 8192
 #alaya_program "program.json"
@@ -35,9 +35,12 @@ example : ((checked.«downstream::three».run (fun | 0 => -8 | 1 => 12 | _ => 3)
     replay()
     # Keep the promised predicate intact and replace only the implementation.
     f = data["functions"][index]
-    f["body"] = ["assign", 2, [["slot", 0]], ["return"]]
+    f["body"]["blocks"] = [{"statements": [["assign", 2, [["slot", 0]]]],
+                            "terminator": ["return"]}]
     replay("contract verification failed for downstream::maximum")
-    f["body"] = ["call", index, [["slot", 0], ["slot", 1]], 2, ["return"]]
+    f["body"]["blocks"] = [
+        {"statements": [], "terminator": ["call", index, [["slot", 0], ["slot", 1]], 2, 1]},
+        {"statements": [], "terminator": ["return"]}]
     replay("unknown, recursive or forward call")
     f["requires"] = [["slot", 2]]
     replay("invalid operand")
@@ -78,7 +81,7 @@ def workspace_calls(root, out, check):
     # elsewhere in the dependency must not block this client's migration.
     library = (ROOT / "examples/pure/src/lib.rs").read_text()
     library += """
-#[spec] #[ensures(result == x)]
+#[alaya::ensures(result == x)]
 pub fn spin(x:i32)->i32 { let mut n=x; while n<0 {n+=1;} n }
 """
     source = package(root, "numbers", "extrema", library)
@@ -106,19 +109,20 @@ pub fn spin(x:i32)->i32 { let mut n=x; while n<0 {n+=1;} n }
     check(client, "-p", "extrema", reject="loops are not supported")
     source.write_text(library + "\npub fn opaque(a:i32,b:i32)->i32 { maximum(a,b) }\n")
     check(client.replace("maximum as higher", "opaque as higher"), *args,
-          reject="call to extrema::opaque needs a #[spec] contract")
+          reject="contract verification failed for downstream::peak")
 
 
 def use_proofs(root, out, check):
     # Resolve both a Cargo dependency rename and a Rust module alias. This
     # client has no published inputs on a fresh run.
     example = (ROOT / "examples/pure/examples/scaled.rs").read_text()
-    library, body = example.split("use alaya::spec;")
-    client = ("use alaya::spec;\nuse theory::algebra as rules;" + body.split("fn main()")[0]
+    library, marker, tail = example.partition("#[alaya::requires")
+    body = marker + tail
+    client = ("use theory::algebra as rules;" + body.split("fn main()")[0]
               .replace("algebra::", "rules::"))
     name = "contract verification failed for downstream::scaled"
-    check("use alaya::spec;" + body.split("fn main()")[0].replace(
-        "#[using(algebra::drop_zero(x, y, scale))]", ""), reject=name)
+    check(body.split("fn main()")[0].replace(
+        "#[alaya::using(algebra::drop_zero(x, y, scale))]", ""), reject=name)
 
     source = package(root, "theory", "lemmas", library)
     manifest = root / "Cargo.toml"
@@ -149,8 +153,8 @@ def use_proofs(root, out, check):
     # This time the callee uses a new proof internally. Checking just the
     # caller must find the edited proof and leave the old public files alone.
     source.write_text(example.split("fn main()")[0].replace("drop_zero", "drop_zero_now"))
-    wrapper = ("use alaya::spec;" + body.split("fn main()")[0]).replace(
-        "#[using(algebra::drop_zero(x, y, scale))]", "").replace(
+    wrapper = body.split("fn main()")[0].replace(
+        "#[alaya::using(algebra::drop_zero(x, y, scale))]", "").replace(
         "if y == 0 { x * scale } else { (x + y) * scale }", "theory::scaled(x, y, scale)")
     check(wrapper, "build", "-p", "downstream", "--no-search")
     reached = json.loads(contract.read_text())
@@ -173,7 +177,7 @@ pub mod reuse {
         algebra::drop_zero(x, y, scale, zero).symm()
     }
 }
-#[alaya::spec] #[ensures(result == 1)]
+#[alaya::ensures(result == 1)]
 fn unrelated() -> i32 { loop {} }
 """
     focus = ("-p", "downstream", "--module", "reuse", "--no-search")
@@ -183,7 +187,7 @@ fn unrelated() -> i32 { loop {} }
     # private helper. Report it once and retain the independent failure.
     source.write_text(library.replace("pub mod algebra {", """pub mod algebra {
     fn hidden(x: Int) -> proof!(x == x + 1) { auto() }"""))
-    combined = client + reuse.split("#[alaya::spec]")[0] + """
+    combined = client + reuse.split("#[alaya::ensures")[0] + """
 #[alaya::module]
 pub mod other {
     fn bad(x: Int) -> proof!(x == x + 1) { auto() }
@@ -210,17 +214,17 @@ def model_projection(root, out, check):
     # The consumer cannot read the representation. Its proof uses only
     # the selected model and the public contract of the increment.
     text = (ROOT / "examples/pure/examples/counter.rs").read_text().split("fn main()")[0]
-    provider, twice = text.rsplit("#[spec]", 1)
+    provider, marker, twice = text.rpartition("#[alaya::requires")
     source = package(root, "storage", "counters", provider)
     with (root / "Cargo.toml").open("a") as f:
         f.write('storage = { package = "counters", path = "storage" }\n')
-    client = "use alaya::spec; use storage::{Counter, tick};\n#[spec]" + twice
+    client = "use storage::{Counter, tick};\n" + marker + twice
     args = ("build", "-p", "downstream", "--no-search", "--release")
     res = check(client, *args, "--message-format=json")
     artifact = json.loads(published_program(res.stdout, out, "lib").read_text())
     require([f["name"] for f in artifact["functions"]] ==
             ["counters::tick", "downstream::twice"], "missing modeled call")
-    source.write_text(provider.replace("#[requires(n.model() < i32::MAX.model())]", ""))
+    source.write_text(provider.replace("#[alaya::requires(n.model() < i32::MAX.model())]", ""))
     reason = "contract verification failed for counters::tick"
     res = check(client, *args, "--message-format=json", reject=reason)
     diagnostic(res, reason, source, b"tick")
@@ -241,8 +245,7 @@ impl std::ops::Deref for Direct {
     type Target = Indirect;
     fn deref(&self) -> &Indirect { &Indirect { shadow: 0 } }
 }
-#[alaya::spec]
-#[ensures(result == x.shadow)]
+#[alaya::ensures(result == x.shadow)]
 pub fn read(x: Direct) -> i32 { x.raw }
 """, reject="contract fields cannot use implicit dereferencing")
 
@@ -264,10 +267,9 @@ pub fn bounded(x: Int, y: Int, top: Int) -> Prop {
     local = "#[alaya::logic] fn covers(a: Int, x: Int) -> Prop { a <= x }"
     client = local + """
 use math::bounded as within;
-#[alaya::spec]
-#[requires(within(a, b, _top))]
-#[ensures(math::below(result, _top))]
-#[ensures(covers(a, result))]
+#[alaya::requires(within(a, b, _top))]
+#[alaya::ensures(math::below(result, _top))]
+#[alaya::ensures(covers(a, result))]
 pub fn take(a: i16, b: i16, _top: i16) -> i16 {
     if a >= b { a } else { b }
 }
@@ -299,13 +301,13 @@ def associated_laws(root, out, check):
     # Compile the declaration, implementation and use as separate crates.
     example = (ROOT / "examples/pure/examples/ordered.rs").read_text()
     interface, remainder = example.split("pub struct Descending;")
-    proof, client = remainder.split("#[spec]\n#[requires")
+    proof, client = remainder.split("#[alaya::requires", 1)
     api = interface.replace("{Int, Prop}", "Prop")
-    provider = ("use alaya::{spec, spec::math::{Int, Prop}};\n"
+    provider = ("use alaya::spec::math::{Int, Prop};\n"
                 "use order_api::Ordered as Order;\npub struct Descending;" +
                 proof.replace("impl Ordered", "impl Order"))
-    client = ("use alaya::spec;\nuse order_api::Ordered;\nuse provider::Descending;\n"
-              "#[spec]\n#[requires" + client.split("fn main()")[0])
+    client = ("use order_api::Ordered;\nuse provider::Descending;\n"
+              "#[alaya::requires" + client.split("fn main()")[0])
     manifest = root / "Cargo.toml"
     dependency = 'order-api = { path = "../api" }\n'
     package(root, "api", "order-api", api)
@@ -318,8 +320,7 @@ def associated_laws(root, out, check):
     # Both models expose Self.le. They must remain distinct even inside
     # one postcondition on a nested pair of boolean and integer fields.
     classify = """
-#[spec]
-#[ensures(result == ((<Descending as Ordered>::le(a, b), a),
+#[alaya::ensures(result == ((<Descending as Ordered>::le(a, b), a),
                      <provider::Ascending as Ordered>::le(a, b)))]
 pub fn classify(a: i32, b: i32) -> ((bool, i32), bool) {
     ((a >= b, a), a <= b)
@@ -411,10 +412,16 @@ alaya = {{path = {json.dumps(str(ROOT / 'crates/alaya'))}}}
 
 def differential(root, out, env):
     tests = ROOT / "tests/programs"
-    shutil.copyfile(tests / "dispatch.rs", root / "src/main.rs")
-    output = run("cargo", "alaya", "build", "--release", "--no-search", "--message-format=json",
+    # Verify the implementation as a library. The driver streams results
+    # through std::io and intentionally stays outside the finite language.
+    source = (tests / "dispatch.rs").read_text()
+    library, driver = source.split("fn main()")
+    (root / "src/lib.rs").write_text(library.replace("use std::io::Write;", "")
+                                    .replace("    value: i8,", "    pub value: i8,"))
+    (root / "src/main.rs").write_text("use downstream::{Mode, choose};\nuse std::io::Write;\nfn main()" + driver)
+    output = run("cargo", "alaya", "build", "--lib", "--release", "--no-search", "--message-format=json",
                  cwd=root, env=env)
-    program = published_program(output, out, "bin")
+    program = published_program(output, out, "lib")
     expected = root / "rust.bin"
     with expected.open("wb") as f:
         subprocess.run(["cargo", "run", "--locked", "--release", "--quiet"],
@@ -437,8 +444,7 @@ def exercise(root, out, env):
         return proc
 
     sample = (ROOT / "examples/pure/src/lib.rs").read_text()
-    maximum = sample.split("#[spec]", 2)
-    single = maximum[0] + "#[spec]" + maximum[1]
+    single = sample.split("#[alaya::ensures(result >= a &&", 1)[0]
     result = check(single)
     require("Verified contract of downstream::maximum" in result.stderr, result.stderr)
     incorrect = single.replace("else { b }", "else { a }")
@@ -455,8 +461,8 @@ def exercise(root, out, env):
             {"maximum", "three", "step", "sorted", "choose", "one_sided"}, names)
     require(names.index("maximum") < names.index("three"), names)
     replay_contracts(root, data, names.index("maximum"))
-    bad = """use alaya::spec;
-#[spec] #[ensures(result == n)]
+    bad = """
+#[alaya::ensures(result == n)]
 pub fn overflow(n: u8) -> u8 { let _ignored = n + 1; n }
 """
     check(bad, "build", "--release", reject="contract verification failed for downstream::overflow")
@@ -464,27 +470,27 @@ pub fn overflow(n: u8) -> u8 { let _ignored = n + 1; n }
     # Disabling a Rust lint cannot turn a wrapped zero into an impossible
     # precondition. The signed minimum is a valid literal with unary minus.
     check("""#![allow(overflowing_literals)]
-#[alaya::spec] #[requires(n >= 256)] #[ensures(result == n + 1)]
+#[alaya::requires(n >= 256)] #[alaya::ensures(result == n + 1)]
 pub fn bad(n: u8) -> u8 { n }
 """, reject="contract literal is outside its Rust type's range")
-    check("""#[alaya::spec] #[ensures(result == -128i8)]
+    check("""#[alaya::ensures(result == -128i8)]
 pub fn minimum() -> i8 { i8::MIN }
 """)
 
     # Calls are modular, even for a trivial implementation and an ignored result.
-    check("""use alaya::spec;
-#[spec] #[requires(n < 10)] #[ensures(result == n)]
+    check("""
+#[alaya::requires(n < 10)] #[alaya::ensures(result == n)]
 fn limited(n: u8) -> u8 { n }
-#[spec] #[ensures(result == n)]
+#[alaya::ensures(result == n)]
 pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
 """, reject="contract verification failed for downstream::caller")
 
     for body, reason in [
         ("fn cycle(x:i32)->i32 { if x == 0 { 0 } else { cycle(x-1) } }", "recursive calls"),
-        ("fn read(x:&i32)->i32 { *x }", "unsupported type"),
-        ("#[requires(result == 0)] fn wrong(x:i32)->i32 { x }", "not available in a precondition"),
+        ("fn read(x:&i32)->i32 { *x }", "unsupported Rust type"),
+        ("#[alaya::requires(result == 0)] fn wrong(x:i32)->i32 { x }", "not available in a precondition"),
     ]:
-        check("#[alaya::spec] #[ensures(result == 0)] " + body, reject=reason)
+        check("#[alaya::ensures(result == 0)] " + body, reject=reason)
 
     base = (root / "Cargo.toml").read_text()
     for scenario in (workspace_calls, model_projection, use_proofs, predicates, associated_laws):

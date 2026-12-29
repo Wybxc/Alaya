@@ -2,11 +2,11 @@
 //! The descriptors are input to the independent checker.
 pub mod contract;
 mod instances;
-pub use alaya_macros::{model, predicate, spec};
+pub use alaya_macros::{ensures, model, predicate, requires, using};
 use serde::Serialize;
 use std::marker::PhantomData;
 
-/// Compiler-only result of the nested predicate function emitted by `#[spec]`.
+/// Compiler-only result of the nested predicate function emitted by contract attributes.
 /// The driver follows its enclosing function and the typed HIR operands.
 #[doc(hidden)]
 pub struct Clauses<const PRE: usize, const POST: usize> {

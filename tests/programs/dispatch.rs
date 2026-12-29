@@ -1,5 +1,5 @@
 use alaya::spec::{Model, math::Int};
-use alaya::{model, spec};
+use alaya::model;
 use std::io::Write;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -22,14 +22,13 @@ impl Model for Choice {
     }
 }
 
-#[spec]
-#[ensures(result.1 == !flip)]
-#[ensures(result.0.model() == pair.0.model() || result.0.model() == pair.1.model())]
-#[ensures(mode == Mode::Higher ==> result.0.value >= pair.0 && result.0.value >= pair.1)]
-#[ensures(mode == Mode::Flag && flip ==> result.0.value == pair.0)]
-#[ensures(mode == Mode::Flag && !flip ==> result.0.value == pair.1)]
-#[ensures(mode == Mode::Sentinel && (pair.0 == -128 || pair.0 == -1) ==> result.0.value == pair.1)]
-#[ensures(mode == Mode::Sentinel && pair.0 != -128 && pair.0 != -1 ==> result.0.value == pair.0)]
+#[alaya::ensures(result.1 == !flip)]
+#[alaya::ensures(result.0.model() == pair.0.model() || result.0.model() == pair.1.model())]
+#[alaya::ensures(mode == Mode::Higher ==> result.0.value >= pair.0 && result.0.value >= pair.1)]
+#[alaya::ensures(mode == Mode::Flag && flip ==> result.0.value == pair.0)]
+#[alaya::ensures(mode == Mode::Flag && !flip ==> result.0.value == pair.1)]
+#[alaya::ensures(mode == Mode::Sentinel && (pair.0 == -128 || pair.0 == -1) ==> result.0.value == pair.1)]
+#[alaya::ensures(mode == Mode::Sentinel && pair.0 != -128 && pair.0 != -1 ==> result.0.value == pair.0)]
 pub fn choose(pair: (i8, i8), flip: bool, mode: Mode) -> (Choice, bool) {
     let x = match mode {
         Mode::Sentinel => match pair.0 {

@@ -1,0 +1,329 @@
+"""End-to-end controls for indexed MIR, default coverage, permissions and proof sites."""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from replay import ROOT, CHECK, require, run
+
+
+def layers():
+    """Keep the proof language, lifetime logic and Rust syntax independently usable."""
+    for directory, allowed in [
+        ("Alaya", ("Alaya",)),
+        ("AlayaTest", ("Alaya", "AlayaTest")),
+        ("LifetimeLogic", ("LifetimeLogic", "Noel")),
+        ("Svr/Rust", ("Svr.Rust",)),
+    ]:
+        base = ROOT / directory
+        for source in [base.with_suffix(".lean"), *base.rglob("*.lean")]:
+            for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", source.read_text(), re.M):
+                modules = allowed + ("Init", "Lean", "Std")
+                require(any(item == m or item.startswith(m + ".") for m in modules), (source, item))
+    print("Checked import boundaries of Alaya, LifetimeLogic and Svr.Rust")
+
+
+def driver(root, text, *args, reject=None):
+    (root / "src/lib.rs").write_text(text)
+    env = dict(os.environ, CARGO_NET_OFFLINE="true",
+               CARGO_TARGET_DIR=str(ROOT / "target/svr-controls"))
+    for key in ("DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"):
+        env.pop(key, None)
+    proc = subprocess.run([ROOT / "target/debug/cargo-alaya", *args],
+                          cwd=root, env=env, text=True, capture_output=True, timeout=300)
+    if reject:
+        require(proc.returncode == 101 and reject in proc.stderr, (reject, proc.stderr[-1600:]))
+        print("Rejected", reject, flush=True)
+    else:
+        require(proc.returncode == 0, (proc.stderr[-1800:], proc.stdout[-500:]))
+    return proc
+
+
+def replay(root, data, reason):
+    file = root / "proposal.json"
+    file.write_text(json.dumps(data))
+    run("lake", "env", CHECK, "check-program", file, reject=reason)
+    print("Rejected wire mutation", reason, flush=True)
+
+
+def mutate(root, data):
+    def item(name):
+        f = next(f for f in data["functions"] if f["name"] == "consumer::" + name)
+        d = deepcopy(data)
+        d["functions"] = [deepcopy(f)]
+        return d, d["functions"][0]
+
+    d, cut = item("cut")
+    cut["proofs"][0][1][1] += 1
+    replay(root, d, "detached proof marker")
+    d, cut = item("cut")
+    cut["proofs"].clear()
+    replay(root, d, "missing proof script")
+    d, cut = item("cut")
+    block, index = cut["proofs"][0][1]
+    cut["body"]["blocks"][block]["statements"][index][2] = []
+    replay(root, d, "moved or out-of-scope place")
+    d, cut = item("cut")
+    cut["proofs"][0][2][1][1][1] = "Int.le_refl"
+    replay(root, d, "proof! at bb")
+    d, cut = item("cut")
+    cut["proofs"][0][2][1][1][1] = "arbitrary.name"
+    replay(root, d, "unknown or excluded Alaya rule")
+    d, bump = item("bump")
+    bump["body"]["loans"][0]["ends"] = []
+    replay(root, d, "unresolved local loan at return")
+    d, first = item("first")
+    first["inputs"][1] = first["outputs"][-1] = ["0", "65535"]
+    replay(root, d, "incompatible fields in returned owner")
+    d, bump = item("bump")
+    loan = bump["body"]["loans"][0]
+    b, i = loan["issued"]
+    loan["ends"].append([b, i + 1])
+    replay(root, d, "no live loan")
+    d, bump = item("bump")
+    bump["body"]["loans"][0]["issued"][1] += 1
+    replay(root, d, "missing borrow at reservation")
+    d, bump = item("bump")
+    # Direct access to the protected root cannot stand in for a dereference.
+    block = bump["body"]["blocks"][0]
+    i = bump["body"]["loans"][0]["issued"][1]
+    block["statements"][i+1] = ["assign", 0, [["int", "1"]]]
+    replay(root, d, "access to a suspended place")
+    d, one = item("one")
+    one["body"]["blocks"][0]["terminator"] = ["goto", 0]
+    replay(root, d, "cyclic MIR")
+    d, one = item("one")
+    one["body"]["blocks"][0]["terminator"] = ["goto", 999]
+    replay(root, d, "unknown basic block")
+    d, one = item("one")
+    one["body"]["blocks"][0]["statements"] = []
+    replay(root, d, "uninitialized slot")
+    d, one = item("one")
+    one["body"]["blocks"].append({"statements": [["marker", 0, []]], "terminator": ["unreachable"]})
+    one["proofs"] = [["proof", [1, 0], [[None, "auto"]]]]
+    replay(root, d, "unreachable in the normal control-flow graph")
+    d, one = item("one")
+    one["body"]["blocks"].append({"statements": [["marker", 0, []]], "terminator": ["return"]})
+    replay(root, d, "missing proof script")
+    for name, reason in [("copy", "access to a suspended place"),
+                         ("lend", "overlapping mutable arguments")]:
+        d = deepcopy(data)
+        fn = next(f for f in d["functions"] if f["name"] == "consumer::" + name)
+        loan = fn["body"]["loans"][0]
+        require(loan["activation"] is not None, loan)
+        if name == "copy":
+            # Activating at reservation deprives the parent of its later read.
+            loan["activation"] = None
+        else:
+            call = fn["body"]["blocks"][loan["activation"][0]]["terminator"]
+            require(call[0] == "call" and call[2][0][0] == "mut", call)
+            call[2][1] = call[2][0]
+        replay(root, d, reason)
+
+
+def exercise(root):
+    (root / "src").mkdir()
+    shutil.copyfile(ROOT / "rust-toolchain.toml", root / "rust-toolchain.toml")
+    manifest = root / "Cargo.toml"
+    manifest.write_text("""[workspace]
+[package]
+name = "consumer"
+edition = "2024"
+version = "0.0.0"
+""")
+    strict = ("check", "--lib", "--deny-unverified")
+    plain = """pub fn maximum(a:i32,b:i32) -> i32 { if a>b { a } else { b } }
+pub struct Counter(i32);
+impl Counter { pub fn value(self) -> i32 { self.0 } }
+pub fn zero() -> i32 { Counter(0).value() }
+pub fn __alaya_contract() -> i32 { 1 }
+pub fn ordinary() {
+    const __ALAYA_PROOF: () = { const __ALAYA_SCRIPT: &str = "_"; };
+    let _site = __ALAYA_PROOF;
+    assert!(__alaya_contract() == 1);
+}
+"""
+    checked = driver(root, plain, *strict)
+    require("Verified safety of consumer::maximum" in checked.stderr and
+            "value" in checked.stderr and "consumer::zero" in checked.stderr and
+            "consumer::__alaya_contract" in checked.stderr and "consumer::ordinary" in checked.stderr,
+            checked.stderr)
+    # A completely ordinary project has no alaya dependency or attributes.
+    driver(root, "pub fn bad(x:u8)->u8{x+1}", "check", "--release", reject="consumer::bad")
+    driver(root, "pub fn bad(x:u8){ assert!(x<127); }", "check", reject="consumer::bad")
+    partial = "pub fn value()->u8{1} pub fn spin(){loop {}}"
+    proc = driver(root, partial, "check", "--message-format=json")
+    statuses = {m["name"]: m["status"] for m in map(json.loads, proc.stdout.splitlines())
+                if m["reason"] == "svr-function"}
+    require(statuses == {"consumer::value": "Verified", "consumer::spin": "Unsupported"}, statuses)
+    driver(root, partial, *strict, reject="Unsupported consumer::spin")
+    loops = "\n".join(f"pub fn spin{i}() {{ loop {{}} }}" for i in range(6))
+    summary = driver(root, loops, "check", "--message-format=json")
+    events = [m for m in map(json.loads, summary.stdout.splitlines()) if m["reason"] == "svr-function"]
+    require("6 unsupported functions" in summary.stderr and
+            summary.stderr.count("Unsupported consumer::spin") == 3 and
+            len(events) == 6 and all(e["status"] == "Unsupported" for e in events), summary.stderr)
+    detail = driver(root, loops, "check", "-v")
+    require(detail.stderr.count("Unsupported consumer::spin") == 6, detail.stderr)
+    with manifest.open("a") as f:
+        f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
+    inline = (ROOT / "examples/pure/examples/inline.rs").read_text().split("fn main()")[0]
+    valid = inline + """
+pub fn three() -> u8 { two() + 1 }
+pub fn maximum(x:u8,y:u8) -> u8 { if x > y { x } else { y } }
+pub fn from_summary(x:u8,y:u8) {
+    let z = maximum(x,y);
+    proof!(z >= x && z >= y, {auto()});
+}
+pub fn join(b:bool, x:u8) -> u8 {
+    let y;
+    if b { y=x; } else { y=1; }
+    proof! {
+        assert!(b ==> y == x, auto());
+        assert!(!b ==> y == 1, auto());
+        auto()
+    }
+    y
+}
+pub fn disjoint(pair:&mut (u8,u8)) {
+    let a = &mut pair.0;
+    let b = &mut pair.1;
+    *a=2;
+    *b=3;
+    proof!(*a < *b, {auto()});
+    *a = *b;
+    proof!(pair.0 == 3 && pair.1 == 3, {auto()});
+}
+pub struct Cell(i32);
+pub fn reinit(mut x: Cell) -> i32 {
+    let y = x;
+    x = Cell(4);
+    proof!(x.0 == 4, { auto() });
+    y.0
+}
+pub fn partial(x: (Cell, u8)) -> u8 {
+    let _moved = x.0;
+    proof!(x.1 <= 255, { auto() });
+    x.1
+}
+impl Cell { fn set(&mut self, v:i32) { self.0 = v; } }
+pub fn copy(c:&mut Cell) { c.set(c.0); }
+pub fn first(x:&mut (u8,u8)) -> &mut u8 { &mut x.0 }
+fn both(a:&mut u8, b:&mut u8) { *a = 2; *b = 3; }
+pub fn lend(a:&mut u8, b:&mut u8) { both(a,b); }
+pub fn implies(x:u8) { proof!(x < 255 ==> x + 1 <= 255, { auto() }); }
+pub fn reflexive(x:u8) -> u8 {
+    proof! {
+        let h: proof!(x == x) = auto();
+        assert!(x == x, h);
+        assert!(x <= x, Int::le_refl(x));
+        auto()
+    }
+    x
+}
+#[alaya::requires(*x <= 253)]
+#[alaya::ensures(*x == old(*x) + 2)]
+pub fn nested(x:&mut u8) {
+    let y = &mut *x;
+    *y += 1;
+    proof!(*x <= 254, { auto() });
+    inc(x);
+}
+#[alaya::requires(x < 255)]
+pub fn only_pre(x:u8) -> u8 { x+1 }
+
+pub fn local_state(x:u8) -> u8 {
+    let mut n = x;
+    if n < 254 {
+        proof!(n < 254, { auto() });
+        n += 1;
+        proof!(n == x + 1, { auto() });
+    }
+    n
+}
+"""
+    driver(root, valid, "build", "--lib", "--deny-unverified")
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    saved = path.read_bytes()
+    data = json.loads(saved)
+    require(data["format"] == "svr/program/1", data["format"])
+    require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
+    f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
+    loans = f["body"]["loans"]
+    require(len(loans) >= 2 and all(l["ends"] for l in loans), loans)
+    mutate(root, data)
+    bad = """use alaya::proof;
+pub fn bad(x: u8) -> u8 {
+    if x < 255 {
+        proof! { _ }
+        x + 1
+    } else { x }
+}
+"""
+    hole = driver(root, bad, "build", "--message-format=json", reject="has an open VC")
+    messages = [m for m in map(json.loads, hole.stdout.splitlines())
+                if m["reason"] == "compiler-message" and "open VC" in m["message"]["message"]]
+    [msg] = messages
+    [span] = msg["message"]["spans"]
+    require(span["line_start"] == 4 and span["column_start"] == 9, span)
+    require("entry(x) < 255" in msg["message"]["message"], msg)
+    require(path.read_bytes() == saved, "proof hole replaced a verified program")
+    mixed = """pub fn bad(x:u8)->u8 { x+1 }
+pub fn chained(x:u8)->u8 { bad(x) }
+pub fn other(x:u8)->u8 { x-1 }
+pub fn one()->u8 { 1 }
+pub fn two()->u8 { one()+1 }
+pub fn borrowed(x:&mut u8) {
+    let y=&mut *x;
+    alaya::proof!(*x <= 7,{auto()});
+    *y=1;
+}
+pub fn spin(){loop {}}
+"""
+    failed = driver(root, mixed, "build", "--lib", "--message-format=json", "--keep-going",
+                    reject="verification failed with 4 errors")
+    events = list(map(json.loads, failed.stdout.splitlines()))
+    coverage = {e["name"]: e["status"] for e in events if e["reason"] == "svr-function"}
+    require(coverage == {"consumer::bad": "Unproved", "consumer::other": "Unproved",
+                         "consumer::chained": "Unproved", "consumer::borrowed": "Failed",
+                         "consumer::one": "Verified", "consumer::two": "Verified",
+                         "consumer::spin": "Unsupported"}, coverage)
+    [failed_borrow] = [e["message"] for e in events if e["reason"] == "compiler-message"
+                       and "suspended place" in e["message"]["message"]]
+    require(failed_borrow["spans"][0]["line_start"] == 8, failed_borrow)
+    require(path.read_bytes() == saved, "partial graph replaced a verified program")
+    driver(root, bad.replace("proof! { _ }", "proof!(x < 7, { auto() });"),
+           "check", reject="could not discharge its VC")
+    driver(root, bad.replace("proof! { _ }", "proof! { nonexistent() }"),
+           "check", reject="unsupported inline proof evidence")
+    driver(root, bad.replace("proof! { _ }", "proof!(later == 0, {auto()}); let later = 0;"),
+           "check", reject="out-of-scope binding")
+    driver(root, "pub fn f(){let x:u8; alaya::proof!(x==x,{auto()}); x=1;}",
+           "check", reject="uninitialized slot")
+    driver(root, "pub struct N(i32); pub fn f(x:N)->i32{let y=x; "
+           "alaya::proof!(x.0==y.0,{auto()}); y.0}", "check", reject="moved or out-of-scope place")
+    driver(root, "pub fn f(){alaya::proof!(1,{auto()});}",
+           "check", reject="expected a boolean proof claim")
+    driver(root, "pub fn f(b:bool){alaya::proof!(b+1==2,{auto()});}",
+           "check", reject="expected an integer proof operand")
+    driver(root, "pub fn f(x:u8){alaya::proof!(x<=x,{Int::le_refl(7)});}",
+           "check", reject="could not discharge its VC")
+    driver(root, "pub fn f(x:&mut u8){let y=&mut *x; alaya::proof!(*x<=255,{auto()}); *y=0;}",
+           "check", reject="suspended place")
+    driver(root, "pub fn f(x:&mut u8){let y=&mut *x; *y=5; *x=0; alaya::proof!(*y==0,{auto()});}",
+           "check", reject="no live loan")
+    driver(root, "pub fn f(x:u8)->u8{let y=x; let x=0u8; alaya::proof!(x==y,{auto()}); x}",
+           "check", reject="could not discharge its VC")
+    driver(root, "#[alaya::requires(x<5)] fn limited(x:u8){} pub fn f(x:u8){limited(x)}",
+           "check", reject="consumer::f")
+    print("Checked unannotated Rust, proof points, permission replay and stale-artifact controls")
+
+
+if __name__ == "__main__":
+    layers()
+    with tempfile.TemporaryDirectory(prefix="svr-integration-") as d:
+        exercise(Path(d))

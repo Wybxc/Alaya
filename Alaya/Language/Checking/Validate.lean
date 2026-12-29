@@ -1,6 +1,5 @@
 import Alaya.Language.Evidence.Splice
 import Alaya.Language.Checking.Export
-import Alaya.Program.Plan
 
 namespace Alaya.Language
 open Alaya Alaya.Proof Lean

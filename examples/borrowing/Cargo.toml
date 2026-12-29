@@ -9,3 +9,6 @@ lib = "borrowing"
 
 [features]
 raw = []
+
+[dependencies]
+alaya = { workspace = true, features = ["spec"] }

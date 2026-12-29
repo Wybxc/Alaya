@@ -13,22 +13,29 @@ cargo alaya extract
 cargo alaya verify compiler
 ```
 
+## Default program verification
+
+`cargo alaya check` collects [MIR and borrow facts](../../crates/cargo-alaya/src/rust)
+for ordinary executable functions. [The program verifier](pure.md) checks
+the supported bodies without a registration table. The rest of this page
+describes the additional, experiment-specific checks run by `extract`.
+
 ## What the compiler contributes
 
 * [Specification macros](../../crates/alaya-macros/src/spec) handle the resource
   predicates and bind Rust observations to mathematical parameters. They
   pass the parsed member and clause trees to [Alaya math](../../crates/alaya-core/src/math.rs).
   The macro uses one typed definition for the Rust constructor and
-  compiler descriptor. The [dictionary reader](../../crates/cargo-alaya/src/review/dictionary.rs)
+  compiler descriptor. The [dictionary reader](../../crates/cargo-alaya/src/validation/dictionary.rs)
   gets promises from the trait and ghost definitions from the selected
   implementation. It checks the definitions in declaration order. A
   dictionary cannot choose the executable target.
-* [Type selection](../../crates/cargo-alaya/src/review/selection.rs) resolves the original `T`
+* [Type selection](../../crates/cargo-alaya/src/validation/selection.rs) resolves the original `T`
   of each `Declaration<T>` in the [registry](../../examples/contracts/src/lib.rs).
   Rustc normalizes `<T as Model>::Value`, including for generic pairs,
-  boxes and loans. The [comparison](../../crates/cargo-alaya/src/review/check.rs) checks both the
+  boxes and loans. The [comparison](../../crates/cargo-alaya/src/validation/check.rs) checks both the
   machine width and the mathematical sort.
-* The [registry reader](../../crates/cargo-alaya/src/review/registry.rs)
+* The [registry reader](../../crates/cargo-alaya/src/validation/registry.rs)
   uses rustc constant evaluation for `MODELS`. `Sort::SHAPE`, `Model::VIEW`
   and `Ownable::OWN` are constants. The active Cargo target supplies every
   projection and resource. Checking a library compiles no sibling exporter.
@@ -42,12 +49,12 @@ cargo alaya verify compiler
 * The public name is resolved from the callee's actual `DefId`. In
   [the selector](../../examples/contracts/src/selectors.rs), `select_larger` is
   an import alias. Its target is `borrowing::larger_mut`. Safe and raw
-  builds must agree on the [public dispatch](../../svr/fixtures/dispatch.json)
+  builds must agree on the [public dispatch](../../validation/fixtures/dispatch.json)
   and differ in the selected provider. Session-local identifiers stay
   inside rustc.
-* [The visitor projector](../../crates/cargo-alaya/src/review/trees.rs) reads typed HIR and
+* [The visitor projector](../../crates/cargo-alaya/src/validation/trees.rs) reads typed HIR and
   resolves patterns, local bindings, recursive calls, `Box::new` and
-  `Clone::clone`. [The borrowing check](../../crates/cargo-alaya/src/review/borrow.rs) compares
+  `Clone::clone`. [The borrowing check](../../crates/cargo-alaya/src/validation/borrow.rs) compares
   client operands and control flow across both providers. Neither
   depends on rustc's text dump of MIR. The two MIR readers use optimization
   level zero for MIR. The [Cargo release profile](../../Cargo.toml) keeps
@@ -56,8 +63,8 @@ cargo alaya verify compiler
 
 ## Independent checks
 
-[Lean](../../svr/Svr/Model/Selection.lean) matches the
-[logical declarations](../../svr/fixtures/selectors.json) against the dispatch
+[Lean](../../Svr/Model/Selection.lean) matches the
+[logical declarations](../../validation/fixtures/selectors.json) against the dispatch
 table by trait, implementation and method. It checks the signature,
 public symbol and the meanings of all member definitions. Missing,
 ambiguous or mismatched entries cannot select a contract. The
@@ -65,7 +72,7 @@ ambiguous or mismatched entries cannot select a contract. The
 modeled executions. The two by-value visitors additionally have exact
 [source checks](runtime.md).
 
-The [compiler controls](../../svr/scripts/compiler.py) mutate isolated copies.
+The [compiler controls](../../validation/scripts/compiler.py) mutate isolated copies.
 Swapping `i32` with `i64` leaves the erased model unchanged. Rebinding an
 import leaves its clauses unchanged. Both must fail. Changing a ghost
 predicate while preserving its runtime call must also fail. Other cases
