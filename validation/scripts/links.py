@@ -282,7 +282,7 @@ def logical_only(repo, public, proof):
     run(client, "solve", jobs, save=evidence)
     env = artifact_env(public)
     src = directory / "LogicalClient.lean"
-    shutil.copyfile(ROOT / "scripts/LogicalClient.lean", src)
+    shutil.copyfile(ROOT / "tests/LogicalClient.lean", src)
     run("lean", "-R", directory, src, cwd=directory, env=env)
     print("proved the same logical postcondition by existence", flush=True)
     runtime = proof.copy()

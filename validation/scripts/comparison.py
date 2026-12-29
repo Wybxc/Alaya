@@ -47,7 +47,7 @@ def repack(tmp):
         text = json.loads(run(LINK, "client-source", API, program))
         program.with_suffix(".proof.rs").write_text(text)
     shutil.copyfile(API, tmp / API.name)
-    shutil.copyfile(ROOT / "scripts/Repack.lean", tmp / "Repack.lean")
+    shutil.copyfile(ROOT / "tests/Repack.lean", tmp / "Repack.lean")
     run("lean", tmp / "Repack.lean")
     for program, why in [(ir, "expected pure steps"), (shadow, "unexpected fresh witness")]:
         run(LINK, "verify-closed", API, program, program.with_suffix(".proof.rs"),

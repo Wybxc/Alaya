@@ -42,6 +42,9 @@ def layers():
                 continue
             text = source.read_text()
             require(not re.search(r"(?:[.][.]/)+(?:examples|validation)/", text), source)
+            if source.is_relative_to(root / "src"):
+                require(not re.search(r"^\s*#\s*\[\s*test\s*\]", text, re.M),
+                        f"move the test body to {root / 'tests'}: {source}")
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     for package in metadata["packages"]:
@@ -100,16 +103,45 @@ pub fn forward(x: u8) -> u8 { deliver(x) }
         require(client["imports"] == client["evidence"]["imports"], "wrong compiler binding")
         return client["imports"]
 
+    # Exercise the optional Lean interface separately. It must transport
+    # the exact compiled theorem, never fall back to re-solving a changed
+    # client, even when the new program independently passes Cargo.
+    def compile_interface():
+        (root / "clients.json").write_bytes(manifest.read_bytes())
+        src = root / "Frozen.lean"
+        src.write_text("""import Svr.Verification.Clients
+namespace Frozen
+set_option maxHeartbeats 10000000
+#svr_clients "clients.json"
+end Frozen
+""")
+        run("lake", "env", "lean", "-R", root, "-o", root / "Frozen.olean", src)
+        (root / "Against.lean").write_text("""import Svr.Verification.Check
+import Frozen
+namespace Against
+set_option maxHeartbeats 10000000
+#svr_link "current.json" using Frozen
+end Against
+""")
+
+    def link(reason=None):
+        (root / "current.json").write_bytes(program.read_bytes())
+        env = dict(os.environ, LEAN_PATH=os.pathsep.join(
+            [str(root), os.environ.get("LEAN_PATH", "")]).rstrip(os.pathsep))
+        run("lake", "env", "lean", root / "Against.lean", env=env, reject=reason)
+
     replayed(source)
     before, original = snapshot(), bindings()
     clients = json.loads(manifest.read_bytes())["clients"]
     require([c["name"] for c in clients] == [label], "missed generated clients")
     saved = json.loads(cache.read_bytes())
     require(list(saved) == [label] and saved[label]["proof"], "missing proof candidate")
+    compile_interface()
     # Replace the provider with a different implementation and a different rustc ID.
     other = source.replace("deliver", "supply").replace("{ x }", "{ x + 0 }")
     require(replayed(other) == [label], "did not reuse the client proof")
     require(before == snapshot() and original != bindings(), "public slots depend on rustc IDs")
+    link()
     require(replayed(other, "check") == [label] and before == snapshot(), "check wrote a new proof")
     for forged in ([["c", ["True", "intro"], []]], [["wp", 999]], [["ref", 0]]):
         bad = deepcopy(saved)
@@ -129,8 +161,10 @@ pub fn forward(x: u8) -> u8 { deliver(x) }
         require(before == snapshot(), "failed verification changed the client artifacts")
     changed = other.replace("supply(x) }", "supply(x) + 0 }")
     require(not replayed(changed), "reused a proof of another CFG")
+    link("sameSource")
     changed = changed.replace("result == x", "result == x && result <= 255", 1)
     require(not replayed(changed), "reused a proof for another slot contract")
+    link("compiled client contract, proof imports or public slots changed")
     require(replayed(changed) == [label], "could not reuse fresh proof data")
     print("Checked ordinary Cargo client proof reuse, rebinding, invalidation and repair", flush=True)
 
@@ -230,6 +264,23 @@ def mutate(root, data):
         d["functions"] = [deepcopy(f)]
         return d, d["functions"][0]
 
+    old, _ = item("one")
+    old["format"] = "svr/program/1"
+    replay(root, old, "wrong program version")
+    stale = "stale or altered CFG plan, public interface or compiler binding"
+    d, step = item("step")
+    branch = next(row for row in step["evidence"]["plan"] if len(row[3]) == 2)
+    branch[3].pop()
+    replay(root, d, stale)
+    d, step = item("step")
+    step["evidence"]["plan"][-1][2] = 0
+    replay(root, d, stale)
+    d, one = item("one")
+    one["evidence"]["identity"] = "0" * 32
+    replay(root, d, stale)
+    d, one = item("one")
+    one["evidence"]["public"]["outputs"] = []
+    replay(root, d, stale)
     d, cut = item("cut")
     cut["proofs"][0][1][1] += 1
     replay(root, d, "detached proof marker")

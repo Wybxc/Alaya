@@ -118,7 +118,4 @@ deriving instance Lean.FromJson, Lean.ToExpr for Value
 deriving instance Lean.FromJson, Lean.ToExpr for Body
 deriving instance Lean.FromJson, Lean.ToExpr for Program
 
-example (a b : Expr) : exec (fun e => .ok e) (boxes a b)
-    (.node .add (.move (.unbox .lhs)) (.move (.unbox .lhs))) = .error .invalidMove := rfl
-
 end Svr.Owned

@@ -289,4 +289,5 @@ impl crate::language::Hint {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/unit/evidence.rs"]
 mod tests;

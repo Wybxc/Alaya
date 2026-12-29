@@ -33,9 +33,6 @@ theorem Batch.sound (batch : Batch) (x : Nat) (ok : batch.check = true) :
     have h := Bool.and_eq_true _ _ |>.mp ok
     exact ⟨hl h.1, hr h.2⟩
 
-example : (Batch.leaf 4 false true false).check = false := rfl
-example : (Batch.leaf 4 true true true).check = false := rfl
-
 /-- Distinct declarations bound to True, outside the support of a tiny goal.
 Use named closed constants because the final theorem mentions the entire library. -/
 def large (n : Nat) : Alaya.Library Alaya.Integers.model :=

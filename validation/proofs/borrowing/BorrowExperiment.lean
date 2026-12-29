@@ -121,19 +121,6 @@ theorem nested (raw : Bool) (s : Store) (pre : scopedSpec.contract.pre s) :
     simp [valid, word, Svr.Borrow.get, Final]
     omega
 
--- Run the very same linked images on a tie. Fuel is used only by these
--- executable tests. All theorems above are independent of a test budget.
-private def tie (raw : Bool) : Option Pair := do
-  let .returned r := (increment raw).run 256 (input (4,4)) | none
-  return (r 0, r 1)
-
-private def nestedTie (raw : Bool) : Option (Int × Pair) := do
-  let .returned r := (scopedClient raw).run 256 (fun | 0 | 1 => 4 | _ => 6) | none
-  return (r 0, r 1, r 2)
-
-#guard tie false == some (4,5) && tie true == some (5,4)
-#guard nestedTie false == some (5,4,6) && nestedTie true == some (5,6,4)
-
 run_meta Alaya.Language.audit [``first, ``owned_result, ``projected_field, ``replacement, ``framed,
   ``nested, ``nested_frame, ``replace_in_block]
 #print axioms nested

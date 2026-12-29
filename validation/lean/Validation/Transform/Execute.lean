@@ -54,9 +54,4 @@ theorem onMul (k : Nat) (v a b : Expr) (n : Nat) :
     both Expr.mul (execute code k v n a) (execute code k v n b) :=
   same_branch .mul a b _
 
-/-- A malformed extractor cannot silently duplicate a moved child. -/
-example (a b : Expr) :
-    execute {code with add := {code.add with right := .unbox .lhs}} 0 b 2
-      (.add (.const 1) a) = .error .invalidMove := rfl
-
 end Svr.Substitution

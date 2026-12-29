@@ -279,7 +279,12 @@ srcDir = "validation/proofs/borrowing"
 
 [[lean_lib]]
 name = "BorrowControls"
-srcDir = "validation/proofs/borrowing"
+srcDir = "validation/tests"
+
+[[lean_lib]]
+name = "ValidationTests"
+srcDir = "validation/tests"
+roots = ["BenchControls", "MoveControls"]
 
 [[lean_exe]]
 name = "svr-proof"

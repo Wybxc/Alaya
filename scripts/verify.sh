@@ -18,11 +18,12 @@ proofs() (
     cargo test --locked -p alaya -p alaya-core -p strategies
     cargo check --locked -p alaya --no-default-features
     cargo check --locked -p alaya --no-default-features --features syntax
-    lake build alaya-proof svr-proof
+    lake build alaya-proof svr-proof Svr.DependencyAudit
     cargo build --locked -p alaya -p cargo-alaya
     python3 scripts/programs.py
     python3 scripts/verification.py
-    cargo alaya -p pure --example inline --release --deny-unverified --locked
+    cargo alaya build -p pure --example inline --release --deny-unverified --locked
+    lake env lean tests/programs/Inline.lean
     cargo alaya -p borrowing --lib --deny-unverified --locked
     cargo alaya -p borrowing --lib --features raw --deny-unverified --locked
     python3 scripts/books.py
@@ -46,8 +47,8 @@ core() (
     python3 validation/scripts/borrowing.py
     bash validation/scripts/build-lean.sh
     lake env python3 validation/scripts/books.py
-    lake env lean validation/scripts/CheckAxioms.lean 2>&1 | awk -f validation/scripts/lean-output.awk
-    lake env lean validation/scripts/ProviderControls.lean 2>&1 | awk -f validation/scripts/lean-output.awk
+    lake env lean validation/tests/CheckAxioms.lean 2>&1 | awk -f validation/scripts/lean-output.awk
+    lake env lean validation/tests/ProviderControls.lean 2>&1 | awk -f validation/scripts/lean-output.awk
     lake env python3 validation/scripts/replay.py
     lake env python3 validation/scripts/compose.py
 )
@@ -68,7 +69,7 @@ compiler() (
 comparison() (
     cargo build --locked -p alaya --bin alaya-elab
     lake build svr-proof svr-link LimitExports TypingBook Validation.Math.TreeFacts 2>&1 | awk -f validation/scripts/lean-output.awk
-    lake env lean validation/scripts/TreeSchema.lean
+    lake env lean validation/tests/TreeSchema.lean
     lake env python3 validation/scripts/books.py --comparison
     lake env python3 validation/scripts/comparison.py
 )

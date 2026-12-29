@@ -1,8 +1,10 @@
 """Link two current Cargo builds to one unchanged, compiled client proof."""
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "target/alaya"
@@ -64,17 +66,66 @@ def build(raw):
     return provider["identity"]
 
 
+def check_mutations():
+    """Remove receipts so each malformed body faces the rules themselves."""
+    data = json.loads((OUT / "borrowing/raw.json").read_bytes())
+    bodies = {f["name"]: f for f in data["functions"]}
+    provider = bodies["borrowing::raw::larger_mut"]
+    caller = bodies["borrowing::client::increase_max"]
+
+    def reject(reason, *items):
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / "invalid.json"
+            file.write_text(json.dumps({**data, "functions": [
+                {**f, "evidence": None} for f in items]}))
+            result = subprocess.run(["lake", "env", ".lake/build/bin/alaya-proof",
+                                     "check-program", file, "--client-proofs", PROOFS],
+                                    cwd=ROOT, text=True, capture_output=True, timeout=120)
+            msg = result.stdout + result.stderr
+            check(result.returncode == 1 and reason in msg and "PANIC" not in msg,
+                  (reason, msg[-1000:]))
+            print("Rejected", reason, flush=True)
+
+    def statements(item, op):
+        return next((b["statements"], i) for b in item["body"]["blocks"]
+                    for i, s in enumerate(b["statements"]) if s[0] == op)
+
+    duplicate = deepcopy(provider)
+    block, i = statements(duplicate, "recover")
+    check(block[i - 1] == ["nop"], block)
+    block[i - 1] = block[i]
+    reject("no live loan", duplicate)
+    beyond = deepcopy(provider)
+    block, i = statements(beyond, "raw")
+    block[i][2][2] = 2
+    reject("access outside borrowed place", beyond)
+    wrong = deepcopy(provider)
+    block, i = statements(wrong, "raw")
+    block[i][2][2] = 1 - block[i][2][2]
+    reject("contract verification failed for " + provider["name"], wrong)
+    lost = deepcopy(caller)
+    [writes] = [(b["statements"], i) for b in lost["body"]["blocks"]
+                for i, s in enumerate(b["statements"]) if s[0] == "assign" and isinstance(s[1], list)]
+    block, i = writes
+    block[i] = ["nop"]
+    reject("contract verification failed for " + caller["name"], provider, lost)
+    missing = deepcopy(caller)
+    missing["imports"] = ["0" * 32]
+    reject("unknown, recursive or forward call", provider, missing)
+
+
 def main():
     safe = build(False)
-    run("lake", "build", "BorrowClients", "BorrowControls")
+    run("lake", "build", "BorrowClients")
     initial = snapshot()
     run("lake", "build", "SafeProvider")
     check(snapshot() == initial, "safe provider rebuilt the client")
     raw = build(True)
     check(raw != safe, "both configurations resolved to the same rustc definition")
     check(snapshot() == initial, "raw provider changed the client interface or compiled proof")
-    run("lake", "build", "RawProvider", "BorrowExperiment")
+    run("lake", "build", "RawProvider", "BorrowExperiment", "BorrowControls")
     check(snapshot() == initial, "joint proof rebuilt or changed the client")
+    check_mutations()
     print("Both Cargo builds linked to the same compiled CFG proofs.")
 
 
