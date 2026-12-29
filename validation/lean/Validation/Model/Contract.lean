@@ -41,14 +41,44 @@ structure Delivered (image : Image) (p : Pair) (r : Store) (i : Side) : Prop whe
           twp Spatial.world E (.release k ⟨index i,i32⟩) (fun observed =>
             (Connectives.pure (observed 0 = z) ∗ₙ Spatial.returned k [q.1,q.2]) ∗ₙ F))
 
-def VerifiedView (image : Image) (policy : Svr.Spec.Selection) : Prop :=
-  ∀ s, (Svr.Spec.selector i32 1 policy).contract.pre s →
-    ∃ r, Execution image s r ∧ HasView image i32 policy s r
+inductive Policy where
+  | first
+  | maximum
+
+def Policy.accepts (p : Pair) (i : Int) : Policy → Prop
+  | .first => i = 0
+  | .maximum => (i = 0 ∧ p.2 ≤ p.1) ∨ (i = 1 ∧ p.1 ≤ p.2)
+
+def VerifiedView (image : Image) (policy : Policy) : Prop :=
+  ∀ p, valid p → ∃ r, Execution image (input p) r ∧
+    Svr.Spec.ownerCells image.body.cfg.layout r = [p.1, p.2] ∧
+    policy.accepts p (r 0) ∧ HasView image i32 (input p) r
+
+/-- Relate the source-level postcondition to the two-field model. -/
+theorem view_of_contract {image : Image} {api : Svr.Spec.PublicSpec} {policy : Policy}
+    (view : ∀ s, api.contract.pre s → ∃ r,
+      Execution image s r ∧ api.contract.post s r ∧ HasView image i32 s r)
+    (width : image.body.cfg.layout.tail.length = 2)
+    (pre : ∀ p, valid p → api.contract.pre (input p))
+    (post : ∀ p r, api.contract.post (input p) r →
+      r 1 = p.1 ∧ r 2 = p.2 ∧ policy.accepts p (r 0)) : VerifiedView image policy := by
+  intro p hp
+  obtain ⟨r, run, result, loan⟩ := view (input p) (pre p hp)
+  obtain ⟨left, right, choice⟩ := post p r result
+  refine ⟨r, run, ?_, choice, loan⟩
+  unfold Svr.Spec.ownerCells
+  rw [width]
+  change [r 1, r 2] = [p.1, p.2]
+  rw [left, right]
 
 theorem delivered {image : Image} {policy} (h : VerifiedView image policy) (p : Pair)
-    (hp : valid p) : ∃ r i, Delivered image p r i ∧ policy.accepts (input p) (index i) := by
-  obtain ⟨r, run, n, bound, target, allowed, update⟩ :=
-    h (input p) ⟨⟨hp.1.1, hp.1.2, hp.2.1, hp.2.2, trivial⟩, trivial⟩
+    (hp : valid p) : ∃ r i, Delivered image p r i ∧ policy.accepts p (index i) := by
+  obtain ⟨r, run, layout, allowed, view⟩ := h p hp
+  unfold HasView at view
+  rw [layout] at view
+  obtain ⟨n, bound, target, update⟩ := view
+  have bound : n < 2 := bound
+  rw [target] at allowed
   have side : ∃ i, n = index i := by
     rcases (show n = 0 ∨ n = 1 by omega) with left | right
     · exact ⟨.left, left⟩
@@ -78,7 +108,7 @@ theorem first_verified {image : Image} (h : VerifiedView image .first) :
   intro p hp
   obtain ⟨r, i, ok, chosen⟩ := delivered h p hp
   refine ⟨r, i, ok, ?_⟩
-  cases i <;> simp [Svr.Spec.Selection.accepts, index, Svr.Borrow.get] at chosen ⊢
+  cases i <;> simp [Policy.accepts, index, Svr.Borrow.get] at chosen ⊢
 
 theorem check_larger {image : Image} (h : VerifiedView image .maximum) :
     Implements .larger instances.larger image := by
@@ -87,7 +117,7 @@ theorem check_larger {image : Image} (h : VerifiedView image .maximum) :
   obtain ⟨r, i, ok, chosen⟩ := delivered h p hp
   refine ⟨r, i, ok, ?_⟩
   change p.1 ≤ get p i ∧ p.2 ≤ get p i
-  cases i <;> simp [Svr.Spec.Selection.accepts, index, input, Svr.Borrow.get] at chosen ⊢ <;> omega
+  cases i <;> simp [Policy.accepts, index, Svr.Borrow.get] at chosen ⊢ <;> omega
 
 theorem as_larger {image : Image} (h : Implements .larger instances.larger image)
     (p : Pair) (hp : valid p) :
@@ -110,6 +140,6 @@ theorem wrong_instance {image : Image} (h : VerifiedView image .first) :
   rw [left.target, right.target] at eq
   have result := post.1
   cases i <;> cases j <;>
-    simp [index, selectedField, Svr.Borrow.get, maximum, Svr.Spec.Selection.accepts] at eq chosen result <;> omega
+    simp [index, selectedField, Svr.Borrow.get, maximum, Policy.accepts] at eq chosen result <;> omega
 
 end Svr.Model.Selection

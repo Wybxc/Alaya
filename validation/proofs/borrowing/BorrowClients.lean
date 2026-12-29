@@ -14,7 +14,7 @@ run_meta do
   for client in [``checked.«borrowing::client::increase_max».cfg,
       ``checked.«borrowing::scoped::bump_twice».cfg] do
     Svr.DependencyAudit.check [client]
-      [``Svr.VC.certify, ``Svr.VC.ValidPlan.sound, ``Svr.Spec.selector]
+      [``Svr.VC.certify, ``Svr.VC.ValidPlan.sound, ``Svr.Spec.PublicSpec.clauses]
       [``Svr.Verification.reuseCFG]
 
 end BorrowClients

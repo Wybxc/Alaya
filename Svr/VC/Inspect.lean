@@ -36,7 +36,7 @@ def Source.validate (t : Source) : Except String Unit := do
       | _ => pure ()
   let sig := t.body.cfg.layout
   for r in sig.roots do
-    unless r.holder > 0 && r.base + r.width ≤ sig.inputs.length do
+    unless r.holder > 0 && r.width > 0 && r.base + r.width ≤ sig.inputs.length do
       throw "invalid input loan"
   let tail := sig.tail
   if tail.length > sig.outputs.length ||

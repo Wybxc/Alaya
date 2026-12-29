@@ -65,6 +65,9 @@ struct Clauses<'tcx> {
     finals: HashMap<HirId, usize>,
     post: bool,
     result: Option<HirId>,
+    // A returned loan exposes an index followed by the final owner cells.
+    // Dereference reads the selected cell, never the index itself.
+    returned: Option<usize>,
     tcx: TyCtxt<'tcx>,
     types: &'tcx TypeckResults<'tcx>,
     bindings: HashMap<HirId, (usize, Shape)>,
@@ -212,6 +215,41 @@ impl<'tcx> Clauses<'tcx> {
         Err("unexpected statements in a contract".into())
     }
 
+    fn is_result(&self, e: &Expr<'tcx>) -> bool {
+        matches!(e.kind, E::Path(ref q)
+            if matches!(self.types.qpath_res(q, e.hir_id), Res::Local(id) if self.result == Some(id)))
+    }
+
+    fn refers_to(&self, reference: &Expr<'tcx>, field: &'tcx Expr<'tcx>) -> Check<Value> {
+        if !self.post || self.returned.is_none() || !self.is_result(reference) {
+            return Err(
+                "refers_to requires a returned mutable reference in a postcondition".into(),
+            );
+        }
+        let mut root = field;
+        while let E::Field(parent, _) | E::Unary(UnOp::Deref, parent) = root.kind {
+            root = parent;
+        }
+        let E::Path(ref q) = root.kind else {
+            return Err("expected a field of the input owner".into());
+        };
+        let Res::Local(id) = self.types.qpath_res(q, root.hir_id) else {
+            return Err("expected an input owner".into());
+        };
+        let base = *self
+            .finals
+            .get(&id)
+            .ok_or("expected a mutable input owner")?;
+        let cell = scalar(self.expr(field)?)?;
+        let index = cell[1]
+            .as_u64()
+            .and_then(|slot| (slot as usize).checked_sub(base))
+            .filter(|&i| cell[0] == "slot" && i < self.bindings[&id].1.width())
+            .ok_or("expected a scalar owner projection")?;
+        let result = self.bindings[&self.result.unwrap()].0;
+        Ok(bin("eq", json!(["slot", result]), number(index)))
+    }
+
     fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Value>> {
         let ty = self.types.expr_ty(e);
         let shape = shape_of(self.tcx, ty)?;
@@ -224,6 +262,11 @@ impl<'tcx> Clauses<'tcx> {
             },
             E::Path(ref q) => match self.types.qpath_res(q, e.hir_id) {
                 Res::Local(id) => {
+                    if self.returned.is_some() && self.result == Some(id) {
+                        return Err(
+                            "use *result or refers_to(result, field) for a returned loan".into(),
+                        );
+                    }
                     let (base, binding) = self
                         .bindings
                         .get(&id)
@@ -257,7 +300,22 @@ impl<'tcx> Clauses<'tcx> {
                 }
                 _ => return Err("expected a parameter, enum variant or scalar constant".into()),
             },
+            E::Unary(UnOp::Deref, x)
+                if let Some(cell) = self.returned
+                    && self.is_result(x) =>
+            {
+                if !self.post {
+                    return Err("result is not available in a precondition".into());
+                }
+                json!(["slot", cell])
+            }
             E::Unary(UnOp::Deref, x) if self.types.expr_ty(x).is_ref() => return self.expr(x),
+            E::Call(callee, [reference, field])
+                if let ty::FnDef(id, _) = self.types.expr_ty(callee).kind()
+                    && path(self.tcx, id) == "alaya::spec::contract::refers_to" =>
+            {
+                self.refers_to(reference, field)?
+            }
             E::Call(callee, [x])
                 if let ty::FnDef(id, _) = self.types.expr_ty(callee).kind()
                     && path(self.tcx, id) == "alaya::spec::contract::old" =>
@@ -367,6 +425,7 @@ pub(crate) fn read<'tcx>(
     id: LocalDefId,
     args: &[Shape],
     result: &Shape,
+    returns_ref: bool,
 ) -> Check<Contract> {
     let body = tcx.hir_body_owned_by(id);
     let E::Block(block, _) = body.value.kind else {
@@ -389,6 +448,7 @@ pub(crate) fn read<'tcx>(
         finals: HashMap::new(),
         post: true,
         result: None,
+        returned: None,
     };
     let mut base = 0;
     let mut tail = args.iter().map(Shape::width).sum::<usize>() + result.width();
@@ -412,6 +472,9 @@ pub(crate) fn read<'tcx>(
                 return Err("expected result as last argument".into());
             }
             out = Some(ident);
+            if ty.is_ref() != returns_ref {
+                return Err("return mode differs from executable".into());
+            }
             ctx.result = out;
         } else {
             if ty.is_ref() {
@@ -437,7 +500,39 @@ pub(crate) fn read<'tcx>(
                 .collect::<Check<Vec<_>>>()?
         ))
     };
-    let ensures = parse("ensures", &ctx)?;
+    let ensures = if returns_ref {
+        // The MIR adapter checks one nonempty homogeneous owner. Split on
+        // its actual result index only for clauses that read *result.
+        if ctx.finals.len() != 1 || result.width() != 1 || tail <= base {
+            return Err("a returned loan requires one nonempty owner".into());
+        }
+        let mut clauses = Vec::new();
+        for cell in base..tail {
+            ctx.returned = Some(cell);
+            clauses.push(parse("ensures", &ctx)?);
+        }
+        let mut out = Vec::new();
+        for i in 0..clauses[0].as_array().unwrap().len() {
+            if clauses.iter().all(|row| row[i] == clauses[0][i]) {
+                out.push(clauses[0][i].clone());
+                continue;
+            }
+            let selected = clauses
+                .iter()
+                .enumerate()
+                .map(|(j, row)| {
+                    let chosen = bin("eq", json!(["slot", base - 1]), number(j));
+                    bin("and", chosen, row[i].clone())
+                })
+                .reduce(|a, b| bin("or", a, b))
+                .unwrap();
+            out.push(selected);
+        }
+        Value::Array(out)
+    } else {
+        parse("ensures", &ctx)?
+    };
+    ctx.returned = None;
     ctx.post = false;
     ctx.finals.clear();
     ctx.bindings.remove(&out.ok_or("missing result argument")?);

@@ -64,6 +64,36 @@ def check_increase(root):
         driver(root, broken, *strict, reject="contract verification failed for consumer::increase_max")
 
 
+def check_views(root):
+    """An unrelated owner, field count and loan with a write before return."""
+    project = """
+#[alaya::ensures(p.0 == old(p.0) && p.1 == 7 && p.2 == old(p.2))]
+#[alaya::ensures(refers_to(result, p.2) && *result == old(p.2))]
+pub fn reserve(p: &mut (u8, u8, u8)) -> &mut u8 {
+    p.1 = 7;
+    &mut p.2
+}
+
+#[alaya::ensures(p.0 == old(p.0) && p.1 == 7 && p.2 == z)]
+pub fn fill(p: &mut (u8, u8, u8), z: u8) { *reserve(p) = z; }
+"""
+    strict = ("check", "--lib", "--deny-unverified")
+    checked = driver(root, project, *strict)
+    for name in ("reserve", "fill"):
+        require(f"Verified contract of consumer::{name}" in checked.stderr, checked.stderr)
+    wrong = project.replace("result, p.2", "result, p.0")
+    driver(root, "#[alaya::requires(p.0 == p.2)]\n" + wrong, *strict,
+           reject="contract verification failed for consumer::reserve")
+    driver(root, project.replace("p.2 == z", "p.0 == z"), *strict,
+           reject="contract verification failed for consumer::fill")
+    driver(root, project.replace("old(p.2)", "old(*result)"), *strict,
+           reject="result is not available")
+    driver(root, project.replace("p.2) && *result", "p.2 + 0) && *result"), *strict,
+           reject="expected a field of the input owner")
+    driver(root, "#[alaya::requires(refers_to(result, p.2))]\n" + project, *strict,
+           reject="refers_to requires a returned mutable reference in a postcondition")
+
+
 def replay(root, data, reason):
     file = root / "proposal.json"
     file.write_text(json.dumps(data))
@@ -193,6 +223,7 @@ pub fn ordinary() {
     with manifest.open("a") as f:
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
     check_increase(root)
+    check_views(root)
     inline = (ROOT / "examples/pure/examples/inline.rs").read_text().split("fn main()")[0]
     valid = inline + """
 pub fn three() -> u8 { two() + 1 }

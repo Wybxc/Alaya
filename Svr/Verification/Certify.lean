@@ -4,7 +4,7 @@ namespace Svr.Verification
 open Lean Lean.Elab Alaya Svr.Rust Svr.Semantics Svr.Spec Svr.VC Svr.Link
 
 /-- Keep the public syntax used by inference separate from the checked
-relation used by the kernel. No private postcondition crosses a view slot. -/
+relation used by the kernel. -/
 structure API where
   spec : Lean.Expr
   layout : Layout
@@ -12,14 +12,8 @@ structure API where
   description : Json
 
 def API.ofSlot (bindings : Clause.Bindings) (slot : Input.Slot) : MetaM API := do
-  let spec ← match slot.view with
-    | some policy => do
-      let [ty, _] := slot.layout.inputs | throwError "expected a pair"
-      let [root] := slot.layout.roots | throwError "expected a single owner"
-      pure (mkApp3 (mkConst ``selector) (toExpr ty) (toExpr root.holder) (toExpr policy))
-    | none => do
-      pure (mkApp3 (mkConst ``PublicSpec.clauses) (toExpr slot.layout)
-        (← Clause.conjunction bindings slot.requires) (← Clause.conjunction bindings slot.ensures))
+  let spec := mkApp3 (mkConst ``PublicSpec.clauses) (toExpr slot.layout)
+    (← Clause.conjunction bindings slot.requires) (← Clause.conjunction bindings slot.ensures)
   return ⟨spec, slot.layout, slot.ensures, slot.description⟩
 
 structure Certified where
@@ -28,10 +22,6 @@ structure Certified where
   api : API
   cfg : Lean.Expr
   plan : Plan
-
-theorem refineCFG {b : Body} {lib : Interface} {impl api : PublicSpec}
-    (proof : CFGCorrect b lib impl) (implication : Refines impl api) : CFGCorrect b lib api :=
-  fun id images linked => (proof id images linked).refine implication
 
 /-- Transport a compiled proof along equality of the entire source,
 including proof scripts. Both the interface and the result specification
@@ -56,16 +46,12 @@ private def inferred : Clause → Except String Json
   | .either p q => do return .arr #["or", ← inferred p, ← inferred q]
   | _ => .error "unsupported inferred relation"
 
-private def publicAPI (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr)
-    (choice : Option Selection) : MetaM API := do
+private def publicAPI (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr) : MetaM API := do
   let mut desc := f.contract
-  if let some view := choice then
-    let name := if view == .first then "first" else "maximum"
-    desc := desc.setObjVal! "view" (.str name)
-  else if f.ensures.isEmpty then
+  if f.ensures.isEmpty then
     let .ok clauses := post.mapM inferred | throwError "cannot reify postcondition"
     desc := desc.setObjVal! "ensures" (toJson clauses)
-  return ⟨spec, f.cfg.layout, if choice.isSome then [] else post, desc⟩
+  return ⟨spec, f.cfg.layout, post, desc⟩
 
 /-- Certify a *client* under public slots. No Image, compiler identity
 or proof of a callee is available to the prover in this stage. -/
@@ -91,11 +77,8 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     let cfg ← proveChecked (base ++ `cfg) (claimed publicSpec) proof
     Language.audit [cfg.constName!]
     return Certified.mk body lib api cfg plan
+  let api ← publicAPI f post spec
   if let some (prior, expected) := reuse then
-    let offered ← if expected.view.isSome then
-        pure (← API.ofSlot bindings expected).spec
-      else pure spec
-    let api ← publicAPI f post offered expected.view
     unless api.description == expected.description do throwError "changed client postcondition"
     let old := mkConst (prior ++ `source)
     let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
@@ -108,13 +91,6 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     #[source, lib, spec, toExpr g.root.rank, g.root.need, ← okRefl (toExpr ()),
       ← Meta.mkEqRefl (toExpr f.cfg.layout), ← Meta.mkEqRefl (toExpr src.body.imports),
       ← okRefl (toExpr (Svr.Logic.roots src.body)), g.root.proof, discharged]
-  let (api, proof) ← match ← refineView f plan spec with
-    | none => pure (← publicAPI f post spec none, evidence)
-    | some (choice, view, implication) => do
-      let original ← proveChecked (base ++ `privateCFG) (claimed spec) evidence
-      let h ← proveChecked (base ++ `refinement) (mkApp2 (mkConst ``Refines) spec view) implication
-      pure (← publicAPI f post view (some choice),
-        mkApp6 (mkConst ``refineCFG) body lib spec view original h)
-  finish api proof
+  finish api evidence
 
 end Svr.Verification

@@ -20,6 +20,10 @@ impl VisitMut for GhostCalls {
                 *call.func = parse_quote!(::alaya::spec::contract::old);
                 return;
             }
+            if member.qself.is_none() && member.path.is_ident("refers_to") {
+                *call.func = parse_quote!(::alaya::spec::contract::refers_to);
+                return;
+            }
             let marker = match &member.qself {
                 Some(q) if q.as_token.is_some() => quote!(predicate),
                 None => quote!(logic),

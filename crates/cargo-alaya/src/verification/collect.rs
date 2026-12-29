@@ -88,13 +88,14 @@ pub(crate) fn collect(
         };
         let mut names = Vec::new();
         if let Some(h) = helper {
-            if body.function["body"]["returns_ref"] == true {
-                return Err(format!(
-                    "{name}: explicit returned-loan contracts require a relational model"
-                ));
-            }
-            let c = contract::read(tcx, *h, &body.args, &body.result)
-                .map_err(|e| format!("{name}: {e}"))?;
+            let c = contract::read(
+                tcx,
+                *h,
+                &body.args,
+                &body.result,
+                body.function["body"]["returns_ref"] == true,
+            )
+            .map_err(|e| format!("{name}: {e}"))?;
             body.function["requires"] = c.requires;
             body.function["ensures"] = c.ensures;
             body.function["using"] = Value::Array(c.using);

@@ -21,9 +21,11 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
   let totality ← proveChecked (base ++ `total)
     (mkApp2 (mkConst ``Total) p.image api)
     (mkApp3 (mkConst ``total) p.image api frame)
-  if p.api.spec.isAppOfArity ``selector 3 then
-    let args := p.api.spec.getAppArgs
-    let view := mkAppN (mkConst ``returnedView) #[p.image, args[0]!, args[1]!, args[2]!, p.provides]
+  if p.api.layout.returnsRef then
+    let some ty := p.api.layout.outputs[1]? | throwError "missing returned owner"
+    let abi := mkApp2 (mkConst ``ReturnedView) (mkApp (mkConst ``PublicSpec.layout) api) (toExpr ty)
+    let view := mkAppN (mkConst ``returnedView) #[p.image, api, toExpr ty, p.provides,
+      ← Meta.mkDecideProof abi]
     let proof ← proveChecked (base ++ `view) (← Meta.inferType view) view
     Language.audit [proof.constName!]
   Language.audit [valid.constName!, impl.constName!, frame.constName!, totality.constName!]

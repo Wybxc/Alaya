@@ -45,6 +45,13 @@ pub fn predicate<F, Args>(_member: fn() -> Ghost<F>, _args: Args) -> bool {
     unreachable!("ghost predicates are only available in specifications")
 }
 
+/// In a postcondition, identify the exact owner field selected by a
+/// returned reference. The field is resolved by rustc, never by value.
+#[doc(hidden)]
+pub fn refers_to<T>(_: &T, _: T) -> bool {
+    unreachable!("returned fields are only available in specifications")
+}
+
 /// Refer to the entry state from a postcondition.
 #[doc(hidden)]
 pub fn old<T>(_: T) -> T {

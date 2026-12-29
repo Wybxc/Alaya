@@ -40,9 +40,9 @@ theorem first (raw : Bool) :
     ¬ Svr.Model.Selection.Implements .larger Svr.Model.Selection.instances.larger image := by
   cases raw
   · exact ⟨SafeProvider.first,
-      Svr.Model.Selection.wrong_instance SafeProvider.checked.«borrowing::first::first».view⟩
+      Svr.Model.Selection.wrong_instance SafeProvider.firstView⟩
   · exact ⟨RawProvider.first,
-      Svr.Model.Selection.wrong_instance RawProvider.checked.«borrowing::first::first».view⟩
+      Svr.Model.Selection.wrong_instance RawProvider.firstView⟩
 
 /-- Witness the field projected in the pointer model with the index
 returned by the actual raw CFG. Either physical field order is possible. -/

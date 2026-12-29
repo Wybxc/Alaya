@@ -6,45 +6,52 @@ open Noel Jingle.Std
 open scoped Noel.Logic
 open Svr.Spec Svr.Link
 
-/-- The physical result of the function fixes the index before the client
-chooses a write. Its full owner is returned only by the release step. -/
-def HasView (image : Svr.Semantics.Image) (ty : Svr.Rust.Range) (policy : Selection)
-    (s r : Values) : Prop :=
-  ∃ i : Nat, i < 2 ∧ r 0 = i ∧ policy.accepts s i ∧
+/-- The physical result fixes an index before the client chooses a write.
+The owner contains the callee's actual writeback, including mutations made
+before it returned the reference. Release hands back the updated owner. -/
+def HasView (image : Svr.Semantics.Image) (ty : Svr.Rust.Range) (s r : Values) : Prop :=
+  let cells := ownerCells image.body.cfg.layout r
+  ∃ i : Nat, i < cells.length ∧ r 0 = i ∧
     ∀ z : Int, ty.lo ≤ z ∧ z ≤ ty.hi →
-      let result := [s 0, s 1].set i z
+      let result := cells.set i z
       result[i]? = some z ∧
-      (∀ j, j ≠ i → result[j]? = [s 0, s 1][j]?) ∧
+      (∀ j, j ≠ i → result[j]? = cells[j]?) ∧
       ∀ [_m : Model] (k : Region) (E : CoPset) (F : SpatialProp),
         post (port k image s) r ∗ₙ F ⊢ₙ twp world E (.write k ⟨i,ty⟩ z) (fun _ =>
           twp world E (.release k ⟨i,ty⟩) (fun observed =>
             (Connectives.pure (observed 0 = z) ∗ₙ returned k result) ∗ₙ F))
 
-theorem hasView {image : Svr.Semantics.Image} {ty : Svr.Rust.Range} {holder : Nat}
-    {policy : Selection} {s r : Values} (abi : image.body.cfg.layout = pairLayout ty holder)
-    (view : ReturnedView policy s r) : HasView image ty policy s r := by
-  obtain ⟨i, bound, selected, permitted⟩ := view.chosen
-  refine ⟨i, bound, selected, permitted, ?_⟩
+theorem hasView {image : Svr.Semantics.Image} {ty : Svr.Rust.Range} {s r : Values}
+    (abi : ReturnedView image.body.cfg.layout ty)
+    (output : Svr.Semantics.fits r 0 image.body.cfg.layout.outputs) : HasView image ty s r := by
+  obtain ⟨i, bound, selected⟩ := abi.chosen output
+  refine ⟨i, bound, selected, ?_⟩
   intro z fits result
   refine ⟨by simp [result, bound], ?_, ?_⟩
   · intro j ne
     simp [result, Ne.symm ne]
   intro m k E F
-  have ready : post (port k image s) r = loan k [s 0, s 1] ⟨i,ty⟩ := by
-    have eq : i = 0 ∨ i = 1 := by omega
-    rcases eq with rfl | rfl <;>
-      simp [port, abi, post, Port.after, selected, view.1, view.2.1, pairLayout, loan,
-        Rust.Layout.resultWidth, Rust.Layout.tail, List.range_succ]
+  obtain ⟨loaned, root, _, layout⟩ := abi
+  have width : image.body.cfg.layout.resultWidth = 1 := by
+    simp [Svr.Rust.Layout.resultWidth, layout]
+  have index : i < image.body.cfg.layout.tail.length := by simpa [ownerCells] using bound
+  have slot : image.body.cfg.layout.outputs[1 + i]? = some ty := by
+    rw [layout, Nat.add_comm]
+    simp [index]
+  have ready : post (port k image s) r =
+      loan k (ownerCells image.body.cfg.layout r) ⟨i,ty⟩ := by
+    simp [port, root, post, Port.after, width, selected, loaned, slot, loan, ownerCells]
   rw [ready]
-  exact writeRelease k [s 0, s 1] ⟨i, ty⟩ bound z fits F
+  exact writeRelease k _ ⟨i, ty⟩ bound z fits F
 
-theorem returnedView {image : Svr.Semantics.Image} {ty : Svr.Rust.Range} {holder : Nat}
-    {policy : Selection} (p : Provides image (selector ty holder policy))
-    (s : Values) (pre : (selector ty holder policy).contract.pre s) :
-    ∃ r, Execution image s r ∧ HasView image ty policy s r := by
-  obtain ⟨r, run, post⟩ := p.execute s pre
-  exact ⟨r, run, hasView p.layout post.2⟩
+theorem returnedView {image : Svr.Semantics.Image} {api : PublicSpec} {ty : Svr.Rust.Range}
+    (p : Provides image api) (abi : ReturnedView api.layout ty)
+    (s : Values) (pre : api.contract.pre s) :
+    ∃ r, Execution image s r ∧ api.contract.post s r ∧ HasView image ty s r := by
+  obtain ⟨r, run, correct⟩ := p.execute s pre
+  exact ⟨r, run, correct, hasView (by rw [p.layout]; exact abi)
+    (by rw [p.layout]; exact correct.1)⟩
 
-run_meta Alaya.Language.audit [``hasView, ``returnedView, ``maximal]
+run_meta Alaya.Language.audit [``hasView, ``returnedView]
 
 end Svr.Logic.Spatial

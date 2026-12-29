@@ -1,42 +1,32 @@
 import Svr.Spec.Public
 
-/-! Two public statements for a returned field of a homogeneous pair.
-The selected index is observable on return. In particular, choosing either
-maximal field when the inputs are equal satisfies the same statement. -/
+/-! A returned loan selects one cell of a nonempty homogeneous owner.
+Its index is published before the final contents of the owner. The source
+contract determines which of these cells the caller may receive. -/
 namespace Svr.Spec
 open Svr.Semantics Svr.Rust
 
-inductive Selection where
-  | first
-  | maximum
-  deriving Lean.ToExpr, DecidableEq
+def ReturnedView (l : Layout) (ty : Range) : Prop :=
+  l.returnsRef = true ∧ l.roots.isEmpty = false ∧ 0 < l.tail.length ∧
+    l.outputs = ⟨0, l.tail.length - 1⟩ :: List.replicate l.tail.length ty
 
-def Selection.accepts (s : Store) (i : Int) : Selection → Prop
-  | .first => i = 0
-  | .maximum => (i = 0 ∧ s 1 ≤ s 0) ∨ (i = 1 ∧ s 0 ≤ s 1)
+instance (l : Layout) (ty : Range) : Decidable (ReturnedView l ty) := by
+  unfold ReturnedView; infer_instance
 
-def ReturnedView (policy : Selection) (s r : Store) : Prop :=
-  r 1 = s 0 ∧ r 2 = s 1 ∧ policy.accepts s (r 0)
+def ownerCells (l : Layout) (r : Store) : List Int :=
+  (List.range l.tail.length).map fun i => r (1 + i)
 
-def pairLayout (ty : Range) (holder : Nat) : Layout :=
-  ⟨[ty,ty], [⟨0,1⟩,ty,ty], [⟨holder,0,2⟩], true⟩
-
-def selector (ty : Range) (holder : Nat) (policy : Selection) : PublicSpec :=
-  ⟨pairLayout ty holder, fun _ => True, ReturnedView policy⟩
-
-theorem ReturnedView.chosen {policy : Selection} {s r : Store} (h : ReturnedView policy s r) :
-    ∃ i : Nat, i < 2 ∧ r 0 = i ∧ policy.accepts s i := by
-  have choice := h.2.2
-  have either : r 0 = 0 ∨ r 0 = 1 := by
-    cases policy <;> simp only [Selection.accepts] at choice <;> omega
-  rcases either with left | right
-  · exact ⟨0, by decide, left, by simpa [left] using choice⟩
-  · exact ⟨1, by decide, right, by simpa [right] using choice⟩
-
-theorem maximal {s r : Store} (h : ReturnedView .maximum s r) :
-    s (r 0).toNat = max (s 0) (s 1) := by
-  rcases h.2.2 with ⟨eq, ge⟩ | ⟨eq, ge⟩
-  · rw [eq, Int.max_eq_left ge]; rfl
-  · rw [eq, Int.max_eq_right ge]; rfl
+theorem ReturnedView.chosen {l : Layout} {ty : Range} {r : Store}
+    (view : ReturnedView l ty) (fitsResult : fits r 0 l.outputs) :
+    ∃ i : Nat, i < (ownerCells l r).length ∧ r 0 = i := by
+  obtain ⟨_, _, pos, result⟩ := view
+  rw [result] at fitsResult
+  obtain ⟨lo, hi, _⟩ := fitsResult
+  change 0 ≤ r 0 at lo
+  change r 0 ≤ (l.tail.length : Int) - 1 at hi
+  refine ⟨(r 0).toNat, ?_, ?_⟩
+  · simp only [ownerCells, List.length_map, List.length_range]
+    omega
+  · omega
 
 end Svr.Spec

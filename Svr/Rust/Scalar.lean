@@ -7,7 +7,7 @@ open Lean
 structure Range where
   lo : Int
   hi : Int
-  deriving ToExpr, BEq
+  deriving ToExpr, BEq, DecidableEq
 
 inductive Op where
   | add | sub | mul | eq | ne | lt | le | and | or

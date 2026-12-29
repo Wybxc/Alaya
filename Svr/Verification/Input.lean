@@ -1,7 +1,6 @@
 import Svr.VC.Point
 import Svr.Verification.Evidence
 import Svr.Spec.Predicate
-import Svr.Spec.ReturnedView
 
 /-! Decode the closed wire syntax. This stage neither explores the CFG nor
 infers contracts, selects implementations or constructs Lean terms. -/
@@ -181,7 +180,6 @@ structure Slot where
   layout : Layout
   requires : List Clause
   ensures : List Clause
-  view : Option Selection
   description : Json
 
 structure Client where
@@ -268,25 +266,13 @@ def decode (data : String) : Except String Bundle := do
 closed syntax as the slot descriptions in a checked program. -/
 def slot (j : Json) : Except String Slot := do
   let keys := ["inputs", "outputs", "roots", "returns_ref", "requires", "ensures"]
-  let view ← match j.getObjVal? "view" with
-    | .error _ => do fields j keys; pure none
-    | .ok v => do
-      fields j ("view" :: keys)
-      match v with
-      | .str "first" => pure (some Selection.first)
-      | .str "maximum" => pure (some Selection.maximum)
-      | _ => throw "unknown public view"
+  fields j keys
   let layout : Layout := ⟨← many bounds (← j.getObjVal? "inputs"),
     ← many bounds (← j.getObjVal? "outputs"), ← many root (← j.getObjVal? "roots"),
     ← (← j.getObjVal? "returns_ref").getBool?⟩
   let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
   let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
-  if view.isSome then
-    let [ty, _] := layout.inputs | throw "expected a pair view"
-    let [r] := layout.roots | throw "expected a single owner"
-    unless layout == pairLayout ty r.holder && pre.isEmpty && post.isEmpty do
-      throw "unexpected layout or private clauses on a public view"
-  return ⟨layout, pre, post, view, j⟩
+  return ⟨layout, pre, post, j⟩
 
 def decodeClients (data : String) : Except String Clients := do
   let j ← Json.parse data
