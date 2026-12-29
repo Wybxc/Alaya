@@ -112,10 +112,11 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
   · intro final preserve region bytes a dis
     exact preserve a.bound (unchanged a (by simp)) (exterior a.bound dis)
 
-theorem prepare {image : Image} (ok : WellFormed image.body) (enough : Enough image)
+theorem prepare {image : Image} {n : Nat} (ok : WellFormed image.body)
+    (enough : Room .empty (objectCost image.body.cfg.signature.owners + n))
     (valid : fits s 0 image.body.cfg.signature.inputs) (arity : s.data.length = image.body.cfg.signature.inputs.length) :
     ∃ o, ownInputs image.body.cfg.signature s = some o ∧
-      Supplies image.body.cfg.signature o.heap o.fields s ∧ Room o.heap image.cost := by
+      Supplies image.body.cfg.signature o.heap o.fields s ∧ Room o.heap n := by
   let sg := image.body.cfg.signature
   obtain ⟨xs,h,a,r⟩ := reserve ok.2.1 (Room.mono enough (Nat.le_add_right ..))
   have count : (sg.tail.map s.get).length = xs.length := by

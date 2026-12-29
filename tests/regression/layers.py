@@ -61,6 +61,7 @@ MODULES = {
     "Svr/Logic/Program/Rules": ("Svr.Logic.Program.World",),
     "Svr/Logic/Program/Function": ("Svr.Logic.Program.Rules", "Svr.Logic.Derived.Return", "Svr.Spec.Public"),
     "Svr/Logic/Program/Call": ("Svr.Logic.Program.Function",),
+    "Svr/Logic/Program/Recursion": ("Svr.Logic.Program.Call", "Svr.Logic.Program.Spec"),
     "Svr/Logic/Program/Provides": ("Svr.Logic.Program.Call",),
     "Svr/Link/Binding": ("Svr.Logic.Program.Provides",),
     "Svr/Logic/Program/Implementation": ("Svr.Logic.Program.Adequacy", "Svr.Semantics.ABI"),

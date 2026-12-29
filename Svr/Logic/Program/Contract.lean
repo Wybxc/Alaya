@@ -1,5 +1,5 @@
 import Svr.Logic.Program.Provides
-import Svr.Logic.Program.Spec
+import Svr.Logic.Program.Recursion
 
 /-! Derive a typed function specification from a checked source contract.
 The caller chooses the actual locations and the available stack capacity.
@@ -82,10 +82,10 @@ private theorem finish {h t : Svr.Semantics.Radium.Heap} {r : Output}
       · exact MaskedUpdate.mono (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
           (BI.sep_mono_left (BI.pure_intro ⟨trace,post,sig ▸ ptr⟩))))
 
-theorem verified (p : Provides i api) (budget : i.cost ≤ n)
-    (bound : ∀ h, G h → Room h n) : Satisfies i (traced i api n G) := by
-  refine ⟨p.signature,?_⟩
-  intro a E
+theorem tracedAt (sig : i.body.cfg.signature = api.signature)
+    (run : api.contract.pre a.input → Invoke i a.input (api.contract.post a.input) n)
+    (bound : ∀ h, G h → Room h n) :
+    (traced i api n G).pre a ⊢ₙ twp world E (.call i a) ((traced i api n G).post a) := by
   refine BI.pure_elim (Accepts api a)
     (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp) fun accepted => ?_
   refine Complete.trans (Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp) ?_
@@ -95,8 +95,8 @@ theorem verified (p : Provides i api) (budget : i.cost ≤ n)
     obtain ⟨guard,live,stored⟩ := Piece.valid_bundle.mp ok
     have supplies : Supplies api.signature h a.lent a.input :=
       ⟨live,accepted.2.1,stored,accepted.2.2⟩
-    exact p.invoke a.input accepted.1 h a.lent [] [] (exterior h a.lent)
-      (by rw [p.signature]; exact supplies) ((bound h guard).mono budget)
+    exact run accepted.1 h a.lent [] [] (exterior h a.lent)
+      (by rw [sig]; exact supplies) (bound h guard)
       (fun _ ha => ha.1) (fun _ ha => ha.2)
   refine instruction (fun h => Piece.Valid h client) rfl (fun h => Memory.lookup h client) ?_ ?_
   · intro h ok
@@ -119,17 +119,32 @@ theorem verified (p : Provides i api) (budget : i.cost ≤ n)
       subst cfg gs
       have done : CallTrace i a G r := ⟨initial,h,loans,m,u,guard,checked,start,trace,result⟩
       rw [owns,ownedAccounts,BI.sep_emp.to_eq]
-      exact finish (bound h guard) p.signature result done ptr post
+      exact finish (bound h guard) sig result done ptr post
+
+theorem verified (p : Provides i api) (budget : i.cost ≤ n)
+    (bound : ∀ h, G h → Room h n) : Satisfies i (traced i api n G) :=
+  ⟨p.signature,fun a _ => tracedAt p.signature (fun ok => (p.invoke a.input ok).weaken budget) bound⟩
+
+/-- A recursive call can reserve an amount of stack that depends on
+the input. The same reservation is returned, with the same addresses. -/
+def typedBy (api : PublicSpec) (budget : Values → Nat) : FunctionSpec where
+  signature := api.signature
+  pre a := (typedSpec api (budget a.input)).pre a
+  post a := (typedSpec api (budget a.input)).post a
+
+theorem typedBy_rule {budget : Values → Nat} (sig : i.body.cfg.signature = api.signature)
+    (run : ∀ s, api.contract.pre s → Invoke i s (api.contract.post s) (budget s)) :
+    Satisfies i (typedBy api budget) := by
+  refine ⟨sig,?_⟩
+  intro a E
+  have call := tracedAt (api := api) (a := a) (E := E)
+    (G := (Room · (budget a.input))) sig (run a.input) (fun _ h => h)
+  simp only [typedBy,typedSpec,traced,space,Memory.fields,Memory.owns_join] at call ⊢
+  exact Complete.trans call (mono fun _ => BI.sep_mono_left (BI.pure_mono And.right))
 
 theorem typed (p : Provides i api) (budget : i.cost ≤ n) :
-    Satisfies i (typedSpec api n) := by
-  refine (verified p budget (G := (Room · n)) fun _ h => h).consequence rfl ?_ ?_
-  · intro a
-    simp only [typedSpec,traced,space,Memory.fields,Memory.owns_join]
-    exact Complete.refl
-  · intro a r
-    simp only [typedSpec,traced,space,Memory.fields,Memory.owns_join]
-    exact BI.sep_mono_left (BI.pure_mono And.right)
+    Satisfies i (typedSpec api n) :=
+  typedBy_rule (budget := fun _ => n) p.signature (fun s ok => (p.invoke s ok).weaken budget)
 
 def SpatialTheorem (image : Image) (spec : PublicSpec) : Prop :=
   ∀ [_m : Model] n, image.cost ≤ n → Satisfies image (typedSpec spec n)

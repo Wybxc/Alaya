@@ -5,6 +5,7 @@ import Svr.Logic.Program.Spec
 import Svr.Logic.Program.Access
 import Svr.Logic.Program.Function
 import Svr.Logic.Program.Call
+import Svr.Logic.Program.Recursion
 import Svr.Logic.Program.Provides
 import Svr.Logic.Program.Contract
 import Svr.Logic.Program.Adequacy
