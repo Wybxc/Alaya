@@ -1,6 +1,6 @@
 //! Mathematical values and propositions over the input and output slots.
 //! There are no Rust dereferences or proof instructions in a contract.
-use crate::{extraction::DefinitionId, permissions::Root, types::Range};
+use crate::{cfg::Root, extraction::DefinitionId, types::Range};
 use alaya_ir::Definition;
 use serde::{Deserialize, Serialize};
 

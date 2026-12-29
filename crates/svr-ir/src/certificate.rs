@@ -1,7 +1,7 @@
 //! Checked CFG bindings and optional replay proposals. Lean checks every
 //! proof node again in the selected environment before reuse.
 use crate::{
-    annotation::{LogicalApplication, ProofSite},
+    annotation::{Loan, LogicalApplication, ProofSite},
     cfg::LinkedBody,
     contract::PublicInterface,
     extraction::DefinitionId,
@@ -51,20 +51,34 @@ alaya_ir::tagged! {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClientCode(pub Vec<Range>, pub LinkedBody, pub Vec<ProofSite>);
+#[serde(deny_unknown_fields)]
+pub struct ClientSource {
+    pub locals: Vec<Range>,
+    pub body: LinkedBody,
+    pub loans: Vec<Loan>,
+    pub proofs: Vec<ProofSite>,
+}
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClientSignature(
-    pub PublicInterface,
-    pub Vec<LogicalApplication>,
-    pub Vec<Library>,
-    pub Vec<PublicInterface>,
-);
+#[serde(deny_unknown_fields)]
+pub struct ClientSignature {
+    pub contract: PublicInterface,
+    pub using: Vec<LogicalApplication>,
+    pub libraries: Vec<Library>,
+    pub slots: Vec<PublicInterface>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientKey {
+    pub source: ClientSource,
+    pub signature: ClientSignature,
+}
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientProof {
-    pub key: (ClientCode, ClientSignature),
+    pub key: ClientKey,
     pub proof: Vec<ProofNode>,
 }
 

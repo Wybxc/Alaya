@@ -1,6 +1,6 @@
 //! One rustc invocation. Compiler identities, source spans and unbound
 //! references stay here until the linker constructs a portable program.
-use crate::{contract::PredicateSource, linking::ExtractedProcedure, permissions::Point};
+use crate::{cfg::Point, contract::PredicateSource, linking::ExtractedProcedure};
 use alaya_ir::source::{BookSource, MathSource};
 use serde::{Deserialize, Serialize};
 use std::{

@@ -1,12 +1,22 @@
 //! Proof inputs are indexed by the original MIR location. A proof can
 //! read an operand only after the verifier checks its visibility and access.
 use crate::{
-    cfg::Operand,
+    cfg::{Operand, Place, Point},
     contract::Scalar,
-    permissions::{Place, Point},
 };
 use alaya_ir::program::Law;
 use serde::{Deserialize, Serialize};
+
+/// A rustc loan and the program points selected by region inference.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Loan {
+    pub id: usize,
+    pub region: usize,
+    pub issued: Point,
+    pub activation: Option<Point>,
+    pub ends: Vec<Point>,
+}
 
 /// Owner, theorem name, mathematical arguments and optional expected law.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,4 +54,5 @@ alaya_ir::tagged! {
 pub struct Annotations<A = Law> {
     pub using: Vec<LogicalApplication<A>>,
     pub proofs: Vec<ProofSite>,
+    pub loans: Vec<Loan>,
 }

@@ -7,7 +7,8 @@ open Lean
 
 def signature (f : Input.Procedure) (slots : List Json) (libs : List (String × Json)) : Json :=
   let refs := libs.filter fun entry => f.uses.any (·.owner == entry.1)
-  .arr #[f.contract, f.applications, toJson refs, toJson slots]
+  Json.mkObj [("contract", f.contract), ("using", f.applications),
+    ("libraries", toJson refs), ("slots", toJson slots)]
 
 structure ManifestEntry where
   label : String
@@ -29,7 +30,7 @@ def decodeManifest (contents : String) : Except String (List ManifestEntry) := d
 
 def clientHint (data : Json) (f : Input.Procedure) (slots : List Json)
     (libraries : List (String × Json)) : Json × Json :=
-  let key := Json.arr #[f.code, signature f slots libraries]
+  let key := Json.mkObj [("source", f.source), ("signature", signature f slots libraries)]
   let entry := data.getObjValD f.label
   (key, if entry.getObjValD "key" == key then entry.getObjValD "proof" else .null)
 

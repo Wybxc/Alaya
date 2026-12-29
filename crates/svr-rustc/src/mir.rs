@@ -20,15 +20,14 @@ use rustc_middle::{
 use rustc_mir_dataflow::{Analysis, impls::MaybeUninitializedPlaces, move_paths::MoveData};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use svr_ir::{
-    annotation::Annotations,
+    annotation::{Annotations, Loan},
     cfg::{
-        Argument, Block, Constant, Destination, ExtractedBody as Graph, LoanArgument, LoanResult,
-        Operand, Statement, Terminator, number,
+        Argument, Block, Constant, Destination, ExtractedBody as Graph, Indirect, LoanArgument,
+        LoanResult, Operand, Place as LocationRef, Root, Statement, Terminator, number,
     },
     contract::Contract,
     extraction::DefinitionId,
     linking::ExtractedProcedure,
-    permissions::{Indirect, Loan, Place as LocationRef, Root},
     types::{Range, bin, scalar},
 };
 
@@ -641,7 +640,6 @@ pub(super) fn capture<'tcx>(
         locals,
         body: Graph {
             blocks,
-            loans: events,
             roots,
             returns_ref,
         },
@@ -650,6 +648,7 @@ pub(super) fn capture<'tcx>(
             ensures: vec![],
         },
         annotations: Annotations {
+            loans: events,
             using: vec![],
             proofs: vec![],
         },

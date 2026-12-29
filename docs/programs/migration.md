@@ -3,12 +3,16 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/3`. The full program retains the original control flow,
+`svr/program/4`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Regenerate old artifacts from Rust before replay.
-Version 3 moves visible places into the proof table, changes a marker to
-`["marker", index]` and transports natural literals in client proof nodes
-as decimal strings. A [linked procedure](../../crates/svr-ir/src/linking.rs)
+Each procedure carries a `loans` table next to `proofs`. Earlier versions
+nested the loan schedule in `body`. The replay key now has named `source`
+and `signature` fields. Changing a loan endpoint or a proof invalidates
+the old candidate even if every executable instruction stays the same.
+The marker is `["marker", index]`. Visible places reside in the proof
+table and client proof nodes encode natural literals as decimal strings.
+A [linked procedure](../../crates/svr-ir/src/linking.rs)
 accepts local call slots and resolved predicates. Use
 [`Svr.Protocol`](../../Svr/Protocol.lean) to read the exchange format.
 
@@ -23,7 +27,7 @@ accepts local call slots and resolved predicates. Use
 | Reason about permissions | Import [`LifetimeLogic`](../../LifetimeLogic.lean). Use [`BorrowTest.Borrow`](../../tests/integration/borrowing/lean/BorrowTest/Borrow) for the concrete Rust model. |
 | Add a MIR operation | Extend the [extractor](../../crates/svr-rustc/src), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |
 | Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Main.lean). |
-| Execute a graph | Start from [`Svr.Semantics`](../../Svr/Semantics.lean) and use [`Image.run`](../../Svr/Semantics/Run.lean). |
+| Execute a graph | Start from [`Svr.Semantics`](../../Svr/Semantics.lean) and use [`Image.run`](../../Svr/Semantics/Run.lean) or [`Image.runBytes`](../../Svr/Semantics/ABI.lean). |
 | Reuse an automatic client proof | Run [`cargo alaya build`](pure.md#reuse-a-client-proof) and then `cargo alaya check` with the same target directory. |
 | Prove an ownership or frame rule | Use [`Svr.Logic.Program.Lifting`](../../Svr/Logic/Program/Lifting.lean) with [`Svr.Logic.Program.World`](../../Svr/Logic/Program/World.lean). |
 | Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Substitution`](../../experiments/expression-transforms/lean/Transforms/Substitution). |

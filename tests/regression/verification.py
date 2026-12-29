@@ -103,6 +103,14 @@ end Against
         cache.write_text(json.dumps(bad))
         require(not replayed(other), "trusted an invalid client proof")
         require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
+    changed_facts = deepcopy(saved)
+    source_key = changed_facts[label]["key"]["source"]
+    require(source_key == {k: clients[0][k] for k in ("locals", "body", "loans", "proofs")},
+            "incomplete replay source")
+    source_key["loans"].append({"id": 0, "region": 1, "issued": [0, 0], "activation": None, "ends": []})
+    cache.write_text(json.dumps(changed_facts))
+    require(not replayed(other), "reused a candidate with a different loan schedule")
+    require(json.loads(cache.read_bytes()) == saved, "stale loan schedule persisted")
     # No amount of cached evidence can turn an invalid implementation, a
     # weaker public guarantee or an explicit proof hole into a certificate.
     before = snapshot()
@@ -219,7 +227,7 @@ def mutate(root, data):
         return d, d["functions"][0]
 
     old, _ = item("one")
-    for version in ("svr/program/1", "svr/program/2"):
+    for version in ("svr/program/1", "svr/program/2", "svr/program/3"):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
@@ -265,23 +273,26 @@ def mutate(root, data):
     cut["proofs"][0][3][1][1][1] = "arbitrary.name"
     replay(root, d, "unknown or excluded Alaya rule")
     d, bump = item("bump")
-    bump["body"]["loans"][0]["ends"] = []
+    bump["body"]["loans"] = bump["loans"]
+    replay(root, d, "unknown field loans")
+    d, bump = item("bump")
+    bump["loans"][0]["ends"] = []
     replay(root, d, "unresolved local loan at return")
     d, first = item("first")
     first["inputs"][1] = first["outputs"][-1] = ["0", "65535"]
     replay(root, d, "incompatible fields in returned owner")
     d, bump = item("bump")
-    loan = bump["body"]["loans"][0]
+    loan = bump["loans"][0]
     b, i = loan["issued"]
     loan["ends"].append([b, i + 1])
     replay(root, d, "no live loan")
     d, bump = item("bump")
-    bump["body"]["loans"][0]["issued"][1] += 1
+    bump["loans"][0]["issued"][1] += 1
     replay(root, d, "missing borrow at reservation")
     d, bump = item("bump")
     # Direct access to the protected root cannot stand in for a dereference.
     block = bump["body"]["blocks"][0]
-    i = bump["body"]["loans"][0]["issued"][1]
+    i = bump["loans"][0]["issued"][1]
     block["statements"][i+1] = ["assign", 0, [["int", "1"]]]
     replay(root, d, "access to a suspended place")
     d, one = item("one")
@@ -304,7 +315,7 @@ def mutate(root, data):
                          ("lend", "overlapping mutable arguments")]:
         d = deepcopy(data)
         fn = next(f for f in d["functions"] if f["name"] == "consumer::" + name)
-        loan = fn["body"]["loans"][0]
+        loan = fn["loans"][0]
         require(loan["activation"] is not None, loan)
         if name == "copy":
             # Activating at reservation deprives the parent of its later read.
@@ -445,10 +456,11 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/3", data["format"])
+    require(data["format"] == "svr/program/4", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
-    loans = f["body"]["loans"]
+    require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])
+    loans = f["loans"]
     require(len(loans) >= 2 and all(l["ends"] for l in loans), loans)
     mutate(root, data)
     bad = """use alaya::proof;

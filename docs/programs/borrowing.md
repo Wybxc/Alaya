@@ -10,7 +10,7 @@ cargo alaya inspect --manifest-path examples/getting-started/Cargo.toml --exampl
 
 The [compiler callback](../../crates/svr-rustc/src/borrowck.rs)
 runs rustc's normal borrow check. Its consumer obtains MIR, the borrow
-set and the corresponding region inference context. A [loan](../../Svr/Rust/CFG.lean)
+set and the corresponding region inference context. A [loan](../../Svr/Spec/Facts.lean)
 records compiler indices, reservation, optional activation and NLL end
 points. A point identifies a statement or the terminator at
 `statements.len()`. End points can occur before the closing brace.
@@ -48,7 +48,7 @@ pub fn larger_mut(p: &mut (i32, i32)) -> &mut i32 {
 ```
 
 The [raw implementation](../../examples/borrowing/src/raw.rs) chooses
-the other field on a tie. Both satisfy this contract. The driver's
+the other field on a tie. Both satisfy this contract. The
 [returned reference rules](../../Svr/Spec/ReturnedView.lean) work for
 other homogeneous owners too. The [integration tests](../../tests/regression/verification.py)
 also use a three-field owner that changes before returning the third field.

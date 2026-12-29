@@ -1,8 +1,26 @@
-use crate::{
-    extraction::DefinitionId,
-    permissions::{Loan, Place, Root},
-};
+//! Executable syntax. A terminator occupies the position after the last
+//! statement in its block. Proof scripts and region facts live in annotations.
+use crate::extraction::DefinitionId;
 use serde::{Deserialize, Serialize};
+
+pub type Point = [usize; 2];
+
+/// Reference local, first input slot, number of cells.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Root(pub usize, pub usize, pub usize);
+
+alaya_ir::tagged! {
+    pub enum Indirect {
+        "deref" => Deref(local: usize, offset: usize),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Place {
+    Slot(usize),
+    Indirect(Indirect),
+}
 
 alaya_ir::tagged! {
     /// Values computed by a Rust instruction. No logical connectives or ghost calls.
@@ -97,7 +115,6 @@ pub struct Block<Callee> {
 #[serde(deny_unknown_fields)]
 pub struct Body<Callee> {
     pub blocks: Vec<Block<Callee>>,
-    pub loans: Vec<Loan>,
     pub roots: Vec<Root>,
     pub returns_ref: bool,
 }
@@ -138,7 +155,6 @@ impl<Callee> Body<Callee> {
         }
         Ok(Body {
             blocks,
-            loans: self.loans,
             roots: self.roots,
             returns_ref: self.returns_ref,
         })

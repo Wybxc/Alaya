@@ -8,7 +8,7 @@ use crate::{
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: &str = "svr/program/3";
+pub const FORMAT: &str = "svr/program/4";
 
 #[derive(Debug, Serialize)]
 #[serde(transparent)]
@@ -116,18 +116,20 @@ impl<'a> VerificationInput<'a> {
                 clients.insert(&f.name);
             }
             if let Some(saved) = result.proofs.as_ref().and_then(|cache| cache.get(&f.name)) {
-                let (code, signature) = &saved.key;
+                let source = &saved.key.source;
+                let signature = &saved.key.signature;
                 let references = libraries
                     .iter()
                     .filter(|(name, _)| f.annotations.using.iter().any(|a| a.0 == *name));
                 if saved.proof.is_empty()
-                    || code.0 != f.locals
-                    || code.1 != f.body
-                    || code.2 != f.annotations.proofs
-                    || !signature.0.matches(f, false)
-                    || signature.1 != f.annotations.using
-                    || !references.eq(&signature.2)
-                    || signature.3 != proof.slots
+                    || source.locals != f.locals
+                    || source.body != f.body
+                    || source.loans != f.annotations.loans
+                    || source.proofs != f.annotations.proofs
+                    || !signature.contract.matches(f, false)
+                    || signature.using != f.annotations.using
+                    || !references.eq(&signature.libraries)
+                    || signature.slots != proof.slots
                 {
                     return Err(format!("invalid client proof binding for {}", f.name));
                 }

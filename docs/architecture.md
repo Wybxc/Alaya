@@ -134,7 +134,7 @@ operations as the finite allocation model.
    have their own table keyed to those points.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/3` artifact retains the corresponding definition IDs.
+   The full `svr/program/4` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
@@ -163,7 +163,10 @@ operations as the finite allocation model.
 The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
 [contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical
 predicate over slots. A [proof site](../crates/svr-ir/src/annotation.rs)
-holds its MIR location, visible places and proof expressions. The only
+holds its MIR location, visible places and proof expressions. The same
+annotation layer owns the loan schedule. [Client replay](../crates/svr-ir/src/certificate.rs)
+binds the complete source and annotations to the public signature, proof
+libraries and imported contracts. The only
 reference to this table in the executable instruction stream is a marker
 index. Changing a script can affect whether a proof succeeds. The
 interpreter has no script parameter.

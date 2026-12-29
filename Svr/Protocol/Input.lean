@@ -155,7 +155,7 @@ private def script (j : Json) : Except String ProofSite := do
   return ⟨← point p, ← many place visible, ← many step steps⟩
 
 private def graph (inputs outputs locals : List Range) (j : Json) : Except String CFG := do
-  fields j ["blocks","loans","roots","returns_ref"]
+  fields j ["blocks","roots","returns_ref"]
   let layout : Layout := ⟨inputs, outputs, ← many root (← j.getObjVal? "roots"),
     ← (← j.getObjVal? "returns_ref").getBool?⟩
   return ⟨layout, locals, ← many block (← j.getObjVal? "blocks")⟩
@@ -172,7 +172,7 @@ structure Procedure where
   uses : List LogicalApplication
   contract : Json
   applications : Json
-  code : Json
+  source : Json
 
 structure Item extends Procedure where
   identity : String
@@ -208,7 +208,7 @@ private def application (limit : Nat) (j : Json) : Except String LogicalApplicat
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
   return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
 
-private def procedureFields := ["name","inputs","outputs","locals","requires","ensures","using","body","proofs"]
+private def procedureFields := ["name","inputs","outputs","locals","requires","ensures","using","body","loans","proofs"]
 
 private def procedure (f : Json) : Except String Procedure := do
   let name ← (← f.getObjVal? "name").getStr?
@@ -222,18 +222,20 @@ private def procedure (f : Json) : Except String Procedure := do
   let uses ← many (application inputs.length) apps
   let body ← f.getObjVal? "body"
   let cfg ← graph inputs outputs locals body
-  let loans ← many loan (← body.getObjVal? "loans")
+  let loans ← many loan (← f.getObjVal? "loans")
   let scripts ← many script (← f.getObjVal? "proofs")
   let contract := Json.mkObj [
     ("inputs", ← f.getObjVal? "inputs"), ("outputs", ← f.getObjVal? "outputs"),
     ("roots", ← body.getObjVal? "roots"), ("returns_ref", ← body.getObjVal? "returns_ref"),
     ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
-  let code := Json.arr #[← f.getObjVal? "locals", body, ← f.getObjVal? "proofs"]
-  return ⟨name, cfg, loans, scripts, pre, post, uses, contract, apps, code⟩
+  let source := Json.mkObj [
+    ("locals", ← f.getObjVal? "locals"), ("body", body),
+    ("loans", ← f.getObjVal? "loans"), ("proofs", ← f.getObjVal? "proofs")]
+  return ⟨name, cfg, loans, scripts, pre, post, uses, contract, apps, source⟩
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/3" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/4" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

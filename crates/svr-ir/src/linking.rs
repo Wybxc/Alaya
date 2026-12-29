@@ -75,6 +75,7 @@ impl ExtractedProcedure {
                 annotations: Annotations {
                     using,
                     proofs: self.annotations.proofs,
+                    loans: self.annotations.loans,
                 },
             },
         })

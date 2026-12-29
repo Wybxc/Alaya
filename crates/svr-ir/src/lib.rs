@@ -8,6 +8,5 @@ pub mod cfg;
 pub mod contract;
 pub mod extraction;
 pub mod linking;
-pub mod permissions;
 pub mod types;
 pub mod wire;

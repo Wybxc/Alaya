@@ -3,7 +3,7 @@
 use alaya_ir::{Term, archive::Archive, program::Law};
 use serde_json::{Value, from_value, json, to_value};
 use svr_ir::{
-    annotation::ProofSite,
+    annotation::{Loan, ProofSite},
     certificate::{ProofNode, VerificationReceipt},
     cfg::{ExtractedBody, ImportSlot, LinkedBody, Operand, Statement, Terminator},
     contract::{Clause, ExtractedClause, Predicate, Scalar},
@@ -26,8 +26,6 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
              "terminator": ["call", id(1), [["mut", 2, 1]], ["ref", 3], 1]},
             {"statements": [], "terminator": ["return"]}
         ],
-        "loans": [{"id": 7, "region": 9, "issued": [0, 0], "activation": null,
-                   "ends": [[1, 0]]}],
         "roots": [[1, 0, 1]],
         "returns_ref": true
     });
@@ -44,8 +42,13 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
     assert_eq!(to_value(&linked).unwrap(), value);
     assert!(from_value::<ExtractedBody>(value.clone()).is_err());
     assert_eq!(from_value::<LinkedBody>(value.clone()).unwrap(), linked);
-    value["loans"][0]["issued"] = json!([0]);
+    let mut fact = json!({"id": 7, "region": 9, "issued": [0, 0], "activation": null,
+                           "ends": [[1, 0]]});
+    assert!(from_value::<Loan>(fact.clone()).is_ok());
+    value["loans"] = json!([fact]);
     assert!(from_value::<LinkedBody>(value).is_err());
+    fact["issued"] = json!([0]);
+    assert!(from_value::<Loan>(fact).is_err());
     for malformed in [
         json!(["return", null]),
         json!(["goto"]),
@@ -109,7 +112,7 @@ fn procedure(name: &str, owner: &str, calls: &[u64]) -> ExtractedProcedure {
     from_value(json!({
         "name":name, "inputs":[], "outputs":[], "locals":[],
         "requires":[], "ensures":[], "using":[[owner,"law",[],null]], "proofs":[],
-        "body":{"blocks":blocks,"loans":[],"roots":[],"returns_ref":false}
+        "loans":[], "body":{"blocks":blocks,"roots":[],"returns_ref":false}
     }))
     .unwrap()
 }
@@ -226,8 +229,11 @@ fn pair() -> (LinkedProgram, VerificationReceipt) {
              "plan":[[0,0,1,[1]],[1,0,0,[]]]}
         ],
         "proofs":{"c":{
-            "key":[[[],c.function.body,[]], [signature(),c.function.annotations.using,
-                    [library("logic")],[signature()]]],
+            "key":{
+                "source":{"locals":[],"body":c.function.body,"loans":[],"proofs":[]},
+                "signature":{"contract":signature(),"using":c.function.annotations.using,
+                             "libraries":[library("logic")],"slots":[signature()]}
+            },
             "proof":[["n","340282366920938463463374607431768211456"]]
         }}
     }))
@@ -258,8 +264,8 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
                 .get_mut("c")
                 .unwrap()
                 .key
-                .0
-                .1
+                .source
+                .body
                 .blocks
                 .clear()
         },
@@ -270,9 +276,26 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
                 .get_mut("c")
                 .unwrap()
                 .key
-                .1
-                .2
+                .signature
+                .libraries
                 .clear()
+        },
+        |r| {
+            r.proofs
+                .as_mut()
+                .unwrap()
+                .get_mut("c")
+                .unwrap()
+                .key
+                .source
+                .loans
+                .push(Loan {
+                    id: 0,
+                    region: 0,
+                    issued: [0, 0],
+                    activation: None,
+                    ends: vec![],
+                })
         },
         |r| {
             r.proofs
