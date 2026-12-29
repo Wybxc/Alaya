@@ -97,7 +97,7 @@ end Against
     require(before == snapshot() and original != bindings(), "public slots depend on rustc IDs")
     link()
     require(replayed(other, "check") == [label] and before == snapshot(), "check wrote a new proof")
-    for forged in ([["c", ["True", "intro"], []]], [["wp", 999]], [["ref", 0]]):
+    for forged in ([["c", ["True", "intro"], []]], [["generated", 999]], [["wp", 0]], [["ref", 0]]):
         bad = deepcopy(saved)
         bad[label]["proof"] = forged
         cache.write_text(json.dumps(bad))

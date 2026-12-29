@@ -3,7 +3,7 @@ import Svr.Spec.Predicate
 
 /-! Optional postcondition candidates for unannotated bodies. The default
 precondition is always just the machine input ranges. Candidates must pass
-the same WP and kernel checks as user-written clauses, before any caller
+the same verification conditions and kernel checks as user-written clauses, before any caller
 can use them. No precondition is inferred from a failing path. -/
 namespace Svr.VC.Infer
 open Svr.Rust Svr.Semantics Svr.Spec

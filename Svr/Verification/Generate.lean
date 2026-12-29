@@ -56,7 +56,7 @@ private def checkedRow (base : Name) (source lib : Expr) (size : Nat) (prior : A
   unless row.rank == rank + 1 do throwError "incorrect row rank"
   let conditions ← Meta.mkListLit (mkConst ``Condition) ds
   let pc := toExpr row.site.control.pc
-  let need ← defineChecked (base ++ `wp) (mkApp5 (mkConst ``condition) lib (toExpr size) pc info conditions)
+  let need ← defineChecked (base ++ `vc) (mkApp5 (mkConst ``condition) lib (toExpr size) pc info conditions)
   let witness := mkAppN (mkConst ``Proves.row)
     #[source, lib, site, info, conditions, ← okRefl info, proof]
   let type := mkApp4 (mkConst ``Proves) source lib site need

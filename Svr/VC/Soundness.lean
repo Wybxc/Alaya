@@ -17,7 +17,7 @@ private theorem direct {e : Edge} (ready : Alternatives loans i ps [e] ds) (h : 
 
 private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
     (ready : Alternatives loans i ps (cases.map Prod.snd ++ other.toList) ds)
-    (h : casesWP key (cases.map Prod.fst) ds s K) :
+    (h : casesVC key (cases.map Prod.fst) ds s K) :
     ∃ e, Semantics.select key cases other = some e ∧ Follows loans i ps e s K := by
   induction cases generalizing ds with
   | nil =>
@@ -35,7 +35,7 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Optio
 
 private theorem delivery {d : Delivery} {out : Values} {width : Nat}
     (ready : Alternatives loans i ps (continuations d.resume) ds)
-    (h : resumeWP i.body.fields.length width d ds s K out) :
+    (h : resumeVC i.body.fields.length width d ds s K out) :
     ∃ e, d.resume.choose out = some e ∧ Follows loans i ps e
       (resumed i.body.fields.length s d width out) K := by
   rcases d with ⟨lent,dest,result,resume⟩
@@ -50,7 +50,7 @@ theorem action_sound {lib : Interface} {c es a qs}
     (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.signature)
     (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
     (ready : Alternatives loans i qs (edges a) ds)
-    (h : actionWP lib i.body.fields.length ds s K a) : WP loans i c ps s K := by
+    (h : actionVC lib i.body.fields.length ds s K a) : StmtWP loans i c ps s K := by
   cases a with
   | fault => exact False.elim h
   | ret xs => exact p.ret exit h
@@ -63,7 +63,7 @@ theorem action_sound {lib : Interface} {c es a qs}
       (other := some other) (s := s) (K := K) ready h
     exact p.switch choice after
   | call slot args d =>
-    rw [actionWP] at h
+    rw [actionVC] at h
     cases get : lib[slot]? with
     | none => rw [get] at h; exact False.elim h
     | some api =>
@@ -71,7 +71,7 @@ theorem action_sound {lib : Interface} {c es a qs}
       obtain ⟨callee,target,provider⟩ := linked.lookup get
       have sig : i.body.imports[slot]? = some callee.body.cfg.signature := by
         simp [slots,get,provider.signature]
-      refine p.call target sig ((provider.call (K := resumeWP i.body.fields.length
+      refine p.call target sig ((provider.call (K := resumeVC i.body.fields.length
         api.signature.resultWidth d ds s K) h).mono ?_)
       rintro r ⟨valid,len,resume⟩
       refine ⟨valid,len,?_⟩
@@ -97,10 +97,10 @@ theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condit
   have valid := Source.checkedLayout checked
   refine ⟨abi,valid,space,?_⟩
   intro s pre
-  have wp := p id targets linked slots _ _ (h s pre)
-  rw [← abi] at wp
-  exact WP.invoke valid (by rw [Image.body,abi]; exact pre.1) (Source.checkedSchedule checked)
-    (replay_sound initial) wp
+  have stmt := p id targets linked slots _ _ (h s pre)
+  rw [← abi] at stmt
+  exact StmtWP.invoke valid (by rw [Image.body,abi]; exact pre.1) (Source.checkedSchedule checked)
+    (replay_sound initial) stmt
 
 run_meta Alaya.Language.audit [``Svr.Logic.Memory.assign_exact, ``Proves.row, ``action_sound, ``certify,
   ``inspect_sound, ``arrive_sound, ``Source.scriptAt, ``reservation_sound, ``replayEvents_sound,

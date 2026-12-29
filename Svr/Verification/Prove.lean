@@ -64,7 +64,7 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
   let term ← `(by
     unfold Assisted
     intro s facts h
-    simp [$[$defs:ident],*, condition, focus, actionWP, requireThen, Svr.VC.first, casesWP, resumeWP,
+    simp [$[$defs:ident],*, condition, focus, actionVC, requireThen, Svr.VC.first, casesVC, resumeVC,
       Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses,
       exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, resumed, get_patch,
       get_snapshot, get_gather, read_drop, read_take, read_list, data_list,

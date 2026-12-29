@@ -27,7 +27,7 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
       r.data.length = callee.body.cfg.signature.outputs.length ∧
       ∃ e, d.resume.choose r = some e ∧ Follows loans i qs e
         (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K) :
-    WP loans i c ps s K := by
+    StmtWP loans i c ps s K := by
   intro f h k gs a space
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked

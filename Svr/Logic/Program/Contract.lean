@@ -2,7 +2,7 @@ import Svr.Logic.Program.Provides
 
 /-! Opening a pure call allocates a fresh arena, and opening an owned
 call changes the caller's existing entry. No bytes are reconstructed on
-return. The framed and pure client interfaces specialize the same WP. -/
+return. The framed and pure client interfaces specialize the same Noel `twp`. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
 open Svr.Spec

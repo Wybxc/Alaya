@@ -1,8 +1,8 @@
 import Svr.Logic.Program.World
 
-/-! Total WP for one instruction and its continuation. Every step must
+/-! Noel's `twp` for one instruction and its continuation. Every step must
 provide progress from the authoritative heap, update ownership for every
-possible physical successor, and continue at that successor's WP. -/
+possible physical successor, and establish `twp` at that successor. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
 open Svr.Semantics (Machine Step)

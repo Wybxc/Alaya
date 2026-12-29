@@ -12,7 +12,10 @@ def Returns (b : Body) (f : Frame) (h : Radium.Heap) (k : Stack) (gs : Accounts)
     (K : Values → Prop) : Outcome := fun m hs =>
   ∃ r, m.config = .returning r k ∧ hs = gs ∧ Exit b f h r m.heap ∧ K r
 
-def WP (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
+/-- Derived statement judgment, in the role of Radium's `stmt_wp`.
+It covers the current MIR statement or terminator through return to the
+saved stack. `Triple` passes the remaining execution to Noel's `twp`. -/
+def StmtWP (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
     (s : Values) (K : Values → Prop) : Prop :=
   ∀ f h k gs, Holds i.body f h c s → Room h (importsCost i.targets) →
     Triple ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs)
@@ -20,7 +23,7 @@ def WP (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
 
 def Follows (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge)
     (s : Values) (K : Values → Prop) : Prop :=
-  ∃ qs, Permits ps (requests loans e.events) qs ∧ WP loans i e.target qs s K
+  ∃ qs, Permits ps (requests loans e.events) qs ∧ StmtWP loans i e.target qs s K
 
 def ReturnedTo (image : Image) (h : Radium.Heap) (lent : Fields)
     (k : Stack) (gs : Accounts) (K : Values → Prop) : Outcome := fun m hs =>
@@ -45,10 +48,10 @@ theorem Invoke.mono (p : Invoke i s K) (f : ∀ r, K r → Q r) : Invoke i s Q :
   rintro t hs ⟨r,eq,same,result,post⟩
   exact ⟨r,eq,same,result,f r post⟩
 
-theorem WP.invoke (ok : WellFormed i.body) (pre : fits s 0 i.body.cfg.signature.inputs)
+theorem StmtWP.invoke (ok : WellFormed i.body) (pre : fits s 0 i.body.cfg.signature.inputs)
     (schedule : validateSchedule i.body loans = .ok ())
     (initial : Trace [] (acquire i.body) (roots i.body))
-    (p : WP loans i i.body.entry (roots i.body) (gather s i.body.cfg.signature.order) K) :
+    (p : StmtWP loans i i.body.entry (roots i.body) (gather s i.body.cfg.signature.order) K) :
     Invoke i s K := by
   intro h lent k gs supplies space
   rw [cost_eq] at space
@@ -77,7 +80,7 @@ theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values
     (move : ∀ f h k, Holds i.body f h c s →
       ∃ t, advance i f h k es a = follow es i f t k e ∧
         Holds i.body f t e.target z ∧ Keeps h t f.fields ∧ t.active = h.active)
-    (after : Follows loans i qs e z K) : WP loans i c ps s K := by
+    (after : Follows loans i qs e z K) : StmtWP loans i c ps s K := by
   intro f h k gs hold space
   obtain ⟨rs,more,next⟩ := after
   obtain ⟨t,action,ready,frame,stable⟩ := move f h k hold
@@ -91,7 +94,7 @@ theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values
 
 theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret xs) es qs)
     (allowed : Returned i.body.cfg.signature qs) (ok : K (values s xs)) :
-    WP loans i c ps s K := by
+    StmtWP loans i c ps s K := by
   intro f h k gs hold _
   obtain ⟨read,out⟩ := hold.exit p.checked
   have step : Step ⟨running i c f k,h⟩ es ⟨.returning (values s xs) k,h.close f.first⟩ :=
@@ -100,11 +103,11 @@ theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret x
     (Triple.done ⟨_,rfl,rfl,out,ok⟩)
 
 theorem Instruction.jump (p : Instruction loans i c ps (.jump e) es qs)
-    (after : Follows loans i qs e s K) : WP loans i c ps s K :=
+    (after : Follows loans i qs e s K) : StmtWP loans i c ps s K :=
   p.localStep (fun _ h _ hold => ⟨h,rfl,hold.same p.checked,Keeps.refl _ _,rfl⟩) after
 
 theorem Instruction.clear {base width} (p : Instruction loans i c ps (.clear base width e) es qs)
-    (after : Follows loans i qs e s K) : WP loans i c ps s K := by
+    (after : Follows loans i qs e s K) : StmtWP loans i c ps s K := by
   refine p.localStep ?_ after
   intro f h k hold
   obtain ⟨t,write,rest⟩ := hold.clear p.checked
@@ -114,7 +117,7 @@ theorem Instruction.assign {base ts rhs} (p : Instruction loans i c ps (.assign 
     (ok : fits (values s (exactFields rhs)) 0 ts)
     (after : Follows loans i qs e
       (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) K) :
-    WP loans i c ps s K := by
+    StmtWP loans i c ps s K := by
   refine p.localStep ?_ after
   intro f h k hold
   obtain ⟨t,write,rest⟩ := hold.assign p.checked ok
@@ -122,7 +125,7 @@ theorem Instruction.assign {base ts rhs} (p : Instruction loans i c ps (.assign 
   exact ⟨t,by simp [advance,eval,store], rest⟩
 
 theorem Instruction.guard {test} (p : Instruction loans i c ps (.guard test e) es qs)
-    (ok : test.eval s = 1) (after : Follows loans i qs e s K) : WP loans i c ps s K := by
+    (ok : test.eval s = 1) (after : Follows loans i qs e s K) : StmtWP loans i c ps s K := by
   refine p.localStep ?_ after
   intro f h k hold
   have read := Knows.eval hold.known (e := test) (fun i hi => p.checked.1 i hi)
@@ -142,7 +145,7 @@ theorem chosen {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
 
 theorem Instruction.switch {test cases other} (p : Instruction loans i c ps (.switch test cases other) es qs)
     (choice : Semantics.select (test.eval s) cases (some other) = some e)
-    (after : Follows loans i qs e s K) : WP loans i c ps s K := by
+    (after : Follows loans i qs e s K) : StmtWP loans i c ps s K := by
   refine p.localStep ?_ after
   intro f h k hold
   have read := Knows.eval hold.known (e := test) (fun i hi => p.checked.1 i hi)

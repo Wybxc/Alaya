@@ -109,7 +109,7 @@ theorem Total.result (t : Total image api) (x : Values) (input : api.contract.pr
 
 run_meta Alaya.Language.audit [``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition,
   ``LifetimeLogic.Authority.replay_frame, ``acquireAccount, ``Authorized.update, ``Observations.update,
-  ``instruction, ``compute, ``Triple.step, ``Triple.bind, ``Instruction.call, ``WP.invoke,
+  ``instruction, ``compute, ``Triple.step, ``Triple.bind, ``Instruction.call, ``StmtWP.invoke,
   ``verified, ``frameTheorem, ``pureFrame, ``inhabit, ``total, ``Total.fromInitial,
   ``exclusive, ``outcome, ``Total.result]
 

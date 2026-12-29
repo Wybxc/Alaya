@@ -35,7 +35,7 @@ alaya_ir::tagged! {
     /// numbers survive transport through a JSON implementation.
     pub enum ProofNode {
         "b" => Bound(index: usize),
-        "wp" => Wp(row: usize),
+        "generated" => Generated(index: usize),
         "c" => Constant(name: Vec<NamePart>, universes: Vec<u8>),
         "ref" => Ref(child: usize),
         "u" => Sort(level: u8),

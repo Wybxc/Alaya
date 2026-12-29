@@ -2,8 +2,8 @@ import Lean
 
 /-! Portable candidates for the proof of a client VC. The format has no
 declarations, tactics, code, imports or metavariables. Each entry may only
-refer backwards, to a freshly generated WP or to a constant in the fixed
-kernel environment. Local solver lemmas are expanded into the same DAG. -/
+refer to an earlier node, a generated VC, a layout lemma or a constant in
+the fixed kernel environment. Local lemmas expand into the same DAG. -/
 namespace Svr.Protocol.ProofData
 open Lean
 
@@ -42,7 +42,7 @@ private partial def save (env : Environment) (rows : Array Name) (e : Expr) : Pa
   let node : Json ← match e with
     | .bvar i => pure <| .arr #["b", toJson i]
     | .const n us => do
-      if let some i := rows.findIdx? (· == n) then pure <| .arr #["wp", toJson i]
+      if let some i := rows.findIdx? (· == n) then pure <| .arr #["generated", toJson i]
       else if (env.getModuleIdxFor? n).isSome then
         pure <| .arr #["c", nameParts n, .arr (← us.toArray.mapM level)]
       else
@@ -89,8 +89,8 @@ def decode (env : Environment) (rows : Array Name) (data : Json) : Except String
       | #[.str "c", n, .arr us] => do
         if us.size > 256 then throw "oversized universe list"
         pure <| mkConst (← imported env n) (← us.toList.mapM readLevel)
-      | #[.str "wp", i] => do
-        let some n := rows[← i.getNat?]? | throw "invalid client WP"
+      | #[.str "generated", i] => do
+        let some n := rows[← i.getNat?]? | throw "invalid generated declaration index"
         pure <| mkConst n
       | #[.str "u", l] => do pure <| mkSort (← readLevel l)
       | #[.str "a", f, a] => do pure <| mkApp (← child f) (← child a)

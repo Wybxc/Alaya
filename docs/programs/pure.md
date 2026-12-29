@@ -41,7 +41,7 @@ pub fn cut(x: u8) -> u8 {
 
 - `proof! { _ }` reports the open verification condition at the macro
   invocation and fails the check. The context includes the branch test.
-- `proof! { auto() }` asks Lean to discharge the WP of the continuation
+- `proof! { auto() }` asks Lean to discharge the verification condition for the continuation
   in the current store. Here that includes the range of `y + 1`.
 - `proof!(y < 255, { auto() });` proves a local assertion. The rest of
   the function must still verify. The block form can name such facts and

@@ -2,7 +2,7 @@ import Svr.VC.Inspect
 import Svr.Link.Binding
 
 /-! Pure side conditions for the spatial instruction rules. Each row
-is certified directly as a sufficient premise of the Noel WP, with
+is certified directly as a sufficient premise of the statement rule, with
 the actual source point and permission graph as indices. -/
 namespace Svr.VC
 open Svr.Rust Svr.Semantics Svr.Logic Svr.Spec Svr.Link LifetimeLogic
@@ -13,23 +13,23 @@ def first : List Condition → Condition
   | [] => fun _ _ => False
   | k :: _ => k
 
-def casesWP (key : Int) : List Int → List Condition → Condition
+def casesVC (key : Int) : List Int → List Condition → Condition
   | [], ds => first ds
   | _ :: _, [] => fun _ _ => False
   | v :: vs, d :: ds => fun s K =>
-    (key = v → d s K) ∧ (key ≠ v → casesWP key vs ds s K)
+    (key = v → d s K) ∧ (key ≠ v → casesVC key vs ds s K)
 
-def resumeWP (size width : Nat) (d : Delivery) (ds : List Condition)
+def resumeVC (size width : Nat) (d : Delivery) (ds : List Condition)
     (s : Values) (K : Values → Prop) (out : Values) :=
   let after := resumed size s d width out
   match d.resume with
   | .direct _ => first ds after K
-  | .select choices => casesWP (out 0) (choices.map Prod.fst) ds after K
+  | .select choices => casesVC (out 0) (choices.map Prod.fst) ds after K
 
 def requireThen (p : Prop) (s : Values) (ds : List Condition) (K : Values → Prop) :=
   p ∧ (p → first ds s K)
 
-def actionWP (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
+def actionVC (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
     (K : Values → Prop) : Action → Prop
   | .ret xs => K (values s xs)
   | .fault => False
@@ -38,22 +38,22 @@ def actionWP (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
     let r := values s (exactFields rhs)
     requireThen (fits r 0 ts) (patch size s (List.range' base ts.length) r.data) ds K
   | .guard test _ => requireThen (test.eval s = 1) s ds K
-  | .switch test cases _ => casesWP (test.eval s) (cases.map Prod.fst) ds s K
+  | .switch test cases _ => casesVC (test.eval s) (cases.map Prod.fst) ds s K
   | .call slot args delivery =>
     match lib[slot]? with
     | none => False
     | some api => api.contract.call (values s args)
-        (resumeWP size api.signature.resultWidth delivery ds s K)
+        (resumeVC size api.signature.resultWidth delivery ds s K)
 
 def condition (lib : Interface) (size : Nat) (pc : Point) (i : Inspection)
     (ds : List Condition) : Condition :=
-  fun s K => focus pc s (actionWP lib size ds s K i.action) i.steps
+  fun s K => focus pc s (actionVC lib size ds s K i.action) i.steps
 
 /-- Clients are parametric in the linked implementations. Each proof
-is an entailment into the Rust WP, independent of the plan generator. -/
+is an entailment into the statement judgment, independent of the plan generator. -/
 def Proves (u : Source) (lib : Interface) (site : Site) (need : Condition) : Prop :=
   ∀ id targets, Linked lib targets → u.body.imports = lib.map PublicSpec.signature →
-    ∀ s K, need s K → WP u.loans (.link id u.body targets) site.control site.live s K
+    ∀ s K, need s K → StmtWP u.loans (.link id u.body targets) site.control site.live s K
 
 inductive Alternatives (loans : Schedule) (i : Image) (ps : Permissions) :
     List Edge → List Condition → Prop where
