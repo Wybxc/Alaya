@@ -13,6 +13,7 @@ structure Source where
 
 private def Source.validateBody (t : Source) : Except String Unit := do
   if t.body.cfg.blocks.isEmpty then throw "missing entry block"
+  validateStorage t.body.cfg
   for b in t.body.cfg.blocks, i in [:t.body.cfg.blocks.length] do
     for n in b.terminator.successors do
       if n ≥ t.body.cfg.blocks.length then throw s!"unknown basic block bb{n}"
@@ -76,7 +77,7 @@ def edges : Action → List Edge
 structure Inspection where
   action : Action
   events : Events
-  after : Frame
+  after : Permissions
   steps : Steps
   deriving Lean.ToExpr
 
@@ -88,34 +89,34 @@ instance (b : Body) (ps : Permissions) (a : Action) : Decidable (exitOK b ps a) 
   cases a <;> simp only [exitOK] <;> infer_instance
 
 def inspect (u : Source) (site : Site) : Except String Inspection := do
-  unless Covers u.body site.control site.frame.live do
+  unless Covers u.body site.control site.live do
     throw "runtime references disagree with the capability graph"
   let (a, events) ← fetch u.body site.control
-  let after ← replayEvents u.body.slots.length site.frame u.loans (some site.control.pc) events
-  unless exitOK u.body after.live a do
+  let after ← replayEvents site.live (auditStep u.loans site.control.pc events)
+  unless exitOK u.body after a do
     throw (if u.body.cfg.layout.returnsRef then "unrelated live loan on return"
       else "unresolved local loan at return")
   let proof ← mark u.proofs u.body after site.control.pc a
   return ⟨a,events,after,proof⟩
 
 structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
-  covers : Covers u.body site.control site.frame.live
+  covers : Covers u.body site.control site.live
   fetched : fetch u.body site.control = .ok (row.action,row.events)
-  permitted : Permits site.frame.live (auditStep u.loans site.control.pc row.events) row.after.live
-  returned : exitOK u.body row.after.live row.action
+  permitted : Permits site.live (auditStep u.loans site.control.pc row.events) row.after
+  returned : exitOK u.body row.after row.action
 
 theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
     (ok : inspect u site = .ok row) : Matches u site row := by
-  by_cases cov : Covers u.body site.control site.frame.live
+  by_cases cov : Covers u.body site.control site.live
   · cases found : fetch u.body site.control with
     | error => simp [inspect, cov, found, Bind.bind, Except.bind] at ok
     | ok pair =>
       rcases pair with ⟨a, es⟩
-      cases replayed : replayEvents u.body.slots.length site.frame u.loans (some site.control.pc) es with
+      cases replayed : replayEvents site.live (auditStep u.loans site.control.pc es) with
       | error =>
         simp [inspect, cov, found, replayed, Bind.bind, Except.bind] at ok
       | ok f =>
-        by_cases returned : exitOK u.body f.live a
+        by_cases returned : exitOK u.body f a
         · cases marked : mark u.proofs u.body f site.control.pc a with
           | error =>
             simp [inspect, cov, found, replayed, returned, marked, Bind.bind, Except.bind] at ok

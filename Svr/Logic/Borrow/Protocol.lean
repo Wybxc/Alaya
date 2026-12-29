@@ -14,34 +14,48 @@ def reference (b : Binding) : Reference :=
     | .projection n => Token.projection n
   ⟨id, b.holder, ⟨b.base,b.width⟩⟩
 
-/-- Addresses left in expired registers are physical data. Only holders
-with an outstanding capability appear in the logical view. Retain every
-register for each live holder so a duplicate cannot be hidden. -/
+/-- Retain all bindings for outstanding capabilities, including the provenance
+of suspended parents whose pointer registers have gone out of scope. Access
+to such a register still fails in the physical address operation. -/
 def liveRefs (c : Control) (ps : Permissions) : List Reference :=
   (c.refs.filter fun r => ps.any (·.holder == r.holder)).map reference
 
+def Initialized (c : Control) (ps : Permissions) :=
+  ∀ p ∈ ps, ∀ i ∈ List.range p.view.width, p.view.base + i ∈ c.storage.initialized
+
 def Covers (b : Body) (c : Control) (ps : Permissions) :=
-  Agrees b.slots.length (liveRefs c ps) ps
+  Agrees b.slots.length (liveRefs c ps) ps ∧ Initialized c ps
 
 instance (b : Body) (c : Control) (ps : Permissions) : Decidable (Covers b c ps) := by
-  unfold Covers; infer_instance
+  unfold Covers Initialized
+  infer_instance
 
 theorem Covers.realizes {b : Body} {c : Control} {ps : Permissions}
     (h : Covers b c ps) (k : Region) (s : Store) :
     Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs c ps) ps :=
-  Agrees.realizes h k s
+  Agrees.realizes h.1 k s
 
-/-- A permitted indirect access reaches a physical register whose range
-contains the actual cells being read. Dead registers cannot witness it. -/
+/-- Dereferencing requires both a physical register and a logical capability.
+Together they locate the initialized cells of the actual allocation. -/
 theorem Covers.located {b c ps} (h : Covers b c ps) (k : Region) (s : Store)
     {shared : Bool} {holder offset width : Nat} {owner : Option Token} {span : Span}
+    (physical : address c.storage c.refs ⟨some holder, offset⟩ width = .ok span.base)
     (access : Permitted ps shared (some holder) offset width owner span) :
-    ∃ r ∈ c.refs, r.holder = holder ∧ owner = some (reference r).token ∧
-      span.Inside ⟨r.base, r.width⟩ ∧
-      ∀ i < width, cells k b.slots.length s ⟨k,span.base+i⟩ = some (s (span.base+i)) := by
+    ∃ r ∈ c.refs, r.holder = holder ∧ Local.pointer holder ∉ c.storage.vacant ∧
+      owner = some (reference r).token ∧ span.Inside ⟨r.base, r.width⟩ ∧
+      ∀ i < width, span.base+i ∈ c.storage.initialized ∧
+        cells k b.slots.length s ⟨k,span.base+i⟩ = some (s (span.base+i)) := by
   obtain ⟨r, mem, eq, token, within, read⟩ := (h.realizes k s).located access
   obtain ⟨reg, active, rfl⟩ := List.mem_map.mp mem
-  exact ⟨reg, (List.mem_filter.mp active).1, eq, token, within, read⟩
+  refine ⟨reg, (List.mem_filter.mp active).1, eq, ?_, token, within, ?_⟩
+  · intro dead
+    rw [retired_register dead] at physical
+    contradiction
+  · intro i lt
+    refine ⟨?_, read i lt⟩
+    rcases access.1 with ⟨bad, _⟩ | ⟨p, hp, _, _, _, inside, rfl⟩
+    · contradiction
+    · simpa only [Nat.add_assoc] using h.2 p hp (offset+i) (List.mem_range.mpr (by omega))
 
 /-- Bits left by a previous borrow give no permission to use the register. -/
 theorem absent_forbids {ps : Permissions} {holder offset width : Nat} {shared owner span}
@@ -126,12 +140,13 @@ The owner chooses an allocation identity independently of rustc region IDs. -/
 structure AtPoint (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (s : Store)
     (ps : Permissions) (es : Events) (qs : Permissions) : Prop where
   memory : ∀ k, Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs c ps) ps
+  initialized : Initialized c ps
   releases : ∀ k, ∃ finals, Observations k s ps (auditStep loans c.pc es) qs finals
 
 theorem Covers.atPoint {loans b c ps es qs} (h : Covers b c ps)
     (p : Permits ps (auditStep loans c.pc es) qs) (s : Store) :
     AtPoint loans b c s ps es qs :=
-  ⟨fun k => h.realizes k s, p.observe s⟩
+  ⟨fun k => h.realizes k s, h.2, p.observe s⟩
 
 /-- A returning reference may retain exactly one chain of ready capabilities,
 ending at the original owner. All siblings must already have been released. -/

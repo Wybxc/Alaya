@@ -51,7 +51,17 @@ alaya_ir::tagged! {
 }
 
 alaya_ir::tagged! {
+    /// Stack storage for a flattened value or a reference register.
+    pub enum Local {
+        "slots" => Slots(base: usize, width: usize),
+        "pointer" => Pointer(holder: usize),
+    }
+}
+
+alaya_ir::tagged! {
     pub enum Statement {
+        "live" => StorageLive(local: Local),
+        "dead" => StorageDead(local: Local),
         "nop" => Nop,
         "assign" => Assign(destination: Place, values: Vec<Operand>),
         "raw" => Raw(local: usize, from: Place),

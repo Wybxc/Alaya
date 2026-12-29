@@ -272,6 +272,16 @@ def mutate(root, data):
     d, cut = item("cut")
     cut["proofs"][0][3][1][1][1] = "arbitrary.name"
     replay(root, d, "unknown or excluded Alaya rule")
+    # Replacing rustc's allocation with a deallocation must stop the first
+    # write, independently of the unchanged NLL points and proof markers.
+    for name, kind, error in [("local_state", "slots", "unallocated storage at slot"),
+                              ("first", "pointer", "unallocated pointer")]:
+        d, fn = item(name)
+        sites = [s for block in fn["body"]["blocks"] for s in block["statements"]
+                 if s[0] == "live" and s[1][0] == kind]
+        require(sites, (name, kind))
+        sites[0][0] = "dead"
+        replay(root, d, error)
     d, bump = item("bump")
     bump["body"]["loans"] = bump["loans"]
     replay(root, d, "unknown field loans")

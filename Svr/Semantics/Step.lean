@@ -7,32 +7,52 @@ Marking a proof point never changes evaluation. -/
 namespace Svr.Semantics
 open Svr.Rust
 
+private def changeStorage (pc : Point) (refs : Refs) (place : Local) (live : Bool) : Decode Action := do
+  modify fun f => {f with storage := f.storage.change place live}
+  let kept := match place, live with
+    | .pointer _, false => refs
+    | _, _ => forget refs place
+  return .jump (← nextEdge pc kept)
+
+private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) (width : Nat) :
+    Decode Nat := do
+  let storage := (← get).storage
+  let base ← address storage refs src width
+  if width == 0 || base + width > b.slots.length then throw "invalid borrowed range"
+  storage.register holder
+  storage.check base width true
+  return base
+
 private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Decode Action := do
-  let next := fun rs => Edge.mk ⟨⟨p.block, p.statement + 1⟩, rs⟩ []
+  let pc : Point := ⟨p.block, p.statement + 1⟩
   match s with
-  | .nop => return .jump (next refs)
-  | .marker i => return .marker i (next refs)
+  | .nop => return .jump (← nextEdge pc refs)
+  | .live place => changeStorage pc refs place true
+  | .dead place => changeStorage pc refs place false
+  | .marker i => return .marker i (← nextEdge pc refs)
   | .assign dest es =>
     let xs ← es.mapM (operand b refs)
     let base ← locate b refs .write dest xs.length
-    return .assign base ((b.slots.drop base).take xs.length) xs (next refs)
+    return .assign base ((b.slots.drop base).take xs.length) xs (← nextEdge pc refs)
   | .borrow id h src w =>
-    let base ← address refs src w
+    let base ← borrowAddress b refs h src w
     emit (.reserve id h src base w)
-    return .jump (next (install refs ⟨.loan id, h, base, w⟩))
+    return .jump (← nextEdge pc (install refs ⟨.loan id, h, base, w⟩))
   | .raw h src =>
-    let base ← address refs src 1
+    if src.holder.isNone then throw "raw pointer without a source loan"
+    let base ← borrowAddress b refs h src 1
     emit (.seal h src base)
-    return .jump (next (install refs ⟨.projection h, h, base, 1⟩))
+    return .jump (← nextEdge pc (install refs ⟨.projection h, h, base, 1⟩))
   | .recover src dst =>
     emit (.recover src dst)
-    return .jump (next (← relocate refs src dst none))
+    return .jump (← nextEdge pc (← relocate (← get).storage refs src dst none))
   | .transfer src dst =>
     emit (.transfer src dst none)
-    return .jump (next (← relocate refs src dst none))
+    return .jump (← nextEdge pc (← relocate (← get).storage refs src dst none))
 
 private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action := do
-  let edge := fun i => Edge.mk ⟨⟨i,0⟩, refs⟩ []
+  let storage := (← get).storage
+  let edge := fun i => Edge.mk ⟨⟨i,0⟩, refs, storage⟩ []
   match t with
   | .ret => finish b refs
   | .unreachable => return .fault
@@ -42,15 +62,17 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     return .switch (← operand b refs test) (cases.map fun (v,i) => (v, edge i)) (edge other)
   | .call slot args dst i => bindCall b refs slot args dst i
 
-private def decode (b : Body) (c : Control) : Except String (Action × Events) :=
-  StateT.run (s := []) do
-    let some block := b.cfg.blocks[c.pc.block]? | throw s!"unknown basic block bb{c.pc.block}"
-    let refs := c.refs
-    if c.pc.statement == block.statements.length then
-      terminator b refs block.terminator
-    else
-      let some s := block.statements[c.pc.statement]? | throw "unknown statement"
-      statement b c.pc refs s
+private def instruction (b : Body) (c : Control) : Decode Action := do
+  let some block := b.cfg.blocks[c.pc.block]? | throw s!"unknown basic block bb{c.pc.block}"
+  if c.pc.statement == block.statements.length then
+    terminator b c.refs block.terminator
+  else
+    let some s := block.statements[c.pc.statement]? | throw "unknown statement"
+    statement b c.pc c.refs s
+
+private def decode (b : Body) (c : Control) : Except String (Action × Events) := do
+  let (a, state) ← (instruction b c).run {storage := c.storage}
+  return (a, state.events)
 
 /-- The decoded instruction fixes the types of all fields it writes. Calls
 use the input layout at the statically resolved import slot. -/

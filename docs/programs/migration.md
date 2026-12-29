@@ -6,7 +6,9 @@ Rebuild generated program artifacts with `cargo alaya build`. Replay expects
 `svr/program/4`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Regenerate old artifacts from Rust before replay.
-Each procedure carries a `loans` table next to `proofs`. Earlier versions
+Each procedure carries a `loans` table next to `proofs`. The `live` and
+`dead` instructions identify the local value slots or pointer register
+whose storage changes. Earlier versions
 nested the loan schedule in `body`. The replay key now has named `source`
 and `signature` fields. Changing a loan endpoint or a proof invalidates
 the old candidate even if every executable instruction stays the same.

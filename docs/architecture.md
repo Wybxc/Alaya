@@ -105,6 +105,14 @@ values from bytes. The [VC proof](../Svr/VC/Soundness.lean) uses the
 round-trip theorem for each instruction. Range checks in the proof suffice
 to show the physical reads succeed, including for a callee selected at link time.
 
+The [stack](../Svr/Semantics/Storage.lean) tracks which locals are allocated
+and which fields have been initialized. A fresh allocation has no initialized
+fields. Freeing storage invalidates references into it. Freeing a pointer
+register prevents the program from using that register, while an existing
+reborrow can continue to refer to the original allocation. Ordinary reads
+and proof expressions both go through the same [place lookup](../Svr/Semantics/Call.lean).
+The NLL schedule affects the separate permission proof.
+
 The [boundary](../Svr/Semantics/Boundary.lean) packs mutable fields into
 byte cells. A returned mutable reference designates one field in
 a homogeneous array. [Writing](../Svr/Logic/MutRef/Rules.lean) changes

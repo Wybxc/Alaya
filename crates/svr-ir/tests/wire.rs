@@ -70,6 +70,21 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
 
 #[test]
 fn annotations_and_predicates_are_not_executable() {
+    for stmt in [
+        json!(["live", ["slots", 2, 1]]),
+        json!(["dead", ["pointer", 4]]),
+    ] {
+        assert_eq!(
+            to_value(from_value::<Statement>(stmt.clone()).unwrap()).unwrap(),
+            stmt
+        );
+    }
+    for bad in [
+        json!(["live", ["slots", 2]]),
+        json!(["dead", ["deref", 1, 0]]),
+    ] {
+        assert!(from_value::<Statement>(bad).is_err());
+    }
     let marker = json!(["marker", 1, [0, ["deref", 2, 0]]]);
     assert!(from_value::<Statement>(marker).is_err());
     let proof = json!(["proof", [1, 2], [0, ["deref", 2, 0]], [[null, "auto"]]]);

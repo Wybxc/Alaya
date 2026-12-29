@@ -23,7 +23,7 @@ use svr_ir::{
     annotation::{Annotations, Loan},
     cfg::{
         Argument, Block, Constant, Destination, ExtractedBody as Graph, Indirect, LoanArgument,
-        LoanResult, Operand, Place as LocationRef, Root, Statement, Terminator, number,
+        LoanResult, Local, Operand, Place as LocationRef, Root, Statement, Terminator, number,
     },
     contract::Contract,
     extraction::DefinitionId,
@@ -289,6 +289,19 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok(())
     }
 
+    fn storage(&self, local: mir::Local, instruction: fn(Local) -> Statement) -> Statement {
+        let index = local.index();
+        if self.reference(local) || self.body.local_decls[local].ty.is_raw_ptr() {
+            return instruction(Local::Pointer(index));
+        }
+        let width = self.shapes[index].width();
+        if width == 0 {
+            // The normalized ABI has no addressable slots for a unit value.
+            return Statement::Nop;
+        }
+        instruction(Local::Slots(self.offsets[index], width))
+    }
+
     fn statement(
         &self,
         loc: Location,
@@ -297,12 +310,11 @@ impl<'tcx> Frame<'_, 'tcx> {
     ) -> Check<Statement> {
         let S::Assign(pair) = &stmt.kind else {
             return match stmt.kind {
-                S::StorageLive(_)
-                | S::StorageDead(_)
-                | S::FakeRead(..)
-                | S::AscribeUserType(..)
-                | S::PlaceMention(_)
-                | S::Nop => Ok(Statement::Nop),
+                S::StorageLive(l) => Ok(self.storage(l, Statement::StorageLive)),
+                S::StorageDead(l) => Ok(self.storage(l, Statement::StorageDead)),
+                S::FakeRead(..) | S::AscribeUserType(..) | S::PlaceMention(_) | S::Nop => {
+                    Ok(Statement::Nop)
+                }
                 _ => Err(format!("unsupported MIR statement {:?}", stmt.kind)),
             };
         };

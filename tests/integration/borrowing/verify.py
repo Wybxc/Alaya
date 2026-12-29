@@ -92,8 +92,16 @@ def check_mutations():
 
     duplicate = deepcopy(provider)
     block, i = statements(duplicate, "recover")
-    check(block[i - 1] == ["nop"], block)
-    block[i - 1] = block[i]
+    # Keep the register allocation and all original MIR indices meaningful.
+    bb = next(j for j, b in enumerate(duplicate["body"]["blocks"]) if b["statements"] is block)
+    block.insert(i + 1, deepcopy(block[i]))
+    for loan in duplicate["loans"]:
+        for point in [loan["issued"], loan["activation"], *loan["ends"]]:
+            if point and point[0] == bb and point[1] > i:
+                point[1] += 1
+    for _, point, *_ in duplicate["proofs"]:
+        if point[0] == bb and point[1] > i:
+            point[1] += 1
     reject("no live loan", duplicate)
     beyond = deepcopy(provider)
     block, i = statements(beyond, "raw")

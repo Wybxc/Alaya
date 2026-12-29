@@ -1,4 +1,5 @@
 import Svr.Semantics.Scalar
+import Svr.Semantics.Storage
 import Svr.Rust
 
 /-! Runtime addresses are relative to the current activation. A call saves its
@@ -45,29 +46,52 @@ abbrev Refs := List Binding
 structure Control where
   pc : Point
   refs : Refs
+  storage : Storage
   deriving DecidableEq, ToExpr, Repr
 
 def Body.entry (b : Body) : Control :=
-  ⟨⟨0,0⟩, b.cfg.layout.roots.reverse.map fun r => ⟨.input r.holder, r.holder, r.base, r.width⟩⟩
+  ⟨⟨0,0⟩, b.cfg.layout.roots.reverse.map (fun r => ⟨.input r.holder, r.holder, r.base, r.width⟩),
+    Storage.entry b.cfg⟩
+
+/-- Retiring a scalar invalidates all references into the retired storage.
+A retired pointer register keeps its provenance as inaccessible bits until
+the next allocation. A reborrow can outlive that register. -/
+def forget (refs : Refs) (place : Local) : Refs :=
+  refs.filter fun r => match place with
+    | .pointer h => r.holder != h
+    | .slots .. => !place.overlaps r.base r.width
+
+theorem forget_slots {refs : Refs} {base width : Nat} {r : Binding}
+    (remains : r ∈ forget refs (.slots base width)) :
+    (Local.slots base width).overlaps r.base r.width = false := by
+  simpa [forget] using (List.mem_filter.mp remains).2
 
 /-- The same addressing operation is used for RHS operands, LHS places,
 reference construction and argument binding. -/
-def address (refs : Refs) (place : Place) (width : Nat) : Except String Nat := do
+def address (storage : Storage) (refs : Refs) (place : Place) (width : Nat) : Except String Nat := do
   let some h := place.holder | return place.offset
+  storage.register h
   let some r := refs.find? (·.holder == h) | throw s!"no live loan for _{h}"
   if r.width < place.offset + width then throw "access outside borrowed place"
   return r.base + place.offset
 
+theorem retired_register {m : Storage} {h : Nat} (retired : Local.pointer h ∈ m.vacant)
+    (refs : Refs) (offset width : Nat) :
+    address m refs ⟨some h, offset⟩ width = .error s!"unallocated pointer _{h}" := by
+  simp [address, Storage.register, retired]
+  rfl
+
 /-- Installing a pointer overwrites the previous contents of that register.
-Compiler liveness never clears or otherwise changes physical registers. -/
+NLL expiry alone never clears or otherwise changes physical registers. -/
 def install (refs : Refs) (r : Binding) : Refs :=
   r :: refs.filter (·.holder != r.holder)
 
-def relocate (refs : Refs) (src dst : Nat) (index : Option Nat) : Except String Refs := do
+def relocate (storage : Storage) (refs : Refs) (src dst : Nat) (index : Option Nat) : Except String Refs := do
+  storage.register dst
   let some r := refs.find? (·.holder == src) | throw s!"no live loan for _{src}"
   let offset := index.getD 0
   let width := if index.isSome then 1 else r.width
-  let base ← address refs ⟨some src, offset⟩ width
+  let base ← address storage refs ⟨some src, offset⟩ width
   let kept := if src == dst then refs else refs.filter (·.holder != dst)
   return kept.map fun b =>
     if b.holder == src then {b with holder := dst, base, width} else b

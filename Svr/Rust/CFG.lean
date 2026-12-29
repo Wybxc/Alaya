@@ -33,7 +33,14 @@ inductive Destination where
   | reference (holder : Nat)
   deriving ToExpr
 
+inductive Local where
+  | slots (base width : Nat)
+  | pointer (holder : Nat)
+  deriving DecidableEq, ToExpr, Repr
+
 inductive Statement where
+  | live (place : Local)
+  | dead (place : Local)
   | nop
   | assign (dest : Place) (values : List Operand)
   | borrow (loan holder : Nat) (source : Place) (width : Nat)
@@ -85,6 +92,12 @@ structure CFG where
   locals : List Range
   blocks : List BasicBlock
   deriving ToExpr
+
+/-- Locals without storage markers remain allocated for the whole call. -/
+def CFG.managed (t : CFG) : List Local :=
+  (t.blocks.flatMap fun block => block.statements.filterMap fun
+    | .live place | .dead place => some place
+    | _ => none).eraseDups
 
 def CFG.pointValid (t : CFG) (p : Point) : Bool :=
   match t.blocks[p.block]? with

@@ -23,20 +23,20 @@ reflexive comparison before applying the requested rule. -/
 
 abbrev Steps := List (Method × Option Scalar)
 
-private def read (b : Body) (f : Frame) (refs : Refs) (visible : List Place) (op : Operand) :
+private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visible : List Place) (op : Operand) :
     Except String Scalar := do
-  let (expr, events) ← (operand b refs op).run []
-  let _ ← replayEvents b.slots.length f [] none events
-  for e in events do
+  let (expr, state) ← (operand b c.refs op).run {storage := c.storage}
+  let _ ← replayEvents f (requests [] state.events)
+  for e in state.events do
     if let .access _ p .. := e then
       unless visible.contains p do throw "moved or out-of-scope place in proof!"
   return expr
 
-def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : Frame) (pc : Point) : Action → Except String Steps
+def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permissions) (pc : Point) : Action → Except String Steps
   | .marker i e => do
     let some script := scripts[i]? | throw "missing proof script"
     unless script.point == pc do throw "proof at the wrong program point"
-    let load := read b f e.target.refs script.visible
+    let load := read b f e.target script.visible
     let mut prior : List Scalar := []
     let mut steps := []
     for (goal, method) in script.steps do

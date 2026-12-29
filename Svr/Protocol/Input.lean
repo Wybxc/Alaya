@@ -93,8 +93,16 @@ private def destination (j : Json) : Except String Destination := do
   if let .ok [.str "ref", h] := arr j then return .reference (← h.getNat?)
   return .value (← place j)
 
+private def storage (j : Json) : Except String Local := do
+  match ← arr j with
+  | [.str "slots", base, width] => return .slots (← base.getNat?) (← width.getNat?)
+  | [.str "pointer", holder] => return .pointer (← holder.getNat?)
+  | _ => throw "invalid local storage"
+
 private def statement (j : Json) : Except String Statement := do
   match ← arr j with
+  | [.str "live", p] => return .live (← storage p)
+  | [.str "dead", p] => return .dead (← storage p)
   | [.str "nop"] => return .nop
   | [.str "marker", i] => return .marker (← i.getNat?)
   | [.str "assign", dst, values] => return .assign (← place dst) (← many (operand 128) values)

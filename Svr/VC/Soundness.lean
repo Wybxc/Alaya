@@ -145,12 +145,12 @@ theorem ValidPlan.sound {u : Source} {lib : Interface} {site : Site} {rank : Nat
     (linked : Linked lib images) (slots : u.body.imports = lib.map PublicSpec.layout)
     (s : Store) (K : Store → Prop) (ok : need s K) :
     ∃ r, K r ∧ ∀ k gs, Audited (.running (.link id u.body images) site.control s k)
-      (⟨u.loans,site.frame.live⟩ :: gs) (.returning r k) gs := by
+      (⟨u.loans,site.live⟩ :: gs) (.returning r k) gs := by
   let image := Image.link id u.body images
-  have sound : ∀ t Q, need t Q → Reaches u.loans image site.control site.frame.live t Q := by
+  have sound : ∀ t Q, need t Q → Reaches u.loans image site.control site.live t Q := by
     refine ValidPlan.rec
-      (motive_1 := fun site _ d _ => ∀ t Q, d t Q → Reaches u.loans image site.control site.frame.live t Q)
-      (motive_2 := fun f es _ ds _ => Ready u.loans image f.live es ds) ?_ ?_ ?_ plan
+      (motive_1 := fun site _ d _ => ∀ t Q, d t Q → Reaches u.loans image site.control site.live t Q)
+      (motive_2 := fun f es _ ds _ => Ready u.loans image f es ds) ?_ ?_ ?_ plan
     · intro site row n ds check _ ih t Q h
       have m := inspect_sound check
       exact action_sound (i := image) linked slots m.covers m.fetched m.permitted m.returned ih

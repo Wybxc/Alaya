@@ -41,7 +41,7 @@ run_meta do
   reject `SvrTest.Plan.redirect s (replace {root with children := root.children.reverse})
   reject `SvrTest.Plan.rank s (replace {root with rank := 0})
   reject `SvrTest.Plan.suffix s (Plan.mk p.rows.pop)
-  let wrong := {root.info with action := .jump ⟨⟨⟨1,0⟩,[]⟩,[]⟩}
+  let wrong := {root.info with action := .jump ⟨⟨⟨1,0⟩,[],Storage.entry s.body.cfg⟩,[]⟩}
   reject `SvrTest.Plan.omitted s (replace {root with info := wrong, children := root.children.take 1})
 
 end SvrTest.Plan

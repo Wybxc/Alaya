@@ -3,13 +3,27 @@ import Svr.Semantics.State
 namespace Svr.Semantics
 open Svr.Rust
 
-abbrev Decode := StateT Events (Except String)
+/-- Fetch computes the storage of the successor from the actual instruction.
+No proof or lifetime information is needed to reject an uninitialized read. -/
+structure FetchState where
+  storage : Storage
+  events : Events := []
 
-def emit (e : Event) : Decode Unit := modify (· ++ [e])
+abbrev Decode := StateT FetchState (Except String)
+
+def emit (e : Event) : Decode Unit :=
+  modify fun f => {f with events := f.events ++ [e]}
+
+def nextEdge (pc : Point) (refs : Refs) : Decode Edge := do
+  return ⟨⟨pc,refs,(← get).storage⟩,[]⟩
 
 def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) (width : Nat) : Decode Nat := do
-  let base ← address refs p width
+  let storage := (← get).storage
+  let base ← address storage refs p width
   if base + width > b.slots.length then throw "invalid place outside the frame"
+  storage.check base width (kind != .write)
+  if kind == .write then
+    modify fun f => {f with storage := storage.written b.slots.length base width}
   emit (.access kind p base width)
   return base
 
@@ -50,9 +64,10 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
   | .reference dst =>
     let [(src, c)] := loans | throw "ambiguous returned reference"
     unless abi.returnsRef do throw "unexpected returned reference"
+    let storage := (← get).storage
     let choices ← (List.range c.width).mapM fun i => do
-      let moved ← relocate refs src dst (some i)
-      return ((i : Int), ⟨⟨pc, moved⟩, [.transfer src dst (some i)]⟩)
+      let moved ← relocate storage refs src dst (some i)
+      return ((i : Int), ⟨⟨pc, moved, storage⟩, [.transfer src dst (some i)]⟩)
     return .call slot xs ⟨writes, .select choices⟩
   | .value dst =>
     if abi.returnsRef then throw "lost returned reference"
@@ -60,7 +75,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     let base ← locate b refs .write dst w
     unless (b.slots.drop base).take w == abi.outputs.take w do throw "incompatible return type"
     let writes := if w == 0 then writes else writes ++ [⟨0, base, w⟩]
-    return .call slot xs ⟨writes, .direct { target := ⟨pc, refs⟩ }⟩
+    return .call slot xs ⟨writes, .direct (← nextEdge pc refs)⟩
 
 /-- Only the result and the final owner cells cross the ABI. A returned
 reference is encoded by the field selected in its unique owner. -/
@@ -76,6 +91,7 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
     result := [.num (base - r.base : Nat)]
   else
     let _ ← locate b refs .read ⟨none, sig.inputs.length⟩ sig.resultWidth
+  for r in sig.roots do (← get).storage.check r.base r.width true
   return .ret (result ++ sig.tail.map Scalar.slot) sig.outputs
 
 end Svr.Semantics

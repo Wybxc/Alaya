@@ -22,6 +22,15 @@ reservation permits the parent read needed for `cell.set(cell.value)`.
 Activation suspends overlapping parent access. Disjoint siblings can remain
 active. An end event may release a parent only after its children end.
 
+Rust's `StorageLive` and `StorageDead` instructions control whether a local
+has storage. The [execution state](../../Svr/Semantics/Storage.lean)
+checks availability and initialization. The [loan schedule](../../Svr/Logic/Borrow/Schedule.lean)
+controls access to a borrowed place. These events need not coincide. For
+instance, a temporary holding a parent reference may go out of scope while
+a reborrow still refers to a live input. [Storage tests](../../tests/lean/SvrTest/Storage.lean)
+check that the child can read, the dead register cannot, and a new allocation
+at the original offset cannot restore access through a stale binding.
+
 Inline proofs can read initialized places still in scope and accessible
 through the current permissions. A proof marker cannot extend a Rust loan.
 
@@ -73,7 +82,7 @@ cargo alaya build --manifest-path examples/borrowing/Cargo.toml --lib --features
 Each run checks the selected providers and links their actual rustc IDs.
 The second run can recheck the two stored client proof terms. No
 handwritten list of clients is needed. The independent client manifest
-contains their CFGs, scripts, contracts and public slots. The full program
+contains their CFGs, loan schedules, scripts, contracts and public slots. The full program
 contains the actual callees and link evidence.
 
 `python3 -m tests.integration.borrowing.verify` also runs the concrete Rust tests

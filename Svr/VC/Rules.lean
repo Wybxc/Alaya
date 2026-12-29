@@ -57,10 +57,10 @@ mutual
         inspect u site = .ok i →
         Successors u lib i.after (edges i.action) n ds →
         ValidPlan u lib site (n+1) (demand lib site.control.pc i ds)
-  inductive Successors (u : Source) (lib : Interface) : Frame → List Edge → Nat → List Demand → Prop where
-    | nil (f : Frame) : Successors u lib f [] 0 []
+  inductive Successors (u : Source) (lib : Interface) : LifetimeLogic.Permissions → List Edge → Nat → List Demand → Prop where
+    | nil (f : LifetimeLogic.Permissions) : Successors u lib f [] 0 []
     | cons {f e es next k n d ds} :
-        arrive u.body u.loans f e = .ok next →
+        arrive u.loans f e = .ok next →
         ValidPlan u lib next k d →
         Successors u lib f es n ds →
         Successors u lib f (e :: es) (max k n) (d :: ds)

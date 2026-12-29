@@ -4,5 +4,6 @@ import SvrTest.Program
 import LifetimeLogicTest
 import SvrTest.Semantics
 import SvrTest.Schedule
+import SvrTest.Storage
 import SvrTest.Radium
 import SvrTest.Plan
