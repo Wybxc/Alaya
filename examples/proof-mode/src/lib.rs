@@ -83,4 +83,69 @@ pub mod resources {
         let (a, b) = apply(copy, hp);
         frame(a, b)
     }
+
+    #[logic]
+    fn during<V>(ticket: IProp, field: fn(V) -> IProp, owner: fn(V) -> IProp, value: V) -> IProp {
+        sep(
+            field(value),
+            all_of(|z: V| wand(sep(ticket, field(z)), owner(z))),
+        )
+    }
+
+    pub fn finish<V>(
+        ticket: IProp,
+        field: fn(V) -> IProp,
+        owner: fn(V) -> IProp,
+        value: V,
+    ) -> proof!(entails(
+        sep(ticket, during(ticket, field, owner, value)),
+        owner(value)
+    )) {
+        let (end, current, restore) = intro();
+        let close = specialize(restore, value);
+        let owned = apply(close, (end, current));
+        exact(owned)
+    }
+
+    pub fn release<V>(
+        field: fn(V) -> IProp,
+        owner: fn(V) -> IProp,
+        value: V,
+    ) -> proof!(entails(during(emp(), field, owner, value), owner(value))) {
+        let loan = intro();
+        let owned = apply(finish(emp(), field, owner, value), ((), loan));
+        exact(owned)
+    }
+
+    pub fn reborrow<V>(
+        parent: IProp,
+        child: IProp,
+        owner: fn(V) -> IProp,
+        field: fn(V) -> IProp,
+        part: fn(V) -> IProp,
+        value: V,
+        focus: proof!(entails(field(value), during(child, part, field, value))),
+    ) -> proof!(entails(
+        during(parent, field, owner, value),
+        during(child, part, |v: V| during(parent, field, owner, v), value)
+    )) {
+        let (current, parent_close) = intro();
+        let (exposed, child_close) = apply(focus, current);
+        split(exposed, exact(exposed), {
+            let v = intro_forall();
+            let (end, updated) = intro_wand();
+            let close = specialize(child_close, v);
+            let restored = apply(close, (end, updated));
+            frame(restored, parent_close)
+        })
+    }
+
+    pub fn distribute<V>(
+        f: fn(V) -> IProp,
+        r: IProp,
+    ) -> proof!(entails(sep(r, some_of(f)), some_of(|v: V| sep(f(v), r)))) {
+        let (hr, exists) = intro();
+        let (v, hv) = unpack(exists);
+        witness(v, frame(hv, hr))
+    }
 }

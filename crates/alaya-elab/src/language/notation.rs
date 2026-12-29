@@ -4,14 +4,27 @@ use super::{Law, Profile};
 use quote::ToTokens;
 use std::{borrow::Cow, collections::BTreeSet};
 use syn::{
-    Expr, FnArg, Item, ItemFn, Type, parse_quote,
+    Expr, Item, ItemFn, parse_quote,
+    visit::{self, Visit},
     visit_mut::{self, VisitMut},
 };
 
+/// An implicit carrier may occur under an arrow, e.g. a predicate V → IProp.
+/// Explicitly binding IProp opts out of all the shorthand.
 fn implicit(f: &ItemFn) -> bool {
-    !f.sig.generics.type_params().any(|t| t.ident == "IProp")
-        && f.sig.inputs.iter().any(|a| matches!(a, FnArg::Typed(t)
-            if matches!(t.ty.as_ref(), Type::Path(p) if p.qself.is_none() && p.path.is_ident("IProp"))))
+    struct UsesCarrier(bool);
+    impl Visit<'_> for UsesCarrier {
+        fn visit_type_path(&mut self, p: &syn::TypePath) {
+            self.0 |= p.qself.is_none() && p.path.is_ident("IProp");
+            visit::visit_type_path(self, p);
+        }
+    }
+    if f.sig.generics.type_params().any(|t| t.ident == "IProp") {
+        return false;
+    }
+    let mut used = UsesCarrier(false);
+    used.visit_signature(&f.sig);
+    used.0
 }
 
 pub(super) fn expand<'a>(items: &'a [Item], profile: &Profile, imports: &[Law]) -> Cow<'a, [Item]> {
@@ -84,7 +97,7 @@ impl VisitMut for Expand {
             .join("::");
         if matches!(
             id.as_str(),
-            "entails" | "sep" | "wand" | "emp" | "pure" | "either"
+            "entails" | "sep" | "wand" | "emp" | "pure" | "either" | "all_of" | "some_of"
         ) {
             let symbol = &name.path.segments[0];
             name.path = parse_quote!(BI::#symbol);

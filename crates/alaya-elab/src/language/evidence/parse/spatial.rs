@@ -2,6 +2,7 @@
 //! suggests steps, the selected library and the kernel check every one.
 mod context;
 mod derive;
+mod quantifier;
 use super::{Context, Frame, Head, Parser, Term, error, ident, parser, site};
 use crate::language::{Access, Code, Hint};
 use crate::logic::unannotated;
@@ -37,10 +38,12 @@ pub(crate) fn proof_mode(ctx: &Context<'_>, ss: &[Stmt], default: &Hint) -> Resu
     {
         return Ok(None);
     }
-    let goal = ctx.goal()?;
-    let Some((logic, p, q)) = Logic::goal(&goal) else {
+    let raw = ctx.goal()?;
+    if Logic::goal(&raw).is_none() {
         return Ok(None);
-    };
+    }
+    let goal = raw.normal()?;
+    let (logic, p, q) = Logic::goal(&goal).ok_or("expected an entailment after normalization")?;
     let (pat, e) = binding(l)?;
     let (_, args) = command(e)?;
     if !args.is_empty() {
@@ -55,7 +58,17 @@ pub(crate) fn proof_mode(ctx: &Context<'_>, ss: &[Stmt], default: &Hint) -> Resu
     let mut names = Names::default();
     let tree = names.bind(&b, pat, p)?;
     let proof = b.script(names, tree, q, rest)?;
-    b.parser.proof.result = b.finish(proof);
+    let result = b.finish(proof);
+    b.parser.proof.result = if goal == raw {
+        result
+    } else {
+        b.parser.emit(
+            &b.frame,
+            None,
+            Head::Change(raw, crate::BETA_FUEL),
+            vec![result],
+        )
+    };
     let mut h = default.clone();
     h.1.get_or_insert(Access::Linked);
     h.4.extend(b.parser.holes.into_iter().map(|loc| (0, loc)));
@@ -71,10 +84,21 @@ impl Builder<'_, '_> {
         let formula = self
             .parser
             .ctx
-            .proof_type(e)?
+            .synthesize(&self.frame, e)?
             .ok_or_else(|| error(e, "expected a named proof or a theorem application"))?;
         let node = self.parser.check(&self.frame, e, None, Some(&formula))?;
-        Ok((formula, node))
+        let normalized = formula.normal()?;
+        let node = if formula == normalized {
+            node
+        } else {
+            self.parser.emit(
+                &self.frame,
+                None,
+                Head::Normalize(crate::BETA_FUEL),
+                vec![node],
+            )
+        };
+        Ok((normalized, node))
     }
 
     fn script(
@@ -100,6 +124,19 @@ impl Builder<'_, '_> {
             let (pat, e) = binding(l)?;
             let (op, args) = command(e)?;
             let (take, step) = match (op.as_str(), args.as_slice()) {
+                ("intro_forall", []) => {
+                    let proof = self.intro_forall(names, tree, goal, pat, rest)?;
+                    return Ok(self.then(chain, proof));
+                }
+                ("unpack", [h]) => {
+                    let proof = self.unpack(names, tree, goal, pat, h, rest)?;
+                    return Ok(self.then(chain, proof));
+                }
+                ("specialize", [h, value]) => {
+                    let take = names.select(&tree, &[h])?;
+                    let step = self.specialize(take.term(&self.logic), value)?;
+                    (take, step)
+                }
                 ("intro_wand", []) => {
                     let (q, r) = self
                         .logic
@@ -151,7 +188,12 @@ impl Builder<'_, '_> {
                         (take, Proof::checked(p.clone(), q.clone(), h))
                     }
                 }
-                _ => return Err(error(e, "expected apply, destruct, embed or intro_wand")),
+                _ => {
+                    return Err(error(
+                        e,
+                        "expected apply, destruct, embed, intro_wand, intro_forall, specialize or unpack",
+                    ));
+                }
             };
             let actual = take.term(&self.logic);
             if step.from != actual {
@@ -200,10 +242,10 @@ impl Builder<'_, '_> {
                 selected.leaves(&mut pool);
                 let wanted = matching(&self.logic, goal, &mut pool)
                     .ok_or_else(|| error(e, format!("cannot frame the goal. {display}")))?;
-                if !pool.is_empty() {
+                if let Some((name, _)) = pool.into_iter().find(|(_, p)| **p != self.logic.emp()) {
                     return Err(error(
                         e,
-                        format!("unused spatial hypothesis `{}`. {display}", pool[0].0),
+                        format!("unused spatial hypothesis `{name}`. {display}"),
                     ));
                 }
                 wanted
@@ -214,6 +256,19 @@ impl Builder<'_, '_> {
                     return Err(error(h, format!("exact mismatch. {display}")));
                 }
                 x
+            }
+            ("witness", [x, proof]) => return self.witness(names, tree, goal, x, proof),
+            ("split", [left, l, r]) => {
+                let (p, q) = self
+                    .logic
+                    .op("BI.sep", goal)
+                    .ok_or_else(|| error(e, "split requires a separating conjunction"))?;
+                let selected = names.select(&tree, &[left])?;
+                let (start, others) = self.partition(tree, &selected)?;
+                let lhs = self.body(names.clone(), selected, p, l)?;
+                let rhs = self.body(names, others, q, r)?;
+                let both = self.mono(lhs, rhs);
+                return Ok(self.then(start, both));
             }
             ("cases", [h, l, r]) => {
                 let choice = names.select(&tree, &[h])?;
@@ -244,16 +299,16 @@ impl Builder<'_, '_> {
             _ => {
                 return Err(error(
                     e,
-                    format!("expected frame, exact or cases. {display}"),
+                    format!("expected frame, exact, witness, split or cases. {display}"),
                 ));
             }
         };
         let (proof, rest) = self.take(tree, &wanted)?;
         if let Some(extra) = rest {
-            return Err(error(
-                e,
-                format!("unaccounted spatial inputs. {}", self.display(&extra, goal)),
-            ));
+            let rest = self.display(&extra, goal);
+            return self
+                .close_units(proof, goal, extra)
+                .ok_or_else(|| error(e, format!("unaccounted spatial inputs. {rest}")));
         }
         Ok(proof)
     }
@@ -285,12 +340,16 @@ impl Builder<'_, '_> {
         } else {
             introduced
         };
-        if let Expr::Block(b) = c.body.as_ref()
+        self.body(names, tree, goal, &c.body)
+    }
+
+    fn body(&mut self, names: Names, tree: Tree, goal: &Term, expr: &Expr) -> Result<Proof> {
+        if let Expr::Block(b) = expr
             && b.label.is_none()
         {
             self.script(names, tree, goal, &b.block.stmts)
         } else {
-            self.conclude(names, tree, goal, &c.body)
+            self.conclude(names, tree, goal, expr)
         }
     }
 }

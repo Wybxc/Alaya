@@ -66,6 +66,9 @@ def controls(work, checker):
         ("let (x,y) = intro(); let z = apply(step,x); _", "spatial [z: q, y: r] ⊢ sep(q, r)"),
         ("let (x,y) = intro(); let (a,b) = destruct(x); frame()", "expected sep"),
         ("let (x,y) = intro(); let z = apply(unknown,x); frame()", "named proof"),
+        ("let (x,y) = intro(); split(x, exact(y), exact(y))", "already consumed"),
+        ("let (x,y) = intro(); let (v,z) = unpack(x); frame()", "some_of hypothesis"),
+        ("let (x,y) = intro(); let v = intro_forall(); frame()", "all_of goal"),
     ]:
         source = work / "wrong.rs"
         source.write_text("""#[alaya::module] pub mod negative {
@@ -79,6 +82,58 @@ def controls(work, checker):
         }
     }""")
     run(ELAB, catalog, source, reject="out of scope")
+
+    def negative(params, claim, body, reason):
+        source.write_text("#[alaya::module] pub mod negative { pub fn f(" + params +
+                          ") -> proof!(" + claim + ") {" + body + "} }")
+        run(ELAB, catalog, source, reject=reason)
+
+    # A restoration wand is linear and keyed by the final value.
+    params = "field: fn(Int) -> IProp, owner: fn(Int) -> IProp, old: Int, new: Int"
+    claim = "entails(sep(field(new), all_of(|v: Int| wand(field(v), owner(v)))), owner(new))"
+    negative(params, claim, """let (x, close) = intro();
+        let wand = specialize(close, old);
+        let h = apply(wand, x);
+        exact(h)""", "expected sep(wand(field(old), owner(old)), field(old))")
+    negative(params, claim, """let (x, close) = intro();
+        let a = specialize(close, new);
+        let b = specialize(close, old);
+        frame()""", "already consumed")
+    negative("p:IProp, f:fn(Int)->IProp", "entails(sep(p,some_of(f)),p)",
+             "let (hp,ex) = intro(); let (v,hv) = unpack(ex); exact(hp)", "unaccounted")
+    negative("p:IProp, q:IProp", "entails(sep(p,q),p)",
+             "let (hp,hq) = intro(); exact(hp)", "unaccounted")
+    negative("p:IProp, q:IProp", "entails(sep(p,q),p)",
+             "let (hp,()) = intro(); frame()", "spatial names")
+
+    # A user can state an inference of the host logic. Removing that
+    # inference still prevents its use, even after successful elaboration.
+    source.write_text("""#[alaya::module] pub mod units {
+        pub fn reflexive(p:IProp) -> proof!(entails(p,p)) {
+            let hp = intro(); exact(hp)
+        }
+        pub fn clear(p:IProp) -> proof!(entails(sep(emp(),p),p)) {
+            let ((),hp) = intro(); exact(hp)
+        }
+        pub fn add(p:IProp) -> proof!(entails(p,sep(p,emp()))) {
+            let hp = intro(); frame(hp)
+        }
+        pub fn move_empty(p:IProp) -> proof!(entails(sep(emp(),p),sep(p,emp()))) {
+            let ((),hp) = intro(); frame()
+        }
+        pub fn units(p:IProp) -> proof!(entails(p,sep(emp(),sep(p,emp())))) {
+            let hp = intro(); split((), frame(), frame())
+        }
+        pub fn repack<V>(f:fn(V)->IProp) -> proof!(entails(some_of(f),some_of(f))) {
+            let h = intro(); let (v,hv) = unpack(h); witness(v,exact(hv))
+        }
+    }""")
+    data = work / "units.json"
+    data.write_text(run(ELAB, catalog, source))
+    run(*checker, "check", "--no-search", data)
+    for rule in ("BI.refl", "BI.remove_unit", "BI.unpack"):
+        run(*checker, "--without", rule, "check", "--no-search", data,
+            reject=f"rule {rule} is not allowed")
 
 
 def main():
@@ -103,7 +158,7 @@ def main():
         data.write_text(json.dumps(forged))
         run(*checker, "check-archive", data, reject="wrong premise")
         controls(work, checker)
-    print("Checked polymorphic BI, an imported Rust proof, native field lending and rejected replay.")
+    print("Checked BI, downstream proofs, reborrowing, field restoration and rejected replay.")
 
 
 if __name__ == "__main__":

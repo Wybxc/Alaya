@@ -35,14 +35,19 @@ impl Logic {
             .app(self.model.clone())
             .apps(xs.iter().map(|x| (*x).clone()))
     }
+    pub fn emp(&self) -> Term {
+        self.term("BI.emp", &[])
+    }
+
     pub fn sep(&self, p: &Term, q: &Term) -> Term {
         self.term("BI.sep", &[p, q])
     }
 }
 
 /// Leaves are occurrences, including when different leaves have equal assertions.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Tree {
+    Unit,
     Leaf(String, Term),
     Pair(Box<Tree>, Box<Tree>),
 }
@@ -53,18 +58,28 @@ impl Tree {
     }
     pub fn term(&self, logic: &Logic) -> Term {
         match self {
+            Self::Unit => logic.emp(),
             Self::Leaf(_, p) => p.clone(),
             Self::Pair(x, y) => logic.sep(&x.term(logic), &y.term(logic)),
         }
     }
+    pub fn under_binder(&self) -> Result<Self> {
+        Ok(match self {
+            Self::Unit => Self::Unit,
+            Self::Leaf(name, p) => Self::Leaf(name.clone(), p.shift(1)?),
+            Self::Pair(l, r) => Self::pair(l.under_binder()?, r.under_binder()?),
+        })
+    }
     pub fn find(&self, name: &str) -> Option<&Term> {
         match self {
+            Self::Unit => None,
             Self::Leaf(n, p) => (name == n).then_some(p),
             Self::Pair(l, r) => l.find(name).or_else(|| r.find(name)),
         }
     }
     pub fn leaves<'a>(&'a self, out: &mut Vec<(&'a str, &'a Term)>) {
         match self {
+            Self::Unit => {}
             Self::Leaf(n, p) => out.push((n, p)),
             Self::Pair(l, r) => {
                 l.leaves(out);
@@ -107,7 +122,19 @@ pub(super) struct Builder<'p, 'a> {
 
 impl Builder<'_, '_> {
     pub fn rule(&mut self, name: &str, args: &[&Term], inputs: Vec<String>) -> String {
-        let head = Head::Rule(format!("BI.{name}"), vec![self.logic.carrier.clone()]);
+        self.instance(name, None, args, inputs)
+    }
+
+    pub fn instance(
+        &mut self,
+        name: &str,
+        domain: Option<&Ty>,
+        args: &[&Term],
+        inputs: Vec<String>,
+    ) -> String {
+        let mut types = vec![self.logic.carrier.clone()];
+        types.extend(domain.cloned());
+        let head = Head::Rule(format!("BI.{name}"), types);
         let base = self.parser.emit(&self.frame, None, head, vec![]);
         let values = std::iter::once(self.logic.model.clone())
             .chain(args.iter().map(|t| (*t).clone()))
@@ -115,6 +142,16 @@ impl Builder<'_, '_> {
         let mut result = self
             .parser
             .emit(&self.frame, None, Head::Specialize(values), vec![base]);
+        // Instantiating a predicate with a lambda creates beta redexes.
+        // Normalize its premise before checking the supplied derivation.
+        if domain.is_some() {
+            result = self.parser.emit(
+                &self.frame,
+                None,
+                Head::Normalize(crate::BETA_FUEL),
+                vec![result],
+            );
+        }
         for input in inputs {
             result = self
                 .parser
@@ -154,14 +191,69 @@ impl Builder<'_, '_> {
         Proof::checked(start, end, n)
     }
 
+    /// Close a complement consisting entirely of units. No general
+    /// weakening rule is available in an arbitrary BI.
+    fn units(&mut self, t: Tree) -> Option<Proof> {
+        let emp = self.logic.emp();
+        match t {
+            Tree::Unit => Some(Proof::identity(&emp)),
+            Tree::Leaf(_, p) => (p == emp).then(|| Proof::identity(&emp)),
+            Tree::Pair(l, r) => {
+                let left = self.units(*l)?;
+                let right = self.units(*r)?;
+                let pair = self.mono(left, right);
+                let n = self.rule("remove_unit", &[&emp], vec![]);
+                let step = Proof::checked(pair.to.clone(), emp, n);
+                Some(self.then(pair, step))
+            }
+        }
+    }
+
+    pub fn close_units(&mut self, proof: Proof, p: &Term, rest: Tree) -> Option<Proof> {
+        let q = self.units(rest)?;
+        let n = self.rule("swap", &[p, &q.from], vec![]);
+        let swap = Proof::checked(self.logic.sep(p, &q.from), self.logic.sep(&q.from, p), n);
+        let erase = self.mono(q, Proof::identity(p));
+        let n = self.rule("remove_unit", &[p], vec![]);
+        let step = Proof::checked(erase.to.clone(), p.clone(), n);
+        let finish = self.then(erase, step);
+        let end = self.then(swap, finish);
+        Some(self.then(proof, end))
+    }
+
+    /// Split exposes even an empty complement as an actual emp.
+    pub fn partition(&mut self, tree: Tree, selected: &Tree) -> Result<(Proof, Tree)> {
+        let (start, rest) = self.take(tree, selected)?;
+        if let Some(rest) = rest {
+            return Ok((start, rest));
+        }
+        let p = &start.to;
+        let emp = self.logic.emp();
+        let n = self.rule("add_unit", &[p], vec![]);
+        let first = Proof::checked(p.clone(), self.logic.sep(&emp, p), n);
+        let n = self.rule("swap", &[&emp, p], vec![]);
+        let second = Proof::checked(first.to.clone(), self.logic.sep(p, &emp), n);
+        let add = self.then(first, second);
+        Ok((self.then(start, add), Tree::Unit))
+    }
+
     // Extract a specified product, leaving all other occurrences with their
     // original relative order. A missing remainder is different from `emp`.
     pub fn take(&mut self, available: Tree, wanted: &Tree) -> Result<(Proof, Option<Tree>)> {
+        if &available == wanted {
+            return Ok((Proof::identity(&available.term(&self.logic)), None));
+        }
         match wanted {
+            Tree::Unit => {
+                let p = available.term(&self.logic);
+                let n = self.rule("add_unit", &[&p], vec![]);
+                let to = self.logic.sep(&self.logic.emp(), &p);
+                Ok((Proof::checked(p, to, n), Some(available)))
+            }
             Tree::Leaf(n, p) => self.leaf(available, n, p),
             Tree::Pair(x, y) => {
-                let (left, rest) = self.take(available, x)?;
-                let (right, rest) = self.take(rest.ok_or("not enough spatial hypotheses")?, y)?;
+                let (left, rest) = self.partition(available, x)?;
+                let (right, rest) = self.take(rest, y)?;
                 let p = x.term(&self.logic);
                 let step = self.mono(Proof::identity(&p), right);
                 let mut out = self.then(left, step);
@@ -180,7 +272,9 @@ impl Builder<'_, '_> {
     fn leaf(&mut self, tree: Tree, name: &str, h: &Term) -> Result<(Proof, Option<Tree>)> {
         let (l, r) = match tree {
             Tree::Leaf(n, p) if n == name => return Ok((Proof::identity(&p), None)),
-            Tree::Leaf(..) => return Err(format!("missing spatial hypothesis `{name}`")),
+            Tree::Unit | Tree::Leaf(..) => {
+                return Err(format!("missing spatial hypothesis `{name}`"));
+            }
             Tree::Pair(l, r) => (*l, *r),
         };
         if l.find(name).is_some() {

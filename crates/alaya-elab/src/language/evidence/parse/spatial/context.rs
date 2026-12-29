@@ -9,9 +9,16 @@ use syn::{Expr, Pat};
 pub(super) struct Names(BTreeSet<String>);
 
 impl Names {
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains(name)
+    }
+
     pub fn bind(&mut self, b: &Builder<'_, '_>, pat: &Pat, p: &Term) -> Result<Tree> {
         unannotated_pat(pat)?;
         if let Pat::Tuple(t) = pat {
+            if t.elems.is_empty() && *p == b.logic.emp() {
+                return Ok(Tree::Unit);
+            }
             if t.elems.len() < 2 {
                 return Err(error(pat, "expected at least two spatial names"));
             }
@@ -22,7 +29,7 @@ impl Names {
         let ctx = b.parser.ctx;
         if !self.0.insert(name.clone())
             || ctx.facts.contains(&name)
-            || ctx.scope.vars.iter().any(|(v, _)| *v == name)
+            || b.frame.values.vars.iter().any(|(v, _)| *v == name)
             || ctx.local_function(&name)
         {
             return Err(error(pat, format!("duplicate spatial binding `{name}`")));
@@ -51,10 +58,11 @@ impl Names {
     fn inputs(&self, tree: &Tree, terms: &[&Expr], used: &mut BTreeSet<String>) -> Result<Tree> {
         let (&first, rest) = terms.split_first().ok_or("missing spatial hypothesis")?;
         let selected = if let Expr::Tuple(t) = first {
-            if t.elems.len() < 2 {
-                return Err(error(t, "expected a pair of spatial inputs"));
+            match t.elems.len() {
+                0 => Tree::Unit,
+                1 => return Err(error(t, "expected a pair of spatial inputs")),
+                _ => self.inputs(tree, &t.elems.iter().collect::<Vec<_>>(), used)?,
             }
-            self.inputs(tree, &t.elems.iter().collect::<Vec<_>>(), used)?
         } else {
             let name = ident(first)?;
             if !used.insert(name.clone()) {
@@ -142,6 +150,9 @@ pub(super) fn matching(
     if let Some(i) = pool.iter().position(|(_, p)| *p == target) {
         let (name, p) = pool.remove(i);
         return Some(Tree::Leaf(name.to_owned(), p.clone()));
+    }
+    if *target == logic.emp() {
+        return Some(Tree::Unit);
     }
     let (p, q) = logic.op("BI.sep", target)?;
     Some(Tree::pair(

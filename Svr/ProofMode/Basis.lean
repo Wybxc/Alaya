@@ -83,6 +83,44 @@ theorem distribute (p q r : A) :
 
 end
 
+section
+variable {A X : Type}
+
+def forAll (b : Noel.BI A) (f : X → A) :=
+  @Noel.all A b.toOrderOps b.toQuantifiers X f
+
+def existsOf (b : Noel.BI A) (f : X → A) :=
+  @Noel.someOf A b.toOrderOps b.toQuantifiers X f
+
+variable (b : Noel.BI A)
+
+/-- The witness lives in the mathematical context. The quantified
+assertion it instantiates is still a single spatial occurrence. -/
+theorem specialize (f : X → A) (x : X) : entails b (forAll b f) (f x) := by
+  letI := b
+  exact Noel.BI.forall_elim x
+
+theorem arbitrary (p : A) (f : X → A) :
+    (∀ x, entails b p (f x)) → entails b p (forAll b f) := by
+  letI := b
+  exact Noel.BI.forall_intro
+
+theorem witness (f : X → A) (x : X) : entails b (f x) (existsOf b f) := by
+  letI := b
+  exact Noel.BI.exists_intro x
+
+theorem unpack (f : X → A) (q : A) :
+    (∀ x, entails b (f x) q) → entails b (existsOf b f) q := by
+  letI := b
+  exact Noel.BI.exists_elim
+
+theorem unpackWith (f : X → A) (r q : A) :
+    (∀ x, entails b (sep b (f x) r) q) → entails b (sep b (existsOf b f) r) q := by
+  letI := b
+  exact fun h => Noel.Complete.trans Noel.BI.sep_exists_right.mp (Noel.BI.exists_elim h)
+
+end
+
 def decl : TypeDecl := ⟨"BI", 1, "Noel.BI"⟩
 def types := decl :: Integers.types
 def model := Integers.model.extend decl (fun η => Noel.BI (η ⟨0, by decide⟩))
@@ -93,6 +131,10 @@ theorem compatible : TypeCompatible (S := Integers.types) (T := types)
 private def propTy : Ty types 1 := .param 0
 private def biTy : Ty types 1 := .con ⟨decl, by decide⟩ (tabulate _ (fun _ => propTy))
 private def binaryTy := biTy ⇒ᵀ propTy ⇒ᵀ propTy ⇒ᵀ propTy
+private def quantifierTy : Ty types 2 :=
+  let a := Ty.param 0
+  let b := Ty.con ⟨decl, by decide⟩ (tabulate _ (fun _ => a))
+  b ⇒ᵀ (.param 1 ⇒ᵀ a) ⇒ᵀ a
 
 def library : Library model := ⟨[
   ⟨⟨"BI.entails", "entails", "Svr.ProofMode.entails", 1,
@@ -102,7 +144,11 @@ def library : Library model := ⟨[
   ⟨⟨"BI.either", "either", "Svr.ProofMode.either", 1, binaryTy⟩, fun η => @either (η 0)⟩,
   ⟨⟨"BI.emp", "emp", "Svr.ProofMode.emp", 1, biTy ⇒ᵀ propTy⟩, fun η => @emp (η 0)⟩,
   ⟨⟨"BI.pure", "pure", "Svr.ProofMode.pureFact", 1,
-       biTy ⇒ᵀ .prop ⇒ᵀ propTy⟩, fun η => @pureFact (η 0)⟩
+       biTy ⇒ᵀ .prop ⇒ᵀ propTy⟩, fun η => @pureFact (η 0)⟩,
+  ⟨⟨"BI.all_of", "all_of", "Svr.ProofMode.forAll", 2,
+       quantifierTy⟩, fun η => @forAll (η 0) (η 1)⟩,
+  ⟨⟨"BI.some_of", "some_of", "Svr.ProofMode.existsOf", 2,
+       quantifierTy⟩, fun η => @existsOf (η 0) (η 1)⟩
 ] ++ Standard.library.entries.map (Entry.lift compatible)⟩
 
 def rules : List Rule := [
@@ -119,10 +165,16 @@ def rules : List Rule := [
   rule%[library] "BI.wand_elim" useWand,
   rule%[library] "BI.pure_intro" embed,
   rule%[library] "BI.cases" casesOf,
-  rule%[library] "BI.distribute" distribute]
+  rule%[library] "BI.distribute" distribute,
+  rule%[library] "BI.specialize" specialize,
+  rule%[library] "BI.arbitrary" arbitrary,
+  rule%[library] "BI.witness" witness,
+  rule%[library] "BI.unpack" unpack,
+  rule%[library] "BI.unpack_with" unpackWith]
 
 def profile : Basis := { Standard.profile with
   interpretation := "alaya/bi/1"
+  inferences := rules.map (fun r => (r.id, r.theoremName))
   env := ⟨types, model, library, ``library, rules ++ Standard.available⟩ }
 
 run_meta Alaya.Language.audit (rules.map (·.theoremName))

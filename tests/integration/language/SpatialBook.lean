@@ -1,15 +1,30 @@
 import Alaya.Language.Checking.Module
 import Svr.ProofMode.Basis
 import Svr.Logic.MutRef.Field
-import Svr.Logic.Program.World
+import Svr.Logic.Program.Access
+import Svr.DependencyAudit
+import Noel.Carol.Tactics
 
 /-! Check independent BI statements against the elaborated Rust book, then
-instantiate one at a concrete SVR borrow. -/
+instantiate them at a concrete SVR borrow across a physical store. -/
 namespace SpatialBook
 open Alaya.Language Noel
 open scoped Noel.Logic
 set_option maxRecDepth 16384
 set_option maxHeartbeats 50000000
+
+run_meta do
+  let profile := Svr.ProofMode.profile
+  let .ok refl := lookupRule profile.env "BI.refl" | throwError "missing BI.refl"
+  let goal : Law := {id := "my_refl", params := refl.params, args := [], ensures := refl.statement}
+  let .ok _ := Input.check {basis := profile} goal | throwError "cannot state reflexivity"
+  -- Neither an imported alias nor a replacement under the same public
+  -- name inherits the logical status assigned to the built-in rule.
+  for rule in [{refl with id := "other::refl"}, {refl with theoremName := `Other.refl}] do
+    let stripped := profile.env.rules.filter (·.id != "BI.refl")
+    let bad := {profile with env := {profile.env with rules := rule :: stripped}}
+    let .error reason := Input.check {basis := bad} goal | throwError "goal alias accepted"
+    unless reason == s!"link: direct goal alias {rule.id}" do throwError "{reason}"
 
 run_meta do
   let _ ← explicitBook {basis := Svr.ProofMode.profile}
@@ -36,6 +51,23 @@ theorem branch (l : p ⊢ₙ q) (h : r ⊢ₙ q) : s ∗ₙ (p ∨ₙ r) ⊢ₙ 
 theorem keepFact (φ : Prop) (h : φ) : p ⊢ₙ p ∗ₙ Connectives.pure φ :=
   Checked.keep_fact A b p φ h
 
+open LifetimeLogic.Borrow
+
+variable {V : Type} (ticket child : A) (P Q U : V → A) (v : V)
+
+theorem finish : ticket ∗ₙ during ticket P Q v ⊢ₙ Q v :=
+  Checked.finish V A b ticket P Q v
+
+theorem release : during Connectives.emp P Q v ⊢ₙ Q v :=
+  Checked.release V A b P Q v
+
+theorem reborrow (focus : P v ⊢ₙ during child U P v) :
+    during ticket P Q v ⊢ₙ during child U (during ticket P Q) v :=
+  Checked.reborrow V A b ticket child Q P U v focus
+
+theorem distribute : r ∗ₙ someOf P ⊢ₙ someOf (fun v => P v ∗ₙ r) :=
+  Checked.distribute V A b P r
+
 end
 
 open Svr.Logic.Spatial Svr.Logic.Memory Svr.Semantics
@@ -47,7 +79,31 @@ theorem lendField [Model] {xs : Fields} {vs : List Int} {i : Nat} {x : Field} {v
         (fun z => fields resources xs (vs.set i z)) v ∗ₙ r :=
   mapFrame _ _ _ (lend atField read)
 
+open Svr.Semantics.Boundary Noel.Carol Jingle.BI Jingle.Std
+
+theorem writeBack [Model] {xs : Fields} {vs : List Int} {i : Nat} {x : Field} {v : Int}
+    (atField : xs[i]? = some x) (initial : vs[i]? = some v)
+    (w : Int) (fits : x.type.lo ≤ w ∧ w ≤ x.type.hi) (n : Nat) (E : CoPset) :
+    fields resources xs vs ∗ₙ space n ⊢ₙ twp world E (.write x w)
+        (fun _ => fields resources xs (vs.set i w) ∗ₙ space n) := by
+  refine Complete.trans (lendField atField initial _) ?_
+  simp only [LifetimeLogic.Borrow.during]
+  iintro ⟨⟨Hfield, Hrestore⟩, Hspace⟩
+  wp_apply (Svr.Logic.Spatial.write (x := x) (v := v) (n := n) (E := E) w fits)
+    using [Hspace Hfield] as r ⟨%_, Hspace, Hfield⟩
+  iframe Hspace
+  iapply (release (field resources x) (fun z => fields resources xs (vs.set i z)) w)
+  isimp only [LifetimeLogic.Borrow.during]
+  iframe
+
+run_meta do
+  Svr.DependencyAudit.check [``writeBack]
+    [``Checked.release, ``Checked.finish, ``Checked.map_frame, ``lend, ``Svr.Logic.Spatial.write]
+    [``LifetimeLogic.Borrow.finish, ``LifetimeLogic.Borrow.release]
+  Svr.DependencyAudit.check [``reborrow] [``Checked.reborrow, ``Svr.ProofMode.arbitrary]
+    [``LifetimeLogic.Borrow.reborrow]
+
 run_meta Alaya.Language.audit [``mapFrame, ``forward, ``close, ``postpone, ``branch, ``keepFact,
-  ``lendField, ``Checked.map_frame.accounted, ``Checked.copy_with]
+  ``finish, ``release, ``reborrow, ``distribute, ``writeBack, ``lendField, ``Checked.map_frame.accounted, ``Checked.copy_with]
 
 end SpatialBook

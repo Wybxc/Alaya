@@ -62,6 +62,11 @@ structure Basis where
   defaults : List String
   covers : List Cover := []
   composition : List CompositionRule := []
+  /-- Native introduction, elimination and structural rules of a logic.
+  A derivation can state one of these rules directly. The interpreter
+  selects both the public ID and implementation. A module or certificate
+  cannot classify its own theorem as a logical inference. -/
+  inferences : List (String × Lean.Name) := []
 
 /-- Narrow the independent registry in one place, including the rules
 used by induction, default search and calculation composition. -/
@@ -71,7 +76,8 @@ def Basis.filterRules (b : Basis) (keep : String → Bool) : Basis :=
     defaults := b.defaults.filter keep
     families := b.families.filter (keep ·.principle)
     covers := b.covers.filter (keep ·.id)
-    composition := b.composition.filter (keep ·.rule) }
+    composition := b.composition.filter (keep ·.rule)
+    inferences := b.inferences.filter (keep ·.1) }
 
 theorem Basis.filtered_rules (b : Basis) (keep : String → Bool) (r : Rule) :
     r ∈ (b.filterRules keep).env.rules ↔ r ∈ b.env.rules ∧ keep r.id = true :=
