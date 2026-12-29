@@ -60,5 +60,5 @@ a closed fact with zero type parameters. `Alaya.Proof.Certificate` carries
 a full derivation.
 
 A `Fact` itself can quantify over type parameters. Its `proof` field takes
-a type assignment. The [append example](../validation/lean/Validation/Math/Lists.lean)
+a type assignment. The [append example](../AlayaTest/Math/Lists.lean)
 specializes one theorem to both natural numbers and booleans.

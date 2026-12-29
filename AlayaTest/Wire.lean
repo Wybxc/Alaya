@@ -1,6 +1,6 @@
 import Alaya.Protocol.Wire
 import Alaya.Transform.Reduction
-import Validation.Math.Modules
+import AlayaTest.Math.Modules
 
 namespace AlayaTest.Wire
 open Alaya Alaya.Wire Alaya.Inputs

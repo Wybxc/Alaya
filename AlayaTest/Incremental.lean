@@ -1,6 +1,6 @@
 import Alaya.Spec.Local
 import Alaya.Library.Arithmetic
-import Validation.Math.Inputs
+import AlayaTest.Math.Inputs
 import AlayaTest.Support
 
 /-! A client of the public APIs, with a fixed Prelude and topologically ordered inputs.

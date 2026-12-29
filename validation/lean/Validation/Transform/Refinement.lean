@@ -78,12 +78,7 @@ theorem valid_result (k : Nat) {v e : Expr} (hv : Valid v) (he : Valid e) :
     · exact he
   | add _ _ l r | mul _ _ l r => exact ⟨l he.1, r he.2⟩
 
-theorem wrong_guard :
-    Runs {code with test := .ne} ⟨.var 0, 0, .const 7⟩ (.var 0) ∧
-    (Expr.var 0).eval (fun _ => 0) ≠ (Expr.const 7).eval (fun _ => 0) :=
-  ⟨⟨1, rfl⟩, by decide⟩
-
 run_meta Alaya.Language.audit [``cloning, ``computes, ``runs_iff, ``total, ``deterministic,
-  ``valid_result, ``wrong_guard]
+  ``valid_result]
 
 end Svr.Substitution

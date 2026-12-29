@@ -58,6 +58,6 @@ variables. If you already have a successful result from `check`, use
 - Checking the generated expression's type cannot distinguish two different
   operations of that type. Prove a correspondence to exclude that error.
 
-The [arithmetic examples](../validation/lean/Validation/Math/Arithmetic.lean) include a
+The [arithmetic examples](../AlayaTest/Math/Arithmetic.lean) include a
 predicate for even numbers and a proof that replacing two with three gives
 the wrong predicate.

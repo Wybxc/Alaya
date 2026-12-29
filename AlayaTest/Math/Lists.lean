@@ -1,9 +1,9 @@
-import Validation.Math.Inputs
+import AlayaTest.Math.Inputs
 import Alaya.Library.Prelude
 import Alaya.Module.Fact
 import Alaya.Typing.Checker
 
-namespace Validation.Math
+namespace AlayaTest.Math
 open Alaya
 open Prelude
 
@@ -38,4 +38,4 @@ theorem assocByInduction {A : Type} (xs ys zs : List A) :
   | nil => rfl
   | cons x xs ih => exact congrArg (List.cons x) ih
 
-end Validation.Math
+end AlayaTest.Math

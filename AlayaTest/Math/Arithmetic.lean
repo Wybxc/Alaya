@@ -1,8 +1,8 @@
-import Validation.Math.Inputs
+import AlayaTest.Math.Inputs
 import Alaya.Module.Fact
 import Alaya.Reflection
 
-namespace Validation.Math
+namespace AlayaTest.Math
 open Alaya
 open Prelude
 
@@ -66,4 +66,4 @@ theorem reject_swap : outer ≠ inner := by
   have bad : (7 : Nat) = 9 := congrFun (congrFun h 7) 9
   contradiction
 
-end Validation.Math
+end AlayaTest.Math

@@ -19,6 +19,8 @@ def layers():
         ("LifetimeLogic", ("LifetimeLogic", "Noel")),
         ("Svr", ("Svr", "Alaya", "LifetimeLogic", "Noel", "Jingle")),
         ("Checker", ("Alaya", "Svr")),
+        ("validation/lean/Validation",
+         ("Alaya", "Svr", "LifetimeLogic", "Noel", "Validation", "TransformProof")),
         ("Svr/Rust", ("Svr.Rust",)),
         ("Svr/Semantics", ("Svr.Rust", "Svr.Semantics")),
     ]:
@@ -27,8 +29,10 @@ def layers():
         for source in [*roots, *base.rglob("*.lean")]:
             text = source.read_text()
             if directory != "AlayaTest":
-                require(not re.search(r"^\s*(?:example\b|#(?:guard|eval|check)\b)|\binclude_str\b",
-                                      text, re.M), f"sample or fixture in {source}")
+                require(not re.search(r"^\s*(?:example\b|#(?:guard|eval|check)\b)", text, re.M),
+                        f"move the sample or assertion out of {source}")
+                if directory != "validation/lean/Validation":
+                    require(not re.search(r"\binclude_str\b", text), f"fixture in {source}")
             for item in re.findall(r"^(?:(?:public|meta) )*import (\S+)", text, re.M):
                 modules = allowed + ("Init", "Lean", "Std")
                 require(any(item == m or item.startswith(m + ".") for m in modules), (source, item))

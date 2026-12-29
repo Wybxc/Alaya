@@ -66,20 +66,6 @@ def source : String := include_str "../../../programs/expressions/src/simplifier
 
 theorem linked : render simplify = source := by decide +kernel
 
-def dropLeft : Program :=
-  { simplify with
-    add := .bind .lhs (.call (.unbox .lhs))
-      (.matchZero (.call (.unbox .rhs)) (.ret .zero) .rhs
-        (.node .add (.move (.local .lhs)) (.move (.local .rhs)))) }
-
-theorem bad_source : render dropLeft ≠ source := by decide +kernel
-
-open Validation.Math.Expressions in
-theorem counterexample :
-    Runs dropLeft (.add (.var 0) (.const 0)) (.const 0) ∧
-    (Expr.add (.var 0) (.const 0)).eval (fun _ => 1) ≠ (Expr.const 0).eval (fun _ => 1) :=
-  ⟨⟨2, rfl⟩, by decide⟩
-
-run_meta Alaya.Language.audit [``root_linked, ``linked, ``bad_source, ``counterexample]
+run_meta Alaya.Language.audit [``root_linked, ``linked]
 
 end Svr.Owned

@@ -1,4 +1,4 @@
-import Validation.Transform.Execute
+import Validation.Transform.Refinement
 
 namespace MoveControls
 open Svr.Owned Validation.Math.Expressions
@@ -14,3 +14,37 @@ example (a b : Expr) :
       (.add (.const 1) a) = .error .invalidMove := rfl
 
 end MoveControls
+
+namespace Svr.Owned
+
+def dropLeft : Program :=
+  { simplify with
+    add := .bind .lhs (.call (.unbox .lhs))
+      (.matchZero (.call (.unbox .rhs)) (.ret .zero) .rhs
+        (.node .add (.move (.local .lhs)) (.move (.local .rhs)))) }
+
+theorem bad_source : render dropLeft ≠ source := by decide +kernel
+
+open Validation.Math.Expressions in
+theorem counterexample :
+    Runs dropLeft (.add (.var 0) (.const 0)) (.const 0) ∧
+    (Expr.add (.var 0) (.const 0)).eval (fun _ => 1) ≠ (Expr.const 0).eval (fun _ => 1) :=
+  ⟨⟨2, rfl⟩, by decide⟩
+
+run_meta Alaya.Language.audit [``bad_source, ``counterexample]
+
+end Svr.Owned
+
+namespace Svr.Substitution
+open Validation.Math.Expressions Owned
+
+theorem swapped : render {code with test := .ne} ≠ source := by decide +kernel
+
+theorem wrong_guard :
+    Runs {code with test := .ne} ⟨.var 0, 0, .const 7⟩ (.var 0) ∧
+    (Expr.var 0).eval (fun _ => 0) ≠ (Expr.const 7).eval (fun _ => 0) :=
+  ⟨⟨1, rfl⟩, by decide⟩
+
+run_meta Alaya.Language.audit [``swapped, ``wrong_guard]
+
+end Svr.Substitution

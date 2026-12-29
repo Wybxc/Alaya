@@ -284,7 +284,7 @@ srcDir = "validation/tests"
 [[lean_lib]]
 name = "ValidationTests"
 srcDir = "validation/tests"
-roots = ["BenchControls", "MoveControls"]
+roots = ["BenchControls", "MoveControls", "ModelControls", "PointerControls"]
 
 [[lean_exe]]
 name = "svr-proof"

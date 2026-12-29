@@ -64,8 +64,6 @@ def source := include_str "../../../programs/substitution/src/lib.rs"
 
 theorem linked : render code = source := by decide +kernel
 
-theorem swapped : render {code with test := .ne} ≠ source := by decide +kernel
-
-run_meta Alaya.Language.audit [``linked, ``swapped]
+run_meta Alaya.Language.audit [``linked]
 
 end Svr.Substitution

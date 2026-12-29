@@ -1,4 +1,4 @@
-import Validation.Math.Lists
+import AlayaTest.Math.Lists
 import AlayaTest.Support
 
 open Alaya Alaya.Prelude Alaya.Inputs
@@ -54,7 +54,7 @@ def fake : Manifest :=
 #guard (lib.manifest.consts.filter (·.name == "true")).map (·.id) == ["True", "Bool.true"]
 #guard (typeOf sig (.const "True")).toOption == some .prop
 #guard (typeOf sig (.const "Bool.true")).toOption == some B
-#guard !Validation.Math.appendAssoc.matches (.const "True")
-#guard (Validation.Math.appendAssoc.matches (assoc (.param 0)))
+#guard !AlayaTest.Math.appendAssoc.matches (.const "True")
+#guard (AlayaTest.Math.appendAssoc.matches (assoc (.param 0)))
 
 end AlayaTest.Registry

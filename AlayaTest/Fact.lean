@@ -1,10 +1,10 @@
 import Alaya.Proof.Replay
-import Validation.Math.Arithmetic
-import Validation.Math.Lists
+import AlayaTest.Math.Arithmetic
+import AlayaTest.Math.Lists
 import AlayaTest.Support
 
 namespace AlayaTest.FactReplay
-open Alaya Validation.Math
+open Alaya AlayaTest.Math
 
 def allowed := [addZeroFact, validTrue]
 #guard (replay allowed Inputs.addZero (.useFact "Nat.add_zero")).toOption.isSome

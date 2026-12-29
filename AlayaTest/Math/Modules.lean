@@ -1,4 +1,4 @@
-import Validation.Math.Inputs
+import AlayaTest.Math.Inputs
 import Alaya.Library.Prelude
 import Alaya.Module.Linking
 import Alaya.Typing.Checker

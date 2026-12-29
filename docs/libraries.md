@@ -115,13 +115,13 @@ inductive type defined in Lean.
    entries into the extended table with `Entry.lift`.
 4. Provide [computation laws and induction](../validation/lean/Validation/Math/TreeFacts.lean)
    as `Fact` values when clients need proofs.
-5. Supply an [eliminator adapter](../validation/lean/Validation/Math/Definitions.lean) if
+5. Supply an [eliminator adapter](../AlayaTest/Math/Definitions.lean) if
    clients should be able to define functions by equations.
 
 ## Carry a theorem to another library
 
 With a shared type table, `Term.promote` and `Fact.promote` use an inclusion
-of constant tables. The [module example](../validation/lean/Validation/Math/Modules.lean)
+of constant tables. The [module example](../AlayaTest/Math/Modules.lean)
 reuses the same arithmetic proof with two declaration orders.
 
 When the type table also grows, an `Embedding` maps declarations into the
