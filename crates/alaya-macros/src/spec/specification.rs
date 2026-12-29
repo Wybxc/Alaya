@@ -1,7 +1,7 @@
 //! Separate a trait's fixed promises from each implementation's ghost definitions.
 //! Only the binding of Rust places to mathematical parameters lives here.
 use super::{Tokens, binding, expression};
-use alaya_core::{
+use alaya_elab::{
     Catalog, Definition,
     math::{Profile, quote_definition},
 };
@@ -147,7 +147,7 @@ fn clause(owner: &Ident, sig: &Signature, attrs: &[Attribute]) -> Result<Clause>
         if !attr.path().is_ident("ensures") {
             return Err(Error::new_spanned(attr, "expected a method postcondition"));
         }
-        let e = attr.parse_args_with(alaya_core::math::formula::proposition)?;
+        let e = attr.parse_args_with(alaya_elab::math::formula::proposition)?;
         if let Call::Field(p) = call
             && e == parse_quote!(field_of(result, #p))
         {

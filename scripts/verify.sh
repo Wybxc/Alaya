@@ -16,7 +16,7 @@ examples() (
 proofs() (
     lake build
     lake test
-    cargo test --locked -p alaya -p alaya-core -p strategies
+    cargo test --locked -p alaya -p alaya-ir -p alaya-elab -p alaya-search -p strategies
     cargo check --locked -p alaya --no-default-features
     cargo check --locked -p alaya --no-default-features --features syntax
     lake build alaya-proof svr-proof Svr.DependencyAudit

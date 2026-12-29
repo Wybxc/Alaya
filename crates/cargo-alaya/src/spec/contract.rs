@@ -180,7 +180,7 @@ impl<'tcx> Clauses<'tcx> {
             Res::Def(DefKind::Const, id)
                 if tcx.item_name(id).as_str() == "BOOK"
                     && matches!(self.types.expr_ty(entry).kind(),
-                        ty::Adt(def, _) if path(tcx, def.did()) == "alaya_core::language::Source") =>
+                        ty::Adt(def, _) if path(tcx, def.did()) == "alaya_elab::language::Source") =>
             {
                 (path(tcx, tcx.parent(id)), Value::Null)
             }

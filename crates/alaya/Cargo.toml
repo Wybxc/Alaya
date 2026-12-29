@@ -7,7 +7,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-alaya-core.workspace = true
+alaya-ir.workspace = true
+alaya-search.workspace = true
+alaya-elab = { workspace = true, optional = true }
 alaya-macros = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json.workspace = true
@@ -17,8 +19,8 @@ syn.workspace = true
 
 [features]
 default = ["language", "spec"]
-syntax = ["dep:alaya-macros", "alaya-core/syntax"]
-language = ["syntax", "alaya-core/language"]
+syntax = ["dep:alaya-macros", "dep:alaya-elab"]
+language = ["syntax", "alaya-elab/language"]
 spec = ["syntax", "alaya-macros/spec", "dep:serde"]
 
 [[bin]]

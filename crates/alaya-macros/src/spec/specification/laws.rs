@@ -2,7 +2,7 @@
 //! checked ghost definitions and proof bodies, never a replacement schema.
 use super::{emit, expression, ghost, member};
 use crate::spec::Tokens;
-use alaya_core::{Catalog, math::Profile};
+use alaya_elab::{Catalog, math::Profile};
 use quote::{ToTokens, format_ident, quote};
 use syn::{Attribute, Error, Ident, ImplItem, ItemImpl, ItemTrait, Result, TraitItem, Type};
 

@@ -102,7 +102,7 @@ the root down. An empty path selects the entire term. The checker
 reconstructs the replacement and compares it with `after`. For a lambda
 body, use a variable scope followed by `funext`. See the
 [Lean rules](../Alaya/Proof/Kernel/Rules.lean) and
-[Rust representation](../crates/alaya-core/src/proof.rs).
+[Rust representation](../crates/alaya-ir/src/proof.rs).
 
 ## Catalog and response
 

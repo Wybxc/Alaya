@@ -1,7 +1,7 @@
 //! The Rust compiler typechecks each clause in the same lexical scope as
 //! the executable. No string parser and no runtime call are needed.
 use super::{Tokens, binding};
-use alaya_core::math::formula::predicate;
+use alaya_elab::math::formula::predicate;
 use quote::quote;
 use syn::visit_mut::{self, VisitMut};
 use syn::{Error, Expr, ExprCall, FnArg, ItemFn, LitStr, Result, ReturnType, parse_quote};

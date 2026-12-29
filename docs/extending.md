@@ -6,7 +6,7 @@ execution model need a corresponding change in the independent checker.
 
 | Goal | Start with | Check |
 | --- | --- | --- |
-| Express a proof more concisely | [Rust evidence parser](../crates/alaya-core/src/language/evidence/parse.rs) | Replay with `--no-search` and compare the emitted steps |
+| Express a proof more concisely | [Rust evidence parser](../crates/alaya-elab/src/language/evidence/parse.rs) | Replay with `--no-search` and compare the emitted steps |
 | Add a theorem or an inference rule to one library | [Guide to a project-owned basis](modules.md) | Remove the rule and try the same proof |
 | Introduce a mathematical type | [Tree model and induction principle](../examples/search-tree/TreeOrder.lean) | Prove and import a law in another crate |
 | Support another Rust instruction | [MIR lowering](../crates/cargo-alaya/src/rust/mir.rs), [execution](../Svr/Semantics/Step.lean) and [VC soundness](../Svr/VC/Soundness.lean) | Show correspondence and reject a changed implementation |
@@ -15,11 +15,11 @@ execution model need a corresponding change in the independent checker.
 ## Add a proof expression
 
 The [module attribute](../crates/alaya-macros/src/lib.rs) preserves the Rust
-tokens. Ordinary authored expressions are elaborated by `alaya-core`. A
+tokens. Ordinary authored expressions are elaborated by `alaya-elab`. A
 new spelling can often produce existing proof instructions. For example,
-[`.rewrite`](../crates/alaya-core/src/language/evidence/parse/congruence.rs)
+[`.rewrite`](../crates/alaya-elab/src/language/evidence/parse/congruence.rs)
 infers orientation and congruence and emits ordinary evidence. Inspect
-the [placement algorithm](../crates/alaya-core/src/language/evidence/parse/placement.rs)
+the [placement algorithm](../crates/alaya-elab/src/language/evidence/parse/placement.rs)
 for argument inference. Test ambiguous, missing and surplus operands as
 well as successful use. [The STLC proof](../examples/laws/src/transport.rs)
 is a useful stress test.
@@ -38,8 +38,8 @@ For a proved lemma, write a `pub fn` in `#[alaya::module]`. A mathematical
 definition uses `#[alaya::logic]` and the consuming module's `definitions`.
 Use `cargo alaya build` to publish these declarations with their proofs.
 For a private abbreviation, put `#[logic] fn` inside a proof module or
-block. [Local expansion](../crates/alaya-core/src/math/local.rs) runs
-before publishing any statement. [Mathematical methods](../crates/alaya-core/src/logic/methods.rs)
+block. [Local expansion](../crates/alaya-elab/src/math/local.rs) runs
+before publishing any statement. [Mathematical methods](../crates/alaya-elab/src/logic/methods.rs)
 resolve by the receiver sort and use the catalog's existing signatures.
 
 If a new primitive needs a native interpretation, give it a typed entry

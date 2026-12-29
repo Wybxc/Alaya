@@ -25,7 +25,7 @@ describes the additional, experiment-specific checks run by `extract`.
 
 * [Specification macros](../../crates/alaya-macros/src/spec) handle the resource
   predicates and bind Rust observations to mathematical parameters. They
-  pass the parsed member and clause trees to [Alaya math](../../crates/alaya-core/src/math.rs).
+  pass the parsed member and clause trees to [Alaya math](../../crates/alaya-elab/src/math.rs).
   The macro uses one typed definition for the Rust constructor and
   compiler descriptor. The [dictionary reader](../../crates/cargo-alaya/src/declarations/dictionary.rs)
   gets promises from the trait and ghost definitions from the selected

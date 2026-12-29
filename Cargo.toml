@@ -6,7 +6,7 @@ members = [
 ]
 exclude = ["examples/search-tree"]
 default-members = [
-    "crates/alaya", "crates/alaya-core", "crates/alaya-macros",
+    "crates/alaya", "crates/alaya-ir", "crates/alaya-elab", "crates/alaya-search", "crates/alaya-macros",
     "examples/*",
 ]
 
@@ -22,7 +22,9 @@ repository = "https://github.com/Wybxc/Alaya"
 overflow-checks = true
 
 [workspace.dependencies]
-alaya-core = { path = "crates/alaya-core", version = "0.1.0" }
+alaya-ir = { path = "crates/alaya-ir", version = "0.1.0" }
+alaya-elab = { path = "crates/alaya-elab", version = "0.1.0" }
+alaya-search = { path = "crates/alaya-search", version = "0.1.0" }
 alaya-macros = { path = "crates/alaya-macros", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -91,9 +91,11 @@ a fault and exhaustion of its test budget.
 
 ## What is shared?
 
-[`alaya`](../crates/alaya) exposes Rust APIs, [`alaya-core`](../crates/alaya-core)
-implements elaboration and proof search, and [`alaya-macros`](../crates/alaya-macros)
-captures declarations. [`cargo-alaya`](../crates/cargo-alaya) drives Cargo,
+[`alaya`](../crates/alaya) exposes the Rust API. [`alaya-macros`](../crates/alaya-macros)
+captures declarations. [`alaya-elab`](../crates/alaya-elab) resolves the
+author's syntax, while [`alaya-search`](../crates/alaya-search) proposes
+evidence for open goals. Both depend on [`alaya-ir`](../crates/alaya-ir)
+for terms, proof programs and the shared protocol. [`cargo-alaya`](../crates/cargo-alaya) drives Cargo,
 rustc and the Lean checker. None of these crates depends on the example packages.
 
 The [repository driver](../validation/driver) adds `extract`, `verify` and

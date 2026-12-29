@@ -1,0 +1,13 @@
+[package]
+name = "alaya-search"
+description = "Proof construction, search strategies and replayable suggestions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+alaya-ir.workspace = true

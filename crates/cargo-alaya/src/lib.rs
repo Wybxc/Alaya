@@ -82,9 +82,9 @@ fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
         }
         let key = tcx.item_name(id.to_def_id());
         let (ty_name, items) = match key.as_str() {
-            "BOOK" => ("alaya_core::language::Source", &mut books),
+            "BOOK" => ("alaya_elab::language::Source", &mut books),
             "__ALAYA_MATH" if generated_by(tcx, id, &["logic", "goal"]) => {
-                ("alaya_core::math::Source", &mut math)
+                ("alaya_elab::math::Source", &mut math)
             }
             _ => continue,
         };

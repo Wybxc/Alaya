@@ -1,0 +1,19 @@
+[package]
+name = "alaya-elab"
+description = "Elaboration of Alaya declarations, modules and explicit proofs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+alaya-ir.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+syn = { workspace = true, features = ["visit", "visit-mut"] }
+
+[features]
+language = []

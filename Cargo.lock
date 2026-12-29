@@ -6,33 +6,53 @@ version = 4
 name = "alaya"
 version = "0.1.0"
 dependencies = [
- "alaya-core",
+ "alaya-elab",
+ "alaya-ir",
  "alaya-macros",
+ "alaya-search",
  "serde",
  "serde_json",
  "syn 2.0.119",
 ]
 
 [[package]]
-name = "alaya-core"
+name = "alaya-elab"
 version = "0.1.0"
 dependencies = [
+ "alaya-ir",
  "proc-macro2",
  "quote",
  "serde",
  "serde_json",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "alaya-ir"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "alaya-macros"
 version = "0.1.0"
 dependencies = [
- "alaya-core",
+ "alaya-elab",
  "proc-macro2",
  "quote",
  "serde_json",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "alaya-search"
+version = "0.1.0"
+dependencies = [
+ "alaya-ir",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

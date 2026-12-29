@@ -14,7 +14,16 @@
 #[cfg(feature = "spec")]
 extern crate self as alaya;
 
-pub use alaya_core::*;
+#[cfg(feature = "syntax")]
+pub use alaya_elab::math;
+pub use alaya_ir::*;
+pub use alaya_search::*;
+
+#[cfg(feature = "language")]
+pub mod language {
+    pub use alaya_elab::language::*;
+    pub use alaya_search::{Activity, Cache, DefaultSolver, cached_search};
+}
 #[cfg(feature = "language")]
 pub use alaya_macros::module;
 #[cfg(feature = "syntax")]
