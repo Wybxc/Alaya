@@ -1,13 +1,14 @@
-import Svr.Verification.Input
+import Svr.VC.Point
+import Alaya.Language.Basis
 
 /-! Focus an inline script *after* reducing its prefix, under its branch
 hypotheses. A hole remains an error even for a trivially true continuation. -/
 namespace Svr.Verification
 open Svr.Semantics
-open Svr.Rust Svr.Program Lean Elab Tactic
+open Svr.Rust Svr.VC Lean Elab Tactic
 
 private theorem supply {p : Point} {m : Method} {s : Store} {goal : Prop} (h : goal) :
-    VC p m s goal := by unfold VC; exact h
+    Svr.VC.Goal p m s goal := by unfold Svr.VC.Goal; exact h
 
 private theorem byLe {s : Store} {a b : Scalar} (h : Int.le (a.eval s) (b.eval s)) :
     Assertion s (.bin .le a b) := by
@@ -84,7 +85,7 @@ private def applyRule (rules : Rules) (how s : Lean.Expr) : TacticM Unit := do
 
 private partial def discharge (rules : Rules) : TacticM Unit := withMainContext do
   let goal ← instantiateMVars (← getMainTarget)
-  if !goal.isAppOfArity ``VC 4 then
+  if !goal.isAppOfArity ``Svr.VC.Goal 4 then
     let g ← getMainGoal
     try
       evalTactic (← `(tactic| first | trivial | omega))

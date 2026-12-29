@@ -1,4 +1,4 @@
-import Svr.Program.Function
+import Svr.Semantics.Scalar
 import Alaya.Language.Basis
 
 /-! Contract predicates use the same interpretation as mathematical proofs.
@@ -7,7 +7,7 @@ to identify it with the denotation of the checked definition. Only then
 can that predicate enter an executable function's specification. -/
 namespace Svr.Spec
 open Svr.Semantics
-open Svr.Rust Svr.Program
+open Svr.Rust
 open Alaya
 open Lean
 

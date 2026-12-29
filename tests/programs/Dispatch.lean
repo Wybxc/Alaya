@@ -1,5 +1,5 @@
 import Svr.Semantics
-import Svr.Verification.Input
+import Svr.Verification.Resolve
 
 open Svr.Semantics Svr.Verification
 
@@ -9,8 +9,7 @@ open Svr.Semantics Svr.Verification
 def main (args : List String) : IO Unit := do
   let [input, output] := args | throw (IO.userError "expected a program and Rust output")
   let data ← IO.ofExcept (Input.decode (← IO.FS.readFile input))
-  let [fn] := data.functions | throw (IO.userError "expected a single function")
-  let image := Image.link fn.label ⟨fn.translation.cfg, []⟩ []
+  let [(_, image)] ← IO.ofExcept data.images | throw (IO.userError "expected a single function")
   let rust ← IO.FS.readBinFile output
   unless rust.size == 3 * 2 * 256 * 256 * 2 do
     throw (IO.userError s!"unexpected Rust output length {rust.size}")

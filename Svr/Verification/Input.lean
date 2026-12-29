@@ -1,11 +1,11 @@
-import Svr.Program.Adequacy
+import Svr.VC.Point
 import Svr.Verification.Evidence
-import Svr.Spec.Default
+import Svr.Spec.Predicate
 
-/-! Closed MIR programs are data, never Lean source. The only generated
-declarations are proofs of the fixed denotation from Svr.Program. -/
+/-! Decode the closed wire syntax. This stage neither explores the CFG nor
+infers contracts, selects implementations or constructs Lean terms. -/
 namespace Svr.Verification
-open Svr.Rust Svr.Program
+open Svr.Rust Svr.VC
 open Alaya
 open Svr.Spec
 open Lean Lean.Elab Alaya.Language.Codec
@@ -137,7 +137,7 @@ private def loan (j : Json) : Except String Loan := do
     ← point (← j.getObjVal? "issued"), ← opt point (← j.getObjVal? "activation"),
     ← many point (← j.getObjVal? "ends")⟩
 
-private def step (j : Json) : Except String (Option Operand × Program.Request) := do
+private def step (j : Json) : Except String (Option Operand × Svr.VC.Request) := do
   let [p, how] ← arr j | throw "invalid proof step"
   let goal ← opt (operand 128) p
   match how with
@@ -159,17 +159,17 @@ private def graph (inputs outputs locals : List Range) (j : Json) : Except Strin
     ← (← j.getObjVal? "returns_ref").getBool?⟩
   return ⟨layout, locals, ← many block (← j.getObjVal? "blocks"), ← many loan (← j.getObjVal? "loans")⟩
 
-structure Item extends Layout where
+structure Item where
   label : String
+  identity : String
+  imports : List String
+  cfg : CFG
+  proofs : List Script
   requires : List Clause
   ensures : List Clause
-  translation : Program.Translation
-  body : Code
   uses : List Application
-
-def Item.signature (f : Item) (bindings : Clause.Bindings) : MetaM Lean.Expr := do
-  return mkApp4 (mkConst ``Program.Signature.mk) (toExpr f.inputs) (toExpr f.outputs)
-    (← Clause.conjunction bindings f.requires) (← Clause.conjunction bindings f.ensures)
+  contract : Json
+  evidence : Json
 
 structure Bundle where
   libraries : List (String × Json)
@@ -186,18 +186,28 @@ private def application (limit : Nat) (j : Json) : Except String Application := 
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
   return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
 
+private def definitionId (j : Json) : Except String String := do
+  let s ← j.getStr?
+  unless s.length == 32 && s.toList.all (fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')) do
+    throw "invalid rustc definition identity"
+  return s
+
 def decode (data : String) : Except String Bundle := do
   let j ← Json.parse data
   fields j ["format","libraries","functions"]
-  unless (← j.getObjVal? "format") == .str "svr/program/1" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/2" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   let owners := libraries.map Prod.fst
   unless owners.Nodup do throw "duplicate proof module"
   let mut seen : List Item := []
   for f in ← arr (← j.getObjVal? "functions") do
-    fields f ["name","inputs","outputs","locals","requires","ensures","using","body","proofs"]
+    fields f ["identity","imports","evidence","name","inputs","outputs","locals","requires","ensures","using","body","proofs"]
     let name ← (← f.getObjVal? "name").getStr?
     if name.isEmpty || seen.any (·.label == name) then throw "invalid or duplicate function"
+    let id ← definitionId (← f.getObjVal? "identity")
+    if seen.any (·.identity == id) then throw "duplicate rustc definition identity"
+    let imports ← many definitionId (← f.getObjVal? "imports")
+    unless imports.Nodup do throw "duplicate call slot"
     let inputs ← many bounds (← f.getObjVal? "inputs")
     let outputs ← many bounds (← f.getObjVal? "outputs")
     let locals ← many bounds (← f.getObjVal? "locals")
@@ -206,11 +216,13 @@ def decode (data : String) : Except String Bundle := do
     let uses ← many (application inputs.length) (← f.getObjVal? "using")
     let cfg ← graph inputs outputs locals (← f.getObjVal? "body")
     let scripts ← many script (← f.getObjVal? "proofs")
-    let translation : Program.Translation := ⟨cfg, seen.map Item.toLayout, scripts⟩
-    let body ← translation.lower.mapError fun e => s!"{name}: {e}"
-    let post := if pre.isEmpty && post.isEmpty then
-      Svr.Spec.Default.infer (seen.map Item.ensures) inputs.length outputs.length body else post
-    seen := seen ++ [⟨cfg.layout, name, pre, post, translation, body, uses⟩]
+    let body ← f.getObjVal? "body"
+    let contract := Json.mkObj [
+      ("inputs", ← f.getObjVal? "inputs"), ("outputs", ← f.getObjVal? "outputs"),
+      ("roots", ← body.getObjVal? "roots"), ("returns_ref", ← body.getObjVal? "returns_ref"),
+      ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
+    let evidence ← f.getObjVal? "evidence"
+    seen := seen ++ [⟨name, id, imports, cfg, scripts, pre, post, uses, contract, evidence⟩]
   if seen.isEmpty then throw "empty program"
   let used := (seen.flatMap Item.uses).map Application.owner
   unless owners.all used.contains do throw "unused proof module"

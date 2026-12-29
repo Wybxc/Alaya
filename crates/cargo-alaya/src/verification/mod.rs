@@ -209,8 +209,8 @@ impl<'a> Program<'a> {
             imports.push((name, archive));
         }
         let file = session.scratch.join("program.json");
-        let (data, result) = loop {
-            let data = json!({"format":"svr/program/1","libraries":imports,"functions":functions});
+        let (mut data, result) = loop {
+            let data = json!({"format":"svr/program/2","libraries":imports,"functions":functions});
             write(&file, &data)?;
             let error = match libraries.check_program(session, report, &file) {
                 Ok(text) => break (data, text),
@@ -249,6 +249,26 @@ impl<'a> Program<'a> {
         let labels: Vec<_> = functions.iter().map(|f| &f["name"]).collect();
         if result["ok"] != true || result["checked"] != json!(labels) {
             return Err("Lean did not check every selected Rust body".into());
+        }
+        let evidence = result["evidence"]
+            .as_array()
+            .filter(|rows| rows.len() == labels.len())
+            .ok_or("Lean did not certify every CFG")?;
+        for (item, proof) in data["functions"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(evidence)
+        {
+            if proof["identity"] != item["identity"]
+                || proof["imports"] != item["imports"]
+                || !proof["plan"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty())
+            {
+                return Err("Lean certified a different Rust body or binding".into());
+            }
+            item["evidence"] = proof.clone();
         }
         for name in report["functions"]
             .as_array()

@@ -9,6 +9,7 @@ open Lean Alaya Svr.VC Svr.Semantics Svr.Spec
 def defineChecked (name : Name) (value : Expr) : MetaM Expr := do
   let type ← Meta.inferType value
   Language.addChecked (.defnDecl {name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
+  enableRealizationsForConst name
   return mkConst name
 
 def proveChecked (name : Name) (type value : Expr) : MetaM Expr := do

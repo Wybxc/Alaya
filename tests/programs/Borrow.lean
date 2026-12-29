@@ -1,5 +1,5 @@
 import Svr.Semantics
-import Svr.Verification.Input
+import Svr.Verification.Resolve
 
 open Svr.Semantics Svr.Verification
 
@@ -13,11 +13,9 @@ private def check (image : Image) (s : Store) (expected : List Int) : IO Unit :=
 def main (args : List String) : IO Unit := do
   let [program, samples] := args | throw (IO.userError "expected a program and Rust output")
   let data ← IO.ofExcept (Input.decode (← IO.FS.readFile program))
-  let mut images := []
-  for f in data.functions do
-    images := images ++ [Image.link f.label ⟨f.translation.cfg, f.translation.library⟩ images]
+  let images ← IO.ofExcept data.images
   let find := fun (suffix : String) => do
-    let some image := images.find? (·.id.endsWith suffix)
+    let some (_,image) := images.find? (·.1.endsWith suffix)
       | throw (IO.userError s!"missing {suffix}")
     pure image
   let first ← find "::first"

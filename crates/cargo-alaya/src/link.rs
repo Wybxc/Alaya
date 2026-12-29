@@ -148,6 +148,7 @@ impl Linker<'_, '_> {
             return Err(format!("{name}: recursive calls need a termination proof"));
         }
         let mut item = function.clone();
+        let mut imports = Vec::<String>::new();
         for slot in calls(&mut item["body"])? {
             let callee = slot.as_str().ok_or("invalid Rust function identity")?;
             let Some(found) = self.registry.items.get(callee) else {
@@ -163,8 +164,18 @@ impl Linker<'_, '_> {
             {
                 return Err(format!("{name}: Rust identity differs for {target}"));
             }
-            *slot = json!(self.add(callee)?);
+            self.add(callee)?;
+            // A slot is local to this body, in first-use order. Keep the
+            // exact rustc definition in the separate link environment.
+            let index = imports.iter().position(|s| s == callee).unwrap_or_else(|| {
+                imports.push(callee.to_owned());
+                imports.len() - 1
+            });
+            *slot = json!(index);
         }
+        item["identity"] = json!(key);
+        item["imports"] = json!(imports);
+        item["evidence"] = Value::Null;
         self.active.remove(key);
         let std::collections::btree_map::Entry::Vacant(entry) = self.bundle.sources.entry(name)
         else {
@@ -195,38 +206,35 @@ fn calls(body: &mut Value) -> Check<Vec<&mut Value>> {
     Ok(found)
 }
 
-/// Remove a rejected provider and all of its callers. A later independent
-/// body may still refer to earlier providers, so compact the call indices
-/// in dependency order before asking Lean to replay the remaining graph.
+/// Local slots never change when an unrelated provider fails. Follow
+/// the retained rustc identities through the topologically ordered bundle.
 pub(crate) fn without_provider(functions: &mut Vec<Value>, name: &str) -> Check<Vec<String>> {
-    let mut indices = Vec::with_capacity(functions.len());
+    let mut available = BTreeSet::new();
     let mut blocked = Vec::new();
     let mut removed = false;
-    for mut f in std::mem::take(functions) {
-        let label = f["name"]
-            .as_str()
-            .ok_or("invalid function name")?
-            .to_owned();
+    for f in std::mem::take(functions) {
+        let label = f["name"].as_str().ok_or("invalid function name")?;
         if label == name {
             removed = true;
-            indices.push(None);
             continue;
         }
-        let mut available = true;
-        for call in calls(&mut f["body"])? {
-            let old = call.as_u64().ok_or("invalid linked call")? as usize;
-            let Some(index) = indices.get(old).ok_or("forward linked call")? else {
-                available = false;
+        let mut ready = true;
+        for dep in f["imports"].as_array().ok_or("invalid call slots")? {
+            if !available.contains(dep.as_str().ok_or("invalid target identity")?) {
+                ready = false;
                 break;
-            };
-            *call = json!(index);
+            }
         }
-        if available {
-            indices.push(Some(functions.len()));
+        if ready {
+            available.insert(
+                f["identity"]
+                    .as_str()
+                    .ok_or("invalid definition")?
+                    .to_owned(),
+            );
             functions.push(f);
         } else {
-            blocked.push(label);
-            indices.push(None);
+            blocked.push(label.to_owned());
         }
     }
     if !removed {

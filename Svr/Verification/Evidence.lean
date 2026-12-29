@@ -1,4 +1,4 @@
-import Svr.Program.Function
+import Svr.Semantics.Scalar
 import Alaya.Language.Linking.Archive
 
 /-! A specification can apply an exported mathematical lemma to expressions
@@ -6,8 +6,7 @@ in its input state. The proof checker installs the declaration. The program
 checker only instantiates it. Premises of a lemma stay in its type. -/
 namespace Svr.Verification
 open Svr.Semantics
-open Svr.Logic
-open Svr.Rust Svr.Program
+open Svr.Rust
 open Alaya
 open Lean
 
@@ -16,18 +15,6 @@ structure Application where
   theoremId : String
   args : List Scalar
   expected : Option Language.Law
-
-/-- Separate the optional arithmetic hints from the actual contract.
-The latter can only be obtained by discharging *all* hints at every input. -/
-def Function.Assisted (f : Function) (lib : List Provider) (facts : Store → Prop) : Prop :=
-  ∀ s, facts s → f.signature.contract.pre s →
-    wp (f.body.denote lib s) (f.signature.contract.post s)
-
-theorem Function.close (f : Function) (lib : List Provider) (facts : Store → Prop)
-    (evidence : ∀ s, facts s) (proof : Function.Assisted f lib facts) : f.Correct lib :=
-  fun s pre => proof s (evidence s) pre
-
-run_meta Alaya.Language.audit [``Function.close]
 
 abbrev Imports := List (String × Language.CheckedModule)
 

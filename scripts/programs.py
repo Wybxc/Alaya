@@ -18,9 +18,13 @@ set_option maxHeartbeats 10000000
 set_option maxRecDepth 8192
 #alaya_program "program.json"
 #check checked.«downstream::maximum».valid
+#check checked.«downstream::three».cfg
+#check checked.«downstream::three».framed
+#check checked.«downstream::three».total
 #check checked.«downstream::three».implements
-example : ((checked.«downstream::three».run (fun | 0 => -8 | 1 => 12 | _ => 3)).map
-    (fun out => out 0)) = some 12 := by rfl
+#guard (match checked.«downstream::three».run 1024 (fun | 0 => -8 | 1 => 12 | _ => 3) with
+    | .returned out => some (out 0)
+    | _ => none) == some 12
 """)
     def replay(reject=None):
         (root / "program.json").write_text(json.dumps(data))
