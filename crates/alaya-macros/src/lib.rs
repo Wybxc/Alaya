@@ -220,9 +220,36 @@ pub fn using(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn proof(input: TokenStream) -> TokenStream {
     let script = input.to_string();
+    // Only the function item in apply_spec is resolved by rustc. This
+    // constant never calls it, borrows a place, or evaluates a proof operand.
+    let tokens = Tokens::from(input);
+    let target = syn::parse2::<syn::Block>(quote!({#tokens}))
+        .ok()
+        .and_then(|block| {
+            block.stmts.into_iter().find_map(|s| {
+                let syn::Stmt::Local(l) = s else { return None };
+                let syn::Expr::Call(c) = *l.init?.expr else {
+                    return None;
+                };
+                if !matches!(&*c.func,syn::Expr::Path(p) if p.path.is_ident("apply_spec")) {
+                    return None;
+                }
+                let syn::Expr::Path(path) = c.args.first()? else {
+                    return None;
+                };
+                if !path.attrs.is_empty()
+                    || path.qself.is_some()
+                    || path.path.segments.iter().any(|s| !s.arguments.is_empty())
+                {
+                    return None;
+                }
+                Some(quote! {{ let _ = #path; #script }})
+            })
+        });
+    let captured = target.unwrap_or_else(|| quote!(#script));
     quote! {{
         const __ALAYA_PROOF: () = {
-            const __ALAYA_SCRIPT: &str = #script;
+            const __ALAYA_SCRIPT: &str = #captured;
         };
         let __alaya_site = __ALAYA_PROOF;
     }}

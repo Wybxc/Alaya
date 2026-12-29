@@ -95,28 +95,35 @@ end
 
 abbrev Outcome := Machine → Accounts → Prop
 
-/-- An open code fragment. The continuation is arbitrary, including
-its mask, model and postcondition. It receives the updated resources
-and the audit record as evidence of the steps that delivered them. -/
+/-- The continuation of an open fragment sees the original linear frame R,
+the updated resources and an audit of each step. R is quantified inside the
+model, so it may include assertions from a client's ghost signature. -/
 structure Triple (F : Footprint) (c : Machine) (gs : Accounts) (post : Outcome) : Prop where
-  prove : ∀ [_m : Model] (E : CoPset) (Q : Output → SpatialProp),
+  run : ∀ [_m : Model] (E : CoPset) (Q : Output → SpatialProp) (R : SpatialProp),
     (∀ d hs, post d hs → Audited c gs d hs →
-      owns F d.heap hs ⊢ₙ twp world E (.active d.config) Q) →
-    owns F c.heap gs ⊢ₙ twp world E (.active c.config) Q
+      owns F d.heap hs ∗ₙ R ⊢ₙ twp world E (.active d.config) Q) →
+    owns F c.heap gs ∗ₙ R ⊢ₙ twp world E (.active c.config) Q
 
 namespace Triple
 variable {F : Footprint} {c d : Machine} {gs hs : Accounts} {P Q : Outcome}
 
+theorem prove (p : Triple F c gs P) [Model] (E : CoPset) (Φ : Output → SpatialProp)
+    (cont : ∀ d hs, P d hs → Audited c gs d hs →
+      owns F d.heap hs ⊢ₙ twp world E (.active d.config) Φ) :
+    owns F c.heap gs ⊢ₙ twp world E (.active c.config) Φ :=
+  Complete.trans BI.sep_emp.mpr (p.run E Φ emp fun d hs ok trace =>
+    Complete.trans BI.sep_emp.mp (cont d hs ok trace))
+
 theorem done (ok : P c gs) : Triple F c gs P :=
-  ⟨fun [_] _ _ k => k c gs ok (.refl _ _)⟩
+  ⟨fun [_] _ _ _ k => k c gs ok (.refl _ _)⟩
 
 theorem bind (p : Triple F c gs P) (next : ∀ d hs, P d hs → Triple F d hs Q) :
     Triple F c gs Q := by
   constructor
-  intro m E Φ kont
-  refine p.prove E Φ ?_
+  intro m E Φ R kont
+  refine p.run E Φ R ?_
   intro d hs h trace
-  exact (next d hs h).prove E Φ fun t js out rest => kont t js out (trace.trans rest)
+  exact (next d hs h).run E Φ R fun t js out rest => kont t js out (trace.trans rest)
 
 theorem mono (p : Triple F c gs P) (f : ∀ d hs, P d hs → Q d hs) :
     Triple F c gs Q := p.bind fun d hs ok => done (f d hs ok)
@@ -126,11 +133,14 @@ premises of the same rule. No complete execution is assumed. -/
 theorem step {es} (action : Step c es d) (allowed : Authorized c gs es d hs)
     (safe : Intact F d.heap) (next : Triple F d hs Q) : Triple F c gs Q := by
   constructor
-  intro m E Φ kont
-  refine before (Complete.trans BI.sep_symm (Complete.trans (BI.sep_mono_left allowed.update)
-    (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm)))) ?_
-  refine compute action safe (ownedAccounts resources hs) ?_
-  exact next.prove E Φ fun t js out rest => kont t js out (.cons action allowed rest)
+  intro m E Φ R kont
+  have update : owns F c.heap gs ⊢ₙ BasicUpdate.upd (owns F c.heap hs) :=
+    Complete.trans BI.sep_symm (Complete.trans (BI.sep_mono_left allowed.update)
+      (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm)))
+  refine before (Complete.trans (BI.sep_mono_left update) BasicUpdate.frame_right) ?_
+  refine Complete.trans BI.sep_assoc.mp (compute action safe (ownedAccounts resources hs ∗ₙ R) ?_)
+  refine Complete.trans BI.sep_assoc.mpr ?_
+  exact next.run E Φ R fun t js out rest => kont t js out (.cons action allowed rest)
 
 end Triple
 end Svr.Logic.Spatial

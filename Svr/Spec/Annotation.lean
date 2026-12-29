@@ -15,10 +15,21 @@ inductive ProofExpression where
   | rule (name : String) (args : List ProofTerm) (premises : List (Option ProofTerm))
   deriving Lean.ToExpr
 
+/-- Spatial inputs are occurrences in a single marker. The old handles
+range over the places, fresh outputs start at places.length in ABI order.
+The target is the linked import slot resolved from the Rust function item. -/
+structure CallProof where
+  slot : Nat
+  places : List Place
+  inputs : List Nat
+  returned : List Nat
+  deriving Lean.ToExpr
+
 structure ProofSite where
   point : Point
   visible : List Place
   steps : List (Option ProofTerm × ProofExpression)
+  call : Option CallProof := none
   deriving Lean.ToExpr
 
 structure LogicalApplication where

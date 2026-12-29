@@ -206,8 +206,14 @@ private def step (j : Json) : Except String (Option ProofTerm × ProofExpression
     return (goal, .exact (← proofTerm fact))
 
 private def script (j : Json) : Except String ProofSite := do
-  let [.str "proof", p, visible, steps] ← arr j | throw "invalid proof at MIR point"
-  return ⟨← point p, ← many place visible, ← many step steps⟩
+  match ← arr j with
+  | [.str "proof", p, visible, steps] =>
+    return ⟨← point p, ← many place visible, ← many step steps, none⟩
+  | [.str "apply_spec", p, visible, steps, slot, places, inputs, returned] =>
+    let call : CallProof := ⟨← slot.getNat?, ← many place places,
+      ← many Json.getNat? inputs, ← many Json.getNat? returned⟩
+    return ⟨← point p, ← many place visible, ← many step steps, some call⟩
+  | _ => throw "invalid proof at MIR point"
 
 private def graph (j : Json) : Except String CFG := do
   fields j ["blocks","signature","locals"]

@@ -1,7 +1,7 @@
 //! Proof inputs are indexed by the original MIR location. A proof can
 //! read an operand only after the verifier checks its visibility and access.
 use crate::{
-    cfg::{Place, Point},
+    cfg::{ImportSlot, Place, Point},
     contract::Scalar,
 };
 use alaya_ir::program::Law;
@@ -66,15 +66,20 @@ pub enum ProofExpression {
 }
 
 alaya_ir::tagged! {
-    pub enum ProofSite {
+    pub enum Site<Callee> {
         "proof" => Proof(site: Point, visible: Vec<Place>, steps: Vec<(Option<ProofTerm>, ProofExpression)>),
+        "apply_spec" => ApplySpec(site: Point, visible: Vec<Place>,
+            steps: Vec<(Option<ProofTerm>, ProofExpression)>, callee: Callee,
+            places: Vec<Place>, inputs: Vec<usize>, returned: Vec<usize>),
     }
 }
 
+pub type ProofSite = Site<ImportSlot>;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Annotations<A = Law> {
+pub struct Annotations<A = Law, Callee = ImportSlot> {
     pub using: Vec<LogicalApplication<A>>,
-    pub proofs: Vec<ProofSite>,
+    pub proofs: Vec<Site<Callee>>,
     pub loans: Vec<Loan>,
 }

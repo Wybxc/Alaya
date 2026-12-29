@@ -483,6 +483,77 @@ def borrowing_differential(root, out, env):
         print(run("lake", "-d", "tests", "exe", "compare-borrow", program, expected).strip())
 
 
+def call_proofs(root, out, check):
+    source = (ROOT / "examples/proof-mode/examples/fields.rs").read_text().split("fn main()")[0]
+    path = out / "alaya/contracts/downstream/lib.json"
+    options = ["build", "--lib", "--no-search", "--deny-unverified"]
+    for profile in [[], ["--release"]]:
+        check(source, *options, *profile)
+        data = json.loads(path.read_bytes())
+        by_name = {f["name"].split("::")[-1]: f for f in data["functions"]}
+        first, second = [by_name[n]["proofs"][0] for n in ("bump_left", "ends")]
+        require(first[0] == "apply_spec" and first[6:] == [[1], [2, 0]], first)
+        require(second[0] == "apply_spec" and second[6:] == [[2, 0], [4, 1, 3]], second)
+
+    # Install exactly what Cargo published, including the application site.
+    # Check both the call to the selected provider and its spatial frame rule.
+    (root / "fields.json").write_bytes(path.read_bytes())
+    audit = root / "FieldAudit.lean"
+    audit.write_text("""import Svr.Verification.Check
+import Svr.DependencyAudit
+open Svr.Logic.Spatial
+set_option maxHeartbeats 100000000
+set_option maxRecDepth 16384
+#alaya_program "fields.json"
+run_meta do
+  Svr.DependencyAudit.check [``checked.«downstream::bump_left».total]
+    [``checked.«downstream::inc».provides, ``Svr.Logic.Instruction.call,
+     ``Partition.frame, ``Triple.frame, ``Exposable.expose, ``Exposable.collect] []
+  Alaya.Language.audit [``checked.«downstream::bump_left».total, ``checked.«downstream::ends».total]
+""")
+    run("lake", "env", "lean", audit)
+
+    # An unchanged body, pure postcondition and cached plan cannot compensate
+    # for forged ownership inputs, stale outputs or targeting another slot.
+    altered = root / "altered-call.json"
+    for index, value, reason in [
+        (4, 7, "selected a different callee"),
+        (5, [first[5][0]] * 2, "aliased fields"),
+        (6, [0], "do not match the lent fields"),
+        (6, [1, 1], "distinct spatial inputs"),
+        (7, [1, 0], "fresh result"),
+        (7, [2, 2], "fresh result"),
+    ]:
+        saved = first[index]
+        first[index] = value
+        altered.write_text(json.dumps(data))
+        first[index] = saved
+        run("lake", "env", CHECK, "check-program", altered, reject=reason)
+
+    # The compiler resolves aliases in the successful case above. A matching
+    # spelling in another module must still denote the same function item.
+    same_name = "mod other { pub fn inc(_: &mut u8) {} }\n"
+    check(source.replace(
+        "apply_spec(inc,", "apply_spec(other::inc,") + same_name, *options,
+        reject="selected a different callee")
+    for old, new, reason in [
+        ("apply_spec(inc, cell);\n        frame(updated, other)",
+         "apply_spec(inc, other);\n        frame(updated, cell)", "do not match the lent fields"),
+        ("exchange, c, a", "exchange, a, c", "do not match the lent fields"),
+        ("frame(updated, other)", "frame(cell, other)", "already consumed"),
+        ("frame(updated, other)", "frame(updated)", "unrestored"),
+        ("frame(updated, other)", "_", "frame all returned and retained"),
+        ("resources(pair.1, pair.0)", "resources(pair.0, pair.0)", "aliased fields"),
+        ("inc(&mut pair.0);", "pair.1 = 0; inc(&mut pair.0);", "intervening statement"),
+        ("pair.0 < 255", "pair.0 == 0", "contract verification failed for downstream::bump_left"),
+        ("    pair.1\n}", "    pair.0\n}", "contract verification failed for downstream::bump_left"),
+    ]:
+        require(old in source, old)
+        check(source.replace(old, new, 1), *options, reject=reason)
+    require(json.loads(path.read_bytes()) == data, "failure replaced a verified program")
+    print("Checked call proofs, source identity, ownership replay and the resumed suffix", flush=True)
+
+
 def loops(root, out, check):
     source = (ROOT / "tests/differential/programs/loops.rs").read_text()
     path = out / "alaya/contracts/downstream/lib.json"
@@ -591,6 +662,7 @@ pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
     ]:
         check("#[alaya::ensures(result == 0)] " + body, reject=reason)
 
+    call_proofs(root, out, check)
     loops(root, out, check)
     base = (root / "Cargo.toml").read_text()
     for scenario in (workspace_calls, model_projection, use_proofs, predicates, associated_laws):

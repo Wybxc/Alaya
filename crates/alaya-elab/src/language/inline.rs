@@ -1,6 +1,8 @@
 //! Proof blocks embedded at an execution point. The host supplies the
 //! meaning of visible terms and the final goal. No Rust MIR is needed here.
+mod call;
 use crate::math::formula::claim;
+pub use call::Call;
 use std::collections::BTreeMap;
 use syn::{Expr, ExprCall, Pat, Stmt, Token, Type, parse::ParseStream};
 
@@ -10,6 +12,7 @@ use syn::{Expr, ExprCall, Pat, Stmt, Token, Type, parse::ParseStream};
 pub enum Evidence {
     Auto,
     Hole,
+    ApplySpec(Call),
     Exact(usize),
     Rule {
         name: String,
@@ -133,6 +136,14 @@ pub fn parse(script: &str) -> syn::Result<Vec<Step>> {
     let mut steps = Vec::new();
     let mut facts = BTreeMap::new();
     for (i, stmt) in block.stmts.iter().enumerate() {
+        if call::starts(stmt) {
+            let call = call::parse(&block.stmts[i..], &facts)?;
+            steps.push(Step {
+                claim: None,
+                evidence: Evidence::ApplySpec(call),
+            });
+            break;
+        }
         let row = match stmt {
             Stmt::Local(l)
                 if l.attrs.is_empty()

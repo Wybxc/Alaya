@@ -7,12 +7,12 @@ use crate::{
 };
 use alaya_elab::language::inline::Evidence;
 use rustc_ast::LitKind;
-use rustc_hir::{ExprKind, def::DefKind, def_id::LocalDefId};
+use rustc_hir::{ExprKind, StmtKind, def::DefKind, def_id::LocalDefId};
 use rustc_middle::ty::TyCtxt;
 use std::collections::HashMap;
 use svr_ir::{
-    annotation::{Explicit, Mode, ProofExpression as Action, ProofSite, ProofTerm, number},
-    extraction::SourceLocation,
+    annotation::{Explicit, Mode, ProofExpression as Action, ProofTerm, Site, number},
+    extraction::{DefinitionId, SourceLocation},
     types::bin,
 };
 use syn::{BinOp, Expr, Member, UnOp, ext::IdentExt};
@@ -20,6 +20,7 @@ use syn::{BinOp, Expr, Member, UnOp, ext::IdentExt};
 pub(crate) struct Script {
     pub owner: LocalDefId,
     text: String,
+    target: Option<DefinitionId>,
     pub location: SourceLocation,
 }
 
@@ -40,7 +41,31 @@ pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
             continue;
         }
         let owner = tcx.local_parent(marker);
-        let ExprKind::Lit(lit) = tcx.hir_body_owned_by(id).value.kind else {
+        let mut value = tcx.hir_body_owned_by(id).value;
+        let mut target = None;
+        if let ExprKind::Block(block, None) = value.kind {
+            let [stmt] = block.stmts else {
+                return Err("invalid proof target".into());
+            };
+            let StmtKind::Let(binding) = stmt.kind else {
+                return Err("missing proof target".into());
+            };
+            let item = binding.init.ok_or("missing apply_spec function")?;
+            let ExprKind::Path(ref path) = item.kind else {
+                return Err("expected a function path".into());
+            };
+            let callee = tcx
+                .typeck(id)
+                .qpath_res(path, item.hir_id)
+                .opt_def_id()
+                .ok_or("unresolved apply_spec function")?;
+            if !matches!(tcx.def_kind(callee), DefKind::Fn | DefKind::AssocFn) {
+                return Err("apply_spec requires a Rust function".into());
+            }
+            target = Some(crate::identity(tcx, callee));
+            value = block.expr.ok_or("missing proof script")?;
+        }
+        let ExprKind::Lit(lit) = value.kind else {
             return Err("invalid proof marker".into());
         };
         let LitKind::Str(text, _) = lit.node else {
@@ -62,6 +87,7 @@ pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
                 Script {
                     owner,
                     text: text.to_string(),
+                    target,
                     location: SourceLocation {
                         file,
                         line,
@@ -235,7 +261,11 @@ fn term(site: &Scope<'_, '_>, e: &Expr) -> Check<(Sort, ProofTerm)> {
     })
 }
 
-pub(crate) fn bind(tcx: TyCtxt<'_>, marker: &mut Marker, script: &Script) -> Check<ProofSite> {
+pub(crate) fn bind(
+    tcx: TyCtxt<'_>,
+    marker: &mut Marker,
+    script: &Script,
+) -> Check<Site<DefinitionId>> {
     let site = &Scope {
         marker,
         tcx,
@@ -257,6 +287,29 @@ pub(crate) fn bind(tcx: TyCtxt<'_>, marker: &mut Marker, script: &Script) -> Che
                 .ok_or("unknown local proof")
         };
         let by = match step.evidence {
+            Evidence::ApplySpec(call) => {
+                let callee = script.target.ok_or("missing resolved apply_spec target")?;
+                let places = call
+                    .places
+                    .iter()
+                    .map(|expr| {
+                        let (_, value) = term(site, expr)?;
+                        let ProofTerm::Read(p) = value else {
+                            return Err("resources expects visible scalar places".into());
+                        };
+                        Ok(p)
+                    })
+                    .collect::<Check<Vec<_>>>()?;
+                return Ok(Site::ApplySpec(
+                    [marker.block, marker.index],
+                    std::mem::take(&mut marker.visible),
+                    checked,
+                    callee,
+                    places,
+                    call.inputs,
+                    call.returned,
+                ));
+            }
             Evidence::Auto => Action::Mode(Mode::Auto),
             Evidence::Hole => Action::Mode(Mode::Hole),
             Evidence::Exact(index) => {
@@ -285,7 +338,10 @@ pub(crate) fn bind(tcx: TyCtxt<'_>, marker: &mut Marker, script: &Script) -> Che
         checked.push((goal.clone(), by));
         facts.push(goal);
     }
-    Ok(ProofSite::Proof(
+    if script.target.is_some() {
+        return Err("unused apply_spec target".into());
+    }
+    Ok(Site::Proof(
         [marker.block, marker.index],
         std::mem::take(&mut marker.visible),
         checked,

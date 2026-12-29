@@ -1,4 +1,4 @@
-import Svr.Logic.Program.Function
+import Svr.Logic.Program.Frame
 
 /-! The call rule suspends the caller's permissions, runs the provider
 under the saved continuation, and consumes the resulting loan ownership
@@ -22,6 +22,9 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
     (p : Instruction loans i c ps (.call slot args d) es qs)
     (target : i.target slot = some callee) (sub : m ≤ n)
     (sig : i.body.imports[slot]? = some callee.body.cfg.signature)
+    {view : Option Partition} (checked : match view with
+      | none => True
+      | some part => part.Fits i.body c d)
     (provider : Invoke callee (values s args) (fun r =>
       fits r 0 callee.body.cfg.signature.outputs ∧
       r.data.length = callee.body.cfg.signature.outputs.length ∧
@@ -34,14 +37,27 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
   obtain ⟨read,lent,fields,supplies⟩ := a.lend check
   let saved : Saved := ⟨i,f,d,c.registers,f.pointers i.body c,f.fields⟩
   let suspended := (⟨loans,qs⟩ : Account) :: gs
-  have free : External F lent :=
-    fun x hx => (external.free x hx).smaller (choose_iff.mp fields).subset
-  obtain ⟨schedule,m,valid,acquire,begin,safe,invoke⟩ :=
-    provider h lent (saved :: k) suspended F supplies (space.mono sub) external.intact free
-  have push : Step ⟨running i c f k,h⟩ es m :=
-    p.actual a (by unfold saved at begin; simp [advance,target,fields,read,begin])
-  refine Triple.step push (.push (p.covers.atPoint p.permits a) valid acquire begin)
-    safe (invoke.bind ?_)
+  let after : Values → Prop := fun r =>
+    fits r 0 callee.body.cfg.signature.outputs ∧
+    r.data.length = callee.body.cfg.signature.outputs.length ∧
+    ∃ e, continuation r d.resume = some e ∧ Follows loans i qs e
+      (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K n
+  let post := ReturnedTo callee h lent (saved :: k) suspended after
+  have run : ∀ G, Intact G h → External G lent →
+      Triple G ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs) post := by
+    intro G intact free
+    obtain ⟨schedule,m,valid,acquire,begin,safe,invoke⟩ :=
+      provider h lent (saved :: k) suspended G supplies (space.mono sub) intact free
+    have push : Step ⟨running i c f k,h⟩ es m :=
+      p.actual a (by unfold saved at begin; simp [advance,target,fields,read,begin])
+    exact Triple.step push (.push (p.covers.atPoint p.permits a) valid acquire begin) safe invoke
+  have call : Triple F ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs) post := by
+    cases view with
+    | none =>
+      exact run F external.intact fun x hx =>
+        (external.free x hx).smaller (choose_iff.mp fields).subset
+    | some part => exact Partition.frame (p := part) (d := d) checked a external fields run
+  refine call.bind ?_
   rintro ⟨cfg,t⟩ hs ⟨r,eq,same,result,ptr,typed,len,e,choice,rs,more,next⟩
   change cfg = _ at eq
   subst cfg hs

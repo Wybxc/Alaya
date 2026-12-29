@@ -27,10 +27,10 @@ private def pred (s : Values) :=
   patch 2 s [0] (values s (exactFields minus)).data
 
 private def events (i : Image) (c : Control) :=
-  ((inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩).toOption.getD ⟨.fault,[],[],[]⟩).events
+  ((inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩).toOption.getD ⟨.fault,[],[],[],none⟩).events
 
 private theorem ins {i : Image} {c : Control} {a : Action}
-    (ok : inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩ = .ok ⟨a,events i c,[],[]⟩) :
+    (ok : inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩ = .ok ⟨a,events i c,[],[],none⟩) :
     Instruction [] i c [] a (events i c) [] :=
   (inspect_sound ok).instruction i rfl
 
@@ -93,7 +93,7 @@ theorem countdown_call : ∀ x, byteRange x → Invoke self x zero (budget x) :=
   have room : budget y ≤ 4 * (x 0).toNat := by unfold budget; omega
   have recCall := ih y lower bound
   have push := ins (i := self) (c := pc 2 1) (a := call) rfl
-  refine push.call (callee := self) rfl room rfl (recCall.mono ?_)
+  refine push.call (callee := self) (view := none) rfl room rfl trivial (recCall.mono ?_)
   rintro r rfl
   refine ⟨⟨by decide,by decide,trivial⟩,rfl,edge 3 0 true,rfl,[],.nil _,?_⟩
   have pop := ins (i := self) (c := pc 3 0 true) (a := .ret [.slot 1]) rfl

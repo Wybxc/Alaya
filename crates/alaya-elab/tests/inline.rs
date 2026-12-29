@@ -39,3 +39,79 @@ fn scope_is_local_and_ordered() {
         Evidence::Auto
     ));
 }
+
+#[test]
+fn calls_consume_occurrences_and_bind_fresh_results() {
+    let steps = parse(
+        "let pre: proof!(x < 255) = auto();
+         let (left, middle, right) = resources(x, y, z);
+         let (first, last) = apply_spec(crate::exchange, right, left);
+         frame()",
+    )
+    .unwrap();
+    let Evidence::ApplySpec(plan) = &steps[1].evidence else {
+        panic!("expected a call")
+    };
+    assert_eq!(plan.places.len(), 3);
+    assert_eq!(plan.inputs, [2, 0]);
+    assert_eq!(plan.returned, [1, 3, 4]);
+    let steps =
+        parse("let cell = resources(*p); let new = apply_spec(inc, cell); frame(new)").unwrap();
+    let Evidence::ApplySpec(plan) = &steps[0].evidence else {
+        panic!("expected a call")
+    };
+    assert_eq!(plan.returned, [1]);
+}
+
+#[test]
+fn calls_reject_ambiguous_or_stale_handles() {
+    for (script, diagnostic) in [
+        (
+            "let (a, b) = resources(x); _",
+            "one spatial hypothesis per field",
+        ),
+        (
+            "let (a, a) = resources(x, y); _",
+            "duplicate spatial binding",
+        ),
+        (
+            "let a: proof!(true) = auto(); let a = resources(x); _",
+            "duplicate spatial binding",
+        ),
+        (
+            "let a = resources(x); let a = apply_spec(f, a); frame()",
+            "duplicate spatial binding",
+        ),
+        (
+            "let a = resources(x); let (b, c) = apply_spec(f, a); frame()",
+            "one fresh hypothesis",
+        ),
+        (
+            "let a = resources(x); let b = apply_spec(f, c); frame()",
+            "unknown spatial hypothesis",
+        ),
+        (
+            "let a = resources(x); let b = apply_spec(f(), a); frame()",
+            "Rust function path",
+        ),
+        (
+            "let a = resources(x); let b = apply_spec(f, a); frame(a)",
+            "already consumed",
+        ),
+        (
+            "let a = resources(x); let b = apply_spec(f, a); frame(b, b)",
+            "already consumed",
+        ),
+        (
+            "let a = resources(x); let (b, c) = apply_spec(f, a, a); frame()",
+            "already consumed",
+        ),
+        (
+            "let a = resources(x); let b = apply_spec(f, a); frame(); auto()",
+            "apply_spec then frame",
+        ),
+    ] {
+        let err = parse(script).unwrap_err().to_string();
+        assert!(err.contains(diagnostic), "{script}: {err}");
+    }
+}

@@ -49,6 +49,7 @@ private theorem delivery {d : Delivery} {out : Values} {width : Nat}
 theorem action_sound {lib : Interface} {c es a qs}
     (linked : Imports i lib) (slots : i.body.imports = lib.map PublicSpec.signature)
     (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
+    {view : Option Spatial.Partition} (handoff : validView i.body c a view)
     (ready : Alternatives loans i qs (edges a) ds)
     (h : actionVC lib i.body.fields.length ds s K a) : StmtWP loans i c ps s K := by
   cases a with
@@ -71,7 +72,7 @@ theorem action_sound {lib : Interface} {c es a qs}
       obtain ⟨callee,target,capacity,provider⟩ := linked slot api get
       have sig : i.body.imports[slot]? = some callee.body.cfg.signature := by
         simp [slots,get,provider.signature]
-      refine p.call target capacity sig ((provider.call (K := resumeVC i.body.fields.length
+      refine p.call target capacity sig (view := view) handoff ((provider.call (K := resumeVC i.body.fields.length
         api.signature.resultWidth d ds s K) h).mono ?_)
       rintro r ⟨valid,len,resume⟩
       refine ⟨valid,len,?_⟩
@@ -84,9 +85,10 @@ theorem Proves.row (u : Source) (lib : Interface) (site : Site) (row : Inspectio
     Proves u lib site (condition lib u.body.fields.length site.control.pc row ds) := by
   intro i body linked slots s K ok
   have p := inspect_sound check
-  refine action_sound linked (body.symm ▸ slots) (p.instruction i body) ?_
+  refine action_sound linked (body.symm ▸ slots) (p.instruction i body) ?_ (view := row.view) ?_
     (successors i body linked slots) ?_
   · rw [body]; exact p.returned
+  · rw [body]; exact p.valid
   · rw [body]; exact focus_next ok
 
 theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condition}

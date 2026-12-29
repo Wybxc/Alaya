@@ -34,11 +34,30 @@ private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visib
   unless (places op).all visible.contains do throw "moved or out-of-scope place in proof!"
   return expr
 
+/-- A proof block may prepare only the terminator of its own block.
+No edge is followed. Only temporary storage, zero-width assignments and
+reborrows for argument preparation may intervene. -/
+private def checkCall (b : Body) (script : Svr.Spec.ProofSite) (call : Svr.Spec.CallProof)
+    (load : Svr.Spec.ProofTerm → Except String Scalar) : Except String Unit := do
+  let some block := b.cfg.blocks[script.point.block]? | throw "missing call block"
+  let .call slot .. := block.terminator | throw "apply_spec requires a call in the same block"
+  unless slot == call.slot do throw "apply_spec selected a different callee"
+  let locals := call.places.map Place.local
+  for s in block.statements.drop (script.point.statement + 1) do
+    let safe := match s with
+      | .nop | .assign _ [.unit] => true
+      | .live i | .dead i | .borrow i _ => !locals.contains i
+      | _ => false
+    unless safe do throw "apply_spec crosses an intervening statement"
+  for p in call.places do
+    let _ ← load (.read p)
+
 def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permissions)
     (c : Control) : Except String Steps := do
   let some .marker := b.cfg.statementAt c.pc | return []
   let some script := scripts.find? (·.point == c.pc) | throw "missing proof script"
   let load := read b f c script.visible
+  if let some call := script.call then checkCall b script call load
   let mut prior : List Scalar := []
   let mut steps := []
   for (goal, method) in script.steps do

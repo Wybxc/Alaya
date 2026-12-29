@@ -1,8 +1,8 @@
 //! A compiler procedure gains local call slots, resolved predicates and
 //! monomorphic law signatures together. Only then can it enter a program.
 use crate::{
-    annotation::{Annotations, LogicalApplication},
-    cfg::{Body, ImportSlot},
+    annotation::{Annotations, LogicalApplication, Site},
+    cfg::{Body, ImportSlot, Terminator},
     contract::{Contract, Predicate, PredicateSource},
     extraction::DefinitionId,
 };
@@ -18,7 +18,7 @@ pub struct Procedure<Callee, Reference, Application> {
     #[serde(flatten)]
     pub contract: Contract<Reference>,
     #[serde(flatten)]
-    pub annotations: Annotations<Application>,
+    pub annotations: Annotations<Application, Callee>,
 }
 
 pub type ExtractedProcedure = Procedure<DefinitionId, PredicateSource, Associated>;
@@ -58,6 +58,31 @@ impl ExtractedProcedure {
             let law = instance.map(|a| expected(a, &name)).transpose()?;
             using.push(LogicalApplication(owner, name, args, law));
         }
+        // A proof can name only the actual terminator of its own block.
+        // Resolving its Rust function item must not allocate an import slot.
+        let mut proofs = Vec::with_capacity(self.annotations.proofs.len());
+        for site in self.annotations.proofs {
+            proofs.push(match site {
+                Site::Proof(at, visible, steps) => Site::Proof(at, visible, steps),
+                Site::ApplySpec(at, visible, steps, callee, places, inputs, returned) => {
+                    let Some(Terminator::Call(slot, ..)) =
+                        body.blocks.get(at[0]).map(|b| &b.terminator)
+                    else {
+                        return Err(format!(
+                            "{}: apply_spec requires a call in the same block",
+                            self.name
+                        ));
+                    };
+                    if imports.get(slot.0) != Some(&callee) {
+                        return Err(format!(
+                            "{}: apply_spec selected a different callee",
+                            self.name
+                        ));
+                    }
+                    Site::ApplySpec(at, visible, steps, *slot, places, inputs, returned)
+                }
+            });
+        }
         Ok(LinkedFunction {
             identity,
             imports,
@@ -67,7 +92,7 @@ impl ExtractedProcedure {
                 contract,
                 annotations: Annotations {
                     using,
-                    proofs: self.annotations.proofs,
+                    proofs,
                     loans: self.annotations.loans,
                 },
             },

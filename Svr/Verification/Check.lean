@@ -13,7 +13,7 @@ report a hole. Clients with automatic VCs can reuse a proof candidate. -/
 private def eligibleHint (cache : Option Json) (f : Input.Procedure) (slots : List API)
     (libraries : List (String × Json)) : Option (Json × Json) := do
   let data ← cache
-  guard (!slots.isEmpty && f.proofs.all fun script => script.steps.all fun
+  guard (!slots.isEmpty && f.proofs.all fun script => script.call.isNone && script.steps.all fun
     | (_, .auto) => true
     | _ => false)
   return clientHint data f (slots.map API.description) libraries

@@ -72,7 +72,7 @@ example (fuel : Nat) (s : Values) :
 private def markers : Source :=
   let m := BasicBlock.mk [.marker, .marker, .assign (.direct 0) [.num 0]] .ret
   ⟨{body with cfg.blocks := [m]}, [],
-    [⟨⟨0,1⟩,[],[(none,.auto)]⟩, ⟨⟨0,0⟩,[],[(none,.hole)]⟩]⟩
+    [⟨⟨0,1⟩,[],[(none,.auto)],none⟩, ⟨⟨0,0⟩,[],[(none,.hole)],none⟩]⟩
 
 #guard error? markers == none
 #guard (match inspect markers (entry markers.body) with

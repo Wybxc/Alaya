@@ -1,5 +1,5 @@
 import Svr.VC.Point
-import Svr.Logic.Program.Function
+import Svr.Logic.Program.Frame
 import Svr.Spec.Sites
 
 /-! Each row checks one instruction at its actual program point. No other
@@ -41,7 +41,7 @@ private def Source.validateBody (t : Source) : Except String Unit := do
     if sig.projections.isEmpty || !sig.projections.all (fun i => owner[i]? == some ty) then
       throw "no compatible returned field"
   for script in t.proofs do
-    if script.steps.isEmpty then throw "missing proof script"
+    if script.steps.isEmpty && script.call.isNone then throw "missing proof script"
   let _ ← replay [] (acquire t.body)
   return ()
 
@@ -99,6 +99,7 @@ structure Inspection where
   events : Events
   after : Permissions
   steps : Steps
+  view : Option Spatial.Partition := none
   deriving Lean.ToExpr
 
 def exitOK (b : Body) (ps : Permissions) : Action → Prop
@@ -117,7 +118,7 @@ private def inspectPoint (u : Source) (site : Site) : Except String Inspection :
     throw (if u.body.cfg.signature.returnsRef then "unrelated live loan on return"
       else "unresolved local loan at return")
   let proof ← mark u.proofs u.body after site.control
-  return ⟨a,events,after,proof⟩
+  return ⟨a,events,after,proof,none⟩
 
 private structure CheckedPoint (u : Source) (site : Site) (row : Inspection) : Prop where
   covers : Covers u.loans u.body site.control site.live
@@ -149,16 +150,58 @@ private theorem point_sound {u : Source} {site : Site} {row : Inspection}
             Except.pure] at ok
   · simp [inspectPoint, cov, Bind.bind, Except.bind] at ok
 
+/-- Match the authored selection against the actual call, after MIR has
+installed the argument reborrows. A returned occurrence is fresh even
+when its address and scalar value are unchanged. -/
+private def partition (u : Source) (c : Control) (a : Action) :
+    Except String (Option Spatial.Partition) := do
+  let .call slot _ d := a | return none
+  let scripts := u.proofs.filterMap fun s =>
+    if s.point.block == c.pc.block then s.call else none
+  if scripts.isEmpty then return none
+  let [request] := scripts | throw "multiple proofs for one call"
+  unless request.slot == slot do throw "apply_spec selected a different callee"
+  let ids ← request.places.mapM fun p => do
+    let (.slot i,_) ← (readExpr (id : Op → Op) u.body c.refs (.read p)).run {storage := c.storage}
+      | throw "expected a scalar field in resources"
+    return i
+  unless ids.Nodup do throw "aliased fields in resources"
+  let take := request.inputs
+  unless !take.isEmpty && take.Nodup do throw "apply_spec requires distinct spatial inputs"
+  let some lent := take.mapM (ids[·]?) | throw "spatial input out of scope"
+  unless lent == d.loans do throw "apply_spec inputs do not match the lent fields in ABI order"
+  let remaining := (List.range ids.length).filter (!take.contains ·)
+  let expected := remaining ++ List.range' ids.length lent.length
+  unless request.returned.Nodup && request.returned.length == expected.length &&
+      request.returned.all expected.contains do
+    throw "frame must restore each fresh result and each retained field exactly once"
+  let kept := remaining.filterMap (ids[·]?)
+  return some ⟨lent,kept⟩
+
+def validView (b : Body) (c : Control) (a : Action) (view : Option Spatial.Partition) : Prop :=
+  match a with
+  | .call _ _ d => match view with
+    | none => True
+    | some part => part.Fits b c d
+  | _ => view.isNone = true
+
+instance (b c a view) : Decidable (validView b c a view) := by
+  cases a <;> cases view <;> unfold validView <;> infer_instance
+
 def inspect (u : Source) (site : Site) : Except String Inspection := do
   let row ← inspectPoint u site
   unless Checked u.body site.control row.action do
     throw "invalid field access, storage transition or call signature"
-  return row
+  let view ← partition u site.control row.action
+  unless validView u.body site.control row.action view do
+    throw "expected initialized, disjoint, positive-width frame fields"
+  return {row with view}
 
 structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
   instruction : ∀ i : Image, i.body = u.body → Instruction u.loans i site.control site.live
     row.action row.events row.after
   returned : exitOK u.body row.after row.action
+  valid : validView u.body site.control row.action row.view
 
 theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
     (ok : inspect u site = .ok row) : Matches u site row := by
@@ -166,13 +209,18 @@ theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
   | error => simp [inspect, found, Bind.bind, Except.bind] at ok
   | ok info =>
     by_cases check : Checked u.body site.control info.action
+    · cases selected : partition u site.control info.action with
+      | error => simp [inspect,found,check,selected,Bind.bind,Except.bind] at ok
+      | ok view =>
+        by_cases valid : validView u.body site.control info.action view
+        · simp [inspect,found,check,selected,valid,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
+          subst row
+          have a := point_sound found
+          refine ⟨?_,a.returned,valid⟩
+          intro i body
+          exact ⟨by rw [body]; exact a.covers, by rw [body]; exact a.fetched,
+            a.permitted, by rw [body]; exact check⟩
+        · simp [inspect,found,check,selected,valid,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
     · simp [inspect,found,check,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
-      subst row
-      have a := point_sound found
-      refine ⟨?_,a.returned⟩
-      intro i body
-      exact ⟨by rw [body]; exact a.covers, by rw [body]; exact a.fetched,
-        a.permitted, by rw [body]; exact check⟩
-    · simp [inspect,found,check,Bind.bind,Except.bind] at ok
 
 end Svr.VC

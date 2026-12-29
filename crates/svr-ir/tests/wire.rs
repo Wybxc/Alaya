@@ -159,6 +159,30 @@ fn annotations_and_predicates_are_not_executable() {
     let proof = json!(["proof", [1, 2], [place(0), indirect(2)], [[null, "auto"]]]);
     assert!(from_value::<ProofSite>(proof.clone()).is_ok());
     assert!(from_value::<Statement>(proof).is_err());
+    let call = json!([
+        "apply_spec",
+        [1, 2],
+        [place(0), indirect(2)],
+        [],
+        3,
+        [indirect(2), place(0)],
+        [1],
+        [2, 0]
+    ]);
+    assert_eq!(
+        to_value(from_value::<ProofSite>(call.clone()).unwrap()).unwrap(),
+        call
+    );
+    assert!(from_value::<Statement>(call.clone()).is_err());
+    let mut truncated = call.clone();
+    truncated.as_array_mut().unwrap().pop();
+    assert!(from_value::<ProofSite>(truncated).is_err());
+    let mut extra = call.clone();
+    extra.as_array_mut().unwrap().push(json!("trusted"));
+    assert!(from_value::<ProofSite>(extra).is_err());
+    let mut named = call;
+    named[4] = json!("f");
+    assert!(from_value::<ProofSite>(named).is_err());
     let pred = json!(["predicate", {"item":{"identity":id(7),"path":"m::test"}}, [["slot",0]]]);
     let clause = json!(["and", ["not", pred], ["eq", ["slot", 0], ["int", "0"]]]);
     assert!(from_value::<ExtractedClause>(clause.clone()).is_ok());
