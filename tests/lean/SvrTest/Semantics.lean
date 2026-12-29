@@ -5,31 +5,34 @@ open Svr.Semantics Svr.Rust
 
 namespace SvrTest.Semantics
 
-def byte : Range := ⟨0,255⟩
-def s : Store := fun | 0 => 91 | 1 => 12 | _ => 5000
+def byte : RustType := .int ⟨1,1⟩ .u8
+def pair : RustType := .product ⟨2,1⟩ none [(0,byte),(1,byte)]
+def s : Values := ofFields [91,12]
 
 private def single (stmts : List Statement) (last : Terminator) : Image :=
-  .link "test" ⟨⟨⟨[byte,byte], [byte,byte], [], false⟩, [], [⟨stmts,last⟩]⟩, []⟩ []
+  .link "test" ⟨⟨⟨[pair], pair⟩, [byte], [⟨stmts,last⟩]⟩, []⟩ []
 
 private def swap := single [
-  .assign ⟨none,0⟩ [.read ⟨none,1⟩, .read ⟨none,0⟩],
+  .assign (.direct 1) [.read ⟨1,[.field 1]⟩, .read ⟨1,[.field 0]⟩],
   .marker,
-  .assign ⟨none,2⟩ [.read ⟨none,0⟩, .read ⟨none,1⟩]] .ret
+  .assign (.direct 0) [.read (.direct 1)]] .ret
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
 
 example : swap.run 3 s = .timeout := rfl
 example : (single [] .unreachable).run 1 s = .fault := rfl
-example : (single [.assign ⟨none,2⟩ [.num 256]] .ret).run 1 s = .fault := rfl
+example : (single [.assign (.direct 2) [.num 256]] .ret).run 1 s = .fault := rfl
 example : (single [] (.assert (.num 0) 0)).run 1 s = .fault := rfl
 
--- The writes are simultaneous. The third cell is a private temporary.
+-- The writes are simultaneous. A private temporary is not visible at the boundary.
 example : (match swap.run 4 s with
     | .returned r => some [r 0, r 1, r 2]
     | _ => none) = some [12,91,0] := by rfl
 
 private def callSwap : Image :=
-  let callee := swap.body.cfg.layout
-  let block := BasicBlock.mk [] (.call 0 [.value (.read ⟨none,0⟩), .value (.read ⟨none,1⟩)]
-    (.value ⟨none,2⟩) 1)
+  let callee := swap.body.cfg.signature
+  let block := BasicBlock.mk [] (.call 0 [.value (.read (.direct 1))] (.value (.direct 0)) 1)
   .link "caller" ⟨⟨callee, [], [block, ⟨[], .ret⟩]⟩, [callee]⟩ [swap]
 
 -- The shared budget counts callee instructions, return and resume.
@@ -44,12 +47,16 @@ example : (match callSwap.run 7 s with
 #guard swap.runBytes 4 [.plain 91,.plain 12,.plain 13] == .fault
 #guard swap.runBytes 4 [.plain 91,.poison] == .fault
 #guard swap.runBytes 4 [.plain 91,.fragment ⟨.alloc 0,16⟩ 0] == .fault
-#guard decodeABI [⟨0,1⟩] [.plain 2] == none
-#guard decodeABI [⟨-32768,32767⟩,byte] [.plain 254,.plain 255,.plain 3] == some [-2,3]
+#guard decodeABI [⟨⟨1,1⟩,false,.boolean⟩] [.plain 2] == none
+#guard decodeABI [⟨⟨2,2⟩,true,.integer⟩,⟨⟨1,1⟩,false,.integer⟩] [.plain 254,.plain 255,.plain 3] == some [-2,3]
 #guard decodeABI [] [] == some []
 #guard decodeABI [] [.plain 0] == none
 
+#guard swap.run 4 (ofFields [91]) == .fault
+#guard swap.run 4 (ofFields [91,12,5000]) == .fault
+#guard swap.run 4 s == .returned (ofFields [12,91])
+
 run_meta Alaya.Language.audit [``deterministic, ``marker_skip, ``Path.progress, ``Path.returns,
-  ``Runs.unique, ``Image.invalid_input, ``decode_encodeABI, ``materialize_return, ``materialize_assign]
+  ``Runs.unique, ``Image.invalid_input, ``decode_encodeABI, ``Svr.Rust.RustType.same_iff]
 
 end SvrTest.Semantics

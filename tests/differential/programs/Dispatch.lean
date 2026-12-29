@@ -22,12 +22,7 @@ def main (args : List String) : IO Unit := do
         for j in [:256] do
           let x := (i : Int) - 128
           let y := (j : Int) - 128
-          let s : Store := fun
-            | 0 => x
-            | 1 => y
-            | 2 => flag
-            | 3 => mode
-            | _ => 0
+          let s := ofFields [x,y,flag,mode]
           let .returned r := image.run 512 s
             | throw (IO.userError s!"stuck on {x}, {y}, {flag}, {mode}")
           let expected := (rust[offset]!.toInt8.toInt, (rust[offset+1]!.toNat : Int))

@@ -7,14 +7,14 @@ open Svr.Semantics Svr.Rust Svr.VC Svr.Verification Lean
 private def diamonds (n : Nat) : Source :=
   let blocks := (List.range n).flatMap fun i =>
     let k := 3*i
-    [BasicBlock.mk [] (.switch (.read ⟨none,0⟩) [(0,k+1)] (k+2)),
+    [BasicBlock.mk [] (.switch (.read (.direct 1)) [(0,k+1)] (k+2)),
      ⟨[],.jump (k+3)⟩, ⟨[],.jump (k+3)⟩]
-  ⟨⟨⟨⟨[⟨0,1⟩], [], [], false⟩, [], blocks ++ [⟨[],.ret⟩]⟩, []⟩, [], []⟩
+  ⟨⟨⟨⟨[.bool ⟨1,1⟩], .product ⟨0,1⟩ none []⟩, [], blocks ++ [⟨[],.ret⟩]⟩, []⟩, [], []⟩
 
 private def reject (name : Name) (s : Source) (p : Plan) : MetaM Unit := do
   let env ← getEnv
   let accepted ← try
-    let _ ← generate name (toExpr s) (← Meta.mkListLit (mkConst ``Svr.Spec.PublicSpec) []) p
+    let _ ← generate name (toExpr s) (← Meta.mkListLit (mkConst ``Svr.Spec.PublicSpec) []) s.body p
     pure true
   catch _ => pure false
   finally setEnv env
@@ -27,15 +27,18 @@ run_meta do
   let loop := {s with body.cfg.blocks := [⟨[], .jump 0⟩]}
   let .error why := Plan.build loop | throwError "accepted a back edge with no invariant"
   unless why.startsWith "cyclic MIR" do throwError "unexpected rejection {why}"
-  for invalid in [Range.mk 0 (2^128), Range.mk (-(2^127)-1) 0, Range.mk 1 0] do
+  for invalid in [RustType.enumeration ⟨16,16⟩ "tag" (2^128+1) false,
+      .enumeration ⟨16,16⟩ "signed" (2^127+1) true, .enumeration ⟨1,1⟩ "empty" 0 false,
+      .int ⟨1,1⟩ .u64, .bool ⟨8,8⟩, .int ⟨4,3⟩ .u32,
+      .product ⟨2,1⟩ none [(0,.bool ⟨1,1⟩),(0,.bool ⟨1,1⟩)]] do
     let bad := {s with body.cfg.locals := [invalid]}
-    let .error "invalid or unrepresentable scalar range" := Plan.build bad
+    let .error "invalid or unrepresentable Rust layout" := Plan.build bad
       | throwError "invalid local layout passed validation"
   let .ok p := Plan.build s | throwError "diamond generation failed"
   unless p.rows.size == 49 do throwError "expected 49 shared rows, got {p.rows.size}"
   let body ← defineChecked `SvrTest.Plan.source (toExpr s)
   let lib ← Meta.mkListLit (mkConst ``Svr.Spec.PublicSpec) []
-  let result ← generate `SvrTest.Plan.shared body lib p
+  let result ← generate `SvrTest.Plan.shared body lib s.body p
   unless result.root.rank == 33 do throwError "incorrect topological rank"
   Alaya.Language.audit [result.root.proof.constName!]
   let some root := p.rows.back? | throwError "missing root"

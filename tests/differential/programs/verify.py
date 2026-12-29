@@ -27,7 +27,7 @@ set_option maxRecDepth 8192
   [.plain 248,.plain 255,.plain 255,.plain 255,.plain 12,.plain 0,.plain 0,.plain 0,
    .plain 3,.plain 0,.plain 0,.plain 0] == .returned [.plain 12,.plain 0,.plain 0,.plain 0]
 #guard checked.«downstream::three».runBytes 1024 [.poison] == .fault
-#guard (match checked.«downstream::three».run 1024 (fun | 0 => -8 | 1 => 12 | _ => 3) with
+#guard (match checked.«downstream::three».run 1024 (Svr.Semantics.ofFields [-8,12,3]) with
     | .returned out => some (out 0)
     | _ => none) == some 12
 """)
@@ -44,11 +44,14 @@ set_option maxRecDepth 8192
     replay()
     # Keep the promised predicate intact and replace only the implementation.
     f = data["functions"][index]
-    f["body"]["blocks"] = [{"statements": [["assign", 2, [["slot", 0]]]],
+    def place(i):
+        return {"local": i, "projection": []}
+
+    f["body"]["blocks"] = [{"statements": [["assign", place(0), [["read", place(1)]]]],
                             "terminator": ["return"]}]
     replay("contract verification failed for downstream::maximum")
     f["body"]["blocks"] = [
-        {"statements": [], "terminator": ["call", index, [["slot", 0], ["slot", 1]], 2, 1]},
+        {"statements": [], "terminator": ["call", index, [["read", place(1)], ["read", place(2)]], place(0), 1]},
         {"statements": [], "terminator": ["return"]}]
     replay("unknown, recursive or forward call")
     f["requires"] = [["slot", 2]]

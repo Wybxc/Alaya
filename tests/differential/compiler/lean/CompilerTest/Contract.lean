@@ -11,8 +11,8 @@ open Svr.Logic.Spatial (HasView Model SpatialProp)
 open Noel Jingle.Std
 open scoped Noel.Logic
 
-def i32 : Svr.Rust.Range := ⟨-2147483648, 2147483647⟩
-def input (p : Pair) : Store := fun | 0 => p.1 | 1 => p.2 | _ => 0
+def i32 : Svr.Rust.ScalarType := ⟨⟨4,4⟩,true,.integer⟩
+def input (p : Pair) : Values := ofFields [p.1,p.2]
 def index : Side → Nat | .left => 0 | .right => 1
 
 def selectedField (p : Pair) (i : Side) : BorrowTest.Borrow.View where
@@ -20,7 +20,7 @@ def selectedField (p : Pair) (i : Side) : BorrowTest.Borrow.View where
   ends z q := word z ∧ [q.1, q.2] = [p.1, p.2].set (index i) z
 
 theorem field {p : Pair} (validPair : valid p) (i : Side) :
-    Field p i (selectedField p i) := by
+    BorrowTest.Borrow.Field p i (selectedField p i) := by
   refine ⟨rfl, ?_, ?_⟩
   · intro z hz
     cases i
@@ -30,24 +30,24 @@ theorem field {p : Pair} (validPair : valid p) (i : Side) :
     cases i <;> simp [index] at eq <;>
       simp [valid, Final, eq.1, eq.2, hz, validPair.1, validPair.2]
 
-structure Delivered (image : Image) (p : Pair) (r : Store) (i : Side) : Prop where
+structure Delivered (image : Image) (p : Pair) (r : Values) (i : Side) : Prop where
   execution : Execution image (input p) r
   target : r 0 = index i
-  relation : Field p i (selectedField p i)
+  relation : BorrowTest.Borrow.Field p i (selectedField p i)
   release : ∀ z q, (selectedField p i).ends z q →
     ∀ [_m : Model] (k : Boundary.Allocation) (E : CoPset) (F : SpatialProp),
       Spatial.post (Boundary.port k image (input p)) r ∗ₙ F ⊢ₙ
-        twp Spatial.world E (.write k ⟨index i,i32⟩ z) (fun _ =>
-          twp Spatial.world E (.release k ⟨index i,i32⟩) (fun observed =>
-            (Connectives.pure (observed 0 = z) ∗ₙ Spatial.returned k i32 [q.1,q.2]) ∗ₙ F))
+        twp Spatial.world E (.write k (index i) z) (fun _ =>
+          twp Spatial.world E (.release k (index i)) (fun observed =>
+            (Connectives.pure (Values.get observed 0 = z) ∗ₙ Spatial.restored k image (input p) [q.1,q.2]) ∗ₙ F))
   modify : ∀ change : Int → Int, word (change (get p i)) →
     ∀ [_m : Model] (k : Boundary.Allocation) (E : CoPset) (F : SpatialProp),
       Spatial.post (Boundary.port k image (input p)) r ∗ₙ F ⊢ₙ
-        twp Spatial.world E (.read k ⟨index i,i32⟩) (fun before =>
-          twp Spatial.world E (.write k ⟨index i,i32⟩ (change (before 0))) (fun _ =>
-            twp Spatial.world E (.release k ⟨index i,i32⟩) (fun observed =>
-              (Connectives.pure (observed 0 = change (get p i)) ∗ₙ
-                Spatial.returned k i32 ([p.1,p.2].set (index i) (change (get p i)))) ∗ₙ F)))
+        twp Spatial.world E (.read k (index i)) (fun before =>
+          twp Spatial.world E (.write k (index i) (change (Values.get before 0))) (fun _ =>
+            twp Spatial.world E (.release k (index i)) (fun observed =>
+              (Connectives.pure (Values.get observed 0 = change (get p i)) ∗ₙ
+                Spatial.restored k image (input p) ([p.1,p.2].set (index i) (change (get p i)))) ∗ₙ F)))
 
 inductive Policy where
   | first
@@ -59,14 +59,14 @@ def Policy.accepts (p : Pair) (i : Int) : Policy → Prop
 
 def VerifiedView (image : Image) (policy : Policy) : Prop :=
   ∀ p, valid p → ∃ r, Execution image (input p) r ∧
-    Svr.Spec.ownerCells image.body.cfg.layout r = [p.1, p.2] ∧
+    Svr.Spec.ownerCells image.body.cfg.signature r = [p.1, p.2] ∧
     policy.accepts p (r 0) ∧ HasView image i32 (input p) r
 
 /-- Relate the source-level postcondition to the two-field model. -/
 theorem view_of_contract {image : Image} {api : Svr.Spec.PublicSpec} {policy : Policy}
     (view : ∀ s, api.contract.pre s → ∃ r,
       Execution image s r ∧ api.contract.post s r ∧ HasView image i32 s r)
-    (width : image.body.cfg.layout.tail.length = 2)
+    (width : image.body.cfg.signature.tail.length = 2)
     (pre : ∀ p, valid p → api.contract.pre (input p))
     (post : ∀ p r, api.contract.post (input p) r →
       r 1 = p.1 ∧ r 2 = p.2 ∧ policy.accepts p (r 0)) : VerifiedView image policy := by
@@ -147,7 +147,7 @@ theorem wrong_instance {image : Image} (h : VerifiedView image .first) :
   obtain ⟨r, i, left, chosen⟩ := delivered h _ hp
   obtain ⟨t, j, right, post⟩ := as_larger bad _ hp
   have same := left.execution.runs.unique right.execution.runs
-  have eq := congrArg (fun s => s 0) same
+  have eq := congrArg (fun s : Values => s 0) same
   change r 0 = t 0 at eq
   rw [left.target, right.target] at eq
   have result := post.1

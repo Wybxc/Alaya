@@ -105,7 +105,7 @@ end Against
         require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
     changed_facts = deepcopy(saved)
     source_key = changed_facts[label]["key"]["source"]
-    require(source_key == {k: clients[0][k] for k in ("locals", "body", "loans", "proofs")},
+    require(source_key == {k: clients[0][k] for k in ("body", "loans", "proofs")},
             "incomplete replay source")
     source_key["loans"].append({"id": 0, "region": 1, "issued": [0, 0], "activation": None, "ends": []})
     cache.write_text(json.dumps(changed_facts))
@@ -226,19 +226,20 @@ def mutate(root, data):
         d["functions"] = [deepcopy(f)]
         return d, d["functions"][0]
 
+    result = {"local": 0, "projection": []}
     old, _ = item("one")
-    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4"):
+    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4", "svr/program/5"):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
     one["identity"] = "A" * 32
     replay(root, d, "invalid rustc definition identity")
     d, one = item("one")
-    one["body"]["blocks"][0]["statements"] = [["assign", 0, [["predicate", [], []]]]]
+    one["body"]["blocks"][0]["statements"] = [["assign", result, [["predicate", [], []]]]]
     replay(root, d, "unknown scalar operation predicate")
     d, one = item("one")
     math = ["add", ["int", "0"], ["int", "1"]]
-    one["body"]["blocks"][0]["statements"] = [["assign", 0, [math]]]
+    one["body"]["blocks"][0]["statements"] = [["assign", result, [math]]]
     replay(root, d, "arithmetic requires a machine instruction")
     d, one = item("one")
     one["ensures"] = [["deref", 1, 0]]
@@ -274,7 +275,7 @@ def mutate(root, data):
     one["evidence"]["identity"] = "0" * 32
     replay(root, d, stale)
     d, one = item("one")
-    one["evidence"]["public"]["outputs"] = []
+    one["evidence"]["public"]["signature"]["result"]["kind"] = ["int", "i8"]
     replay(root, d, stale)
     d, cut = item("cut")
     cut["proofs"][0][1][1] += 1
@@ -293,18 +294,21 @@ def mutate(root, data):
     replay(root, d, "unknown or excluded Alaya rule")
     # Replacing rustc's allocation with a deallocation must stop the first
     # write, independently of the unchanged NLL points and proof markers.
-    for name, kind, error in [("local_state", "slots", "unallocated storage at slot"),
-                              ("first", "pointer", "unallocated pointer")]:
+    for name, pointer, error in [("local_state", False, "unallocated local"),
+                                 ("first", True, "unallocated pointer")]:
         d, fn = item(name)
-        sites = [s for block in fn["body"]["blocks"] for s in block["statements"]
-                 if s[0] == "live" and s[1][0] == kind]
-        require(sites, (name, kind))
+        body = fn["body"]
+        offset = 1 + len(body["signature"]["parameters"])
+        sites = [s for block in body["blocks"] for s in block["statements"]
+                 if s[0] == "live" and
+                 (body["locals"][s[1] - offset]["kind"][0] in ("mut", "raw")) == pointer]
+        require(sites, (name, pointer))
         sites[0][0] = "dead"
         replay(root, d, error)
     d, bump = item("bump")
     block, slot = bump["loans"][0]["issued"]
     instr = bump["body"]["blocks"][block]["statements"][slot]
-    require(len(instr) == 4 and instr[0] == "borrow", instr)
+    require(len(instr) == 3 and instr[0] == "borrow", instr)
     instr.insert(1, 0)
     replay(root, d, "invalid MIR statement")
     d, bump = item("bump")
@@ -323,7 +327,8 @@ def mutate(root, data):
     bump["loans"][0]["ends"] = []
     replay(root, d, "unresolved local loan at return")
     d, first = item("first")
-    first["inputs"][1] = first["outputs"][-1] = ["0", "65535"]
+    owner = first["body"]["signature"]["parameters"][0]["kind"][1]
+    owner["kind"][1][1]["ty"]["kind"] = ["int", "i8"]
     replay(root, d, "incompatible fields in returned owner")
     d, bump = item("bump")
     loan = bump["loans"][0]
@@ -334,10 +339,10 @@ def mutate(root, data):
     bump["loans"][0]["issued"][1] += 1
     replay(root, d, "missing borrow at reservation")
     d, bump = item("bump")
-    # Direct access to the protected root cannot stand in for a dereference.
+    # Writing through the suspended parent cannot replace a child access.
     block = bump["body"]["blocks"][0]
     i = bump["loans"][0]["issued"][1]
-    block["statements"][i+1] = ["assign", 0, [["int", "1"]]]
+    block["statements"][i+1] = ["assign", {"local": 1, "projection": ["deref"]}, [["int", "1"]]]
     replay(root, d, "access to a suspended place")
     d, one = item("one")
     one["body"]["blocks"][0]["terminator"] = ["goto", 0]
@@ -347,7 +352,7 @@ def mutate(root, data):
     replay(root, d, "unknown basic block")
     d, one = item("one")
     one["body"]["blocks"][0]["statements"] = []
-    replay(root, d, "uninitialized slot")
+    replay(root, d, "uninitialized field")
     d, one = item("one")
     one["body"]["blocks"].append({"statements": [["marker"]], "terminator": ["unreachable"]})
     one["proofs"] = [["proof", [1, 0], [], [[None, "auto"]]]]
@@ -507,7 +512,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/5", data["format"])
+    require(data["format"] == "svr/program/6", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])
@@ -561,7 +566,7 @@ pub fn spin(){loop {}}
     driver(root, bad.replace("proof! { _ }", "proof!(later == 0, {auto()}); let later = 0;"),
            "check", reject="out-of-scope binding")
     driver(root, "pub fn f(){let x:u8; alaya::proof!(x==x,{auto()}); x=1;}",
-           "check", reject="uninitialized slot")
+           "check", reject="uninitialized field")
     driver(root, "pub struct N(i32); pub fn f(x:N)->i32{let y=x; "
            "alaya::proof!(x.0==y.0,{auto()}); y.0}", "check", reject="moved or out-of-scope place")
     driver(root, "pub fn f(){alaya::proof!(1,{auto()});}",

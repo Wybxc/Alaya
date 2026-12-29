@@ -69,7 +69,7 @@ private def tie (raw : Bool) : Option Pair := do
   return (r 0, r 1)
 
 private def nestedTie (raw : Bool) : Option (Int × Pair) := do
-  let .returned r := (scopedClient raw).run 256 (fun | 0 | 1 => 4 | _ => 6) | none
+  let .returned r := (scopedClient raw).run 256 (Svr.Semantics.ofFields [4,4,6]) | none
   return (r 0, r 1, r 2)
 
 #guard tie false == some (4,5) && tie true == some (5,4)

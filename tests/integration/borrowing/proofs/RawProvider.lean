@@ -14,22 +14,28 @@ open CompilerTest.Model.Selection
 theorem chosen : VerifiedView checked.«borrowing::raw::larger_mut».image .maximum := by
   refine view_of_contract checked.«borrowing::raw::larger_mut».view rfl ?_ ?_
   · intro p hp
-    exact ⟨⟨hp.1.1, hp.1.2, hp.2.1, hp.2.2, trivial⟩, trivial⟩
+    exact ⟨⟨hp.1.1, hp.1.2, hp.2.1, hp.2.2, trivial⟩, rfl, trivial⟩
   · intro p r post
     simp [checked.«borrowing::raw::larger_mut».spec, Svr.Spec.PublicSpec.contract,
       Svr.Spec.PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
-      Svr.Semantics.fits, Svr.Semantics.bit, input] at post
+      Svr.Semantics.fits, Svr.Semantics.bit, input, Svr.Logic.get_snapshot,
+      Svr.Verification.read_list, Svr.Rust.Signature.inputs, Svr.Rust.RustType.target,
+      Svr.Rust.RustType.pointee?, Svr.Rust.RustType.leaves, Svr.Rust.RustType.leavesOf,
+      Svr.Rust.RustType.scalar?, Svr.Rust.RustType.scalars] at post
     simp only [Policy.accepts]
     omega
 
 theorem firstView : VerifiedView checked.«borrowing::first::first».image .first := by
   refine view_of_contract checked.«borrowing::first::first».view rfl ?_ ?_
   · intro p hp
-    exact ⟨⟨hp.1.1, hp.1.2, hp.2.1, hp.2.2, trivial⟩, trivial⟩
+    exact ⟨⟨hp.1.1, hp.1.2, hp.2.1, hp.2.2, trivial⟩, rfl, trivial⟩
   · intro p r post
     simp [checked.«borrowing::first::first».spec, Svr.Spec.PublicSpec.contract,
       Svr.Spec.PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
-      Svr.Semantics.fits, Svr.Semantics.bit, input] at post
+      Svr.Semantics.fits, Svr.Semantics.bit, input, Svr.Logic.get_snapshot,
+      Svr.Verification.read_list, Svr.Rust.Signature.inputs, Svr.Rust.RustType.target,
+      Svr.Rust.RustType.pointee?, Svr.Rust.RustType.leaves, Svr.Rust.RustType.leavesOf,
+      Svr.Rust.RustType.scalar?, Svr.Rust.RustType.scalars] at post
     simp only [Policy.accepts]
     omega
 
@@ -43,17 +49,16 @@ run_meta do
   Svr.DependencyAudit.check [``verified]
     [``checked.«borrowing::raw::larger_mut».view, ``checked.«borrowing::raw::larger_mut».discharged,
      ``Svr.Logic.Spatial.SelectedField.modifyRelease, ``Svr.Logic.Spatial.readModifyRelease,
-     ``Svr.Logic.Spatial.read, ``Svr.Logic.Spatial.writeRelease, ``Svr.Semantics.Radium.IntType.readAt_pack,
-     ``Svr.Semantics.Radium.IntType.writeAt_pack, ``Svr.Semantics.Radium.OpType.load_at,
-     ``Svr.Semantics.Radium.OpType.store_at, ``Svr.Semantics.Radium.load_at,
-     ``Svr.Semantics.Radium.store_at, ``larger_meaning] []
+     ``Svr.Logic.Spatial.read, ``Svr.Logic.Spatial.writeRelease, ``Svr.Logic.Memory.readAt,
+     ``Svr.Logic.Memory.writeAt, ``Svr.Logic.Memory.At.read, ``Svr.Logic.Memory.At.write,
+     ``Svr.Semantics.Radium.load_at, ``Svr.Semantics.Radium.store_at, ``larger_meaning] []
   Svr.DependencyAudit.check [``checked.«borrowing::client::increase_max».total]
     [``BorrowClients.checked.«borrowing::client::increase_max».cfg,
      ``checked.«borrowing::client::increase_max».sameSource,
      ``checked.«borrowing::client::increase_max».binding,
      ``checked.«borrowing::raw::larger_mut».provides,
      ``checked.«borrowing::client::increase_max».framed, ``Noel.total_adequacy,
-     ``Svr.Logic.Spatial.liftAudited, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
+     ``Svr.Logic.Spatial.Triple.step, ``Svr.Logic.Spatial.instruction, ``Svr.Logic.Spatial.compute, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
      ``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition, ``Noel.Ghost.Heap.store,
      ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe] []
   Svr.DependencyAudit.check [``checked.«borrowing::scoped::bump_twice».total]
@@ -62,7 +67,7 @@ run_meta do
      ``checked.«borrowing::scoped::bump_twice».binding,
      ``checked.«borrowing::raw::larger_mut».provides,
      ``checked.«borrowing::scoped::bump_twice».framed, ``Noel.total_adequacy,
-     ``Svr.Logic.Spatial.liftAudited, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
+     ``Svr.Logic.Spatial.Triple.step, ``Svr.Logic.Spatial.instruction, ``Svr.Logic.Spatial.compute, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
      ``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition, ``Noel.Ghost.Heap.store,
      ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe] []
 

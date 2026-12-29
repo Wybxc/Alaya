@@ -59,10 +59,11 @@ theorem projected_field (l : Layout) (k : Region) (p : Pair) (hp : valid p) :
 /-- Any certified CFG, including either of these clients, can be closed
 under any binding proving the same complete interface. -/
 theorem replace_in_block {b : Body} {lib api} (client : CFGCorrect b lib api)
-    (id : String) {ids images} (binding : Svr.Link.Binding ids lib images) :
+    (id : String) {ids images} (binding : Svr.Link.Binding ids lib images)
+    (room : Svr.Logic.Memory.Enough (.link id b images)) :
     FrameTheorem (.link id b images) api ∧ Total (.link id b images) api ∧
       images.map Image.id = ids := by
-  have pair := client.bind id ids images binding
+  have pair := client.bind id ids images binding room
   have frame : FrameTheorem (.link id b images) api := Svr.Logic.Spatial.frameTheorem pair.1
   exact ⟨frame, Svr.Logic.Spatial.total frame, pair.2⟩
 
@@ -76,7 +77,7 @@ theorem nested_frame (raw : Bool) : FrameTheorem (scopedClient raw) scopedSpec :
   · exact SafeProvider.checked.«borrowing::scoped::bump_twice».framed
   · exact RawProvider.checked.«borrowing::scoped::bump_twice».framed
 
-theorem replacement (raw : Bool) (s : Store) (pre : incrementSpec.contract.pre s) :
+theorem replacement (raw : Bool) (s : Values) (pre : incrementSpec.contract.pre s) :
     ∃ r, Execution (increment raw) s r ∧ increase.post (s 0, s 1) (r 0, r 1) := by
   have certified : Provides (increment raw) incrementSpec := by
     cases raw
@@ -86,7 +87,13 @@ theorem replacement (raw : Bool) (s : Store) (pre : incrementSpec.contract.pre s
   refine ⟨r, actual, ?_⟩
   simp [incrementSpec, BorrowClients.checked.«borrowing::client::increase_max».spec,
     PublicSpec.contract, PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
-    fits, bit] at post
+    List.filter_cons, fits, bit, Svr.Logic.get_snapshot, Svr.Rust.Signature.inputs, Svr.Rust.Signature.outputs,
+    Svr.Rust.Signature.resultTypes, Svr.Rust.Signature.returnsRef, Svr.Rust.RustType.reference,
+    Svr.Rust.RustType.target, Svr.Rust.RustType.pointee?, Svr.Rust.RustType.leaves,
+    Svr.Rust.RustType.leavesOf, Svr.Rust.RustType.scalar?, Svr.Rust.RustType.scalars,
+    Svr.Rust.ScalarType.lo, Svr.Rust.ScalarType.hi, Svr.Rust.ScalarType.word,
+    Svr.Rust.Integer.signed, Radium.IntType.min, Radium.IntType.max, Radium.IntType.modulus,
+    Radium.Width.bytes, Radium.Width.log] at post
   change valid (r 0, r 1) ∧ max (r 0) (r 1) = max (s 0) (s 1) + 1
   simp only [valid, word]
   omega
@@ -96,7 +103,7 @@ def bump (limit x : Int) := if x < limit then x + 1 else x
 private theorem step_value {x y limit : Int} (h : x < limit ∧ y = x + 1 ∨ limit ≤ x ∧ y = x) :
     y = bump limit x := by unfold bump; split <;> omega
 
-theorem nested (raw : Bool) (s : Store) (pre : scopedSpec.contract.pre s) :
+theorem nested (raw : Bool) (s : Values) (pre : scopedSpec.contract.pre s) :
     let p := (s 0, s 1)
     let child := bump (s 2) (maximum p)
     let parent := bump (s 2) child
@@ -109,9 +116,15 @@ theorem nested (raw : Bool) (s : Store) (pre : scopedSpec.contract.pre s) :
   obtain ⟨r, actual, post⟩ := certified.execute s pre
   simp [scopedSpec, BorrowClients.checked.«borrowing::scoped::bump_twice».spec,
     PublicSpec.contract, PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
-    fits, bit] at post
+    List.filter_cons, fits, bit, Svr.Logic.get_snapshot, Svr.Rust.Signature.inputs, Svr.Rust.Signature.outputs,
+    Svr.Rust.Signature.resultTypes, Svr.Rust.Signature.returnsRef, Svr.Rust.RustType.reference,
+    Svr.Rust.RustType.target, Svr.Rust.RustType.pointee?, Svr.Rust.RustType.leaves,
+    Svr.Rust.RustType.leavesOf, Svr.Rust.RustType.scalar?, Svr.Rust.RustType.scalars,
+    Svr.Rust.ScalarType.lo, Svr.Rust.ScalarType.hi, Svr.Rust.ScalarType.word,
+    Svr.Rust.Integer.signed, Radium.IntType.min, Radium.IntType.max, Radium.IntType.modulus,
+    Radium.Width.bytes, Radium.Width.log] at post
   dsimp only [maximum]
-  rcases post with ⟨bounds, (⟨⟨⟨ge, rest⟩, mid⟩, last⟩ | ⟨⟨⟨ge, rest⟩, mid⟩, last⟩)⟩
+  rcases post with ⟨bounds, _, (⟨⟨⟨ge, rest⟩, mid⟩, last⟩ | ⟨⟨⟨ge, rest⟩, mid⟩, last⟩)⟩
   · refine ⟨r, .left, actual, ?_⟩
     rw [Int.max_eq_left ge, ← step_value mid, ← step_value last]
     simp [valid, word, BorrowTest.Borrow.get, Final]

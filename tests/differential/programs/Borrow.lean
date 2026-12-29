@@ -3,15 +3,15 @@ import Svr.Link.Resolve
 
 open Svr.Semantics Svr.Protocol
 
-private def check (image : Image) (s : Store) (expected : List Int) : IO Unit := do
+private def check (image : Image) (s : Values) (expected : List Int) : IO Unit := do
   let .returned r := image.run 512 s
     | throw (IO.userError s!"{image.id} did not return for {s 0}, {s 1}, {s 2}")
-  let layout := image.body.cfg.layout
+  let layout := image.body.cfg.signature
   let .returned bytes := image.runBytes 512 (encodeABI layout.inputs s)
     | throw (IO.userError s!"{image.id} rejected its byte input")
   unless decodeABI layout.outputs bytes == some expected do
     throw (IO.userError s!"{image.id} byte ABI mismatch for {s 0}, {s 1}, {s 2}")
-  let actual := (List.range expected.length).map r
+  let actual := r.data
   unless actual == expected do
     throw (IO.userError s!"{image.id} {s 0}, {s 1}, {s 2}: Rust {expected}, Lean {actual}")
 
@@ -33,9 +33,9 @@ def main (args : List String) : IO Unit := do
     let some [x, y, lim, i, a, b, j, c, d, e, f, mid, g, h] :=
         (line.splitOn " ").mapM String.toInt?
       | throw (IO.userError "invalid borrowing sample")
-    let s : Store := fun | 0 => x | 1 => y | 2 => lim | _ => 0
+    let s := ofFields [x,y]
     check first s [i, a, b]
     check larger s [j, c, d]
     if x < 2147483647 && y < 2147483647 then check increase s [e, f]
-    check bump s [mid, g, h]
+    check bump (ofFields [x,y,lim]) [mid, g, h]
   IO.println s!"{larger.id}: Rust and Lean agreed on returned fields and owner states for {lines.length} inputs"

@@ -19,18 +19,22 @@ private def next : Value := [.plain 42,.plain 0]
 #guard encodeInt signed (-32769) == none
 #guard (encodeInt full (2^128-1)).bind (decodeInt full) == some (2^128-1)
 
-private def i16 : Svr.Rust.Range := ⟨-32768,32767⟩
-private def view : Svr.Semantics.Boundary.View := ⟨1,i16⟩
+private def i16 : Svr.Rust.ScalarType := ⟨⟨2,2⟩,true,.integer⟩
 private def pair := signed.pack [-2,42]
+private def observe (data : Chunk) : Option Svr.Semantics.Values := do
+  let fields := [Svr.Semantics.Field.mk ⟨.alloc 0,16⟩ i16, ⟨⟨.alloc 0,18⟩,i16⟩]
+  let h : Heap := ⟨[⟨16,data.length,.stack,some data⟩]⟩
+  let xs ← Svr.Semantics.loadFields h fields
+  return Svr.Semantics.Boundary.readField xs 1
 #guard i16.word == signed
 #guard i16.Representable
-#guard ¬(Svr.Rust.Range.mk 0 (2^128)).Representable
-#guard ¬(Svr.Rust.Range.mk 1 0).Representable
-#guard (view.observe pair).map (fun r => [r 0,r 1,r 2]) == some [42,-2,42]
-#guard (view.observe (pair.drop 1)).isNone
-#guard (view.observe (pair.set 0 ⟨.poison,.readers 0⟩)).isNone
-#guard (view.observe (pair.set 0 ⟨.plain 0,.writer⟩)).isNone
-#guard (view.observe (signed.pack [42])).isNone
+#guard ¬(Svr.Rust.ScalarType.mk ⟨16,16⟩ false (.tag (2^128+1))).Representable
+#guard ¬(Svr.Rust.ScalarType.mk ⟨1,1⟩ false (.tag 0)).Representable
+#guard (observe pair).map (fun r => [r 0,r 1,r 2]) == some [42,-2,42]
+#guard (observe (pair.drop 1)).isNone
+#guard (observe (pair.set 0 ⟨.poison,.readers 0⟩)).isNone
+#guard (observe (pair.set 0 ⟨.plain 0,.writer⟩)).isNone
+#guard (observe (signed.pack [42])).isNone
 #guard (signed.writeAt pair 1 (-24)).bind signed.readAll == some [-2,-24]
 
 private def p : Loc := ⟨.alloc 3, 4096⟩

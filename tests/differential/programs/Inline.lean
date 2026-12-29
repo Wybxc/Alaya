@@ -14,24 +14,24 @@ set_option maxRecDepth 16384
 
 theorem preserves [Model] (key : Allocation) (s : Values)
     (h : checked.«inline::step».spec.contract.pre s) (F : SpatialProp) (E : CoPset) :
-    F ⊢ₙ twp world E (start key checked.«inline::step».image s)
+    F ⊢ₙ twp world E (.begin key checked.«inline::step».image s)
       (fun r => Connectives.pure (checked.«inline::step».spec.contract.post s r) ∗ₙ F) :=
   pureFrame checked.«inline::step».provides rfl key s h F
 
 run_meta do
   Svr.DependencyAudit.check [``preserves]
     [``checked.«inline::step».cfg, ``checked.«inline::step».discharged, ``pureFrame,
-     ``Svr.VC.certify, ``Svr.VC.ValidPlan.sound, ``Noel.twp_frame] []
+     ``Svr.VC.certify, ``Svr.VC.Proves.row, ``Svr.VC.action_sound, ``Svr.Logic.Instruction.call, ``Noel.twp_frame] []
   Svr.DependencyAudit.check [``checked.«inline::step».implementsBytes]
     [``checked.«inline::step».cfg, ``Svr.Link.Provides.implementsBytes,
-     ``Svr.Semantics.decode_encodeABI, ``Svr.Semantics.materialize_assign,
-     ``Svr.Semantics.materialize_return, ``Svr.Semantics.Radium.int_roundtrip,
-     ``Svr.Semantics.Radium.OpType.roundtrip, ``Svr.Semantics.Radium.OpType.load_at,
-     ``Svr.Logic.assign_exact, ``Svr.Semantics.Radium.IntType.overflowing_of_fits] []
+     ``Svr.Semantics.decode_encodeABI, ``Svr.Logic.Memory.Holds.assign,
+     ``Svr.Logic.Memory.Holds.exit, ``Svr.Semantics.Radium.int_roundtrip,
+     ``Svr.Logic.Memory.At.read, ``Svr.Logic.Memory.At.write, ``Svr.Logic.Memory.allocate,
+     ``Svr.Logic.Spatial.Total.result, ``Noel.total_adequacy, ``Svr.Logic.Memory.assign_exact, ``Svr.Semantics.Radium.IntType.overflowing_of_fits] []
   Svr.DependencyAudit.check [``checked.«inline::step».total]
     [``checked.«inline::step».framed, ``checked.«inline::step».binding, ``inhabit,
      ``Noel.total_adequacy,
-     ``Svr.Logic.Spatial.liftAudited, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
+     ``Svr.Logic.Spatial.Triple.step, ``Svr.Logic.Spatial.instruction, ``Svr.Logic.Spatial.compute, ``Svr.Logic.Authorized.update, ``Svr.Logic.Observations.update,
      ``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition, ``Noel.Ghost.Heap.store,
      ``Svr.Logic.Covers.realizes, ``Svr.Logic.Permits.observe, ``LifetimeLogic.Trace.observe, ``Svr.VC.replayEvents_sound] []
   Svr.DependencyAudit.check [``checked.«inline::two».total]

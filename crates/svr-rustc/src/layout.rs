@@ -6,6 +6,16 @@ use rustc_hir::def_id::DefId;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypingEnv};
 use svr_ir::types::{Field, Integer, Layout, RustType, TypeKind};
 
+fn ordinal_enum<'tcx>(tcx: TyCtxt<'tcx>, def: ty::AdtDef<'tcx>) -> bool {
+    def.is_enum()
+        && !def.has_dtor(tcx)
+        && !def.variants().is_empty()
+        && def.variants().iter().all(|v| v.fields.is_empty())
+        && def
+            .discriminants(tcx)
+            .all(|(i, d)| d.val == i.index() as u128)
+}
+
 /// A field's declaration index is independent of its offset in memory.
 pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType> {
     if tcx.data_layout.endian != Endian::Little || tcx.data_layout.pointer_size().bits() != 64 {
@@ -65,7 +75,7 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
                     .collect::<Check<_>>()?,
             )
         }
-        ty::Adt(def, _) if def.is_enum() => {
+        ty::Adt(def, args) if args.is_empty() && ordinal_enum(tcx, def) => {
             let signed = match &info.variants {
                 Variants::Multiple {
                     tag,
@@ -75,10 +85,12 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
                 } if info.fields.offset(tag_field.index()).bytes() == 0
                     && tag.size(&tcx) == info.size =>
                 {
-                    let Primitive::Int(_, sign) = tag.primitive() else {
-                        return Err(format!("{ty}: expected an integer tag"));
-                    };
-                    sign.is_signed()
+                    match tag.primitive() {
+                        // rustc may lower two consecutive tags to the boolean ABI.
+                        Primitive::Bool if def.variants().len() == 2 => false,
+                        Primitive::Int(_, sign) => sign.is_signed(),
+                        _ => return Err(format!("{ty}: unsupported tag primitive")),
+                    }
                 }
                 Variants::Single { .. } if layout.size == 0 => false,
                 _ => return Err(format!("{ty}: unsupported discriminant representation")),
@@ -142,16 +154,7 @@ impl Shape {
                     _ => Self::Struct(def.did(), fs),
                 }
             }
-            ty::Adt(def, args)
-                if def.is_enum()
-                    && args.is_empty()
-                    && !def.has_dtor(tcx)
-                    && !def.variants().is_empty()
-                    && def.variants().iter().all(|v| v.fields.is_empty())
-                    && def
-                        .discriminants(tcx)
-                        .all(|(i, d)| d.val == i.index() as u128) =>
-            {
+            ty::Adt(def, args) if args.is_empty() && ordinal_enum(tcx, def) => {
                 Self::Enum(def.did(), def.variants().len())
             }
             _ => {

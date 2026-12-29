@@ -105,15 +105,16 @@ def check_mutations():
     reject("no live loan", duplicate)
     beyond = deepcopy(provider)
     block, i = statements(beyond, "raw")
-    block[i][2][2] = 2
-    reject("access outside borrowed place", beyond)
+    block[i][2]["projection"][-1]["field"] = 2
+    reject("invalid field projection", beyond)
     wrong = deepcopy(provider)
     block, i = statements(wrong, "raw")
-    block[i][2][2] = 1 - block[i][2][2]
+    projection = block[i][2]["projection"][-1]
+    projection["field"] = 1 - projection["field"]
     reject("contract verification failed for " + provider["name"], wrong)
     lost = deepcopy(caller)
     [writes] = [(b["statements"], i) for b in lost["body"]["blocks"]
-                for i, s in enumerate(b["statements"]) if s[0] == "assign" and isinstance(s[1], list)]
+                for i, s in enumerate(b["statements"]) if s[0] == "assign" and "deref" in s[1]["projection"]]
     block, i = writes
     block[i] = ["nop"]
     reject("contract verification failed for " + caller["name"], provider, lost)

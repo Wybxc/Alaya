@@ -4,13 +4,17 @@ import Svr.VC.Plan
 namespace SvrTest.Schedule
 open Svr.Rust Svr.Semantics Svr.VC Svr.Logic
 
-private def byte : Range := ⟨0,255⟩
+private def byte : RustType := .int ⟨1,1⟩ .u8
+private def ptr : RustType := .pointer ⟨8,8⟩ false byte
 private def block : BasicBlock :=
-  ⟨[.borrow 4 ⟨none,0⟩ 1,
-    .assign ⟨some 4,0⟩ [.num 17],
-    .assign ⟨none,1⟩ [.read ⟨none,0⟩]], .ret⟩
+  ⟨[.borrow 4 (.direct 1),
+    .assign (.indirect 4) [.num 17],
+    .assign (.direct 0) [.read (.direct 1)]], .ret⟩
 
-private def body : Body := ⟨⟨⟨[byte],[byte],[],false⟩,[],[block]⟩,[]⟩
+private def body : Body := ⟨⟨⟨[byte],byte⟩,[byte,byte,ptr],[block]⟩,[]⟩
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
 
 private def input (n : Nat) : Source :=
   ⟨body,[⟨0,98,⟨0,0⟩,none,[⟨0,n⟩]⟩],[]⟩
@@ -23,10 +27,10 @@ private def error? (t : Source) :=
 private def image (t : Source) : Image := .link "borrow" t.body []
 
 -- A mistimed expiry never changes execution, even when the trace is rejected.
-example (i j fuel : Nat) (s : Store) :
+example (i j fuel : Nat) (s : Values) :
     (image (input i)).run fuel s = (image (input j)).run fuel s := rfl
 
-example : (match (image (input 1)).run 4 (fun _ => 8) with
+example : (match (image (input 1)).run 4 (ofFields [8]) with
     | .returned r => some (r 0)
     | _ => none) = some 17 := rfl
 
@@ -39,16 +43,16 @@ example : (match (image (input 1)).run 4 (fun _ => 8) with
 -- Writes to a holder replace stale bits left by an earlier NLL expiry.
 private def reuse : Source :=
   let stmts := [
-    Statement.borrow 5 ⟨none,0⟩ 1,
-    .borrow 4 ⟨none,1⟩ 1,
+    Statement.borrow 5 (.direct 1),
+    .borrow 4 (.direct 2),
     .transfer 4 5,
-    .assign ⟨some 5,0⟩ [.num 12],
-    .assign ⟨none,2⟩ [.read ⟨none,1⟩]]
-  ⟨⟨⟨⟨[byte,byte],[byte],[],false⟩,[],[⟨stmts,.ret⟩]⟩,[]⟩,
+    .assign (.indirect 5) [.num 12],
+    .assign (.direct 0) [.read (.direct 2)]]
+  ⟨⟨⟨⟨[byte,byte],byte⟩,[byte,ptr,ptr],[⟨stmts,.ret⟩]⟩,[]⟩,
     [⟨0,99,⟨0,0⟩,none,[⟨0,1⟩]⟩, ⟨1,100,⟨0,1⟩,none,[⟨0,4⟩]⟩],[]⟩
 
 #guard error? reuse == none
-example : (match (image reuse).run 6 (fun _ => 1) with
+example : (match (image reuse).run 6 (ofFields [1,1]) with
     | .returned r => some (r 0)
     | _ => none) = some 12 := rfl
 
@@ -57,7 +61,7 @@ example : (match (image reuse).run 6 (fun _ => 1) with
 private def reordered : Source := {reuse with loans :=
   [⟨0,100,⟨0,1⟩,none,[⟨0,4⟩]⟩, ⟨1,99,⟨0,0⟩,none,[⟨0,1⟩]⟩]}
 
-example (fuel : Nat) (s : Store) :
+example (fuel : Nat) (s : Values) :
     (image reuse).run fuel s = (image reordered).run fuel s := rfl
 #guard error? reordered == none
 #guard reservation reuse.loans ⟨0,0⟩ == 0
@@ -66,7 +70,7 @@ example (fuel : Nat) (s : Store) :
   some "multiple loans at reservation"
 
 private def markers : Source :=
-  let m := BasicBlock.mk [.marker, .marker, .assign ⟨none,1⟩ [.num 0]] .ret
+  let m := BasicBlock.mk [.marker, .marker, .assign (.direct 0) [.num 0]] .ret
   ⟨{body with cfg.blocks := [m]}, [],
     [⟨⟨0,1⟩,[],[(none,.auto)]⟩, ⟨⟨0,0⟩,[],[(none,.hole)]⟩]⟩
 

@@ -150,13 +150,13 @@ impl SiteExt for FunctionSite {
 
     fn diagnostic(&self, message: &str) -> String {
         // Omega names scalar expressions in its counterexample. Translate
-        // only projections from the initial store, never a callee result.
+        // only fields of the input observation, never a callee result.
         let mut result = format!("{}:{}:{}: ", self.file, self.line, self.column);
         for (i, line) in message.lines().enumerate() {
             if i != 0 {
                 result.push('\n');
             }
-            if let Some((key, slot)) = line.split_once(" := s✝ ")
+            if let Some((key, slot)) = line.split_once(" := s✝.get ")
                 && let Ok(index) = slot.parse::<usize>()
                 && let Some(name) = self.inputs.get(index)
             {
@@ -166,7 +166,7 @@ impl SiteExt for FunctionSite {
             {
                 let mut shown = line.to_string();
                 for (i, name) in self.inputs.iter().enumerate().rev() {
-                    shown = shown.replace(&format!("s✝ {i}"), &format!("entry({name})"));
+                    shown = shown.replace(&format!("s✝.get {i}"), &format!("entry({name})"));
                 }
                 result.push_str(&shown);
             } else {

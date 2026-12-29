@@ -5,15 +5,18 @@ import Alaya.Language.Audit
 namespace SvrTest.Arithmetic
 open Svr.Rust Svr.Semantics Svr.Semantics.Radium
 
-private def byte : Range := ⟨0,255⟩
-private def signed : Range := ⟨-128,127⟩
-private def bit : Range := ⟨0,1⟩
+private def byte : RustType := .int ⟨1,1⟩ .u8
+private def signed : RustType := .int ⟨1,1⟩ .i8
+private def bit : RustType := .bool ⟨1,1⟩
 
-private def execute (ty : Range) (op : Svr.Rust.Arithmetic) (inputs : Value)
-    (flag : Option Range := some bit) (check := false) : ByteResult :=
-  let ins := Statement.arithmetic ⟨none,2⟩ op (.read ⟨none,0⟩) (.read ⟨none,1⟩) flag.isSome
-  let endBlock := if check then Terminator.assert (.bin .eq (.read ⟨none,3⟩) (.num 0)) 1 else .ret
-  let layout := Svr.Rust.Layout.mk [ty,ty] (ty :: flag.toList) [] false
+private def execute (ty : RustType) (op : Svr.Rust.Arithmetic) (inputs : Value)
+    (flag : Option RustType := some bit) (check := false) : ByteResult :=
+  let ins := Statement.arithmetic (.direct 0) op (.read (.direct 1)) (.read (.direct 2)) flag.isSome
+  let endBlock := if check then Terminator.assert (.bin .eq (.read ⟨0,[.field 1]⟩) (.num 0)) 1 else .ret
+  let ret := match flag with
+    | none => ty
+    | some b => RustType.product ⟨2,1⟩ none [(0,ty),(1,b)]
+  let layout := Svr.Rust.Signature.mk [ty,ty] ret
   let b := Body.mk ⟨layout, [], [⟨[ins],endBlock⟩, ⟨[], .ret⟩]⟩ []
   (Image.link "arithmetic" b []).runBytes 3 inputs
 
@@ -39,6 +42,6 @@ private def limits (ty : IntType) : Bool :=
 #guard [Width.w8,.w16,.w32,.w64,.w128].all fun w => limits ⟨w,true⟩ && limits ⟨w,false⟩
 
 run_meta Alaya.Language.audit [``IntType.wrap_contains, ``IntType.overflowing_of_fits,
-  ``IntType.no_overflow_iff, ``Svr.Logic.assign_exact]
+  ``IntType.no_overflow_iff, ``Svr.Logic.Memory.assign_exact]
 
 end SvrTest.Arithmetic
