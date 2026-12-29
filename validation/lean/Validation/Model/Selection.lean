@@ -1,4 +1,5 @@
 import Lean
+import Validation.Math.Reduction
 import Alaya.Library.Collections
 import Alaya.Protocol.Proof
 
@@ -95,22 +96,15 @@ def meaning (s : Service) (d : Dictionary) (calls : List Call := dispatch) : Opt
   (Collections.lib.interpret d.members d.ensures
     (Integers.int ⇒ᵀ Integers.int ⇒ᵀ Integers.int ⇒ᵀ .prop)).toOption
 
-/-- Leave conversion of the closed library to the kernel. Elaborator
-unification would traverse the same dependent terms a second time. -/
-private def byReduction : Lean.Elab.Tactic.TacticM Unit := do
-  let goal ← Lean.Elab.Tactic.getMainGoal
-  let some (_, _, rhs) := (← goal.getType).eq? | throwError "expected an equality"
-  goal.assign (← Lean.Meta.mkEqRefl rhs)
-
 theorem first_meaning : meaning .first instances.first = some (fun x _ z => z = x) := by
-  run_tac byReduction
+  run_tac Validation.Math.byReduction
 
 theorem larger_meaning :
     meaning .larger instances.larger = some (fun x y z => Int.le x z ∧ Int.le y z) := by
-  run_tac byReduction
+  run_tac Validation.Math.byReduction
 
 theorem combine_meaning :
     meaning .combine instances.combine = some (fun x y z => Int.le x z ∧ Int.le y z) := by
-  run_tac byReduction
+  run_tac Validation.Math.byReduction
 
 end Svr.Model.Selection

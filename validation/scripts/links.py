@@ -398,7 +398,8 @@ def main():
         for folder in (public, stale, built):
             modules = ["Limits/Public", "Limits/Client", "Limits/Consumer"]
             if folder == built:
-                modules.extend(["Limits/Implementation", "Limits/Assemble", "Model/Selection"])
+                modules.extend(["Limits/Implementation", "Limits/Assemble",
+                                "Math/Reduction", "Model/Selection"])
             for module in modules:
                 obj = Path("Validation") / (module + ".olean")
                 (folder / obj).parent.mkdir(parents=True, exist_ok=True)

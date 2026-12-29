@@ -1,11 +1,9 @@
+import Validation.Math.Reduction
 import Validation.Math.Tree
 import Alaya.Module.Fact
 
 namespace Alaya.Trees
 open Inputs
-
-set_option maxHeartbeats 4000000
-set_option maxRecDepth 8192
 
 private def A := RawTy.param 0
 private def R := RawTy.param 1
@@ -32,17 +30,42 @@ def inductionLaw : Raw :=
     (p (node (.var 1) (.var 0))))))
   all (.arr T .prop) (imp base (imp step (all T (.app (.var 1) (.var 0)))))
 
+private def leafTerm := readTerm sig 2 [] leafLaw .prop (by decide +kernel)
+private def nodeTerm := readTerm sig 2 [] nodeLaw .prop (by decide +kernel)
+private def inductionTerm := readTerm sig 1 [] inductionLaw .prop (by decide +kernel)
+
+-- Only the correspondence proofs need to reduce the checked syntax.
+attribute [local irreducible] leafTerm nodeTerm inductionTerm
+
+private theorem leafMeaning (η : TyEnv 2) :
+    denote I η Env.empty leafTerm ↔
+      ∀ (f : η 0 → η 1) (g : η 1 → η 1 → η 1) (x : η 0),
+        Tree.fold f g (.leaf x) = f x := by
+  run_tac Validation.Math.byReduction
+
+private theorem nodeMeaning (η : TyEnv 2) :
+    denote I η Env.empty nodeTerm ↔
+      ∀ (f : η 0 → η 1) (g : η 1 → η 1 → η 1) (l r : Tree (η 0)),
+        Tree.fold f g (.node l r) = g (Tree.fold f g l) (Tree.fold f g r) := by
+  run_tac Validation.Math.byReduction
+
+private theorem inductionMeaning (η : TyEnv 1) :
+    denote I η Env.empty inductionTerm ↔
+      ∀ p : Tree (η 0) → Prop, (∀ x, p (.leaf x)) →
+        (∀ l r, p l → p r → p (.node l r)) → ∀ t, p t := by
+  run_tac Validation.Math.byReduction
+
 def leafEq : Fact I where
   id := "Tree.fold_leaf"
   params := 2
-  statement := readTerm sig 2 [] leafLaw .prop rfl
-  proof _ := fun _ _ _ => rfl
+  statement := leafTerm
+  proof η := (leafMeaning η).mpr (fun _ _ _ => rfl)
 
 def nodeEq : Fact I where
   id := "Tree.fold_node"
   params := 2
-  statement := readTerm sig 2 [] nodeLaw .prop rfl
-  proof _ := fun _ _ _ _ => rfl
+  statement := nodeTerm
+  proof η := (nodeMeaning η).mpr (fun _ _ _ _ => rfl)
 
 theorem treeInduction {α : Type} (p : Tree α → Prop) (base : ∀ x, p (.leaf x))
     (step : ∀ l r, p l → p r → p (.node l r)) (t : Tree α) : p t := by
@@ -53,8 +76,8 @@ theorem treeInduction {α : Type} (p : Tree α → Prop) (base : ∀ x, p (.leaf
 def inductionFact : Fact I where
   id := "Tree.induction"
   params := 1
-  statement := readTerm sig 1 [] inductionLaw .prop rfl
-  proof η := @treeInduction (η 0)
+  statement := inductionTerm
+  proof η := (inductionMeaning η).mpr treeInduction
 
 def facts : List (Fact I) := [leafEq, nodeEq, inductionFact]
 

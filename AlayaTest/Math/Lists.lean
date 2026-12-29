@@ -1,3 +1,4 @@
+import Validation.Math.Reduction
 import AlayaTest.Math.Inputs
 import Alaya.Library.Prelude
 import Alaya.Module.Fact
@@ -7,18 +8,19 @@ namespace AlayaTest.Math
 open Alaya
 open Prelude
 
-set_option maxHeartbeats 1600000
-set_option maxRecDepth 4096
+def mapped := readTerm sig 0 [] Inputs.sample (list bool) (by decide +kernel)
 
-def mapped := readTerm sig 0 [] Inputs.sample (list bool)
+theorem map_even : closed I mapped = [true, false, true] := by
+  run_tac Validation.Math.byReduction
 
-theorem map_even : closed I mapped = [true, false, true] := rfl
+def assocTerm := readTerm sig 1 [] (Inputs.assoc (.param 0)) .prop (by decide +kernel)
 
-def assocTerm := readTerm sig 1 [] (Inputs.assoc (.param 0)) .prop
+attribute [local irreducible] assocTerm
 
 theorem assoc_correspondence (η : TyEnv 1) :
     denote I η Env.empty assocTerm ↔
-      ∀ xs ys zs : List (η 0), (xs ++ ys) ++ zs = xs ++ (ys ++ zs) := Iff.rfl
+      ∀ xs ys zs : List (η 0), (xs ++ ys) ++ zs = xs ++ (ys ++ zs) := by
+  run_tac Validation.Math.byReduction
 
 def appendAssoc : Fact I where
   id := "List.append_assoc"

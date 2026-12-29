@@ -6,9 +6,6 @@ import Alaya.Typing.Checker
 namespace Alaya.Modules
 open Prelude
 
-set_option maxHeartbeats 1800000
-set_option maxRecDepth 4096
-
 /-- Select only arithmetic and logical declarations in the combined type table. -/
 def arithmetic : Library model := ⟨logic ++ arith⟩
 
@@ -33,7 +30,7 @@ theorem original : closed arithmetic.interp source := Nat.add_zero
 theorem left_compatible :
     restrict intoLeft lib.interp = arithmetic.interp := by
   unfold restrict Library.interp
-  congr 1
+  apply congrArg (Interpretation.mk (s := arithmetic.sig) model)
   funext c
   rcases c with ⟨c, hc⟩
   repeat
@@ -44,7 +41,7 @@ theorem left_compatible :
 theorem right_compatible :
     restrict intoRight reverseLib.interp = arithmetic.interp := by
   unfold restrict Library.interp
-  congr 1
+  apply congrArg (Interpretation.mk (s := arithmetic.sig) model)
   funext c
   rcases c with ⟨c, hc⟩
   repeat

@@ -1,4 +1,5 @@
 import AlayaTest.Math
+import Alaya.Language.Audit
 
 namespace AlayaTest.Extensions
 open Alaya
@@ -30,5 +31,10 @@ example : leaf = .leaf 2 := rfl
 
 def verifiedLeaf : ClosedCorrespondence Trees.I leafIR (Trees.tree Trees.nat) leaf :=
   Correspondence.ofCheck rfl rfl
+
+run_meta Alaya.Language.audit [
+  ``Trees.leafEq, ``Trees.nodeEq, ``Trees.inductionFact,
+  ``AlayaTest.Math.map_even, ``AlayaTest.Math.assocNat, ``AlayaTest.Math.assocBool,
+  ``Modules.linkedLeft, ``Modules.linkedRight]
 
 end AlayaTest.Extensions
