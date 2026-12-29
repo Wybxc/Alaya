@@ -12,36 +12,37 @@ structure Account where
 
 abbrev Accounts := List Account
 
-inductive Authorized : Config → Accounts → Events → Config → Accounts → Prop where
-  | localStep {loans i c s k ps gs es d t qs} :
-      AtPoint loans i.body c s ps es qs →
-      Authorized (.running i c s k) (⟨loans, ps⟩ :: gs) es (.running i d t k) (⟨loans, qs⟩ :: gs)
-  | push {loans callee i c s k ps gs es j x delivery qs} :
-      AtPoint loans i.body c s ps es qs → validateSchedule j.body callee = .ok () →
+inductive Authorized : Machine → Accounts → Events → Machine → Accounts → Prop where
+  | localStep {loans i c f k ps gs es d h t qs} :
+      AtPoint loans i.body c h f ps es qs →
+      Authorized ⟨running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es ⟨running i d f k,t⟩ (⟨loans, qs⟩ :: gs)
+  | push {loans callee i c f k ps gs es j lent args delivery qs h m} :
+      AtPoint loans i.body c h f ps es qs → validateSchedule j.body callee = .ok () →
       Trace [] (acquire j.body) (roots j.body) →
-      Authorized (.running i c s k) (⟨loans, ps⟩ :: gs) es
-        (start j x (⟨i,s,delivery⟩ :: k)) (⟨callee, roots j.body⟩ :: ⟨loans, qs⟩ :: gs)
-  | pop {loans i c s k ps gs es r qs} :
-      AtPoint loans i.body c s ps es qs → Returned i.body.cfg.layout qs →
-      Authorized (.running i c s k) (⟨loans, ps⟩ :: gs) es (.returning r k) gs
-  | resume {loans r i s delivery k ps gs es d t qs} :
-      (∀ key, ∃ finals, Observations key t ps (requests loans es) qs finals) →
-      Authorized (.returning r (⟨i,s,delivery⟩ :: k)) (⟨loans, ps⟩ :: gs) es
-        (.running i d t k) (⟨loans, qs⟩ :: gs)
+      start j h lent args (⟨i,f,delivery⟩ :: k) = some m →
+      Authorized ⟨running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es
+        m (⟨callee, roots j.body⟩ :: ⟨loans, qs⟩ :: gs)
+  | pop {loans i c f k ps gs es r qs h} :
+      AtPoint loans i.body c h f ps es qs → Returned i.body.cfg.signature qs →
+      Authorized ⟨running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es ⟨.returning r k,h.close f.first⟩ gs
+  | resume {loans r i f delivery k ps gs es d h t qs} :
+      (∀ key, ∃ finals, Observations key (observeCells t f) ps (requests loans es) qs finals) →
+      Authorized ⟨.returning r (⟨i,f,delivery⟩ :: k),h⟩ (⟨loans, ps⟩ :: gs) es
+        ⟨running i d f k,t⟩ (⟨loans, qs⟩ :: gs)
 
-theorem Authorized.running {loans i c s k ps gs es d h}
-    (a : Authorized (.running i c s k) (⟨loans, ps⟩ :: gs) es d h) :
-    ∃ qs, AtPoint loans i.body c s ps es qs := by
+theorem Authorized.running {loans i c f h k ps gs es d g}
+    (a : Authorized ⟨Svr.Semantics.running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es d g) :
+    ∃ qs, AtPoint loans i.body c h f ps es qs := by
   cases a with
-  | localStep pt | push pt _ _ | pop pt _ => exact ⟨_, pt⟩
+  | localStep pt | push pt _ _ _ | pop pt _ => exact ⟨_, pt⟩
 
-/-- Every entry in the derivation is an actual small step. -/
-inductive Audited : Config → Accounts → Config → Accounts → Prop where
+/-- A record of the actual steps, retained as a postcondition. -/
+inductive Audited : Machine → Accounts → Machine → Accounts → Prop where
   | refl (c g) : Audited c g c g
   | cons {c d t es g h j} : Step c es d → Authorized c g es d h →
       Audited d h t j → Audited c g t j
 
-variable {c d t : Config} {g h j : Accounts}
+variable {c d t : Machine} {g h j : Accounts}
 
 theorem Audited.trans (a : Audited c g d h) (b : Audited d h t j) : Audited c g t j := by
   induction a with
@@ -63,16 +64,15 @@ theorem Audited.progress (a : Audited c g t j) (ne : c ≠ t) :
     rcases deterministic step actual with ⟨rfl, rfl⟩
     exact ⟨_, ok, tail⟩
 
-/-- The result is independent of the continuation, even its ghost state. -/
-structure Execution (image : Image) (s r : Store) : Prop where
+/-- Observable termination, including lifetime compliance of the complete run. -/
+structure Execution (image : Image) (s r : Values) : Prop where
   initial : Trace [] (acquire image.body) (roots image.body)
-  audited : ∃ loans, validateSchedule image.body loans = .ok () ∧
-    ∀ k gs, Audited (start image s k)
-    (⟨loans, roots image.body⟩ :: gs) (.returning r k) gs
+  audited : ∃ loans m final, validateSchedule image.body loans = .ok () ∧
+    image.launch s = some m ∧ Audited m [⟨loans, roots image.body⟩] ⟨.returning r [],final⟩ []
 
-theorem Execution.runs {image : Image} {s r : Store} (e : Execution image s r) :
+theorem Execution.runs {image : Image} {s r : Values} (e : Execution image s r) :
     Runs image s r := by
-  obtain ⟨_, _, trace⟩ := e.audited
-  exact fun k => (trace k []).path
+  obtain ⟨_, _, _, _, launch, trace⟩ := e.audited
+  exact ⟨_,_,launch,trace.path⟩
 
 end Svr.Logic

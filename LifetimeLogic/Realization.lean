@@ -176,6 +176,27 @@ theorem reads (h : Observed k s ps ops qs finals) {v : FinalValue V} (mem : v �
     · exact ⟨rfl, rfl⟩
     · exact ih later
 
+/-- A batch of expirations only removes permissions. Every observed
+view therefore belongs to a capability held on entry to the batch. -/
+theorem released {is : List Nat} (h : Observed k s ps ops qs finals)
+    (only : ops = is.map Operation.release) {v : FinalValue V} (mem : v ∈ finals) :
+    ∃ p ∈ ps, p.token = .loan v.id ∧ v.view = p.view := by
+  induction h generalizing is with
+  | nil => contradiction
+  | pending _ none _ _ =>
+    cases is with
+    | nil => contradiction
+    | cons i is => cases only; contradiction
+  | release step hp token _ ih =>
+    cases is with
+    | nil => contradiction
+    | cons i is =>
+      rcases List.mem_cons.mp mem with rfl | rest
+      · exact ⟨_, hp, token, rfl⟩
+      · obtain ⟨p, present, same, view⟩ := ih (List.cons.inj only).2 rest
+        cases step
+        exact ⟨p, (List.mem_filter.mp present).1, same, view⟩
+
 end Observed
 
 end LifetimeLogic

@@ -1,4 +1,5 @@
 import Svr.Semantics.Run
+import Svr.Logic.Observation
 import Svr.Logic.Borrow.Schedule
 import LifetimeLogic.Realization
 
@@ -24,38 +25,63 @@ def Initialized (c : Control) (ps : Permissions) :=
   ∀ p ∈ ps, ∀ i ∈ List.range p.view.width, p.view.base + i ∈ c.storage.initialized
 
 def Covers (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (ps : Permissions) :=
-  Agrees b.slots.length (liveRefs loans c ps) ps ∧ Initialized c ps
+  Agrees b.fields.length (liveRefs loans c ps) ps ∧ Initialized c ps
 
 instance (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (ps : Permissions) : Decidable (Covers loans b c ps) := by
   unfold Covers Initialized
   infer_instance
 
-theorem Covers.realizes {loans : Svr.Spec.Schedule} {b : Body} {c : Control} {ps : Permissions}
-    (h : Covers loans b c ps) (k : Region) (s : Store) :
-    Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs loans c ps) ps :=
-  Agrees.realizes h.1 k s
+/-- Each capability points into the current Radium allocations. The
+observation of every live field is justified by its bytes and decoder. -/
+def observeCells (h : Radium.Heap) (f : Frame) (i : Nat) := (Fields.load h f.fields i).getD 0
 
-/-- Dereferencing requires both a physical register and a logical capability.
-Together they locate the initialized cells of the actual allocation. -/
-theorem Covers.located {loans b c ps} (h : Covers loans b c ps) (k : Region) (s : Store)
+def Resident (h : Radium.Heap) (f : Frame) (i : Nat) (z : Int) :=
+  ∃ x v, f.fields[i]? = some x ∧ Svr.Logic.Memory.At h x.region v ∧
+    x.type.decode v = some z
+
+structure Realization (loans : Svr.Spec.Schedule) (b : Body) (c : Control)
+    (h : Radium.Heap) (f : Frame) (ps : Permissions) : Prop where
+  covers : Covers loans b c ps
+  ready : Svr.Logic.Memory.Ready h f.fields
+  contents : ∀ i ∈ c.storage.initialized, Resident h f i (observeCells h f i)
+
+theorem Covers.realizes {loans b c ps f h s} (cov : Covers loans b c ps)
+    (physical : Svr.Logic.Memory.Holds b f h c s) : Realization loans b c h f ps := by
+  refine ⟨cov, physical.ready, ?_⟩
+  intro i hi
+  obtain ⟨x,hx,r⟩ := Svr.Logic.Memory.Knows.field physical.known hi
+  obtain ⟨_,v,a⟩ := physical.ready.valid _ (List.mem_of_getElem? hx)
+  refine ⟨x,v,hx,a,?_⟩
+  simpa [observeCells,physical.known i hi, Field.load,a.read] using r
+
+/-- Dereferencing requires a physical register and a logical capability. -/
+theorem Covers.located {loans b c ps f h} (p : Realization loans b c h f ps)
     {shared : Bool} {holder offset width : Nat} {owner : Option Token} {span : Span}
     (physical : address c.storage c.refs ⟨some holder, offset⟩ width = .ok span.base)
     (access : Permitted ps shared (some holder) offset width owner span) :
-    ∃ r ∈ c.refs, r.holder = holder ∧ Local.pointer holder ∉ c.storage.vacant ∧
+    ∃ r ∈ c.refs, r.holder = holder ∧ holder ∉ c.storage.vacant ∧
       owner = some (reference loans r).token ∧ span.Inside ⟨r.base, r.width⟩ ∧
       ∀ i < width, span.base+i ∈ c.storage.initialized ∧
-        cells k b.slots.length s ⟨k,span.base+i⟩ = some (s (span.base+i)) := by
-  obtain ⟨r, mem, eq, token, within, read⟩ := (h.realizes k s).located access
-  obtain ⟨reg, active, rfl⟩ := List.mem_map.mp mem
-  refine ⟨reg, (List.mem_filter.mp active).1, eq, ?_, token, within, ?_⟩
+        Resident h f (span.base+i) (observeCells h f (span.base+i)) := by
+  rcases access.1 with ⟨bad, _⟩ | ⟨perm, hp, eq, _, token, le, rfl⟩
+  · contradiction
+  have mem : perm.reference ∈ liveRefs loans c ps :=
+    p.covers.1.2.symm ▸ List.mem_map_of_mem hp
+  obtain ⟨reg, active, same⟩ := List.mem_map.mp mem
+  have view : LifetimeLogic.Span.mk reg.base reg.width = perm.view :=
+    congrArg Reference.view same
+  have holderEq : reg.holder = holder :=
+    (congrArg Reference.holder same).trans (Option.some.inj eq).symm
+  refine ⟨reg,(List.mem_filter.mp active).1, holderEq,?_,?_,?_,?_⟩
   · intro dead
     rw [retired_register dead] at physical
     contradiction
+  · rw [same]; exact token
+  · rw [view]; simp only [Span.Inside]; constructor <;> omega
   · intro i lt
-    refine ⟨?_, read i lt⟩
-    rcases access.1 with ⟨bad, _⟩ | ⟨p, hp, _, _, _, inside, rfl⟩
-    · contradiction
-    · simpa only [Nat.add_assoc] using h.2 p hp (offset+i) (List.mem_range.mpr (by omega))
+    have init := p.covers.2 perm hp (offset+i) (List.mem_range.mpr (by omega))
+    rw [← Nat.add_assoc] at init
+    exact ⟨init,p.contents _ init⟩
 
 /-- Bits left by a previous borrow give no permission to use the register. -/
 theorem absent_forbids {ps : Permissions} {holder offset width : Nat} {shared owner span}
@@ -67,11 +93,11 @@ theorem absent_forbids {ps : Permissions} {holder offset width : Nat} {shared ow
   exact absent p hp (Option.some.inj eq).symm
 
 def roots (b : Body) : Permissions :=
-  b.cfg.layout.roots.reverse.map fun r =>
+  b.cfg.signature.bindings.reverse.map fun r =>
     ⟨.input r.holder, none, r.holder, ⟨r.base,r.width⟩, ⟨r.base,r.width⟩, true⟩
 
 def acquire (b : Body) : List Operation :=
-  b.cfg.layout.roots.map fun r =>
+  b.cfg.signature.bindings.map fun r =>
     .borrow (.input r.holder) r.holder none r.base ⟨r.base,r.width⟩ true
 
 /-- A trace must account for every event in order. In particular an end
@@ -89,7 +115,7 @@ theorem Permits.append {ps qs rs : Permissions} {es more : Notices}
 
 /-- Observations use the state *at the expiration point*. The input to
 a caller and the return from its callee need not have the same values. -/
-inductive Observations (k : Region) (s : Store) :
+inductive Observations (k : Region) (s : Nat → Int) :
     Permissions → Notices → Permissions → List (FinalValue Int) → Prop where
   | nil (ps) : Observations k s ps [] ps []
   | cons {ps qs rs e es now later} :
@@ -97,7 +123,7 @@ inductive Observations (k : Region) (s : Store) :
       Observations k s ps (e :: es) rs (now ++ later)
 
 theorem Permits.observe {ps qs : Permissions} {es : Notices}
-    (h : Permits ps es qs) (s : Store) (k : Region) :
+    (h : Permits ps es qs) (s : Nat → Int) (k : Region) :
     ∃ finals, Observations k s ps es qs finals := by
   induction h with
   | nil => exact ⟨[], .nil _⟩
@@ -135,18 +161,74 @@ theorem Observations.expiry {ps qs es k s finals ids}
     rw [first.ids]
     simp [operations, List.filterMap_map, Function.comp_def, releasedId]
 
-/-- A running instruction is justified in the store at its program point.
-The owner chooses an allocation identity independently of rustc region IDs. -/
-structure AtPoint (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (s : Store)
-    (ps : Permissions) (es : Events) (qs : Permissions) : Prop where
-  memory : ∀ k, Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs loans c ps) ps
-  initialized : Initialized c ps
-  releases : ∀ k, ∃ finals, Observations k s ps (auditStep loans c.pc es) qs finals
+private def noRelease : Notice → Prop
+  | .perform op => releasedId op = none
+  | .expire _ => False
 
-theorem Covers.atPoint {loans b c ps es qs} (h : Covers loans b c ps)
-    (p : Permits ps (auditStep loans c.pc es) qs) (s : Store) :
-    AtPoint loans b c s ps es qs :=
-  ⟨fun k => h.realizes k s, h.2, p.observe s⟩
+private theorem noFinals {k s ps qs es finals} (h : Observations k s ps es qs finals)
+    (safe : ∀ e ∈ es, noRelease e) : finals = [] := by
+  induction h with
+  | nil => rfl
+  | @cons ps qs rs e es now later step _ ih =>
+    have first := safe e (by simp)
+    have next := ih (fun x hx => safe _ (by simp [hx]))
+    have ids := step.ids
+    cases e with
+    | expire => contradiction
+    | perform op =>
+      change releasedId op = none at first
+      simp [operations, first] at ids
+      simp [ids,next]
+
+theorem Observations.live {k s ps qs loans pc es finals}
+    (h : Observations k s ps (auditStep loans pc es) qs finals)
+    {v : FinalValue Int} (mem : v ∈ finals) :
+    ∃ p ∈ ps, p.token = .loan v.id ∧ v.view = p.view := by
+  have safe : ∀ e ∈ requests loans es, noRelease e := by
+    intro e he
+    obtain ⟨event,_,rfl⟩ := List.mem_map.mp he
+    cases event <;> rfl
+  have activations : ∀ e ∈ loans.filterMap (fun loan =>
+      if loan.activation == some pc then some (Notice.perform (.activate loan.id)) else none)
+        ++ requests loans es, noRelease e := by
+    intro e he
+    rcases List.mem_append.mp he with a | b
+    · obtain ⟨l,_,eq⟩ := List.mem_filterMap.mp a
+      split at eq <;> cases eq
+      rfl
+    · exact safe e b
+  simp only [auditStep,enter,List.append_assoc] at h
+  split at h
+  · rw [noFinals h activations] at mem; contradiction
+  · cases h with
+    | cons step rest =>
+      rw [noFinals rest activations,List.append_nil] at mem
+      exact step.released (is := Permissions.ending ps _) rfl mem
+
+/-- Releases are observations of the current heap before this step.
+The result includes a physical witness for every byte range observed. -/
+structure AtPoint (loans : Svr.Spec.Schedule) (b : Body) (c : Control)
+    (h : Radium.Heap) (f : Frame) (ps : Permissions) (es : Events) (qs : Permissions) : Prop where
+  memory : Realization loans b c h f ps
+  releases : ∀ k, ∃ finals, Observations k (observeCells h f) ps (auditStep loans c.pc es) qs finals
+
+theorem AtPoint.reads {loans b c h f ps es qs k finals}
+    (a : AtPoint loans b c h f ps es qs)
+    (recorded : Observations k (observeCells h f) ps (auditStep loans c.pc es) qs finals)
+    {v : FinalValue Int} (mem : v ∈ finals) :
+    v.region = k ∧ ∀ i < v.view.width, ∃ z, v.data[i]? = some z ∧ Resident h f (v.view.base+i) z := by
+  obtain ⟨p,hp,_,eq⟩ := recorded.live mem
+  obtain ⟨region,data⟩ := recorded.reads mem
+  refine ⟨region, ?_⟩
+  intro i hi
+  refine ⟨_,by rw [data]; simp [hi], a.memory.contents _ ?_⟩
+  rw [eq] at hi ⊢
+  exact a.memory.covers.2 p hp i (List.mem_range.mpr hi)
+
+theorem Covers.atPoint {loans b c ps es qs f h s} (cov : Covers loans b c ps)
+    (p : Permits ps (auditStep loans c.pc es) qs) (physical : Svr.Logic.Memory.Holds b f h c s) :
+    AtPoint loans b c h f ps es qs :=
+  ⟨cov.realizes physical, p.observe _⟩
 
 /-- A returning reference may retain exactly one chain of ready capabilities,
 ending at the original owner. All siblings must already have been released. -/
@@ -167,9 +249,9 @@ instance chainDec (root : Nat) (token : Token) (ps : Permissions) : Decidable (C
     show Decidable (p.token = token ∧ p.ready = true ∧ p.parent = some q.token ∧
       Chain root q.token (q :: ps)) from inferInstance
 
-def Returned (layout : Layout) (ps : Permissions) : Prop :=
+def Returned (layout : Signature) (ps : Permissions) : Prop :=
   if layout.returnsRef then
-    match layout.roots, ps with
+    match layout.bindings, ps with
     | [r], p :: more =>
       p.holder = 0 ∧ p.view.width = 1 ∧ p.view.Inside ⟨r.base,r.width⟩ ∧
         Chain r.holder p.token (p :: more)
@@ -178,7 +260,7 @@ def Returned (layout : Layout) (ps : Permissions) : Prop :=
     | .input _ => true
     | _ => false) = true
 
-instance (layout : Layout) (ps : Permissions) : Decidable (Returned layout ps) := by
+instance (layout : Signature) (ps : Permissions) : Decidable (Returned layout ps) := by
   unfold Returned
   split
   · split <;> infer_instance

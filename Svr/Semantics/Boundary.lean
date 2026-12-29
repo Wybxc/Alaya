@@ -1,73 +1,70 @@
 import Svr.Semantics.Run
-import Svr.Semantics.Representation
 
-/-! Physical operations at the outer call boundary. Private execution
-uses the CFG machine. A completed call publishes the owner fields and a
-returned view selects one of them until release. The concrete finite map
-and its separation logic interpretation are supplied independently. -/
+/-! One entry in the surrounding environment holds a complete Radium
+heap. Instructions update that very entry, including intermediate states
+and suspended calls. A returned projection keeps its original address. -/
 namespace Svr.Semantics.Boundary
 open Svr.Rust
 
-/-- A physical allocation key distinguishes reuse of the same address.
-It is chosen by the environment independently of the compiler's regions. -/
 structure Allocation where
   allocation : Nat
   generation : Nat
   deriving DecidableEq, Repr
 
-abbrev Values := Svr.Semantics.Store
-
-structure View where
-  index : Nat
-  type : Svr.Rust.Range
+abbrev Values := Svr.Semantics.Values
 
 structure Owner where
   generation : Nat
-  data : Radium.Chunk
-  pending : Option View
+  fields : Fields
+  heap : Radium.Heap
+  pending : Option Nat
+  deriving DecidableEq, Repr
 
 structure MemoryOps (M : Type) where
   lookup : M → Nat → Option Owner
   set : M → Nat → Option Owner → M
 
-/-- The ABI publishes all mutable arguments as one allocation. -/
 structure Port where
   key : Allocation
-  layout : Layout
-  input : Values
+  signature : Signature
+  owners : Owners
 
-def Port.before (p : Port) : Owner :=
-  let types := p.layout.tail.filterMap (p.layout.inputs[·]?)
-  ⟨p.key.generation, packFields types (p.layout.tail.map p.input), none⟩
+def port (key : Allocation) (image : Image) (input : Values) : Port :=
+  let sg := image.body.cfg.signature
+  ⟨key,sg,(ownInputs sg input).getD ⟨[],.empty⟩⟩
 
-def Port.after (p : Port) (r : Values) : Owner :=
-  let count := p.layout.resultWidth
-  let owner := (List.range p.layout.tail.length).map fun j => r (count+j)
-  let pending := if p.layout.returnsRef then
-    let index := (r 0).toNat
-    p.layout.outputs[count+index]?.map (fun range => View.mk index range)
-  else none
-  ⟨p.key.generation, packFields (p.layout.outputs.drop count) owner, pending⟩
+def Port.retains (p : Port) := !p.signature.roots.isEmpty
+def Port.before (p : Port) : Owner := ⟨p.key.generation, p.owners.fields, p.owners.heap, none⟩
 
-/-- Release observes the field contents after the last write. -/
+/-- Execution needs only the addresses to retain and the return mode.
+The heap lives exclusively in the environment. -/
+structure Arena where
+  key : Allocation
+  fields : Fields
+  retain : Bool
+  returnsRef : Bool
+
+def Port.arena (p : Port) (id : Nat) : Arena :=
+  ⟨⟨id,p.key.generation⟩,p.owners.fields,p.retains,p.signature.returnsRef⟩
+
+def Arena.active (a : Arena) (h : Radium.Heap) : Owner :=
+  ⟨a.key.generation, a.fields, h, none⟩
+
+def pending (returnsRef : Bool) (r : Values) : Option Nat :=
+  if returnsRef then some (r 0).toNat else none
+
+def Arena.finish (a : Arena) (r : Values) (h : Radium.Heap) : Option Owner :=
+  if a.retain then some ⟨a.key.generation,a.fields,h,pending a.returnsRef r⟩ else none
+
 def readField (xs : List Int) (i : Nat) : Values :=
-  fun n => if n = 0 then xs[i]?.getD 0 else xs[n-1]?.getD 0
-
-def View.observe (v : View) (data : Radium.Chunk) : Option Values := do
-  let xs ← v.type.word.readAll data
-  guard (v.index < xs.length)
-  return readField xs v.index
-
-theorem View.observe_pack (v : View) (xs : List Int) (bound : v.index < xs.length)
-    (fits : ∀ z ∈ xs, v.type.word.contains z = true) :
-    v.observe (v.type.word.pack xs) = some (readField xs v.index) := by
-  simp [observe, Radium.IntType.readAll_pack _ xs fits, guard, bound]
+  ofFields (xs[i]?.getD 0 :: xs)
 
 inductive Expr where
-  | active (port : Option Port) (c : Svr.Semantics.Config)
-  | read (key : Allocation) (view : View)
-  | write (key : Allocation) (view : View) (z : Int)
-  | release (key : Allocation) (view : View)
+  | begin (key : Allocation) (image : Image) (s : Values)
+  | active (a : Arena) (c : Config)
+  | read (key : Allocation) (index : Nat)
+  | write (key : Allocation) (index : Nat) (z : Int)
+  | release (key : Allocation) (index : Nat)
   | value (r : Values)
 
 def toVal : Expr → Option Values
@@ -75,33 +72,39 @@ def toVal : Expr → Option Values
   | _ => none
 
 inductive Physical {M : Type} (mem : MemoryOps M) : Expr → M → Expr → M → List Expr → Prop where
-  | compute {port c es d h} : Svr.Semantics.Step c es d →
-      Physical mem (.active port c) h (.active port d) h []
-  | pureExit {r h} :
-      Physical mem (.active none (.returning r [])) h (.value r) h []
-  | commit {p : Port} {r} {h : M} : mem.lookup h p.key.allocation = some p.before →
-      Physical mem (.active (some p) (.returning r [])) h (.value r)
-        (mem.set h p.key.allocation (some (p.after r))) []
-  | read {key : Allocation} {v : View} {data : Radium.Chunk} {z} {h : M} :
-      mem.lookup h key.allocation = some ⟨key.generation, data, some v⟩ →
-      v.type.word.readAt data v.index = some z →
-      Physical mem (.read key v) h (.value (ofFields [z])) h []
-  | write {key : Allocation} {v : View} {data next : Radium.Chunk} {z} {h : M} :
-      mem.lookup h key.allocation = some ⟨key.generation, data, some v⟩ →
-      v.type.lo ≤ z → z ≤ v.type.hi → v.type.word.writeAt data v.index z = some next →
-      Physical mem (.write key v z) h (.value (fun _ => z))
-        (mem.set h key.allocation (some ⟨key.generation, next, some v⟩)) []
-  | release {key : Allocation} {v : View} {data : Radium.Chunk} {r} {h : M} :
-      mem.lookup h key.allocation = some ⟨key.generation, data, some v⟩ →
-      v.observe data = some r →
-      Physical mem (.release key v) h (.value r)
-        (mem.set h key.allocation (some ⟨key.generation, data, none⟩)) []
-
-def port (key : Allocation) (image : Svr.Semantics.Image) (input : Values) : Option Port :=
-  let layout := image.body.cfg.layout
-  if layout.roots.isEmpty then none else some ⟨key,layout,input⟩
-
-def start (key : Allocation) (image : Svr.Semantics.Image) (input : Values) : Expr :=
-  .active (port key image input) (Svr.Semantics.start image input)
+  | beginPure {key image s m env id} :
+      (port key image s).retains = false → image.launch s = some m →
+      mem.lookup env id = none →
+      Physical mem (.begin key image s) env
+        (.active ((port key image s).arena id) m.config)
+        (mem.set env id (some (((port key image s).arena id).active m.heap))) []
+  | beginOwned {key image s m env} :
+      (port key image s).retains = true → image.launch s = some m →
+      mem.lookup env key.allocation = some (port key image s).before →
+      Physical mem (.begin key image s) env
+        (.active ((port key image s).arena key.allocation) m.config)
+        (mem.set env key.allocation (some (((port key image s).arena key.allocation).active m.heap))) []
+  | compute {a : Arena} {c h es d env} :
+      mem.lookup env a.key.allocation = some (a.active h) → Step ⟨c,h⟩ es d →
+      Physical mem (.active a c) env (.active a d.config)
+        (mem.set env a.key.allocation (some (a.active d.heap))) []
+  | finish {a : Arena} {r env h} :
+      mem.lookup env a.key.allocation = some (a.active h) →
+      Physical mem (.active a (.returning r [])) env (.value r)
+        (mem.set env a.key.allocation (a.finish r h)) []
+  | read {key : Allocation} {i fields h z env} :
+      mem.lookup env key.allocation = some ⟨key.generation,fields,h,some i⟩ →
+      Fields.load h fields i = some z →
+      Physical mem (.read key i) env (.value (ofFields [z])) env []
+  | write {key : Allocation} {i fields h x t z env} :
+      mem.lookup env key.allocation = some ⟨key.generation,fields,h,some i⟩ →
+      fields[i]? = some (x : Field) → x.store h z = some t →
+      Physical mem (.write key i z) env (.value (ofFields [z]))
+        (mem.set env key.allocation (some ⟨key.generation,fields,t,some i⟩)) []
+  | release {key : Allocation} {i fields h xs env} :
+      mem.lookup env key.allocation = some ⟨key.generation,fields,h,some i⟩ →
+      loadFields h fields = some xs → i < xs.length →
+      Physical mem (.release key i) env (.value (readField xs i))
+        (mem.set env key.allocation (some ⟨key.generation,fields,h,none⟩)) []
 
 end Svr.Semantics.Boundary

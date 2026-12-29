@@ -1,4 +1,6 @@
 import Svr.Logic.Program.Language
+import Svr.Logic.Entry
+import Svr.Logic.Borrow.Noel
 import LifetimeLogic.Noel
 import Noel.Ghost.Heap
 import Noel.Vault.Invariant
@@ -37,14 +39,25 @@ def world : Noel.World lang SpatialProp where
 abbrev own (key : Allocation) (a : Owner) : SpatialProp :=
   Heap.pointsTo heapName key.allocation 1 a
 
-def pre : Option Port → SpatialProp
-  | none => Connectives.emp
-  | some p => own p.key p.before
+def pre (p : Port) : SpatialProp :=
+  if p.retains then own p.key p.before else Connectives.emp
 
-def post (p : Option Port) (r : Values) : SpatialProp :=
-  match p with
-  | none => Connectives.emp
-  | some p => own p.key (p.after r)
+/-- The projection and all its siblings still reside at the addresses
+passed into the call. The hidden heap includes retired private blocks. -/
+def contents (key : Allocation) (fields : Svr.Semantics.Fields) (types : List Svr.Rust.ScalarType)
+    (cells : List Int) (view : Option Nat) : SpatialProp :=
+  someOf fun t : Svr.Semantics.Radium.Heap =>
+    Connectives.pure (Svr.Logic.Memory.Ready t fields ∧ fields.map Svr.Semantics.Field.type = types ∧
+      Svr.Semantics.loadFields t fields = some cells) ∗ₙ own key ⟨key.generation,fields,t,view⟩
+
+def post (p : Port) (r : Values) : SpatialProp :=
+  if p.retains then
+    contents p.key p.owners.fields p.signature.ownedTypes
+      (r.data.drop p.signature.resultWidth) (pending p.signature.returnsRef r)
+  else Connectives.emp
+
+def owns (a : Arena) (h : Svr.Semantics.Radium.Heap) (gs : Accounts) : SpatialProp :=
+  own a.key (a.active h) ∗ₙ ownedAccounts resources gs
 
 theorem exclusive (a b : Owner) (key key' : Allocation) (same : key.allocation = key'.allocation) :
     own key a ∗ₙ own key' b ⊢ₙ Connectives.pure False :=

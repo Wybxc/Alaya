@@ -37,9 +37,9 @@ def validateSchedule (b : Body) (loans : Schedule) : Except String Unit := do
 
 /-- A physical reservation selects exactly one compiler fact. Only this
 proof layer needs to recover its loan number. -/
-theorem reservation_sound {b : Body} {loans : Schedule} {p h src width}
+theorem reservation_sound {b : Body} {loans : Schedule} {p h src}
     (checked : validateSchedule b loans = .ok ())
-    (atPoint : b.cfg.statementAt p = some (.borrow h src width)) :
+    (atPoint : b.cfg.statementAt p = some (.borrow h src)) :
     ∃ l, loans[reservation loans p]? = some l ∧ l.issued = p ∧ l.id = reservation loans p ∧
       ∀ other ∈ loans, other.issued = p → other = l := by
   cases ok : issues b loans with

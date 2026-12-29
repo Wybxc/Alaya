@@ -30,7 +30,7 @@ theorem acquireAccount {ops : List Operation} {ps : Permissions} (initial : Trac
   exact Complete.trans BI.emp_sep.mpr
     (Complete.trans (BI.sep_mono_left start) BasicUpdate.frame_right)
 
-/-- Each release must have its observation at the current store. -/
+/-- Each release must have its observation at the current heap. -/
 theorem Observations.update {k s ps qs es finals}
     (checked : Observations k s ps es qs finals) :
     Authority.own (σ := σ) k ps ⊢ₙ BasicUpdate.upd (Authority.own k qs) := by
@@ -55,7 +55,7 @@ theorem Authorized.update {c d gs hs es} (a : Authorized c gs es d hs) :
   cases a with
   | localStep pt => exact changeAccount pt.releases
   | resume observed => exact changeAccount observed
-  | push pt _ initial =>
+  | push pt _ initial _ =>
     exact Complete.trans (changeAccount pt.releases)
       (Complete.trans (BasicUpdate.mono (acquireAccount initial _ _)) BasicUpdate.trans)
   | pop pt _ =>

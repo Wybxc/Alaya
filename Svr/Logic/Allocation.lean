@@ -8,7 +8,7 @@ open Svr.Semantics.Radium
 
 def Room (h : Heap) (n : Nat) := (h.high : Int) + n < IntType.usize.max
 
-def Under (h : Heap) (a : Region) := ∃ id < h.blocks.length, a.loc.provenance = .alloc id
+def Before (first : Nat) (a : Region) := ∃ id < first, a.loc.provenance = .alloc id
 
 variable {h t : Heap} {n m : Nat}
 
@@ -62,11 +62,10 @@ theorem shape_high (same : Shape t = Shape h) : t.high = h.high :=
     split <;> rfl
 
 theorem At.close {a : Region} {v : Value} {first : Nat}
-    (old : Under ⟨h.blocks.take first⟩ a) (own : At h a v) : At (h.close first) a v := by
+    (old : Before first a) (own : At h a v) : At (h.close first) a v := by
   obtain ⟨id,base,k,pre,post,tag,pos,block⟩ := own.backing
   obtain ⟨j,lt,eq⟩ := old
   cases Provenance.alloc.inj (tag.symm.trans eq)
-  simp only [List.length_take] at lt
   exact ⟨own.aligned,own.size,id,base,k,pre,post,tag,pos,(Heap.close_old (by omega)).trans block⟩
 
 theorem address_spec (h : Heap) (l : Layout) :
