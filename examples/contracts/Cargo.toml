@@ -7,10 +7,12 @@ publish.workspace = true
 [package.metadata.alaya]
 lib = "contracts"
 
+[features]
+raw = ["borrowing/raw"]
+
 [dependencies]
 expressions = { workspace = true, features = ["spec"] }
 limits = { path = "../limits" }
 borrowing = { path = "../borrowing" }
 alaya = { workspace = true, features = ["spec"] }
 serde.workspace = true
-serde_json.workspace = true

@@ -1,0 +1,24 @@
+//! Evidence producers for the separate-compilation experiment.
+use alaya::language::{Book, DefaultSolver, Interface, Obligation, Profile, Solver};
+use alaya::{Catalog, Certificate, Result, prove};
+use limits::verification::limits as api;
+
+pub fn export(profile: Profile) -> Result<(Interface, Book)> {
+    let (book, definitions) = api::BOOK.lower_with_definitions(&profile, &[])?;
+    let header = Interface::from_book(&profile, &book, definitions, &["limits::enclose"])?;
+    Ok((header, book))
+}
+
+pub struct Bounds;
+impl Solver for Bounds {
+    fn propose(&self, db: &Catalog, o: &Obligation) -> Result<Certificate> {
+        if o.solver != "enclose" {
+            return DefaultSolver.propose(db, o);
+        }
+        prove(db, &o.claim, |proof| {
+            proof.unfold("limits.cap")?;
+            proof.both(|p| p.auto(), |p| p.auto())
+        })
+        .map_err(|e| e.to_string())
+    }
+}

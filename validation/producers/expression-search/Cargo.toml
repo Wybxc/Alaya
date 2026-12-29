@@ -7,5 +7,5 @@ publish.workspace = true
 [dependencies]
 alaya.workspace = true
 expressions.workspace = true
-substitution = { path = "../substitution" }
+substitution = { path = "../../../examples/substitution" }
 serde_json.workspace = true

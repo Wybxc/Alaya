@@ -41,8 +41,8 @@ order of flags or spelling `-p` as `--package` keeps the same checks.
 | Check the five default SVR modules, or add the cast-based typing proof | `cargo alaya -p laws` or `cargo alaya -p laws -F comparison` |
 | Replay just the [addition proof](../examples/laws/src/smart_add.rs) | `cargo alaya -p laws --module addition --no-search` |
 | Compare the selected models and trait calls with their reviewed inputs | `cargo alaya extract -p contracts --lib` |
-| Check the provider and both client targets | `cargo alaya -p limits -p limit-client -F proofs` |
-| Check only the fully explicit client after `cargo alaya build -p limits --lib -F proofs` | `cargo alaya -p limit-client --bin limits-client -F proofs --no-search` |
+| Check the provider and both client targets | `cargo alaya -p limits -p limit-client --all-targets -F proofs` |
+| Check only the fully explicit client after `cargo alaya build -p limits --lib -F proofs` | `cargo alaya -p limit-client --example direct -F proofs --no-search` |
 | Inspect active Rust inputs without invoking Lean | `cargo alaya inspect -p laws --lib` |
 | Compare the safe and raw configurations and the independent Rust serializer | `cargo alaya extract` |
 | Run [acceptance groups](testing.md) | `cargo alaya verify` or `cargo alaya verify compiler` |

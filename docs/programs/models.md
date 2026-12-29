@@ -272,8 +272,8 @@ and the trait declarations without running a target executable. The
 separate Rust serialization of the same definitions.
 
 ```sh
-cargo run --locked -p contracts -- models
-cargo run --locked -p contracts -- selectors
+cargo run --locked -p model-export -- models
+cargo run --locked -p model-export -- selectors
 ```
 
 The extraction check compares fresh declarations against the reviewed
@@ -282,7 +282,7 @@ After a deliberate change, redirect the two individual commands into those
 files, inspect the changes and rerun the checks. Lake tracks each input.
 The [compiler adapter](compiler.md) resolves each field's original Rust type,
 associated sort and actual forwarders under both configurations.
-The [generic Rust client](../../examples/contracts/tests/trait_client.rs) runs under
+The [generic Rust client](../../validation/tests/trait_client.rs) runs under
 both borrow providers during `core`. The `links` group also checks the
 by-value contract across the three library snapshots.
 

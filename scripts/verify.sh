@@ -23,7 +23,7 @@ proofs() (
     done
     mkdir -p target/alaya
     lake env lean --run validation/lean/Validation/Checker/Request.lean > target/alaya/claim.json
-    cargo run --locked -p strategies --example solve < target/alaya/claim.json > target/alaya/proof.json
+    cargo run --locked -p strategies --bin solve < target/alaya/claim.json > target/alaya/proof.json
     lake exe alaya-check target/alaya/claim.json target/alaya/proof.json
 )
 
@@ -31,7 +31,7 @@ core() (
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     cargo clippy --locked -p borrowing --all-targets -- -D warnings
-    cargo test --locked -p expression-search -p alaya-macros --features alaya-macros/spec -p substitution
+    cargo test --locked -p expression-search -p alaya-macros --features alaya-macros/spec -p validation-tests
     cargo build --locked -p alaya -p expression-search --bin alaya-elab --bin alaya-solve --bin expression-search
     cargo alaya extract
     python3 validation/scripts/borrowing.py

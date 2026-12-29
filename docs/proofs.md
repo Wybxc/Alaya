@@ -8,14 +8,14 @@ before accepting any files. The producer can be offline during checking.
 
 The [request](../Checker/Request.lean) quotes the Lean proposition
 `∀ x y : Nat, (x + 0) * ((y + 0) + 0) = x * y`. It permits only
-`Nat.add_zero`. A [Rust solver](../examples/strategies/examples/solve.rs) reads
+`Nat.add_zero`. A [Rust solver](../validation/producers/strategies/src/bin/solve.rs) reads
 a copy from standard input, introduces variables, rewrites and emits a
 certificate on standard output. The verifier keeps the original request.
 
 ```sh
 lake build alaya-check
 lake env lean --run Checker/Request.lean > /tmp/alaya-claim.json
-cargo run --locked -p strategies --example solve < /tmp/alaya-claim.json > /tmp/alaya-proof.json
+cargo run --locked -p strategies --bin solve < /tmp/alaya-claim.json > /tmp/alaya-proof.json
 lake exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
 ```
 

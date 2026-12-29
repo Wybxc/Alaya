@@ -33,7 +33,8 @@ def snapshot():
 
 def build(raw):
     features = ["--features", "borrowing/raw"] if raw else []
-    run("cargo", "test", "--locked", "-p", "borrowing", "-p", "contracts", *features)
+    run("cargo", "test", "--locked", "-p", "validation-tests", "--test", "borrowing",
+        "--test", "trait_client", *(["--features", "raw"] if raw else []))
     run("cargo", "alaya", "build", "--locked", "-p", "borrowing", "--lib", "--deny-unverified",
         *features)
     mode = "raw" if raw else "safe"

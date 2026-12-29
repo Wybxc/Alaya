@@ -13,7 +13,7 @@ fn main() -> alaya::Result<()> {
         return Ok(());
     }
     if args != ["models"] {
-        return Err("usage: contracts models|selectors".into());
+        return Err("usage: model-export models|selectors".into());
     }
     let models = serde_json::to_value(contracts::MODELS).unwrap();
     println!("{}", serde_json::to_string_pretty(&models).unwrap());

@@ -8,18 +8,18 @@ publish.workspace = true
 lake = "../.."
 checker = "svr-proof"
 profile = "limits"
-solver = "limits-client"
+solver = { package = "limit-tools", bin = "limits-client" }
 imports.limits = { crate = "limits", module = "verification::limits" }
 
 [features]
-proofs = ["limits/proofs", "dep:alaya", "dep:serde_json"]
+proofs = ["limits/proofs", "dep:alaya"]
 
 [dependencies]
 limits = { path = "../limits" }
 alaya = { workspace = true, optional = true, features = ["language"] }
-serde_json = { workspace = true, optional = true }
 
-[[bin]]
-name = "limits-client"
-path = "src/verify.rs"
+[[example]]
+name = "direct"
+path = "src/direct.rs"
+crate-type = ["lib"]
 required-features = ["proofs"]

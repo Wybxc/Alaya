@@ -12,5 +12,5 @@ pub mod surface;
 
 // Compile the complete programs in the user guide as part of cargo test.
 #[cfg(doctest)]
-#[doc = include_str!("../../../docs/rust.md")]
+#[doc = include_str!("../../../../docs/rust.md")]
 mod guide {}

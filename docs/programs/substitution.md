@@ -3,11 +3,11 @@
 The [runtime](../../examples/substitution/src/lib.rs) takes ownership of its input,
 a 64-bit slot and a shared reference to the replacement. The replacement
 may itself contain the slot. Each matching leaf is copied once. There is
-no recursive call on the replacement. [Rust tests](../../examples/substitution/tests/substitution.rs)
+no recursive call on the replacement. [Rust tests](../../validation/tests/substitution.rs)
 exercise both bounds, a missing slot, repeated leaves and a self-reference.
 
 ```sh
-cargo test --locked -p substitution
+cargo test --locked -p validation-tests --test substitution
 cargo alaya extract
 lake build TransformProof
 ```

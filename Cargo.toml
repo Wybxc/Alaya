@@ -1,12 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/*", "validation/driver"]
+members = [
+    "crates/*", "examples/*", "validation/driver",
+    "validation/producers/*", "validation/tools/*", "validation/tests",
+]
 exclude = ["examples/search-tree"]
 default-members = [
     "crates/alaya", "crates/alaya-core", "crates/alaya-macros",
-    "examples/strategies", "examples/proofs", "examples/laws",
+    "examples/proofs", "examples/laws",
     "examples/contracts", "examples/borrowing", "examples/pure",
-    "examples/expressions", "examples/substitution",
+    "examples/limits", "examples/limit-client",
 ]
 
 [workspace.package]

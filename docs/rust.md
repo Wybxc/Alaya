@@ -89,7 +89,7 @@ ambiguous names explicitly, for example `List::map`.
 
 The macros also support simple function types, generics, typed closures
 and explicit type arguments on library constants. The examples use
-`#[goal(catalog = catalog)]` for a [custom datatype](../examples/strategies/src/expressions.rs).
+`#[goal(catalog = catalog)]` for a [custom datatype](../validation/producers/strategies/src/expressions.rs).
 The macro accepts a fragment of Rust syntax. Use an annotated binder
 such as `|x: A|`, a literal suffix such as `1i64` when needed to select
 `Int`, or a qualified operation when a numeric type is unclear. Literal
@@ -126,7 +126,7 @@ mathematical arguments and body for the same reader at that point.
 A Rust procedure can compute any certificate it likes. To check intermediate
 assertions, scope and each branch of a proof, use a [proof module](language.md).
 It gives the planner a fixed program before any search runs. A custom
-procedure such as [strip_zeros](../examples/strategies/src/surface.rs) can still
+procedure such as [strip_zeros](../validation/producers/strategies/src/surface.rs) can still
 discharge a goal via the solver interface.
 
 ## Work directly with the proof context

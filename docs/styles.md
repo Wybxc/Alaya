@@ -1,6 +1,6 @@
 # Compare ways of writing a proof
 
-Start with [list associativity](../examples/strategies/src/lists.rs). All four
+Start with [list associativity](../validation/producers/strategies/src/lists.rs). All four
 proofs use the same polymorphic statement and three allowed library
 references. The library also contains associativity itself, so leaving it
 off the list matters.
@@ -22,7 +22,7 @@ Run the following commands from the checkout. Omit the final directory from
 the Cargo command for just a CSV on standard output.
 
 ```sh
-cargo run --locked -p strategies --example compare -- /tmp/alaya-styles
+cargo run --locked -p strategies --bin compare -- /tmp/alaya-styles
 lake build alaya-check
 lake exe alaya-check /tmp/alaya-styles/append_assoc.claim.json /tmp/alaya-styles/append_assoc.calculation.json
 lake exe alaya-check --expressions /tmp/alaya-styles/eval_subst.claim.json /tmp/alaya-styles/eval_subst.program.json
@@ -49,20 +49,20 @@ readability, proving time or kernel cost.
 
 ## Where to spend detail
 
-- [Constructing a witness](../examples/strategies/src/styles.rs) is enough for
+- [Constructing a witness](../validation/producers/strategies/src/styles.rs) is enough for
   `double_is_even`. The remaining calculation is reflexivity. Here all four
   styles produce byte-for-byte identical evidence.
-- [Mapping twice](../examples/strategies/src/styles/lists.rs) benefits from displaying
+- [Mapping twice](../validation/producers/strategies/src/styles/lists.rs) benefits from displaying
   the intermediate list with head `g(f(x))`. Type inference and β-conversion
   handle the composed function.
 - Reversing twice uses a separate proof of
-  [reverse over append](../examples/strategies/src/collections.rs). All four styles
+  [reverse over append](../validation/producers/strategies/src/collections.rs). All four styles
   can share it. A forward application exposes the particular decomposition
   used in this proof.
 - The filter bound is an inequality. Its calculation proves the length of
   the selected list, then applies a monotonicity theorem. Keeping the last
   step outside the equality chain avoids encoding an inequality as equality.
-- [Expression simplification and substitution](../examples/strategies/src/styles/expressions.rs)
+- [Expression simplification and substitution](../validation/producers/strategies/src/styles/expressions.rs)
   share an induction strategy. The declarations differ in how they transform
   the expression and its evaluation environment. The substitution example
   introduces a lambda in the environment. The expression datatype itself

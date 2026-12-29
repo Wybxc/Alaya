@@ -1,28 +1,21 @@
-use alaya::language::{Interface, Profile, Requests};
-use limits::verification::Bounds;
+use alaya::language::Requests;
+use limit_tools::{Bounds, export};
 use std::{env, fs};
-
-mod direct;
 
 fn main() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let read = |p: &str| fs::read_to_string(p).map_err(|e| e.to_string());
     match args.as_slice() {
-        [action, profile, interface] if action == "lower" || action == "lower-explicit" => {
-            let mut p: Profile =
-                serde_json::from_str(&read(profile)?).map_err(|e| e.to_string())?;
-            let api: Interface =
-                serde_json::from_str(&read(interface)?).map_err(|e| e.to_string())?;
-            let laws = api.import(&mut p)?;
-            let body = if action == "lower-explicit" {
-                direct::consumer_laws::BOOK.lower(&p, &laws)?
-            } else {
-                limit_client::consumer_laws::BOOK.lower(&p, &laws)?
-            };
-            println!(
-                "{}",
-                serde_json::to_string(&body).map_err(|e| e.to_string())?
-            );
+        [action, profile, interface, book] if action == "export" => {
+            let p = serde_json::from_str(&read(profile)?).map_err(|e| e.to_string())?;
+            let (api, body) = export(p)?;
+            fs::write(
+                interface,
+                serde_json::to_vec(&api).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            fs::write(book, serde_json::to_vec(&body).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
         }
         [action, path] if action == "solve" => {
             let req = Requests::decode(&read(path)?)?;
@@ -45,7 +38,8 @@ fn main() -> Result<(), String> {
         }
         _ => {
             return Err(
-                "limits-client (lower|lower-explicit) PROFILE PUBLIC | solve JOBS | cached JOBS STORE REPORT".into(),
+                "limits-export export PROFILE PUBLIC BOOK | solve JOBS | cached JOBS STORE REPORT"
+                    .into(),
             );
         }
     }

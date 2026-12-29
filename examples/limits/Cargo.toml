@@ -8,16 +8,10 @@ publish.workspace = true
 lake = "../.."
 checker = "svr-proof"
 profile = "limits"
-solver = "limits-export"
+solver = { package = "limit-tools", bin = "limits-export" }
 
 [features]
-proofs = ["dep:alaya", "dep:serde_json"]
+proofs = ["dep:alaya"]
 
 [dependencies]
 alaya = { workspace = true, optional = true, features = ["language"] }
-serde_json = { workspace = true, optional = true }
-
-[[bin]]
-name = "limits-export"
-path = "src/export.rs"
-required-features = ["proofs"]

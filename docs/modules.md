@@ -78,8 +78,17 @@ without = ["Typing.cast_term", "Typing.cast_type", "Eq.trans"]
 
 The [laws package](../examples/laws/Cargo.toml) uses several interpretations
 with the same driver. `without` only removes rules. The [limits package](../examples/limits/Cargo.toml)
-optionally names a Cargo binary as `solver`. The driver invokes that local
-binary with `solve <requests.json>` and reads evidence from stdout.
+uses a separate [solver package](../validation/tools/limit-tools) to keep
+search code out of the verified targets.
+
+```toml
+[package.metadata.alaya.logic]
+solver = { package = "limit-tools", bin = "limits-export" }
+```
+
+A string value selects a binary of the current package with the same
+features. A separate package uses its own default features. The driver
+passes `solve <requests.json>` to the binary and reads evidence from stdout.
 The checker independently reconstructs the obligations. `--no-search` skips
 the binary entirely.
 

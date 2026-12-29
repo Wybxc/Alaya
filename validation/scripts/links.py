@@ -120,8 +120,8 @@ def build_rust(repo, out, cache):
     cargo = ("--offline", "--locked", "-p", "limits", "-p", "limit-client")
     # The last change touches only the public proof API.
     if out.parent.name != "contract":
-        run("cargo", "test", *cargo, cwd=repo, env=env)
-    run("cargo", "build", *cargo, "--features", "proofs", cwd=repo, env=env)
+        run("cargo", "test", *cargo, "-p", "validation-tests", "--test", "limits", cwd=repo, env=env)
+    run("cargo", "build", *cargo, "-p", "limit-tools", "--features", "proofs", cwd=repo, env=env)
     provider = OUT / "cargo/debug/limits-export"
     client = OUT / "cargo/debug/limits-client"
     pub = out / "proofs/limits/public"
@@ -169,7 +169,7 @@ def verify(out, stage, public, built):
     api = pub / "api.json"
     proof = ["verify", api, consumer / "program.json", consumer / "evidence.json",
              client / "consumer.rs", client / "lib.rs"]
-    env = artifact_env(public, built)
+    env = artifact_env(built, public)
     # The native roots already call the same independent checkers used by
     # the CLI. Only the private change needs standalone replay, because it
     # must keep both compiled public artifacts intact.
@@ -186,7 +186,7 @@ def verify(out, stage, public, built):
         require(before == [(digest(p), p.stat().st_mtime_ns) for p in fixed],
                 "private change recompiled a public artifact")
     else:
-        lean_module("LimitExports", out, public, env)
+        lean_module("LimitExports", out, public, fresh)
         lean_module("LimitClient", out, built, fresh)
     lean_module("LimitProvider", out, built, env)
     lean_module("LimitLink", out, built, env)
@@ -266,8 +266,7 @@ def logical_only(repo, public, proof):
             And::intro(first_pair, last_pair)
         )""")
     cargo = rust_env(CARGO_TARGET_DIR=str(OUT / "cargo"))
-    run("cargo", "build", "--offline", "--locked", "-p", "limit-client",
-        "--features", "proofs", cwd=repo, env=cargo)
+    run("cargo", "build", "--offline", "--locked", "-p", "limit-tools", cwd=repo, env=cargo)
     client = OUT / "cargo/debug/limits-client"
     directory = OUT / "logical-only"
     directory.mkdir(exist_ok=True)
@@ -311,7 +310,7 @@ def stale_direct(public, old, current):
     reject(ir, fresh, "target mismatch")
 
 
-def negatives(public, stale, proof, cache):
+def negatives(public, stale, built, proof, cache):
     cur = OUT / "contract/validation"
     old = OUT / "private/validation"
     now = cur / "proofs/limits"
@@ -346,7 +345,7 @@ def negatives(public, stale, proof, cache):
     wrong = put(cur / "wrong.rs", (cur / "../examples/limits/src/implementation.rs").read_text()
                 .replace("{ b } else { a }", "{ a } else { b }"))
     errors["lesser"] = run(LINK, "provider", api, wrong, cur / "../examples/limits/src/lib.rs",
-                           env=env, reject="contract: maximum violated")
+                           env=artifact_env(built, public), reject="contract: maximum violated")
     bad = json_file(now / "client/program.json")
     bad["programs"][0][2]["invoke"][2][2][0] = ["var", 1]
     wrong = proof.copy()
@@ -376,6 +375,16 @@ def main():
         for export_dir in (public, stale):
             for lib in ("Svr", "Alaya", "LifetimeLogic"):
                 (export_dir / lib).symlink_to(root / lib, target_is_directory=True)
+        # Limit the client environment to public protocol and consumer code.
+        # The implementation and its model are available only at link time.
+        for folder in (public, stale, built):
+            modules = ["Limits/Public", "Limits/Client", "Limits/Consumer"]
+            if folder == built:
+                modules.extend(["Limits/Implementation", "Limits/Assemble", "Model/Selection"])
+            for module in modules:
+                obj = Path("Validation") / (module + ".olean")
+                (folder / obj).parent.mkdir(parents=True, exist_ok=True)
+                (folder / obj).symlink_to(root / obj)
         os.environ["LEAN_PATH"] = os.pathsep.join(
             path for path in os.environ["LEAN_PATH"].split(os.pathsep)
             if path and Path(path).resolve() != root.resolve())
@@ -396,7 +405,7 @@ def main():
             print("linked", stage, flush=True)
         validate_history(history, args.write)
         stale_direct(public, OUT / "private/validation", OUT / "contract/validation")
-        failures = negatives(public, stale, proof, cache)
+        failures = negatives(public, stale, built, proof, cache)
         failures["logical_only"] = logical_only(repo, public, proof)
         report = {"search": history, "rejections": failures}
         if args.write:

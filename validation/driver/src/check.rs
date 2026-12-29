@@ -121,9 +121,9 @@ fn spec(root: &Path, report: &Value) -> Check<Targets> {
 fn declarations(session: &Session, key: &str, raw: bool) -> Check<Value> {
     let mut cmd = cargo();
     cmd.current_dir(&session.root)
-        .args(["run", "--locked", "--quiet", "-p", "contracts"]);
+        .args(["run", "--locked", "--quiet", "-p", "model-export"]);
     if raw {
-        cmd.args(["--features", "borrowing/raw"]);
+        cmd.args(["--features", "raw"]);
     }
     let data = output(cmd.args(["--", key]))?;
     serde_json::from_str(&data).map_err(|e| e.to_string())

@@ -4,8 +4,8 @@ Both packages keep proofs behind the Cargo feature `proofs`.
 
 ```sh
 cargo alaya build -p limits --lib -F proofs
-cargo alaya -p limit-client --bin limits-client -F proofs --no-search
-cargo alaya -p limits -p limit-client -F proofs
+cargo alaya -p limit-client --example direct -F proofs --no-search
+cargo alaya -p limits -p limit-client --all-targets -F proofs
 ```
 
 The first command publishes a [replayable archive](../modules.md) with

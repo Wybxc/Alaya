@@ -18,7 +18,7 @@ cargo alaya -p laws --module addition --no-search
 ```
 
 For larger examples, [laws](laws/src) proves facts about expression
-visitors, trees and typing. [Strategies](strategies/src) builds proof
+visitors, trees and typing. [Strategies](../validation/producers/strategies/src) builds proof
 certificates directly in Rust.
 
 ## Publish a logic library
@@ -55,7 +55,7 @@ fieldless enums and calls. Run `cargo alaya -p pure` to check the current
 MIR and `cargo alaya build -p pure` to [export the program](../docs/programs/pure.md).
 
 [Borrowing](borrowing/src) swaps safe and raw providers under one
-client. [Substitution](substitution/src) and [expression search](expression-search/src)
+client. [Substitution](substitution/src) and [expression search](../validation/producers/expression-search/src)
 use the same expression datatype. [Limits](limits/src) exports laws to
 a [separately checked client](limit-client/src). The
 [program verification library](../Svr) supplies their execution models.
@@ -63,7 +63,7 @@ a [separately checked client](limit-client/src). The
 ```sh
 cargo alaya
 cargo alaya build -p limits --lib -F proofs
-cargo alaya -p limit-client --bin limits-client -F proofs --no-search
+cargo alaya -p limit-client --example direct -F proofs --no-search
 cargo alaya verify links
 ```
 

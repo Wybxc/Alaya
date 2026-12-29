@@ -161,7 +161,7 @@ def main():
 
         def unchanged(key):
             output = subprocess.check_output(["cargo", "run", "-q", "--offline", "--locked",
-                                              "-p", "contracts", "--", key], cwd=repo, env=env)
+                                              "-p", "model-export", "--", key], cwd=repo, env=env)
             if json.loads(output) != json.loads((fixtures / f"{key}.json").read_text()):
                 raise AssertionError(f"mutation changed the erased {key} descriptor")
 
@@ -186,8 +186,8 @@ def main():
         reject("laws", "no active proof module casts::lambda", "--module", "casts::lambda")
 
         # Neither a Cargo dependency nor a serializer is a selected target.
-        # This library must remain checkable even with a broken sibling bin.
-        with change(spec / "main.rs", ("fn main()", 'compile_error!("unselected exporter"); fn main()')):
+        # This library must remain checkable even with a broken exporter package.
+        with change(repo / "tools/model-export/src/main.rs", ("fn main()", 'compile_error!("unselected exporter"); fn main()')):
             subprocess.check_call([VALIDATION, "extract", "--frozen", "--package=contracts", "--lib"],
                                   cwd=repo, env=env)
 

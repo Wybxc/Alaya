@@ -18,6 +18,15 @@ use std::{
     process::Command,
 };
 
+/// A local solver shares the selected package's features. A separate
+/// workspace tool owns its dependencies and selects its own features.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Solver {
+    Local(String),
+    Tool { package: String, bin: String },
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Module {
@@ -32,7 +41,7 @@ struct Logic {
     lake: Option<PathBuf>,
     checker: Option<String>,
     profile: Option<String>,
-    solver: Option<String>,
+    solver: Option<Solver>,
     imports: BTreeMap<String, Import>,
     modules: BTreeMap<String, Module>,
 }
@@ -74,7 +83,7 @@ struct Settings {
     flags: Vec<String>,
     without: Vec<String>,
     imports: BTreeMap<String, Origin>,
-    solver: Option<String>,
+    solver: Option<Solver>,
     dest: PathBuf,
 }
 
@@ -226,9 +235,14 @@ pub(crate) fn proof_crates(
 
 /// An opt-in Cargo binary may propose evidence. Archive inputs cannot
 /// select it, and even a custom solver's entire result is checked again.
-fn solve(session: &Session, report: &Value, solver: Option<&str>, data: &str) -> Check<Evidence> {
+fn solve(
+    session: &Session,
+    report: &Value,
+    solver: Option<&Solver>,
+    data: &str,
+) -> Check<Evidence> {
     let jobs = Requests::decode(data)?;
-    let Some(bin) = solver else {
+    let Some(solver) = solver else {
         return jobs.solve(&DefaultSolver);
     };
     let file = session.scratch.join("requests.json");
@@ -236,13 +250,23 @@ fn solve(session: &Session, report: &Value, solver: Option<&str>, data: &str) ->
     let mut cmd = cargo();
     cmd.current_dir(&session.root)
         .args(["run", "--quiet", "--offline", "--manifest-path"])
-        .arg(report["manifest_path"].as_str().unwrap())
-        .args(["--bin", bin, "--no-default-features"]);
-    let features: Vec<String> =
-        serde_json::from_value(report["features"].clone()).map_err(|e| e.to_string())?;
-    if !features.is_empty() {
-        cmd.args(["--features", &features.join(",")]);
-    }
+        .arg(report["manifest_path"].as_str().unwrap());
+    let bin = match solver {
+        Solver::Local(bin) => {
+            cmd.arg("--no-default-features");
+            let features: Vec<String> =
+                serde_json::from_value(report["features"].clone()).map_err(|e| e.to_string())?;
+            if !features.is_empty() {
+                cmd.args(["--features", &features.join(",")]);
+            }
+            bin
+        }
+        Solver::Tool { package, bin } => {
+            cmd.args(["--package", package]);
+            bin
+        }
+    };
+    cmd.args(["--bin", bin]);
     let text = output(cmd.args(["--", "solve"]).arg(file))?;
     serde_json::from_str(&text).map_err(|e| format!("invalid evidence from {bin}: {e}"))
 }
@@ -439,7 +463,7 @@ impl Libraries {
             if !self.no_search {
                 write(&file, &archive)?;
                 let jobs = run("plan-archive")?;
-                archive.submit(solve(session, report, settings.solver.as_deref(), &jobs)?);
+                archive.submit(solve(session, report, settings.solver.as_ref(), &jobs)?);
             }
             // An implicit dependency is only an input proposal. The
             // selected client's check-archive or check-program verifies

@@ -1,4 +1,4 @@
-// Certifying baseline adapted from Alaya examples/strategies/src/simplifier.rs (Apache-2.0).
+// Certifying baseline adapted from Alaya validation/producers/strategies/src/simplifier.rs (Apache-2.0).
 use alaya::{Catalog, Certificate, Claim, Result, Term, prove};
 use expressions::simplifier::Expr;
 

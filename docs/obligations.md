@@ -146,7 +146,7 @@ impossible sibling and audit the transitive axioms of the public proofs.
 
 ### Recursion and loops
 
-The [list proof](../examples/strategies/src/lists.rs) uses a registered induction
+The [list proof](../validation/producers/strategies/src/lists.rs) uses a registered induction
 theorem. The call on `tail` instantiates the current induction hypothesis.
 The step has no right to assume the theorem on the original list.
 A search procedure such as `strip_zeros` can loop over syntax, backtrack
@@ -159,7 +159,7 @@ derivation. They need no instruction to run a loop or manage a work queue.
 
 ## What would it take to verify the simplifier?
 
-The [Rust simplifier](../examples/strategies/src/simplifier.rs) removes additions
+The [Rust simplifier](../validation/producers/strategies/src/simplifier.rs) removes additions
 of zero. For one input and a proposed output, a producer can prove they
 evaluate equally in every environment. Separately, the
 [mathematical model](../Alaya/Examples/ExpressionModel.lean) defines

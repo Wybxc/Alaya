@@ -39,7 +39,7 @@ def Body.arm (pat : String) (body : Body) :=
     (match body with | .bind .. | .matchZero .. => "\n" | _ => ",\n")
 
 def render (p : Program) : String :=
-  "// Adapted from Alaya examples/strategies/src/simplifier.rs, Apache-2.0. See LICENSE.\n" ++
+  "// Adapted from Alaya validation/producers/strategies/src/simplifier.rs, Apache-2.0. See LICENSE.\n" ++
   "// The runtime module is compiled without the proof producer.\n" ++
   "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum Expr {\n" ++
   "    Const(i64),\n    Var(usize),\n    Add(Box<Expr>, Box<Expr>),\n" ++
