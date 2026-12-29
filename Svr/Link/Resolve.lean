@@ -28,7 +28,7 @@ def images (data : Input.Bundle) : Except String (List (String × Image)) := do
   let mut result := []
   for f in data.functions do
     let imports ← resolve f prior
-    let b : Body := ⟨f.cfg,imports.map (·.body.cfg.layout)⟩
+    let b : Body := ⟨f.cfg,imports.map (·.body.cfg.signature)⟩
     let image := Image.link f.identity b imports
     prior := (f.identity,image) :: prior
     result := (f.label,image) :: result

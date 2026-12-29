@@ -76,8 +76,8 @@ abbrev Outcome := Machine → Accounts → Prop
 /-- An open code fragment. The continuation is arbitrary, including
 its mask, model and postcondition. It receives the updated resources
 and the audit record as evidence of the steps that delivered them. -/
-def Triple (c : Machine) (gs : Accounts) (post : Outcome) : Prop :=
-  ∀ [_m : Model] (a : Arena) (E : CoPset) (Q : Values → SpatialProp),
+structure Triple (c : Machine) (gs : Accounts) (post : Outcome) : Prop where
+  prove : ∀ [_m : Model] (a : Arena) (E : CoPset) (Q : Values → SpatialProp),
     (∀ d hs, post d hs → Audited c gs d hs →
       owns a d.heap hs ⊢ₙ twp world E (.active a d.config) Q) →
     owns a c.heap gs ⊢ₙ twp world E (.active a c.config) Q
@@ -86,14 +86,15 @@ namespace Triple
 variable {c d : Machine} {gs hs : Accounts} {P Q : Outcome}
 
 theorem done (ok : P c gs) : Triple c gs P :=
-  fun [_] _ _ _ k => k c gs ok (.refl _ _)
+  ⟨fun [_] _ _ _ k => k c gs ok (.refl _ _)⟩
 
 theorem bind (p : Triple c gs P) (next : ∀ d hs, P d hs → Triple d hs Q) :
     Triple c gs Q := by
+  constructor
   intro m a E Φ kont
-  refine p a E Φ ?_
+  refine p.prove a E Φ ?_
   intro d hs h trace
-  exact next d hs h a E Φ fun t js out rest => kont t js out (trace.trans rest)
+  exact (next d hs h).prove a E Φ fun t js out rest => kont t js out (trace.trans rest)
 
 theorem mono (p : Triple c gs P) (f : ∀ d hs, P d hs → Q d hs) :
     Triple c gs Q := p.bind fun d hs ok => done (f d hs ok)
@@ -102,11 +103,12 @@ theorem mono (p : Triple c gs P) (f : ∀ d hs, P d hs → Q d hs) :
 premises of the same rule. No complete execution is assumed. -/
 theorem step {es} (action : Step c es d) (allowed : Authorized c gs es d hs)
     (next : Triple d hs Q) : Triple c gs Q := by
+  constructor
   intro m a E Φ kont
   refine before (Complete.trans BI.sep_symm (Complete.trans (BI.sep_mono_left allowed.update)
     (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm)))) ?_
   refine compute a action (ownedAccounts resources hs) ?_
-  exact next a E Φ fun t js out rest => kont t js out (.cons action allowed rest)
+  exact next.prove a E Φ fun t js out rest => kont t js out (.cons action allowed rest)
 
 end Triple
 end Svr.Logic.Spatial

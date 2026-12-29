@@ -103,7 +103,7 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
       · exact freshApart x m)
 
 theorem prepare {image : Image} (ok : WellFormed image.body) (enough : Enough image)
-    (valid : fits s 0 image.body.cfg.signature.inputs) :
+    (valid : fits s 0 image.body.cfg.signature.inputs) (arity : s.data.length = image.body.cfg.signature.inputs.length) :
     ∃ o, ownInputs image.body.cfg.signature s = some o ∧
       Supplies image.body.cfg.signature o.heap o.fields s ∧ Room o.heap image.cost := by
   let sg := image.body.cfg.signature
@@ -114,7 +114,7 @@ theorem prepare {image : Image} (ok : WellFormed image.body) (enough : Enough im
     exact (eq.trans ok.2.2.1.1).symm
   obtain ⟨t,w,ready,read,_,shape⟩ := storeFields_rule r.ready count
     (by rw [r.types]; exact ok.2.2.1.fits valid)
-  refine ⟨⟨xs,t⟩,by simp [ownInputs,a,w,sg],⟨ready,r.types,read⟩,?_⟩
+  refine ⟨⟨xs,t⟩,by simp [ownInputs,a,w,sg,guard,arity],⟨ready,r.types,read⟩,?_⟩
   exact Room.after enough (by rw [shape_high shape]; exact r.spent)
 
 end Svr.Logic.Memory

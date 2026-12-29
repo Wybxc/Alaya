@@ -6,13 +6,13 @@ open Lean
 
 inductive Op where
   | add | sub | mul | eq | ne | lt | le | and | or
-  deriving ToExpr, BEq
+  deriving ToExpr, BEq, DecidableEq
 
 /-- Comparisons and boolean operations return a bit. Word arithmetic is
 performed by its own typed instruction. -/
 inductive TestOp where
   | eq | ne | lt | le | and | or
-  deriving ToExpr, BEq
+  deriving ToExpr, BEq, DecidableEq
 
 def TestOp.toOp : TestOp → Op
   | .eq => .eq
@@ -24,7 +24,7 @@ def TestOp.toOp : TestOp → Op
 
 inductive Arithmetic where
   | add | sub | mul
-  deriving ToExpr, BEq
+  deriving ToExpr, BEq, DecidableEq
 
 def Arithmetic.op : Arithmetic → Op
   | .add => .add
@@ -35,6 +35,6 @@ inductive Scalar where
   | num (v : Int)
   | slot (i : Nat)
   | bin (op : Op) (a b : Scalar)
-  deriving ToExpr, BEq
+  deriving ToExpr, BEq, DecidableEq
 
 end Svr.Rust

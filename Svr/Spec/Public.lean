@@ -13,8 +13,8 @@ structure PublicSpec where
   ensures : Values → Values → Prop
 
 def PublicSpec.contract (spec : PublicSpec) : Contract Values Values where
-  pre s := fits s 0 spec.signature.inputs ∧ spec.requires s
-  post s r := fits r 0 spec.signature.outputs ∧ spec.ensures s r
+  pre s := fits s 0 spec.signature.inputs ∧ s.data.length = spec.signature.inputs.length ∧ spec.requires s
+  post s r := fits r 0 spec.signature.outputs ∧ r.data.length = spec.signature.outputs.length ∧ spec.ensures s r
 
 def PublicSpec.clauses (signature : Svr.Rust.Signature) (pre post : Values → Prop) : PublicSpec where
   signature := signature

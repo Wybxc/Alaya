@@ -1,62 +1,43 @@
-import Svr.Logic.Borrow.Execution
-import Svr.Spec.Public
-import Svr.Semantics.ABI
+import Svr.Logic.Program.Call
 
-/-! Slots are local to a body. The client quantifies over providers for
-these slots. Closing the program additionally checks the compiler identities. -/
+/-! Clients consume an open spatial specification. A provider proves a
+Noel rule in every admissible calling context, including a nonempty stack.
+The functional correctness theorem is derived later by adequacy. -/
 namespace Svr.Link
-open Svr.Semantics Svr.Spec Svr.Logic
+open Svr.Semantics Svr.Spec Svr.Logic Svr.Logic.Memory
 
 structure Provides (image : Image) (api : PublicSpec) : Prop where
-  layout : image.body.cfg.layout = api.layout
-  inputs : Representable api.layout.inputs
-  outputs : Representable api.layout.outputs
-  execute : ∀ s, api.contract.pre s → ∃ r, Execution image s r ∧ api.contract.post s r
+  signature : image.body.cfg.signature = api.signature
+  checked : WellFormed image.body
+  enough : Enough image
+  invoke : ∀ s, api.contract.pre s → Invoke image s (api.contract.post s)
 
-/-- Discharge a client's call on the result of the linked execution. -/
-theorem Provides.call {image : Image} {api : PublicSpec} (p : Provides image api)
-    {s : Store} {K : Store → Prop} (h : api.contract.call s K) :
-    ∃ r, Execution image s r ∧ K r := by
-  obtain ⟨r, ran, ok⟩ := p.execute s h.1
-  exact ⟨r, ran, h.2 r ok⟩
+namespace Provides
+variable {image : Image} {api : PublicSpec}
 
-theorem Provides.refine {image : Image} {impl api : PublicSpec}
-    (p : Provides image impl) (h : Refines impl api) : Provides image api := by
-  refine ⟨p.layout.trans h.layout, h.layout ▸ p.inputs, h.layout ▸ p.outputs, ?_⟩
+theorem inputs (p : Provides image api) : Representable api.signature.inputs := by
+  rw [← p.signature]
+  exact p.checked.2.2.2.2.1
+
+theorem outputs (p : Provides image api) : Representable api.signature.outputs := by
+  rw [← p.signature]
+  exact p.checked.2.2.2.2.2
+
+theorem call (p : Provides image api) {s : Values} {K : Values → Prop} (h : api.contract.call s K) :
+    Invoke image s fun r => fits r 0 image.body.cfg.signature.outputs ∧
+      r.data.length = image.body.cfg.signature.outputs.length ∧ K r := by
+  refine (p.invoke s h.1).mono ?_
+  intro r post
+  rw [p.signature]
+  exact ⟨post.1,post.2.1,h.2 r post⟩
+
+theorem refine {impl : PublicSpec} (p : Provides image impl) (h : Refines impl api) :
+    Provides image api := by
+  refine ⟨p.signature.trans h.signature,p.checked,p.enough,?_⟩
   intro s pre
-  obtain ⟨r, ran, ok⟩ := p.execute s (h.pre s pre)
-  exact ⟨r, ran, h.post s r pre ok⟩
+  exact (p.invoke s (h.pre s pre)).mono fun r post => h.post s r pre post
 
-theorem Provides.valid {image : Image} {api : PublicSpec} (p : Provides image api) :
-    api.contract.Valid := by
-  intro s pre
-  obtain ⟨r, _, ok⟩ := p.execute s pre
-  exact ⟨r, ok⟩
-
-def Implements (run : Nat → Store → Result) (api : PublicSpec) : Prop :=
-  ∀ s, api.contract.pre s → ∃ r, (∃ n, ∀ fuel ≥ n, run fuel s = .returned r) ∧ api.contract.post s r
-
-theorem Provides.implements {image : Image} {api : PublicSpec} (p : Provides image api) :
-    Implements image.run api := by
-  intro s pre
-  obtain ⟨r, ran, ok⟩ := p.execute s pre
-  exact ⟨r, (ran.runs []).returns, ok⟩
-
-/-- A byte caller observes all and only the declared output slots, including
-the final fields of any mutable arguments. -/
-def ImplementsBytes (run : Nat → Radium.Value → ByteResult) (api : PublicSpec) : Prop :=
-  ∀ input xs, decodeABI api.layout.inputs input = some xs → api.contract.pre (ofFields xs) →
-    ∃ r output, api.contract.post (ofFields xs) r ∧
-      decodeABI api.layout.outputs output = some (snapshot r 0 api.layout.outputs.length) ∧
-      ∃ n, ∀ fuel ≥ n, run fuel input = .returned output
-
-theorem Provides.implementsBytes {image : Image} {api : PublicSpec} (p : Provides image api) :
-    ImplementsBytes image.runBytes api := by
-  intro input xs decoded pre
-  obtain ⟨r, ⟨n, run⟩, post⟩ := p.implements (ofFields xs) pre
-  refine ⟨r, encodeABI api.layout.outputs r, post, decode_encodeABI p.outputs post.1, n, ?_⟩
-  intro fuel ge
-  simp only [Image.runBytes, p.layout, decoded, run fuel ge]
+end Provides
 
 inductive Linked : Interface → List Image → Prop where
   | nil : Linked [] []
@@ -81,12 +62,12 @@ structure Binding (ids : List String) (lib : Interface) (images : List Image) : 
   linked : Linked lib images
 
 def CFGCorrect (body : Body) (lib : Interface) (api : PublicSpec) : Prop :=
-  ∀ id images, Linked lib images → Provides (.link id body images) api
+  ∀ id images, Linked lib images → Enough (.link id body images) → Provides (.link id body images) api
 
 theorem CFGCorrect.bind {body : Body} {lib : Interface} {api : PublicSpec}
     (proof : CFGCorrect body lib api) (id : String) (ids : List String) (images : List Image)
-    (binding : Binding ids lib images) :
+    (binding : Binding ids lib images) (space : Enough (.link id body images)) :
     Provides (.link id body images) api ∧ images.map Image.id = ids :=
-  ⟨proof id images binding.linked, binding.identity⟩
+  ⟨proof id images binding.linked space, binding.identity⟩
 
 end Svr.Link

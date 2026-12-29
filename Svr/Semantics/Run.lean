@@ -25,6 +25,7 @@ structure Owners where
   deriving DecidableEq, Repr
 
 def ownInputs (abi : Rust.Signature) (s : Values) : Option Owners := do
+  guard (s.data.length = abi.inputs.length)
   let (owners,h) ← reserveObjects .empty abi.owners
   let t ← storeFields h owners (abi.tail.map s.get)
   return ⟨owners,t⟩

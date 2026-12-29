@@ -3,4 +3,4 @@ import Svr.Logic.Borrow
 import Svr.Logic.Program
 import Svr.Logic.MutRef
 
-/-! Scalar rules, lifetime authorization, Noel lifting and mutable views. -/
+/-! The physical heap rules, lifetime authority, Noel program logic and returned views. -/
