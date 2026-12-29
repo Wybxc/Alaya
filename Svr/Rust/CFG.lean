@@ -74,14 +74,14 @@ structure Root where
   holder : Nat
   base : Nat
   width : Nat
-  deriving ToExpr
+  deriving ToExpr, BEq
 
 structure Layout where
   inputs : List Range
   outputs : List Range
   roots : List Root
   returnsRef : Bool
-  deriving ToExpr
+  deriving ToExpr, BEq
 
 def Layout.tail (l : Layout) : List Nat :=
   l.roots.flatMap fun r => (List.range r.width).map (r.base + ·)

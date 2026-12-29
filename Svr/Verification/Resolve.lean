@@ -4,20 +4,23 @@ import Svr.VC.Inspect
 namespace Svr.Verification
 open Svr.Rust Svr.Semantics Svr.VC
 
+def Input.Procedure.checkSlots (f : Input.Procedure) (count : Nat) : Except String Unit := do
+  let used := f.cfg.blocks.filterMap fun b => match b.terminator with
+    | .call i .. => some i
+    | _ => none
+  if used.any (· ≥ count) then throw "unknown, recursive or forward call"
+  unless used.eraseDups == List.range count do throw "noncanonical or unused call slot"
+
 /-- Resolve only the local slots the actual CFG uses. An import refers to
 the rustc identity of a previously certified definition in the same build.
 Function labels are reserved for diagnostics and declaration names. -/
 def resolve {α : Type} (f : Input.Item) (prior : List (String × α)) : Except String (List α) := do
-  let used := f.cfg.blocks.filterMap fun b => match b.terminator with
-    | .call i .. => some i
-    | _ => none
-  if used.any (· ≥ f.imports.length) then throw "unknown, recursive or forward call"
-  unless used.eraseDups == List.range f.imports.length do throw "noncanonical or unused call slot"
+  f.toProcedure.checkSlots f.imports.length
   f.imports.mapM fun id => do
     let some (_, value) := prior.find? (·.1 == id) | throw "unknown, recursive or forward call"
     return value
 
-def Input.Item.source (f : Input.Item) (imports : List Layout) : Source :=
+def Input.Procedure.source (f : Input.Procedure) (imports : List Layout) : Source :=
   ⟨⟨f.cfg,imports⟩,f.proofs⟩
 
 /-- Unverified execution for differential tests. This function does no

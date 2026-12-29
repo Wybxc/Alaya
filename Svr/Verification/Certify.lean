@@ -11,6 +11,17 @@ structure API where
   equations : List Clause
   description : Json
 
+def API.ofSlot (bindings : Clause.Bindings) (slot : Input.Slot) : MetaM API := do
+  let spec ← match slot.view with
+    | some policy => do
+      let [ty, _] := slot.layout.inputs | throwError "expected a pair"
+      let [root] := slot.layout.roots | throwError "expected a single owner"
+      pure (mkApp3 (mkConst ``selector) (toExpr ty) (toExpr root.holder) (toExpr policy))
+    | none => do
+      pure (mkApp3 (mkConst ``PublicSpec.clauses) (toExpr slot.layout)
+        (← Clause.conjunction bindings slot.requires) (← Clause.conjunction bindings slot.ensures))
+  return ⟨spec, slot.layout, slot.ensures, slot.description⟩
+
 structure Certified where
   body : Lean.Expr
   lib : Lean.Expr
@@ -21,6 +32,14 @@ structure Certified where
 theorem refineCFG {b : Body} {lib : Interface} {impl api : PublicSpec}
     (proof : CFGCorrect b lib impl) (implication : Refines impl api) : CFGCorrect b lib api :=
   fun id images linked => (proof id images linked).refine implication
+
+/-- Transport a compiled proof along equality of the entire source,
+including proof scripts. Both the interface and the result specification
+must match the original theorem in the kernel. -/
+theorem reuseCFG (old current : Source) (lib : Interface) (api : PublicSpec)
+    (same : old = current) (checked : CFGCorrect old.body lib api) :
+    CFGCorrect current.body lib api :=
+  same ▸ checked
 
 private def scalar : Scalar → Json
   | .num i => toJson ["int", toString i]
@@ -37,7 +56,7 @@ private def inferred : Clause → Except String Json
   | .either p q => do return .arr #["or", ← inferred p, ← inferred q]
   | _ => .error "unsupported inferred relation"
 
-private def publicAPI (f : Input.Item) (post : List Clause) (spec : Lean.Expr)
+private def publicAPI (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr)
     (choice : Option Selection) : MetaM API := do
   let mut desc := f.contract
   if let some view := choice then
@@ -51,7 +70,8 @@ private def publicAPI (f : Input.Item) (post : List Clause) (spec : Lean.Expr)
 /-- Certify a *client* under public slots. No Image, compiler identity
 or proof of a callee is available to the prover in this stage. -/
 def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Clause.Bindings)
-    (base : Name) (f : Input.Item) (slots : List API) : Term.TermElabM Certified := do
+    (base : Name) (f : Input.Procedure) (slots : List API)
+    (reuse : Option (Name × Input.Slot) := none) : Term.TermElabM Certified := do
   let src := f.source (slots.map API.layout)
   let plan ← match Plan.build src with
     | .error err => throwError "{err}"
@@ -59,19 +79,31 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
   let source ← defineChecked (base ++ `source) (toExpr src)
   let body := mkApp (mkConst ``Source.body) source
   let lib ← Meta.mkListLit (mkConst ``PublicSpec) (slots.map API.spec)
-  let g ← generate base source lib plan
   let post := if f.requires.isEmpty && f.ensures.isEmpty then
       Infer.infer (slots.map fun a => (a.layout.outputs.length, a.equations))
         f.cfg.layout.inputs.length plan
     else f.ensures
   let spec ← specification bindings f post
+  let claimed := fun api => mkApp3 (mkConst ``CFGCorrect) body lib api
+  if let some (prior, expected) := reuse then
+    let offered ← if expected.view.isSome then
+        pure (← API.ofSlot bindings expected).spec
+      else pure spec
+    let api ← publicAPI f post offered expected.view
+    unless api.description == expected.description do throwError "changed client postcondition"
+    let old := mkConst (prior ++ `source)
+    let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
+    let proof := mkApp6 (mkConst ``reuseCFG) old source lib api.spec same (mkConst (prior ++ `cfg))
+    let cfg ← proveChecked (base ++ `cfg) (claimed api.spec) proof
+    Language.audit [cfg.constName!]
+    return ⟨body, lib, api, cfg, plan⟩
+  let g ← generate base source lib plan
   let discharged ← proveChecked (base ++ `discharged)
     (mkApp2 (mkConst ``Discharged) spec g.root.need) (← prove basis imports f spec g)
   let evidence := mkAppN (mkConst ``Svr.VC.certify)
     #[source, lib, spec, toExpr g.root.rank, g.root.need, ← okRefl (toExpr ()),
       ← Meta.mkEqRefl (toExpr f.cfg.layout), ← Meta.mkEqRefl (toExpr src.body.imports),
       ← okRefl (toExpr (Svr.Logic.roots src.body)), g.root.proof, discharged]
-  let claimed := fun api => mkApp3 (mkConst ``CFGCorrect) body lib api
   let (api, proof) ← match ← refineView f plan spec with
     | none => pure (← publicAPI f post spec none, evidence)
     | some (choice, view, implication) => do

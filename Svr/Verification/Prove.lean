@@ -28,14 +28,14 @@ def solve (term : Term) (goal : Lean.Expr) : Term.TermElabM Lean.Expr := do
   if proof.hasMVar || proof.hasSorry then throwError "a verification condition is not proved"
   return proof
 
-def specification (bindings : Clause.Bindings) (f : Input.Item) (post : List Clause) :
+def specification (bindings : Clause.Bindings) (f : Input.Procedure) (post : List Clause) :
     MetaM Lean.Expr := do
   return mkApp3 (mkConst ``PublicSpec.clauses) (toExpr f.cfg.layout)
     (← Clause.conjunction bindings f.requires) (← Clause.conjunction bindings post)
 
 /-- The solver receives only the public interface, input facts and the
 shared demands. Proof language names are resolved against the chosen basis. -/
-def prove (basis : Language.Basis) (imports : Imports) (f : Input.Item) (api : Lean.Expr)
+def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (api : Lean.Expr)
     (g : Generated) : Term.TermElabM Lean.Expr := do
   let (ids, names) ← rulesFor basis f.proofs
   let defs := g.equations.map mkIdent
@@ -54,9 +54,9 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Item) (api : L
 
 /-- A returned-reference provider may advertise a common view only after
 its own checked postcondition has been proved to imply that view. -/
-def refineView (f : Input.Item) (plan : Plan) (api : Lean.Expr) :
+def refineView (f : Input.Procedure) (plan : Plan) (api : Lean.Expr) :
     Term.TermElabM (Option (Selection × Lean.Expr × Lean.Expr)) := do
-  if !f.cfg.layout.returnsRef then return none
+  if !f.cfg.layout.returnsRef || !f.requires.isEmpty || !f.ensures.isEmpty then return none
   let [ty,_] := f.cfg.layout.inputs | return none
   let [r] := f.cfg.layout.roots | return none
   let left := plan.rows.all fun row => match row.info.action with

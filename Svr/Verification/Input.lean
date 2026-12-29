@@ -1,6 +1,7 @@
 import Svr.VC.Point
 import Svr.Verification.Evidence
 import Svr.Spec.Predicate
+import Svr.Spec.ReturnedView
 
 /-! Decode the closed wire syntax. This stage neither explores the CFG nor
 infers contracts, selects implementations or constructs Lean terms. -/
@@ -159,17 +160,37 @@ private def graph (inputs outputs locals : List Range) (j : Json) : Except Strin
     ← (← j.getObjVal? "returns_ref").getBool?⟩
   return ⟨layout, locals, ← many block (← j.getObjVal? "blocks"), ← many loan (← j.getObjVal? "loans")⟩
 
-structure Item where
+/-- Compiler identities belong to the link step only. A standalone
+client contains executable code, its declared clauses and proof points. -/
+structure Procedure where
   label : String
-  identity : String
-  imports : List String
   cfg : CFG
   proofs : List Script
   requires : List Clause
   ensures : List Clause
   uses : List Application
   contract : Json
+  applications : Json
+
+structure Item extends Procedure where
+  identity : String
+  imports : List String
   evidence : Json
+
+structure Slot where
+  layout : Layout
+  requires : List Clause
+  ensures : List Clause
+  view : Option Selection
+  description : Json
+
+structure Client where
+  code : Procedure
+  slots : List Slot
+
+structure Clients where
+  libraries : List (String × Json)
+  clients : List Client
 
 structure Bundle where
   libraries : List (String × Json)
@@ -192,41 +213,89 @@ private def definitionId (j : Json) : Except String String := do
     throw "invalid rustc definition identity"
   return s
 
-def decode (data : String) : Except String Bundle := do
-  let j ← Json.parse data
-  fields j ["format","libraries","functions"]
+
+private def procedureFields := ["name","inputs","outputs","locals","requires","ensures","using","body","proofs"]
+
+private def procedure (f : Json) : Except String Procedure := do
+  let name ← (← f.getObjVal? "name").getStr?
+  if name.isEmpty then throw "empty function name"
+  let inputs ← many bounds (← f.getObjVal? "inputs")
+  let outputs ← many bounds (← f.getObjVal? "outputs")
+  let locals ← many bounds (← f.getObjVal? "locals")
+  let pre ← many (clause inputs.length 128) (← f.getObjVal? "requires")
+  let post ← many (clause (inputs.length + outputs.length) 128) (← f.getObjVal? "ensures")
+  let apps ← f.getObjVal? "using"
+  let uses ← many (application inputs.length) apps
+  let body ← f.getObjVal? "body"
+  let cfg ← graph inputs outputs locals body
+  let scripts ← many script (← f.getObjVal? "proofs")
+  let contract := Json.mkObj [
+    ("inputs", ← f.getObjVal? "inputs"), ("outputs", ← f.getObjVal? "outputs"),
+    ("roots", ← body.getObjVal? "roots"), ("returns_ref", ← body.getObjVal? "returns_ref"),
+    ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
+  return ⟨name, cfg, scripts, pre, post, uses, contract, apps⟩
+
+private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
+  fields j ["format","libraries",key]
   unless (← j.getObjVal? "format") == .str "svr/program/2" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
-  let owners := libraries.map Prod.fst
-  unless owners.Nodup do throw "duplicate proof module"
+  unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
+  return libraries
+
+private def validate (libs : List (String × Json)) (fs : List Procedure) : Except String Unit := do
+  if fs.isEmpty then throw "empty program"
+  unless (fs.map Procedure.label).Nodup do throw "duplicate function"
+  let used := (fs.flatMap Procedure.uses).map Application.owner
+  unless libs.all (fun lib => used.contains lib.1) do throw "unused proof module"
+
+def decode (data : String) : Except String Bundle := do
+  let j ← Json.parse data
+  let libraries ← header j "functions"
   let mut seen : List Item := []
   for f in ← arr (← j.getObjVal? "functions") do
-    fields f ["identity","imports","evidence","name","inputs","outputs","locals","requires","ensures","using","body","proofs"]
-    let name ← (← f.getObjVal? "name").getStr?
-    if name.isEmpty || seen.any (·.label == name) then throw "invalid or duplicate function"
+    fields f (["identity","imports","evidence"] ++ procedureFields)
     let id ← definitionId (← f.getObjVal? "identity")
     if seen.any (·.identity == id) then throw "duplicate rustc definition identity"
     let imports ← many definitionId (← f.getObjVal? "imports")
     unless imports.Nodup do throw "duplicate call slot"
-    let inputs ← many bounds (← f.getObjVal? "inputs")
-    let outputs ← many bounds (← f.getObjVal? "outputs")
-    let locals ← many bounds (← f.getObjVal? "locals")
-    let pre ← many (clause inputs.length 128) (← f.getObjVal? "requires")
-    let post ← many (clause (inputs.length + outputs.length) 128) (← f.getObjVal? "ensures")
-    let uses ← many (application inputs.length) (← f.getObjVal? "using")
-    let cfg ← graph inputs outputs locals (← f.getObjVal? "body")
-    let scripts ← many script (← f.getObjVal? "proofs")
-    let body ← f.getObjVal? "body"
-    let contract := Json.mkObj [
-      ("inputs", ← f.getObjVal? "inputs"), ("outputs", ← f.getObjVal? "outputs"),
-      ("roots", ← body.getObjVal? "roots"), ("returns_ref", ← body.getObjVal? "returns_ref"),
-      ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
     let evidence ← f.getObjVal? "evidence"
-    seen := seen ++ [⟨name, id, imports, cfg, scripts, pre, post, uses, contract, evidence⟩]
-  if seen.isEmpty then throw "empty program"
-  let used := (seen.flatMap Item.uses).map Application.owner
-  unless owners.all used.contains do throw "unused proof module"
-  return ⟨libraries, seen⟩
+    seen := ⟨← procedure f, id, imports, evidence⟩ :: seen
+  let functions := seen.reverse
+  validate libraries (functions.map Item.toProcedure)
+  return ⟨libraries, functions⟩
+
+/-- Public interfaces for standalone client proofs use exactly the same
+closed syntax as the slot descriptions in a checked program. -/
+def slot (j : Json) : Except String Slot := do
+  let keys := ["inputs", "outputs", "roots", "returns_ref", "requires", "ensures"]
+  let view ← match j.getObjVal? "view" with
+    | .error _ => do fields j keys; pure none
+    | .ok v => do
+      fields j ("view" :: keys)
+      match v with
+      | .str "first" => pure (some Selection.first)
+      | .str "maximum" => pure (some Selection.maximum)
+      | _ => throw "unknown public view"
+  let layout : Layout := ⟨← many bounds (← j.getObjVal? "inputs"),
+    ← many bounds (← j.getObjVal? "outputs"), ← many root (← j.getObjVal? "roots"),
+    ← (← j.getObjVal? "returns_ref").getBool?⟩
+  let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
+  let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
+  if view.isSome then
+    let [ty, _] := layout.inputs | throw "expected a pair view"
+    let [r] := layout.roots | throw "expected a single owner"
+    unless layout == pairLayout ty r.holder && pre.isEmpty && post.isEmpty do
+      throw "unexpected layout or private clauses on a public view"
+  return ⟨layout, pre, post, view, j⟩
+
+def decodeClients (data : String) : Except String Clients := do
+  let j ← Json.parse data
+  let libraries ← header j "clients"
+  let clients ← (← arr (← j.getObjVal? "clients")).mapM fun f => do
+    fields f ("slots" :: procedureFields)
+    return Client.mk (← procedure f) (← many slot (← f.getObjVal? "slots"))
+  validate libraries (clients.map Client.code)
+  return ⟨libraries, clients⟩
 
 end Input
 end Svr.Verification
