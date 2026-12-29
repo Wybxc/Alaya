@@ -7,10 +7,10 @@ import BorrowTest.Borrow.Traces
 results below are observations of the normalized CFG machine. -/
 namespace BorrowExperiment
 open BorrowTest.Borrow Svr.Semantics Svr.Spec
-open Svr.Logic (Execution)
+open Svr.Logic (Execution Provides)
 open Svr.Logic.Spatial (FrameTheorem Total)
 open CompilerTest.Model.Selection (input)
-open Svr.Link (CFGCorrect Provides)
+open Svr.Link (CFGCorrect)
 
 abbrev provider (raw : Bool) :=
   if raw then RawProvider.checked.«borrowing::raw::larger_mut».image

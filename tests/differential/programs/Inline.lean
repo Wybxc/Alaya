@@ -23,7 +23,7 @@ run_meta do
     [``checked.«inline::step».cfg, ``checked.«inline::step».discharged, ``pureFrame,
      ``Svr.VC.certify, ``Svr.VC.Proves.row, ``Svr.VC.action_sound, ``Svr.Logic.Instruction.call, ``Noel.twp_frame] []
   Svr.DependencyAudit.check [``checked.«inline::step».implementsBytes]
-    [``checked.«inline::step».cfg, ``Svr.Link.Provides.implementsBytes,
+    [``checked.«inline::step».cfg, ``Svr.Logic.Provides.implementsBytes,
      ``Svr.Semantics.decode_encodeABI, ``Svr.Logic.Memory.Holds.assign,
      ``Svr.Logic.Memory.Holds.exit, ``Svr.Semantics.Radium.int_roundtrip,
      ``Svr.Logic.Memory.At.read, ``Svr.Logic.Memory.At.write, ``Svr.Logic.Memory.allocate,

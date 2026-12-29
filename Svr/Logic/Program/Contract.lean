@@ -1,11 +1,11 @@
-import Svr.Link.Provides
+import Svr.Logic.Program.Provides
 
 /-! Opening a pure call allocates a fresh arena, and opening an owned
 call changes the caller's existing entry. No bytes are reconstructed on
 return. The framed and pure client interfaces specialize the same WP. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
-open Svr.Link Svr.Spec
+open Svr.Spec
 open Noel Ghost Jingle.Std Connectives MaskedUpdate
 open scoped Noel.Logic
 

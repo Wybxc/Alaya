@@ -9,7 +9,7 @@ namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
 open Noel Ghost Jingle.Std Connectives
 open scoped Noel.Logic
-open Svr.Link Svr.Spec
+open Svr.Spec
 
 def initial (p : Port) : Env :=
   if p.retains then Heap.Map.empty.set p.key.allocation (some p.before) else .empty

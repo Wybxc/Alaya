@@ -2,8 +2,8 @@ import Svr.Logic.Program.Adequacy
 import Svr.Semantics.ABI
 
 /-! Functional claims are consequences of Noel total adequacy. -/
-namespace Svr.Link
-open Svr.Semantics Svr.Spec Svr.Logic Svr.Logic.Spatial
+namespace Svr.Logic
+open Svr.Semantics Svr.Spec Spatial
 
 theorem Provides.execute {image : Image} {api : PublicSpec} (p : Provides image api)
     (s : Values) (input : api.contract.pre s) :
@@ -25,7 +25,7 @@ theorem Provides.implements {image : Image} {api : PublicSpec} (p : Provides ima
   obtain ⟨r, ran, ok⟩ := p.execute s pre
   exact ⟨r, ran.runs.returns, ok⟩
 
-/-- A byte caller observes all and only the declared output slots, including
+/-- A byte caller observes all and only the declared output fields, including
 the final fields of any mutable arguments. -/
 def ImplementsBytes (run : Nat → Radium.Value → ByteResult) (api : PublicSpec) : Prop :=
   ∀ input xs, decodeABI api.signature.inputs input = some xs → api.contract.pre (ofFields xs) →
@@ -43,4 +43,4 @@ theorem Provides.implementsBytes {image : Image} {api : PublicSpec} (p : Provide
 
 run_meta Alaya.Language.audit [``Provides.execute, ``Provides.valid, ``Provides.implements, ``Provides.implementsBytes]
 
-end Svr.Link
+end Svr.Logic

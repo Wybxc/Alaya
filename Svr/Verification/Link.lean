@@ -1,7 +1,7 @@
 import Svr.Verification.Certify
 
 namespace Svr.Verification
-open Lean Alaya Svr.Semantics Svr.Link Svr.Spec
+open Lean Alaya Svr.Semantics Svr.Link Svr.Logic Svr.Spec
 
 structure Provider where
   api : API

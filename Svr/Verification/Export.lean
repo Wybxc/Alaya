@@ -1,9 +1,9 @@
 import Svr.Verification.Link
-import Svr.Link.Implementation
+import Svr.Logic.Program.Implementation
 import Svr.Logic.MutRef.View
 
 namespace Svr.Verification
-open Lean Alaya Svr.Semantics Svr.Link Svr.Logic.Spatial Svr.Spec
+open Lean Alaya Svr.Semantics Svr.Logic Svr.Logic.Spatial Svr.Spec
 
 /-- Export only after the provider has been closed over real images.
 The total theorem is explicitly derived from the spatial theorem. -/

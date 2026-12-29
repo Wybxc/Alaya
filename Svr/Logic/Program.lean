@@ -3,5 +3,7 @@ import Svr.Logic.Program.World
 import Svr.Logic.Program.Rules
 import Svr.Logic.Program.Function
 import Svr.Logic.Program.Call
+import Svr.Logic.Program.Provides
 import Svr.Logic.Program.Contract
 import Svr.Logic.Program.Adequacy
+import Svr.Logic.Program.Implementation

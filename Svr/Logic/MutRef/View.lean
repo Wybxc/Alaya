@@ -1,6 +1,6 @@
 import Svr.Logic.MutRef.Rules
 import Svr.Spec.ReturnedView
-import Svr.Link.Implementation
+import Svr.Logic.Program.Implementation
 
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
@@ -8,7 +8,7 @@ open Svr.Semantics (Image)
 open Svr.Rust (ScalarType)
 open Noel Jingle.Std
 open scoped Noel.Logic
-open Svr.Spec Svr.Link
+open Svr.Spec
 
 /-- A returned reference owns the actual selected field. Its identity
 is fixed before the client chooses the next operation. -/

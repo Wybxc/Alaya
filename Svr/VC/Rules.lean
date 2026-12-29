@@ -1,5 +1,5 @@
 import Svr.VC.Inspect
-import Svr.Link.Provides
+import Svr.Link.Binding
 
 /-! Pure side conditions for the spatial instruction rules. Each row
 is certified directly as a sufficient premise of the Noel WP, with

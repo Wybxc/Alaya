@@ -32,6 +32,6 @@ example : actionWP [] 1 [accept, reject] s (fun _ => True) (.switch (.num 3) [(3
 example : ¬ casesWP 4 [3] [accept] s (fun _ => True) :=
   fun h => h.2 (by decide)
 
-run_meta Alaya.Language.audit [``focus_next, ``Svr.Link.Provides.call]
+run_meta Alaya.Language.audit [``focus_next, ``Svr.Logic.Provides.call]
 
 end SvrTest.Obligations
