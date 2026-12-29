@@ -9,10 +9,10 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "examples"
 
 
-def packages():
+def packages(directory=EXAMPLES):
     """Group manifests by their real Cargo workspace, including nested ones."""
     manifests = set()
-    for base, dirs, files in os.walk(EXAMPLES):
+    for base, dirs, files in os.walk(directory):
         dirs[:] = [d for d in dirs if d != "target" and not d.startswith(".")]
         if "Cargo.toml" in files:
             manifests.add(Path(base) / "Cargo.toml")
@@ -44,12 +44,14 @@ def target_key(package_id, target):
     return (package_id, tuple(target["kind"]), target["name"], target["src_path"])
 
 
-def check(workspace, group, all_features):
+def check(workspace, group, all_features, *, no_search=False):
     command = ["cargo", "alaya", "check", "--manifest-path", workspace / "Cargo.toml",
                "--locked", "--all-targets", "--deny-unverified", "--keep-going",
                "--message-format=json"]
     if all_features:
         command.append("--all-features")
+    if no_search:
+        command.append("--no-search")
     expected = set()
     for package in group:
         command.extend(["--package", package["name"]])

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 examples() (
     python3 -u validation/scripts/examples.py
+    python3 -u -m validation.tests.guides
     # These research programs use their own source-linked semantics.
     # Keep their scope explicit and separate from Rust CFG coverage.
     cargo alaya extract

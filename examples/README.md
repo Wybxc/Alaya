@@ -13,6 +13,10 @@ features, then checks configurable packages with their defaults. Each
 selected target must contain at least one verified Rust body or checked
 theorem. Adding a Cargo example requires no change to the verifier.
 
+The same command runs the [guide tests](../validation/tests/guides.py)
+in a fresh Cargo workspace with the standard proof profile and `--no-search`.
+It reports those temporary targets separately.
+
 ## Check executable Rust
 
 [Pure functions](pure/src/lib.rs) cover integers, booleans, tuples, enums

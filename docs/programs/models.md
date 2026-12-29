@@ -216,7 +216,12 @@ produce a future value or an ownership token.
 
 ## Put guarantees on a trait
 
+The [selector package](../../examples/contracts/src/selectors.rs) gives
+both implementations the same public contract.
+
 ```rust
+type Pair = (i32, i32);
+
 #[alaya::model]
 pub trait Select {
     #[ghost]
@@ -224,7 +229,7 @@ pub trait Select {
 
     #[ensures(field_of(result, p))]
     #[ensures(Self::accepts(p.entry.0, p.entry.1, result.entry))]
-    fn select(p: &mut (i32, i32)) -> &mut i32;
+    fn select(p: &mut Pair) -> &mut i32;
 }
 ```
 

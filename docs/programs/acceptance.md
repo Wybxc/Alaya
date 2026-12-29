@@ -20,9 +20,11 @@ The [workflow](../../.github/workflows/ci.yml) runs five independent jobs.
 
 * `examples` discovers packages in [both example workspaces](../../examples)
   and requires verified functions or checked mathematical proofs on every
-  selected target. It also rebuilds the two separate source-linked ownership
-  proofs. The [runner](../../validation/scripts/examples.py) uses Cargo
-  metadata and the public command.
+  selected target. The [runner](../../validation/scripts/examples.py) uses
+  Cargo metadata and the public command. The [guide tests](../../validation/tests/guides.py)
+  check runnable Rust snippets in a fresh workspace and compare partial
+  proof bodies with their verified sources. The group also rebuilds the
+  two separate source-linked ownership proofs.
 * `proofs` checks the Alaya library and language, including exact source
   recovery and the independent proof checker. It also checks default Rust
   coverage, inline VCs, graph validation and loan mutations. The

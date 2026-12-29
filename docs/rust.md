@@ -1,10 +1,29 @@
 # Write proofs in Rust
 
-Use the `alaya` crate to describe a statement, try a proof and export the
-evidence. Only the last step, [checking the proof in Lean](proofs.md),
-establishes the theorem. The Lean checker runs without Cargo.
-
 ## Prove that twice an integer is even
+
+Add the `alaya` crate to a [library](compiler.md#a-separate-cargo-target),
+put this module in `src/lib.rs` and run `cargo alaya --lib --no-search`.
+
+```rust
+#[alaya::module]
+pub mod parity {
+    pub fn double(n: Int) -> exists!(k: Int, 2 * n == 2 * k) {
+        (n, Eq::refl(2 * n))
+    }
+}
+```
+
+The witness is `n`. After substitution the two sides are equal by
+reflexivity. The [language guide](language.md) covers proof values,
+method calls, definitions and induction.
+
+## Build a standalone proof producer
+
+The lower-level API lets another process construct evidence for an
+independent [Lean checker](proofs.md). This program emits a claim and a
+certificate for the same proposition. The checker verifies the certificate.
+The Rust producer itself runs outside the verified program.
 
 Use the [workspace nightly](../rust-toolchain.toml) with edition 2024.
 In the Alaya checkout the examples already have the required dependencies.

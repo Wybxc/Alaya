@@ -3,19 +3,29 @@
 Use the `alaya` crate with its `language` feature. An inline proof module
 can share a file with other Rust items. Each module has its own scope.
 Import `Alaya.Language` in Lean to use the independent reviewer.
-The [sample book](../examples/proofs/src/values.rs) starts with
-an equality proof.
+The [first proof in the steps module](../examples/proofs/src/steps.rs)
+uses transitivity twice. Put this in `src/lib.rs` and run
+`cargo alaya --lib --no-search` with the standard library.
 
 ```rust
 #[alaya::module]
-pub mod compare {
-    pub fn trans<A>(a: A, b: A, c: A, ab: proof!(a == b), bc: proof!(b == c)) -> proof!(a == c) {
-        ab.trans(bc)
+pub mod steps {
+    pub fn chain(
+        a: Int,
+        b: Int,
+        c: Int,
+        d: Int,
+        ab: proof!(a <= b),
+        bc: proof!(b <= c),
+        cd: proof!(c <= d),
+    ) -> proof!(a <= d) {
+        let ac = ab.trans(bc);
+        ac.trans(cd)
     }
 }
 ```
 
-The macro captures the source in `compare::BOOK`. Call
+The macro captures the source in `steps::BOOK`. Call
 `BOOK.lower(&profile, &imports)` to build the program. Supply a verifier-owned
 profile, linked declarations and a fixed expected law to the reviewer.
 The host can implement `Solver::propose`. A cache hit is another proposal.

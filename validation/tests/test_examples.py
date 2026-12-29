@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from validation.scripts import examples
 
@@ -39,23 +38,19 @@ class ExampleDiscovery(unittest.TestCase):
         subprocess.run(["cargo", "generate-lockfile", "--offline",
                         "--manifest-path", folder / "Cargo.toml"], check=True)
 
-    def discover(self):
-        with patch.object(examples, "EXAMPLES", self.root):
-            return examples.packages()
-
     def test_workspace_root_and_members(self):
         virtual = self.root / "virtual"
         self.package(virtual / "nested", "third")
         (virtual / "Cargo.toml").write_text('[workspace]\nresolver = "3"\nmembers = ["nested"]\n')
         self.lock(virtual)
-        groups = self.discover()
+        groups = examples.packages(self.root)
         self.assertEqual(set(groups), {self.workspace, virtual})
         self.assertCountEqual([p["name"] for p in groups[self.workspace]],
                               ["standalone", "independent"])
         self.assertEqual([p["name"] for p in groups[virtual]], ["third"])
 
     def test_strict_coverage(self):
-        packages = self.discover()[self.workspace]
+        packages = examples.packages(self.root)[self.workspace]
         with redirect_stdout(StringIO()):
             examples.check(self.workspace, packages, True)
         for body, reason in [

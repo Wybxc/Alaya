@@ -5,7 +5,7 @@ Use [`cargo alaya`](compiler.md) for an ordinary verification run. The
 
 | Command | Checks |
 | --- | --- |
-| `cargo alaya verify examples` | Every Cargo example under `examples/`, default and full features, plus separate checks of the recursive ownership models |
+| `cargo alaya verify examples` | Every target under `examples/`, the [Rust guide snippets](../validation/tests/guides.py) and the source-linked recursive models |
 | `cargo alaya verify proofs` | Kernel, Rust bodies, permission replay, inline VCs, proof modules, source recovery and solver boundary |
 | `cargo alaya verify core` | SVR extraction, Rust and Lean integration, executable proofs, borrowing and replay |
 | `cargo alaya verify links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
