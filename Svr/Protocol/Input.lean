@@ -1,11 +1,11 @@
-import Svr.VC.Point
-import Svr.Verification.Evidence
+import Svr.Spec.Annotation
+import Svr.Protocol.Certificate
 import Svr.Spec.Predicate
 
 /-! Decode the closed wire syntax. This stage neither explores the CFG nor
 infers contracts, selects implementations or constructs Lean terms. -/
-namespace Svr.Verification
-open Svr.Rust Svr.VC
+namespace Svr.Protocol
+open Svr.Rust
 open Alaya
 open Svr.Spec
 open Lean Lean.Elab Alaya.Language.Codec
@@ -48,8 +48,8 @@ private def expression (limit : Nat) : Nat → Json → Except String Scalar
       return .bin (← op key) (← expression limit fuel a) (← expression limit fuel b)
     | _ => throw "invalid scalar expression"
 
-/-- Only clauses may contain ghost calls. MIR and theorem arguments use
-the scalar expression decoder, which has no predicate or proof instruction. -/
+/-- Only clauses may contain ghost calls. Theorem arguments use scalar
+expressions. Executable operands have a separate decoder for places. -/
 private def clause (limit : Nat) : Nat → Json → Except String Clause
   | 0, _ => throw "contract clause too deep"
   | fuel+1, j => do
@@ -95,7 +95,7 @@ private def destination (j : Json) : Except String Destination := do
 private def statement (j : Json) : Except String Statement := do
   match ← arr j with
   | [.str "nop"] => return .nop
-  | [.str "marker", i, visible] => return .marker (← i.getNat?) (← many place visible)
+  | [.str "marker", i] => return .marker (← i.getNat?)
   | [.str "assign", dst, values] => return .assign (← place dst) (← many (operand 128) values)
   | [.str "borrow", i, dst, src, w] =>
     return .borrow (← i.getNat?) (← dst.getNat?) (← place src) (← w.getNat?)
@@ -137,7 +137,7 @@ private def loan (j : Json) : Except String Loan := do
     ← point (← j.getObjVal? "issued"), ← opt point (← j.getObjVal? "activation"),
     ← many point (← j.getObjVal? "ends")⟩
 
-private def step (j : Json) : Except String (Option Operand × Svr.VC.Request) := do
+private def step (j : Json) : Except String (Option Operand × ProofExpression) := do
   let [p, how] ← arr j | throw "invalid proof step"
   let goal ← opt (operand 128) p
   match how with
@@ -149,9 +149,9 @@ private def step (j : Json) : Except String (Option Operand × Svr.VC.Request) :
     let [.str "exact", fact] ← arr how | throw "invalid inline evidence"
     return (goal, .exact (← operand 128 fact))
 
-private def script (j : Json) : Except String Script := do
-  let [.str "proof", p, steps] ← arr j | throw "invalid proof at MIR point"
-  return ⟨← point p, ← many step steps⟩
+private def script (j : Json) : Except String ProofSite := do
+  let [.str "proof", p, visible, steps] ← arr j | throw "invalid proof at MIR point"
+  return ⟨← point p, ← many place visible, ← many step steps⟩
 
 private def graph (inputs outputs locals : List Range) (j : Json) : Except String CFG := do
   fields j ["blocks","loans","roots","returns_ref"]
@@ -164,10 +164,10 @@ client contains executable code, its declared clauses and proof points. -/
 structure Procedure where
   label : String
   cfg : CFG
-  proofs : List Script
+  proofs : List ProofSite
   requires : List Clause
   ensures : List Clause
-  uses : List Application
+  uses : List LogicalApplication
   contract : Json
   applications : Json
   code : Json
@@ -175,7 +175,7 @@ structure Procedure where
 structure Item extends Procedure where
   identity : String
   imports : List String
-  evidence : Json
+  evidence : Option Certificate
 
 structure Slot where
   layout : Layout
@@ -201,17 +201,10 @@ private def library (j : Json) : Except String (String × Json) := do
   unless path.length ≥ 2 && path.all (!·.isEmpty) do throw "invalid proof module path"
   return (owner, archive)
 
-private def application (limit : Nat) (j : Json) : Except String Application := do
+private def application (limit : Nat) (j : Json) : Except String LogicalApplication := do
   let [.str owner, .str id, args, expected] ← arr j | throw "invalid theorem application"
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
   return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
-
-private def definitionId (j : Json) : Except String String := do
-  let s ← j.getStr?
-  unless s.length == 32 && s.toList.all (fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')) do
-    throw "invalid rustc definition identity"
-  return s
-
 
 private def procedureFields := ["name","inputs","outputs","locals","requires","ensures","using","body","proofs"]
 
@@ -237,7 +230,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/2" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/3" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries
@@ -245,7 +238,7 @@ private def header (j : Json) (key : String) : Except String (List (String × Js
 private def validate (libs : List (String × Json)) (fs : List Procedure) : Except String Unit := do
   if fs.isEmpty then throw "empty program"
   unless (fs.map Procedure.label).Nodup do throw "duplicate function"
-  let used := (fs.flatMap Procedure.uses).map Application.owner
+  let used := (fs.flatMap Procedure.uses).map LogicalApplication.owner
   unless libs.all (fun lib => used.contains lib.1) do throw "unused proof module"
 
 def decode (data : String) : Except String Bundle := do
@@ -258,7 +251,7 @@ def decode (data : String) : Except String Bundle := do
     if seen.any (·.identity == id) then throw "duplicate rustc definition identity"
     let imports ← many definitionId (← f.getObjVal? "imports")
     unless imports.Nodup do throw "duplicate call slot"
-    let evidence ← f.getObjVal? "evidence"
+    let evidence ← opt Certificate.decode (← f.getObjVal? "evidence")
     seen := ⟨← procedure f, id, imports, evidence⟩ :: seen
   let functions := seen.reverse
   validate libraries (functions.map Item.toProcedure)
@@ -286,4 +279,4 @@ def decodeClients (data : String) : Except String Clients := do
   return ⟨libraries, clients⟩
 
 end Input
-end Svr.Verification
+end Svr.Protocol

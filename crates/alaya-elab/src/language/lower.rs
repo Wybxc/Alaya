@@ -286,7 +286,7 @@ pub(super) fn elaborate_in(
     }
     let mut scope = Context::for_module(&local, imports);
     let mut book = Book {
-        format: "alaya/proof/1",
+        format: "alaya/proof/1".into(),
         module,
         programs: vec![],
         exports: vec![],

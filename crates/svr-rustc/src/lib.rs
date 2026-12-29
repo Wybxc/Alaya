@@ -25,7 +25,7 @@ mod wrapper;
 pub use declarations::{Dictionary, is_contract};
 pub use hir::path;
 use hir::{generated_by, identity};
-pub use wrapper::{WRAPPER, marker, wrapper};
+pub use wrapper::{WRAPPER, marker, observation_path, wrapper, wrapper_with_observer};
 
 pub type Check<T> = Result<T, String>;
 

@@ -56,7 +56,7 @@ provides native bindings. A certificate cannot install its own rule.
 
 Start with the observable operations, results and faults. For a new Rust
 instruction, extend [the syntax](../Svr/Rust/CFG.lean), the
-[decoder](../Svr/Verification/Input.lean) and the [machine step](../Svr/Semantics/Step.lean).
+[decoder](../Svr/Protocol/Input.lean) and the [machine step](../Svr/Semantics/Step.lean).
 Use [LifetimeLogic](../LifetimeLogic/Protocol.lean) for new loan operations.
 Define the [VC](../Svr/VC/Rules.lean) and prove [soundness](../Svr/VC/Soundness.lean)
 for all its successors. A planner can propose new rows only when the checker

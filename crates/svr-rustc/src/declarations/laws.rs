@@ -1,6 +1,6 @@
 //! Associated theorem modules and their rustc-selected interpretations.
-use super::{Check, DefId, TyCtxt, Value, json, literal, path, ty};
-use alaya_elab::language::Associated;
+use super::{Check, DefId, TyCtxt, literal, path, ty};
+use alaya_elab::source::{Associated, BookSource};
 
 pub(crate) fn owner(tcx: TyCtxt<'_>, implementation: DefId, trait_id: DefId) -> Check<String> {
     let t = tcx
@@ -52,7 +52,7 @@ pub(crate) fn binding(tcx: TyCtxt<'_>, id: DefId, trait_id: DefId) -> Check<Asso
     })
 }
 
-pub(crate) fn laws(tcx: TyCtxt<'_>, books: &mut Vec<Value>) -> Check<()> {
+pub(crate) fn laws(tcx: TyCtxt<'_>, books: &mut Vec<BookSource>) -> Check<()> {
     let mut found = Vec::new();
     for (&trait_id, impls) in tcx.all_local_trait_impls(()) {
         if !tcx
@@ -65,16 +65,17 @@ pub(crate) fn laws(tcx: TyCtxt<'_>, books: &mut Vec<Value>) -> Check<()> {
         for &imp in impls {
             let id = imp.to_def_id();
             let module = owner(tcx, id, trait_id)?;
-            found.push(json!({
-                "item":format!("{module}::BOOK"),"module":tcx.item_name(trait_id).as_str(),
-                "file":literal(tcx, id, "__ALAYA_FILE")?,
-                "text":literal(tcx, id, "__ALAYA_PROOFS")?,
-                "definitions":[],
-                "associated": binding(tcx, id, trait_id)?
-            }));
+            found.push(BookSource {
+                item: format!("{module}::BOOK"),
+                module: tcx.item_name(trait_id).to_string(),
+                file: literal(tcx, id, "__ALAYA_FILE")?,
+                text: literal(tcx, id, "__ALAYA_PROOFS")?,
+                definitions: vec![],
+                associated: Some(binding(tcx, id, trait_id)?),
+            });
         }
     }
-    found.sort_by(|a, b| a["item"].as_str().cmp(&b["item"].as_str()));
+    found.sort_by(|a, b| a.item.cmp(&b.item));
     books.extend(found);
     Ok(())
 }

@@ -1,10 +1,12 @@
 import Svr.Verification.Generate
 import Svr.Verification.Inline
-import Svr.Verification.ProofData
-import Svr.Verification.Resolve
+import Svr.Protocol
+import Svr.Verification.Evidence
+import Svr.Link.Resolve
 import Svr.VC.Infer
 
 namespace Svr.Verification
+open Svr.Protocol
 open Lean Lean.Elab Alaya
 open Svr.Rust Svr.Semantics Svr.Logic Svr.Spec Svr.VC
 

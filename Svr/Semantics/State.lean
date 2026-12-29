@@ -125,7 +125,7 @@ inductive Action where
   | ret (result : List Scalar) (types : List Range)
   | fault
   | jump (edge : Edge)
-  | marker (site : Nat) (visible : List Place) (edge : Edge)
+  | marker (site : Nat) (edge : Edge)
   | assign (base : Nat) (types : List Range) (xs : List Scalar) (edge : Edge)
   | guard (test : Scalar) (edge : Edge)
   | switch (test : Scalar) (cases : List (Int × Edge)) (other : Edge)

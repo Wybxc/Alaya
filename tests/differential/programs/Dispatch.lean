@@ -1,7 +1,7 @@
 import Svr.Semantics
-import Svr.Verification.Resolve
+import Svr.Link.Resolve
 
-open Svr.Semantics Svr.Verification
+open Svr.Semantics Svr.Protocol
 
 -- Compare every byte pair returned by the release binary with the checked
 -- program's interpreter. Decode signed bytes before comparing mathematical
@@ -9,7 +9,7 @@ open Svr.Semantics Svr.Verification
 def main (args : List String) : IO Unit := do
   let [input, output] := args | throw (IO.userError "expected a program and Rust output")
   let data ← IO.ofExcept (Input.decode (← IO.FS.readFile input))
-  let [(_, image)] ← IO.ofExcept data.images | throw (IO.userError "expected a single function")
+  let [(_, image)] ← IO.ofExcept (Svr.Link.images data) | throw (IO.userError "expected a single function")
   let rust ← IO.FS.readBinFile output
   unless rust.size == 3 * 2 * 256 * 256 * 2 do
     throw (IO.userError s!"unexpected Rust output length {rust.size}")

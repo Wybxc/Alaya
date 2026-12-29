@@ -1,41 +1,80 @@
-//! User proof instructions and receipts returned by the verifier.
-use crate::{contract::Signature, permissions::Point, types::Expr};
+//! Checked CFG bindings and optional replay proposals. Lean checks every
+//! proof node again in the selected environment before reuse.
+use crate::{
+    annotation::{LogicalApplication, ProofSite},
+    cfg::LinkedBody,
+    contract::PublicInterface,
+    extraction::DefinitionId,
+    linking::Library,
+    types::Range,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Auto,
-    Hole,
-}
-alaya_ir::tagged! {
-    pub enum Explicit {
-        "exact" => Exact(fact: Expr),
-        "rule" => Rule(name: String, args: Vec<Expr>, premises: Vec<Option<Expr>>),
-    }
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Evidence {
-    Mode(Mode),
-    Explicit(Explicit),
-}
-
-alaya_ir::tagged! {
-    pub enum Script {
-        "proof" => Proof(site: Point, steps: Vec<(Option<Expr>, Evidence)>),
-    }
-}
-
-/// Block, statement, rank and child rows. Lean reconstructs the plan before replay.
+/// Block, statement, rank and child rows.
 pub type Row = (usize, usize, usize, Vec<usize>);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Receipt {
-    pub identity: String,
-    pub imports: Vec<String>,
-    pub slots: Vec<Signature>,
-    pub public: Signature,
+pub struct Certificate {
+    pub identity: DefinitionId,
+    pub imports: Vec<DefinitionId>,
+    pub slots: Vec<PublicInterface>,
+    pub public: PublicInterface,
     pub plan: Vec<Row>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NamePart {
+    Text(String),
+    Index(usize),
+}
+
+alaya_ir::tagged! {
+    /// Numeric literals use decimal strings so even very large Lean natural
+    /// numbers survive transport through a JSON implementation.
+    pub enum ProofNode {
+        "b" => Bound(index: usize),
+        "wp" => Wp(row: usize),
+        "c" => Constant(name: Vec<NamePart>, universes: Vec<u8>),
+        "ref" => Ref(child: usize),
+        "u" => Sort(level: u8),
+        "a" => App(head: usize, arg: usize),
+        "l" => Lambda(domain: usize, body: usize),
+        "f" => Forall(domain: usize, body: usize),
+        "d" => Let(domain: usize, value: usize, body: usize),
+        "n" => Nat(value: String),
+        "s" => String(value: String),
+        "p" => Projection(name: Vec<NamePart>, index: usize, value: usize),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientCode(pub Vec<Range>, pub LinkedBody, pub Vec<ProofSite>);
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientSignature(
+    pub PublicInterface,
+    pub Vec<LogicalApplication>,
+    pub Vec<Library>,
+    pub Vec<PublicInterface>,
+);
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientProof {
+    pub key: (ClientCode, ClientSignature),
+    pub proof: Vec<ProofNode>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerificationReceipt {
+    pub ok: bool,
+    pub checked: Vec<String>,
+    pub evidence: Vec<Certificate>,
+    #[serde(default)]
+    pub reused: Vec<String>,
+    pub proofs: Option<BTreeMap<String, ClientProof>>,
 }

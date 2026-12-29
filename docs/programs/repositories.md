@@ -22,7 +22,7 @@ needed to run it. The dependency direction is checked in
 | [cargo-alaya](../../crates/cargo-alaya) | Cargo target selection, linking, diagnostics, verification processes and output publication |
 
 The [architecture guide](../architecture.md) follows a Rust body through
-these layers. The Lean checker has its own [input reader](../../Svr/Verification/Input.lean)
+these layers. The Lean checker has its own [input reader](../../Svr/Protocol/Input.lean)
 and replay rules. Rust serialization alone gives a program no verification authority.
 
 ## Examples, tests and experiments

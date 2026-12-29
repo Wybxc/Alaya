@@ -4,16 +4,59 @@ use crate::{
     Check,
     session::{Session, cargo, output, read},
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     env, fs,
     io::{self, BufRead, BufReader, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+use svr_ir::extraction::{DefinitionId, ExtractionReport, ExtractionRequest};
 use svr_rustc::{WRAPPER, marker};
+
+/// Cargo owns the unit metadata and the report file name. Neither is
+/// part of the compiler's extraction protocol.
+#[derive(Debug, Serialize)]
+pub struct TargetReport {
+    #[serde(flatten)]
+    pub extraction: ExtractionReport,
+    pub package_id: String,
+    pub target: Value,
+    pub platform: Option<String>,
+    pub profile: String,
+    pub features: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dependency: bool,
+    #[serde(skip)]
+    pub(crate) file: PathBuf,
+}
+
+impl std::ops::Deref for TargetReport {
+    type Target = ExtractionReport;
+    fn deref(&self) -> &ExtractionReport {
+        &self.extraction
+    }
+}
+
+impl TargetReport {
+    pub(crate) fn kind(&self) -> &str {
+        self.target["kind"][0].as_str().unwrap_or("target")
+    }
+
+    /// Compare the inputs of an ordinary unit and its test harness.
+    /// Their own definition hashes differ across compilations.
+    pub(crate) fn same_inputs(&self, other: &Self) -> bool {
+        self.package_id == other.package_id
+            && self.target == other.target
+            && self.platform == other.platform
+            && self.profile == other.profile
+            && self.features == other.features
+            && self.dependency == other.dependency
+            && self.extraction.same_inputs(&other.extraction)
+    }
+}
 
 #[derive(Deserialize)]
 struct Graph {
@@ -40,7 +83,7 @@ pub(crate) enum Mode<'a> {
 }
 
 impl Session {
-    pub(crate) fn reports(&self, args: &[String], mode: Mode<'_>) -> Check<Vec<Value>> {
+    pub(crate) fn reports(&self, args: &[String], mode: Mode<'_>) -> Check<Vec<TargetReport>> {
         if args
             .iter()
             .any(|s| matches!(s.as_str(), "--unit-graph" | "--"))
@@ -64,7 +107,7 @@ impl Session {
         // functions or proof modules referenced outside the initial roots.
         // Keep feature resolution, target and profile fixed. Each pass
         // replaces every report, so linking never mixes compilations.
-        let mut requested = BTreeMap::<usize, BTreeSet<String>>::new();
+        let mut requested = BTreeMap::<usize, BTreeSet<DefinitionId>>::new();
         loop {
             let reports = self.collect_units(args, mode, &graph, &requested)?;
             let focus = match mode {
@@ -95,7 +138,7 @@ impl Session {
                 if let Some(ids) = missing.get(name.as_str()) {
                     let set = requested.entry(i).or_default();
                     for id in ids {
-                        changed |= set.insert((*id).to_owned());
+                        changed |= set.insert(*id);
                     }
                 }
             }
@@ -110,8 +153,8 @@ impl Session {
         args: &[String],
         mode: Mode<'_>,
         graph: &Graph,
-        requested: &BTreeMap<usize, BTreeSet<String>>,
-    ) -> Check<Vec<Value>> {
+        requested: &BTreeMap<usize, BTreeSet<DefinitionId>>,
+    ) -> Check<Vec<TargetReport>> {
         let dir = self
             .scratch
             .join(format!("units-{}", self.invocation.get()));
@@ -177,7 +220,14 @@ impl Session {
             } else {
                 functions
             };
-            check.env(&key, json!({"dir":dir,"functions":functions}).to_string());
+            let request = ExtractionRequest {
+                dir: dir.clone(),
+                functions: functions.cloned(),
+            };
+            check.env(
+                &key,
+                serde_json::to_string(&request).map_err(|e| e.to_string())?,
+            );
             selected.push((unit, package, name, test, dependency, dir.join(key)));
         }
         // Reserve inspect's stdout for its own JSON. For check, preserve
@@ -200,36 +250,53 @@ impl Session {
         }
         let mut reports = Vec::new();
         for (unit, package, name, test, dependency, file) in selected {
-            let mut report = read(&file).map_err(|e| {
+            let mut report: ExtractionReport = read(&file).map_err(|e| {
                 format!(
                     "missing rustc report for {} ({name}, test={test}): {e}",
                     unit.pkg_id
                 )
             })?;
-            if report["crate"] != name || report["test"] != test {
+            if report.krate != name || report.test != test {
                 return Err(format!("rustc target differs from Cargo plan for {name}"));
             }
-            report["package_id"] = json!(unit.pkg_id);
-            if dependency {
-                report["dependency"] = Value::Bool(true);
-            }
             if let Some(package) = package {
-                report["manifest_path"] = json!(package.manifest);
-            } else if !report["manifest_path"].is_string() {
-                return Err(format!("missing Cargo manifest for {}", unit.pkg_id));
+                report.manifest_path.clone_from(&package.manifest);
             }
-            report["target"] = unit.target.clone();
-            report["platform"] = json!(unit.platform);
-            report["profile"] = unit.profile["name"].clone();
-            report["features"] = json!(unit.features);
-            reports.push(report);
+            reports.push(TargetReport {
+                extraction: report,
+                package_id: unit.pkg_id.clone(),
+                dependency,
+                target: unit.target.clone(),
+                platform: unit.platform.clone(),
+                profile: unit.profile["name"]
+                    .as_str()
+                    .ok_or("missing Cargo profile")?
+                    .to_owned(),
+                features: unit.features.clone(),
+                file,
+            });
         }
         Ok(reports)
     }
 
     /// Return reports for the requested Cargo units without proof search.
-    pub fn inspect(&self, args: &[String]) -> Check<Vec<Value>> {
+    pub fn inspect(&self, args: &[String]) -> Check<Vec<TargetReport>> {
         self.reports(args, Mode::Inspect)
+    }
+
+    /// Only for embedding drivers that installed an independent observer.
+    /// A missing observation fails explicitly and never changes a report.
+    pub fn inspect_with_observations<T: serde::de::DeserializeOwned>(
+        &self,
+        args: &[String],
+    ) -> Check<Vec<(TargetReport, T)>> {
+        self.inspect(args)?
+            .into_iter()
+            .map(|unit| {
+                let value = read(&svr_rustc::observation_path(&unit.file))?;
+                Ok((unit, value))
+            })
+            .collect()
     }
 }
 

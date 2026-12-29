@@ -377,7 +377,7 @@ theorem span_result (a b c : Int) (ha : a ≤ 4294967295) (hab : b ≤ a)
 ## Reuse a client proof
 
 `cargo alaya build` follows calls and publishes an implementation-independent
-[client manifest](../../crates/svr-ir/src/program.rs) under
+[client manifest](../../crates/svr-ir/src/wire.rs) under
 `<target-dir>/alaya/clients/<crate>/<kind>.json`. The standard checker can
 also save proof terms for automatic client VCs in `<kind>.proofs.json`.
 A subsequent `check` or `build` can skip proof search when the client CFG,
@@ -385,7 +385,7 @@ scripts, proof imports, contract and public slots match. The kernel checks
 the candidate against today's obligation. Invalid candidates fall back to
 ordinary proof search. Only `build` publishes artifacts.
 
-The full artifact retains the actual provider IDs. [Slot resolution](../../Svr/Verification/Resolve.lean)
+The full artifact retains the actual provider IDs. [Slot resolution](../../Svr/Link/Resolve.lean)
 and [linking](../../Svr/Verification/Link.lean) run on every check. Explicit
 proof scripts with named rules, local references or holes are always processed
 again. With `--message-format=json` a `svr-client-replay` event identifies a

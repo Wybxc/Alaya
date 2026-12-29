@@ -1,8 +1,8 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
-use super::layout::{Shape, bin, number, scalar, slot};
+use super::layout::Shape;
 use crate::{Check, identity};
-use alaya_elab::language::Associated;
+
 use rustc_borrowck::consumers::{
     BodyWithBorrowckFacts, TwoPhaseActivation, calculate_borrows_out_of_scope_at_location,
 };
@@ -12,27 +12,30 @@ use rustc_hir::{
 };
 use rustc_middle::{
     mir::{
-        self, AggregateKind, BinOp, Location, Operand, Place, ProjectionElem, Rvalue as R,
-        StatementKind as S, TerminatorKind as T, UnOp, VarDebugInfoContents,
+        self, AggregateKind, BinOp, Location, Operand as MirOperand, Place, ProjectionElem,
+        Rvalue as R, StatementKind as S, TerminatorKind as T, UnOp, VarDebugInfoContents,
     },
     ty::{self, TyCtxt, TypingEnv},
 };
 use rustc_mir_dataflow::{Analysis, impls::MaybeUninitializedPlaces, move_paths::MoveData};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use svr_ir::{
+    annotation::Annotations,
     cfg::{
-        Argument, Block, Body as Graph, Callee, Destination, LoanArgument, LoanResult, Statement,
-        Terminator,
+        Argument, Block, Constant, Destination, ExtractedBody as Graph, LoanArgument, LoanResult,
+        Operand, Statement, Terminator, number,
     },
+    contract::Contract,
+    extraction::DefinitionId,
+    linking::ExtractedProcedure,
     permissions::{Indirect, Loan, Place as LocationRef, Root},
-    program::Function,
-    types::{Expr as Scalar, Range},
+    types::{Range, bin, scalar},
 };
 
 pub(crate) struct Body {
     pub args: Vec<Shape>,
     pub result: Shape,
-    pub function: Function<Associated>,
+    pub function: ExtractedProcedure,
     pub calls: Vec<DefId>,
     pub markers: Vec<Marker>,
 }
@@ -66,11 +69,11 @@ impl Address {
         }
     }
 
-    pub fn read(self, shape: &Shape) -> Vec<Scalar> {
+    pub fn read(self, shape: &Shape) -> Vec<Operand> {
         match self {
-            Self::Slot(i) => slot(i, shape),
+            Self::Slot(i) => (i..i + shape.width()).map(Operand::Slot).collect(),
             Self::Deref(local, offset) => (0..shape.width())
-                .map(|n| Scalar::Deref(local, offset + n))
+                .map(|n| Operand::Deref(local, offset + n))
                 .collect(),
         }
     }
@@ -115,13 +118,13 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok((address, shape))
     }
 
-    fn operand(&self, op: &Operand<'tcx>) -> Check<Vec<Scalar>> {
+    fn operand(&self, op: &MirOperand<'tcx>) -> Check<Vec<Operand>> {
         match op {
-            Operand::Copy(p) | Operand::Move(p) => {
+            MirOperand::Copy(p) | MirOperand::Move(p) => {
                 let (base, shape) = self.place(*p)?;
                 Ok(base.read(shape))
             }
-            Operand::Constant(c) => {
+            MirOperand::Constant(c) => {
                 let shape = Shape::of(self.tcx, c.const_.ty())?;
                 if shape.width() == 0 {
                     return Ok(vec![]);
@@ -133,36 +136,36 @@ impl<'tcx> Frame<'_, 'tcx> {
                     .const_
                     .try_eval_bits(self.tcx, TypingEnv::fully_monomorphized())
                     .ok_or("expected a scalar constant")?;
-                Ok(vec![shape.literal(v)?])
+                Ok(vec![Operand::Int(shape.literal(v)?)])
             }
             _ => Err("unsupported MIR operand".into()),
         }
     }
 
-    fn rhs(&self, r: &R<'tcx>, dest: &Shape) -> Check<Vec<Scalar>> {
+    fn rhs(&self, r: &R<'tcx>, dest: &Shape) -> Check<Vec<Operand>> {
         let one = |op| scalar(self.operand(op)?);
         let expr = match r {
             R::Use(op, _) => return self.operand(op),
             R::UnaryOp(UnOp::Not, op) if *dest == Shape::Bool => {
-                bin(Scalar::Eq, one(op)?, number(0))
+                bin(Operand::Eq, one(op)?, number(0))
             }
-            R::UnaryOp(UnOp::Neg, op) => bin(Scalar::Sub, number(0), one(op)?),
+            R::UnaryOp(UnOp::Neg, op) => bin(Operand::Sub, number(0), one(op)?),
             R::BinaryOp(op, args) => {
                 use BinOp::*;
                 let a = one(&args.0)?;
                 let b = one(&args.1)?;
                 let result = match op {
-                    Eq => bin(Scalar::Eq, a, b),
-                    Ne => bin(Scalar::Ne, a, b),
-                    Le => bin(Scalar::Le, a, b),
-                    Lt => bin(Scalar::Lt, a, b),
-                    Ge => bin(Scalar::Le, b, a),
-                    Gt => bin(Scalar::Lt, b, a),
-                    Add | AddWithOverflow => bin(Scalar::Add, a, b),
-                    Sub | SubWithOverflow => bin(Scalar::Sub, a, b),
-                    Mul | MulWithOverflow => bin(Scalar::Mul, a, b),
-                    BitAnd if *dest == Shape::Bool => bin(Scalar::And, a, b),
-                    BitOr if *dest == Shape::Bool => bin(Scalar::Or, a, b),
+                    Eq => bin(Operand::Eq, a, b),
+                    Ne => bin(Operand::Ne, a, b),
+                    Le => bin(Operand::Le, a, b),
+                    Lt => bin(Operand::Lt, a, b),
+                    Ge => bin(Operand::Le, b, a),
+                    Gt => bin(Operand::Lt, b, a),
+                    Add | AddWithOverflow => bin(Operand::Add, a, b),
+                    Sub | SubWithOverflow => bin(Operand::Sub, a, b),
+                    Mul | MulWithOverflow => bin(Operand::Mul, a, b),
+                    BitAnd if *dest == Shape::Bool => bin(Operand::And, a, b),
+                    BitOr if *dest == Shape::Bool => bin(Operand::Or, a, b),
                     _ => return Err(format!("unsupported MIR binary operator {op:?}")),
                 };
                 if matches!(op, AddWithOverflow | SubWithOverflow | MulWithOverflow) {
@@ -305,7 +308,7 @@ impl<'tcx> Frame<'_, 'tcx> {
             };
         };
         let (dest, r) = &**pair;
-        if let R::Use(Operand::Constant(c), _) = r
+        if let R::Use(MirOperand::Constant(c), _) = r
             && let mir::Const::Unevaluated(u, _) = c.const_
             && let Some(key) = u.def.as_local()
             && self
@@ -324,7 +327,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 bindings: self.bindings(stmt.source_info.scope),
                 visible: Vec::new(),
             });
-            return Ok(Statement::Marker(sites.len() - 1, vec![]));
+            return Ok(Statement::Marker(sites.len() - 1));
         }
         // Raw pointers are confined to an exclusive, typed projection.
         // No casts, aliases, arithmetic or loads/stores via raw pointers.
@@ -362,7 +365,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 ty.width(),
             ));
         }
-        if let R::Use(Operand::Move(src), _) = r
+        if let R::Use(MirOperand::Move(src), _) = r
             && self.reference(src.local)
             && src.projection.is_empty()
             && self.reference(dest.local)
@@ -378,7 +381,7 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok(Statement::Assign(base.destination(), values))
     }
 
-    fn terminator(&self, t: &T<'tcx>, calls: &mut Vec<DefId>) -> Check<Terminator> {
+    fn terminator(&self, t: &T<'tcx>, calls: &mut Vec<DefId>) -> Check<Terminator<DefinitionId>> {
         Ok(match t {
             T::Return => Terminator::Return,
             // A panic or any other diverging call has no normal continuation.
@@ -403,7 +406,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 ..
             } => {
                 let test = bin(
-                    Scalar::Eq,
+                    Operand::Eq,
                     scalar(self.operand(cond)?)?,
                     number(u8::from(*expected)),
                 );
@@ -414,7 +417,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 let shape = Shape::of(self.tcx, discr.ty(self.body, self.tcx))?;
                 let cases = targets
                     .iter()
-                    .map(|(v, t)| Ok((shape.literal(v)?, t.index())))
+                    .map(|(v, t)| Ok((Constant::Int(shape.literal(v)?), t.index())))
                     .collect::<Check<Vec<_>>>()?;
                 Terminator::Switch(key, cases, targets.otherwise().index())
             }
@@ -433,7 +436,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 }
                 let mut operands = Vec::new();
                 for arg in args {
-                    if let Operand::Move(place) = &arg.node
+                    if let MirOperand::Move(place) = &arg.node
                         && place.projection.is_empty()
                         && self.reference(place.local)
                     {
@@ -453,12 +456,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                     Destination::Place(self.place(*destination)?.0.destination())
                 };
                 calls.push(callee);
-                Terminator::Call(
-                    Callee::Definition(identity(self.tcx, callee)),
-                    operands,
-                    dest,
-                    target.index(),
-                )
+                Terminator::Call(identity(self.tcx, callee), operands, dest, target.index())
             }
             _ => return Err(format!("unsupported MIR terminator {t:?}")),
         })
@@ -636,7 +634,7 @@ pub(super) fn capture<'tcx>(
         }
     }
     frame.visible_places(&mut markers)?;
-    let function = Function {
+    let function = ExtractedProcedure {
         name: super::label(tcx, id.to_def_id()),
         inputs,
         outputs,
@@ -647,10 +645,14 @@ pub(super) fn capture<'tcx>(
             roots,
             returns_ref,
         },
-        requires: vec![],
-        ensures: vec![],
-        using: vec![],
-        proofs: vec![],
+        contract: Contract {
+            requires: vec![],
+            ensures: vec![],
+        },
+        annotations: Annotations {
+            using: vec![],
+            proofs: vec![],
+        },
     };
     Ok(Body {
         args,

@@ -5,37 +5,15 @@ use crate::{
     session::{Session, write},
 };
 use alaya::{
-    Definition,
-    language::{Book, Evidence, Interface, Law, Profile},
+    archive::Archive,
+    language::{InterfaceExt, Law, Profile},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
-
-const FORMAT: &str = "alaya/archive/1";
-
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-struct Entry {
-    imports: Vec<String>,
-    without: Vec<String>,
-    interface: Option<Interface>,
-    implements: Option<Vec<Law>>,
-    definitions: Vec<Definition>,
-    program: Value,
-    evidence: Option<Evidence>,
-}
-
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Archive {
-    format: String,
-    modules: Vec<Entry>,
-}
 
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -87,114 +65,75 @@ impl Import {
 /// Merge diamonds only when the entire checked input is identical. A
 /// public signature is an elaboration hint. Lean checks each implementation
 /// against the client's basis again before any theorem can be used.
-impl Archive {
-    pub fn open(
-        paths: &BTreeMap<String, Origin>,
-        outputs: &Outputs,
-        profile: &mut Profile,
-    ) -> Check<(Self, Vec<Law>)> {
-        let mut modules = Vec::new();
-        let mut seen = BTreeMap::new();
-        let mut laws = Vec::new();
-        for (expected, origin) in paths {
-            let (path, data) = match origin {
-                Origin::File(path) => (
-                    path,
-                    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
-                ),
-                Origin::Workspace(path) => (path, outputs.read(path)?),
-            };
-            let dependency: Self =
-                serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", path.display()))?;
-            if dependency.format != FORMAT
-                || dependency
-                    .modules
-                    .last()
-                    .and_then(|u| u.interface.as_ref())
-                    .is_none_or(|h| &h.module != expected)
-            {
-                return Err(format!("{} does not export {expected}", path.display()));
-            }
-            let mut local = BTreeSet::new();
-            for entry in dependency.modules {
-                let api = entry
-                    .interface
-                    .as_ref()
-                    .ok_or("archive contains a private module")?;
-                if entry.imports.iter().any(|id| !local.contains(id))
-                    || !local.insert(api.module.clone())
-                {
-                    return Err(format!(
-                        "duplicate, forward or missing import in {}",
-                        api.module
-                    ));
-                }
-                if let Some(index) = seen.get(&api.module) {
-                    if modules[*index] != entry {
-                        return Err(format!("conflicting implementations of {}", api.module));
-                    }
-                    continue;
-                }
-                let exported = api.import(profile)?;
-                if paths.contains_key(&api.module) {
-                    laws.extend(exported);
-                }
-                seen.insert(api.module.clone(), modules.len());
-                modules.push(entry);
-            }
-        }
-        Ok((
-            Self {
-                format: FORMAT.into(),
-                modules,
-            },
-            laws,
-        ))
-    }
-
-    pub fn append(
-        &mut self,
-        imports: Vec<String>,
-        without: Vec<String>,
-        interface: Option<Interface>,
-        definitions: Vec<Definition>,
-        implements: Option<Vec<Law>>,
-        book: &Book,
-    ) -> Check<()> {
-        self.modules.push(Entry {
-            imports,
-            without,
-            definitions: if interface.is_some() {
-                vec![]
-            } else {
-                definitions
-            },
-            interface,
-            implements,
-            program: serde_json::to_value(book).map_err(|e| e.to_string())?,
-            evidence: None,
-        });
-        Ok(())
-    }
-
-    pub fn submit(&mut self, evidence: Evidence) {
-        self.modules.last_mut().unwrap().evidence = Some(evidence);
-    }
-
-    /// A previously solved dependency may carry a complete proposal for
-    /// this exact input. Never reuse its declarations or verification result.
-    pub fn recover_answers(&mut self, file: &Path) {
-        let Some(mut old) = fs::read(file)
-            .ok()
-            .and_then(|data| serde_json::from_slice::<Self>(&data).ok())
-        else {
-            return;
+pub(crate) fn open(
+    paths: &BTreeMap<String, Origin>,
+    outputs: &Outputs,
+    profile: &mut Profile,
+) -> Check<(Archive, Vec<Law>)> {
+    let mut modules = Vec::new();
+    let mut seen = BTreeMap::new();
+    let mut laws = Vec::new();
+    for (expected, origin) in paths {
+        let (path, data) = match origin {
+            Origin::File(path) => (
+                path,
+                fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
+            ),
+            Origin::Workspace(path) => (path, outputs.read(path)?),
         };
-        if let Some(answers) = old.modules.last_mut().and_then(|m| m.evidence.take())
-            && old == *self
+        let dependency: Archive =
+            serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+        if dependency.format != Archive::FORMAT
+            || dependency
+                .modules
+                .last()
+                .and_then(|u| u.interface.as_ref())
+                .is_none_or(|h| &h.module != expected)
         {
-            self.submit(answers);
+            return Err(format!("{} does not export {expected}", path.display()));
         }
+        let mut local = BTreeSet::new();
+        for entry in dependency.modules {
+            let api = entry
+                .interface
+                .as_ref()
+                .ok_or("archive contains a private module")?;
+            if entry.imports.iter().any(|id| !local.contains(id))
+                || !local.insert(api.module.clone())
+            {
+                return Err(format!(
+                    "duplicate, forward or missing import in {}",
+                    api.module
+                ));
+            }
+            if let Some(index) = seen.get(&api.module) {
+                if modules[*index] != entry {
+                    return Err(format!("conflicting implementations of {}", api.module));
+                }
+                continue;
+            }
+            let exported = api.import(profile)?;
+            if paths.contains_key(&api.module) {
+                laws.extend(exported);
+            }
+            seen.insert(api.module.clone(), modules.len());
+            modules.push(entry);
+        }
+    }
+    Ok((
+        Archive {
+            format: Archive::FORMAT.into(),
+            modules,
+        },
+        laws,
+    ))
+}
+
+pub(crate) fn recover_answers(archive: &mut Archive, file: &Path) {
+    if let Ok(data) = fs::read(file)
+        && let Ok(old) = serde_json::from_slice(&data)
+    {
+        archive.recover(old);
     }
 }
 

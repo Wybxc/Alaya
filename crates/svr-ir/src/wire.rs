@@ -1,30 +1,189 @@
-//! The Lean reader independently decodes the program. Receipt data is
-//! useful for publication only after comparing it to the submitted graph.
-use crate::certificate::Receipt;
-use serde::Deserialize;
-use serde_json::Value;
-use std::collections::BTreeMap;
+//! Only a closed program can be submitted to Lean. Only a response
+//! matching the whole submission can produce publishable client data.
+use crate::{
+    certificate::{Certificate, VerificationReceipt},
+    contract::PublicInterface,
+    linking::{Library, LinkedFunction, LinkedProcedure, LinkedProgram},
+};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: &str = "svr/program/2";
+pub const FORMAT: &str = "svr/program/3";
 
-#[derive(Debug, Deserialize)]
-pub struct Report {
-    pub ok: bool,
-    pub checked: Vec<String>,
-    pub evidence: Vec<Receipt>,
-    #[serde(default)]
-    pub reused: Vec<String>,
-    /// Opaque Lean proof terms are merely candidates for the next run.
-    pub proofs: Option<BTreeMap<String, Value>>,
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct VerificationInput<'a>(Program<'a, ()>);
+
+#[derive(Debug, Serialize)]
+struct Program<'a, Evidence> {
+    format: &'static str,
+    libraries: &'a [Library],
+    functions: Vec<Submission<'a, Evidence>>,
 }
 
-// Keep compiler source locations and parameter names out of the verified
-// artifact. The location is advisory and never affects a proof goal.
-#[derive(serde::Serialize, Deserialize)]
-pub struct FunctionSite {
-    pub file: String,
-    pub line: usize,
-    pub column: usize,
-    pub text: String,
-    pub inputs: Vec<String>,
+#[derive(Debug, Serialize)]
+struct Submission<'a, Evidence> {
+    #[serde(flatten)]
+    item: &'a LinkedFunction,
+    evidence: Evidence,
+}
+
+#[derive(Serialize)]
+pub struct Clients<'a> {
+    format: &'static str,
+    libraries: Vec<&'a Library>,
+    clients: Vec<Client<'a>>,
+}
+
+#[derive(Serialize)]
+struct Client<'a> {
+    #[serde(flatten)]
+    function: &'a LinkedProcedure,
+    slots: &'a [PublicInterface],
+}
+
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct CertifiedProgram<'a>(Program<'a, &'a Certificate>);
+
+impl LinkedProgram {
+    pub fn input(&self) -> VerificationInput<'_> {
+        VerificationInput(Program {
+            format: FORMAT,
+            libraries: &self.libraries,
+            functions: self
+                .functions
+                .iter()
+                .map(|item| Submission { item, evidence: () })
+                .collect(),
+        })
+    }
+}
+
+impl PublicInterface {
+    fn matches(&self, f: &LinkedProcedure, inferred: bool) -> bool {
+        self.inputs == f.inputs
+            && self.outputs == f.outputs
+            && self.roots == f.body.roots
+            && self.returns_ref == f.body.returns_ref
+            && self.contract.requires == f.contract.requires
+            && ((inferred && f.contract.requires.is_empty() && f.contract.ensures.is_empty())
+                || self.contract.ensures == f.contract.ensures)
+    }
+}
+
+impl<'a> VerificationInput<'a> {
+    /// Consume a submission so failure cannot leave a partly certified graph.
+    /// These checks establish transport consistency. Only Lean checks the VCs.
+    pub fn bind(self, result: &'a VerificationReceipt) -> Result<CertifiedProgram<'a>, String> {
+        let Program {
+            format,
+            libraries,
+            functions,
+        } = self.0;
+        if functions.is_empty()
+            || !result.ok
+            || !functions
+                .iter()
+                .map(|s| &s.item.function.name)
+                .eq(&result.checked)
+        {
+            return Err("Lean did not check every selected Rust body".into());
+        }
+        if result.evidence.len() != functions.len() {
+            return Err("Lean did not certify every CFG".into());
+        }
+        let mut exports = BTreeMap::new();
+        let mut clients = BTreeSet::new();
+        let mut certified = Vec::with_capacity(functions.len());
+        for (submission, proof) in functions.into_iter().zip(&result.evidence) {
+            let item = submission.item;
+            let f = &item.function;
+            if proof.identity != item.identity
+                || proof.imports != item.imports
+                || proof.slots.len() != item.imports.len()
+                || proof
+                    .slots
+                    .iter()
+                    .zip(&item.imports)
+                    .any(|(slot, id)| exports.get(id) != Some(&slot))
+                || !proof.public.matches(f, true)
+                || proof.plan.is_empty()
+            {
+                return Err("Lean certified a different Rust body or binding".into());
+            }
+            if !item.imports.is_empty() {
+                clients.insert(&f.name);
+            }
+            if let Some(saved) = result.proofs.as_ref().and_then(|cache| cache.get(&f.name)) {
+                let (code, signature) = &saved.key;
+                let references = libraries
+                    .iter()
+                    .filter(|(name, _)| f.annotations.using.iter().any(|a| a.0 == *name));
+                if saved.proof.is_empty()
+                    || code.0 != f.locals
+                    || code.1 != f.body
+                    || code.2 != f.annotations.proofs
+                    || !signature.0.matches(f, false)
+                    || signature.1 != f.annotations.using
+                    || !references.eq(&signature.2)
+                    || signature.3 != proof.slots
+                {
+                    return Err(format!("invalid client proof binding for {}", f.name));
+                }
+            }
+            exports.insert(item.identity, &proof.public);
+            certified.push(Submission {
+                item,
+                evidence: proof,
+            });
+        }
+        if result.reused.iter().collect::<BTreeSet<_>>().len() != result.reused.len()
+            || result
+                .reused
+                .iter()
+                .chain(result.proofs.iter().flat_map(|p| p.keys()))
+                .any(|key| !clients.contains(key))
+        {
+            return Err("invalid client proof coverage".into());
+        }
+        Ok(CertifiedProgram(Program {
+            format,
+            libraries,
+            functions: certified,
+        }))
+    }
+}
+
+impl<'a> CertifiedProgram<'a> {
+    /// Omit private definitions, compiler identities and source locations.
+    /// Each remaining client sees only its own code and public import slots.
+    pub fn clients(&self) -> Clients<'a> {
+        let mut clients = Vec::new();
+        let mut used = BTreeSet::new();
+        for submission in &self.0.functions {
+            let item = submission.item;
+            if item.imports.is_empty() {
+                continue;
+            }
+            let receipt = submission.evidence;
+            used.extend(item.function.annotations.using.iter().map(|a| &a.0));
+            clients.push(Client {
+                function: &item.function,
+                slots: &receipt.slots,
+            });
+        }
+        clients.sort_by_key(|c| &c.function.name);
+        let libraries = self
+            .0
+            .libraries
+            .iter()
+            .filter(|lib| used.contains(&lib.0))
+            .collect();
+        Clients {
+            format: FORMAT,
+            libraries,
+            clients,
+        }
+    }
 }

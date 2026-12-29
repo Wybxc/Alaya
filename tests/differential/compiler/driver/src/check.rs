@@ -1,4 +1,5 @@
 //! Compare compiler-selected inputs with the artifacts consumed by Lean.
+use crate::Observation;
 use cargo_alaya::{
     Check,
     session::{Session, cargo, output, read, write},
@@ -68,7 +69,7 @@ fn models(declarations: &Value, types: &Value) -> Check<()> {
 
 fn compare(root: &Path, name: &str, actual: &Value) -> Check<()> {
     let path = root.join("fixtures").join(format!("{name}.json"));
-    if read(&path)? != *actual {
+    if read::<Value>(&path)? != *actual {
         return Err(format!(
             "{} differs from compiler input {name}",
             path.display()
@@ -115,7 +116,7 @@ fn spec(root: &Path, calls: &Value) -> Check<Targets> {
     Ok(targets)
 }
 
-fn inspect(root: &Path, workspace: &str, package: &str, raw: bool) -> Check<Value> {
+fn inspect(root: &Path, workspace: &str, package: &str, raw: bool) -> Check<Observation> {
     let manifest = root.join(workspace).join("Cargo.toml");
     let mut args = vec![
         "--locked",
@@ -130,11 +131,19 @@ fn inspect(root: &Path, workspace: &str, package: &str, raw: bool) -> Check<Valu
     }
     let args = args.into_iter().map(String::from).collect::<Vec<_>>();
     let session = Session::new(&args)?;
-    let mut reports = session.inspect(&args)?;
-    if reports.len() != 1 {
-        return Err(format!("expected one selected library for {package}"));
+    let reports = session.inspect_with_observations(&args)?;
+    let [(unit, observation)] = reports
+        .try_into()
+        .map_err(|_| format!("expected one selected library for {package}"))?;
+    let formal = serde_json::to_value(&unit.extraction).map_err(|e| e.to_string())?;
+    if unit.krate != package.replace('-', "_")
+        || ["models", "types", "calls", "program", "borrow"]
+            .iter()
+            .any(|key| formal.get(key).is_some())
+    {
+        return Err(format!("observer contaminated formal report for {package}"));
     }
-    Ok(reports.remove(0))
+    Ok(observation)
 }
 
 fn declarations(root: &Path, key: &str, raw: bool) -> Check<Value> {
@@ -149,14 +158,20 @@ fn declarations(root: &Path, key: &str, raw: bool) -> Check<Value> {
 }
 
 fn registry(root: &Path) -> Check<Value> {
-    let report = inspect(root, "tests", "model-registry", false)?;
-    models(&report["models"], &report["types"])?;
+    let Observation::Registry {
+        models: declarations,
+        types,
+    } = inspect(root, "tests", "model-registry", false)?
+    else {
+        return Err("missing registry observation".into());
+    };
+    models(&declarations, &types)?;
     compare(
         &root.join("tests/differential/compiler"),
         "models",
-        &report["models"],
+        &declarations,
     )?;
-    Ok(report)
+    Ok(types)
 }
 
 fn program(root: &Path, package: &str) -> Check<Value> {
@@ -165,21 +180,25 @@ fn program(root: &Path, package: &str) -> Check<Value> {
         "substitution" => "transform/substitution",
         _ => return Err(format!("unknown test program {package}")),
     };
-    let report = inspect(root, "experiments", package, false)?;
+    let Observation::Program(program) = inspect(root, "experiments", package, false)? else {
+        return Err("missing program observation".into());
+    };
     compare(
         &root.join("experiments/expression-transforms"),
         key,
-        &report["program"],
+        &program,
     )?;
     println!("Checked {package} against its Rust source");
-    Ok(report)
+    Ok(program)
 }
 
 pub(crate) fn check_target(root: &Path, package: &str) -> Check<()> {
     match package {
         "contracts" => {
-            let report = inspect(root, "examples", package, false)?;
-            spec(&root.join("tests/differential/compiler"), &report["calls"])?;
+            let Observation::Contracts(calls) = inspect(root, "examples", package, false)? else {
+                return Err("missing contract observation".into());
+            };
+            spec(&root.join("tests/differential/compiler"), &calls)?;
         }
         "model-registry" => {
             registry(root)?;
@@ -197,17 +216,20 @@ pub(crate) fn extract(repo: &Path) -> Check<()> {
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     for (package, name) in [("expressions", "owned"), ("substitution", "substitution")] {
         let report = program(repo, package)?;
-        write(&out.join(format!("{name}.json")), &report["program"])?;
+        write(&out.join(format!("{name}.json")), &report)?;
     }
     let model = registry(repo)?;
     let mut safe = Targets::new();
     let mut clients = None;
     for raw in [false, true] {
         let mode = if raw { "raw" } else { "safe" };
-        let report = inspect(repo, "examples", "contracts", raw)?;
-        let bindings = json!({"models":model["types"], "calls":report["calls"]});
-        let client_report = inspect(repo, "examples", "borrowing", raw)?;
-        let body = &client_report["borrow"];
+        let Observation::Contracts(calls) = inspect(repo, "examples", "contracts", raw)? else {
+            return Err("missing contract observation".into());
+        };
+        let bindings = json!({"models":model, "calls":calls});
+        let Observation::Borrow(body) = inspect(repo, "examples", "borrowing", raw)? else {
+            return Err("missing borrow observation".into());
+        };
         write(
             &out.join(format!("{mode}.json")),
             &json!({"bindings":bindings,"borrow":body}),
@@ -222,7 +244,7 @@ pub(crate) fn extract(repo: &Path) -> Check<()> {
         // An ordinary library check never needs to run the exporter.
         declarations("models")?;
         declarations("selectors")?;
-        let targets = spec(&root, &report["calls"])?;
+        let targets = spec(&root, &calls)?;
         let provider = targets
             .get("borrowing::larger_mut")
             .ok_or("missing borrow provider")?;

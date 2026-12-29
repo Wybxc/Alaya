@@ -111,7 +111,7 @@ private theorem action_sound {lib : Interface}
     have step : Step (.running i c s k) es (.returning (values s xs) k) :=
       actual found (by simp [advance, good.1, good.2])
     exact .cons step (.pop (cov.atPoint allow s) exit) (.refl _ _)
-  | jump e | marker _ _ e =>
+  | jump e | marker _ e =>
     exact localStep cov found allow (fun _ => rfl) (direct ready h)
   | assign base types xs e =>
     rw [actionWP, requireThen, wp_establish, wp_return] at h

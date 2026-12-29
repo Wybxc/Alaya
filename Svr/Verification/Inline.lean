@@ -32,7 +32,7 @@ private abbrev Rules := Array (String × Name)
 
 -- User strings only select a rule from the host's Alaya environment.
 -- In particular neither a Lean tactic nor a Lean declaration name is parsed.
-def rulesFor (basis : Alaya.Language.Basis) (scripts : List Script) :
+def rulesFor (basis : Alaya.Language.Basis) (scripts : List Svr.Spec.ProofSite) :
     MetaM (Array StrLit × Array Ident) := do
   let mut ids := #[]
   let mut names := #[]
@@ -132,7 +132,7 @@ private partial def discharge (rules : Rules) : TacticM Unit := withMainContext 
 elab "svr_discharge" "[" ids:str,* "]" "[" names:ident,* "]" : tactic =>
   discharge ((ids.getElems.map TSyntax.getString).zip (names.getElems.map TSyntax.getId))
 
-def checkHoles (scripts : List Script) : MetaM Unit := do
+def checkHoles (scripts : List Svr.Spec.ProofSite) : MetaM Unit := do
   for script in scripts do
     if script.steps.any (fun step => match step.2 with | .hole => true | _ => false) then
       throwError "proof! at {script.point} has an open VC"

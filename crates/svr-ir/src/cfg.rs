@@ -1,18 +1,46 @@
 use crate::{
+    extraction::DefinitionId,
     permissions::{Loan, Place, Root},
-    types::Expr,
 };
 use serde::{Deserialize, Serialize};
 
 alaya_ir::tagged! {
+    /// Values computed by a Rust instruction. No logical connectives or ghost calls.
+    pub enum Operand {
+        "int" => Int(value: String),
+        "slot" => Slot(index: usize),
+        "deref" => Deref(local: usize, offset: usize),
+        "add" => Add(a: Box<Operand>, b: Box<Operand>),
+        "sub" => Sub(a: Box<Operand>, b: Box<Operand>),
+        "mul" => Mul(a: Box<Operand>, b: Box<Operand>),
+        "eq" => Eq(a: Box<Operand>, b: Box<Operand>),
+        "ne" => Ne(a: Box<Operand>, b: Box<Operand>),
+        "lt" => Lt(a: Box<Operand>, b: Box<Operand>),
+        "le" => Le(a: Box<Operand>, b: Box<Operand>),
+        "and" => And(a: Box<Operand>, b: Box<Operand>),
+        "or" => Or(a: Box<Operand>, b: Box<Operand>),
+    }
+}
+
+pub fn number(value: impl std::fmt::Display) -> Operand {
+    Operand::Int(value.to_string())
+}
+
+alaya_ir::tagged! {
+    pub enum Constant {
+        "int" => Int(value: String),
+    }
+}
+
+alaya_ir::tagged! {
     pub enum Statement {
         "nop" => Nop,
-        "assign" => Assign(destination: Place, values: Vec<Expr>),
+        "assign" => Assign(destination: Place, values: Vec<Operand>),
         "raw" => Raw(local: usize, from: Place),
         "recover" => Recover(source: usize, destination: usize),
         "borrow" => Borrow(loan: usize, local: usize, from: Place, width: usize),
         "transfer" => Transfer(source: usize, destination: usize),
-        "marker" => Marker(index: usize, visible: Vec<Place>),
+        "marker" => Marker(index: usize),
     }
 }
 
@@ -31,7 +59,7 @@ alaya_ir::tagged! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Argument {
-    Scalar(Expr),
+    Scalar(Operand),
     Loan(LoanArgument),
 }
 
@@ -42,49 +70,77 @@ pub enum Destination {
     Loan(LoanResult),
 }
 
-/// Only the linker can replace compiler identities with local slots.
-/// The exact compiler identity is retained in the link environment.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Callee {
-    Definition(String),
-    Slot(usize),
-}
+/// Index in the current caller's ordered import table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ImportSlot(pub usize);
 
 alaya_ir::tagged! {
-    pub enum Terminator {
+    pub enum Terminator<Callee> {
         "return" => Return,
         "unreachable" => Unreachable,
         "goto" => Goto(target: usize),
-        "assert" => Assert(test: Expr, target: usize),
-        "switch" => Switch(key: Expr, cases: Vec<(Expr, usize)>, otherwise: usize),
+        "assert" => Assert(test: Operand, target: usize),
+        "switch" => Switch(key: Operand, cases: Vec<(Constant, usize)>, otherwise: usize),
         "call" => Call(callee: Callee, arguments: Vec<Argument>, dest: Destination, next: usize),
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Block {
+pub struct Block<Callee> {
     pub statements: Vec<Statement>,
-    pub terminator: Terminator,
+    pub terminator: Terminator<Callee>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Body {
-    pub blocks: Vec<Block>,
+pub struct Body<Callee> {
+    pub blocks: Vec<Block<Callee>>,
     pub loans: Vec<Loan>,
     pub roots: Vec<Root>,
     pub returns_ref: bool,
 }
 
-impl Body {
-    pub fn calls_mut(&mut self) -> impl Iterator<Item = &mut Callee> {
+pub type ExtractedBody = Body<DefinitionId>;
+pub type LinkedBody = Body<ImportSlot>;
+
+impl<Callee> Body<Callee> {
+    pub fn calls(&self) -> impl Iterator<Item = &Callee> {
         self.blocks
-            .iter_mut()
-            .filter_map(|block| match &mut block.terminator {
+            .iter()
+            .filter_map(|block| match &block.terminator {
                 Terminator::Call(callee, ..) => Some(callee),
                 _ => None,
             })
+    }
+
+    /// Rebuild only call targets. Locations, operands and control flow stay fixed.
+    pub fn try_map_calls<T, E>(
+        self,
+        mut resolve: impl FnMut(Callee) -> Result<T, E>,
+    ) -> Result<Body<T>, E> {
+        use Terminator::*;
+        let mut blocks = Vec::with_capacity(self.blocks.len());
+        for block in self.blocks {
+            let terminator = match block.terminator {
+                Return => Return,
+                Unreachable => Unreachable,
+                Goto(to) => Goto(to),
+                Assert(test, to) => Assert(test, to),
+                Switch(key, cases, to) => Switch(key, cases, to),
+                Call(callee, args, dest, to) => Call(resolve(callee)?, args, dest, to),
+            };
+            blocks.push(Block {
+                statements: block.statements,
+                terminator,
+            });
+        }
+        Ok(Body {
+            blocks,
+            loans: self.loans,
+            roots: self.roots,
+            returns_ref: self.returns_ref,
+        })
     }
 }

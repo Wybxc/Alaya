@@ -30,24 +30,33 @@ fn local(tcx: TyCtxt<'_>, kind: DefKind, key: &str) -> Check<DefId> {
 }
 
 // Only this test executable knows which independent observations to collect.
-fn observe(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
-    match tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE).as_str() {
-        "contracts" => report["calls"] = selection::inspect(tcx)?,
-        "model_registry" => {
-            report["models"] = registry::models(tcx)?;
-            report["types"] = selection::models(tcx)?;
-        }
-        "borrowing" => report["borrow"] = borrow::inspect(tcx)?,
-        name @ ("expressions" | "substitution") => {
-            report["program"] = trees::lower(tcx, name == "substitution")?;
-        }
-        other => return Err(format!("no compiler fixture for {other}")),
-    }
-    Ok(())
+#[derive(serde::Serialize, serde::Deserialize)]
+enum Observation {
+    Contracts(Value),
+    Registry { models: Value, types: Value },
+    Borrow(Value),
+    Program(Value),
+}
+
+fn observe(tcx: TyCtxt<'_>) -> Check<Observation> {
+    Ok(
+        match tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE).as_str() {
+            "contracts" => Observation::Contracts(selection::inspect(tcx)?),
+            "model_registry" => Observation::Registry {
+                models: registry::models(tcx)?,
+                types: selection::models(tcx)?,
+            },
+            "borrowing" => Observation::Borrow(borrow::inspect(tcx)?),
+            name @ ("expressions" | "substitution") => {
+                Observation::Program(trees::lower(tcx, name == "substitution")?)
+            }
+            other => return Err(format!("no compiler fixture for {other}")),
+        },
+    )
 }
 
 fn run() -> Check<ExitCode> {
-    if let Some(result) = svr_rustc::wrapper(Some(observe)) {
+    if let Some(result) = svr_rustc::wrapper_with_observer(observe) {
         return result;
     }
     let root = env::current_dir().map_err(|e| e.to_string())?;

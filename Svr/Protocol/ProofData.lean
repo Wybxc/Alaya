@@ -4,7 +4,7 @@ import Lean
 declarations, tactics, code, imports or metavariables. Each entry may only
 refer backwards, to a freshly generated WP or to a constant in the fixed
 kernel environment. Local solver lemmas are expanded into the same DAG. -/
-namespace Svr.Verification.ProofData
+namespace Svr.Protocol.ProofData
 open Lean
 
 private def maxNodes : Nat := 500000
@@ -54,7 +54,7 @@ private partial def save (env : Environment) (rows : Array Name) (e : Expr) : Pa
     | .lam _ t b _ => do pure <| .arr #["l", ← child t, ← child b]
     | .forallE _ t b _ => do pure <| .arr #["f", ← child t, ← child b]
     | .letE _ t v b _ => do pure <| .arr #["d", ← child t, ← child v, ← child b]
-    | .lit (.natVal i) => pure <| .arr #["n", toJson i]
+    | .lit (.natVal i) => pure <| .arr #["n", .str (toString i)]
     | .lit (.strVal s) => pure <| .arr #["s", .str s]
     | .proj n i v => do pure <| .arr #["p", nameParts n, toJson i, ← child v]
     | .mdata _ v => do pure <| .arr #["ref", ← child v]
@@ -97,7 +97,9 @@ def decode (env : Environment) (rows : Array Name) (data : Json) : Except String
       | #[.str "l", t, b] => do pure <| mkLambda `x .default (← child t) (← child b)
       | #[.str "f", t, b] => do pure <| mkForall `x .default (← child t) (← child b)
       | #[.str "d", t, v, b] => do pure <| mkLet `x (← child t) (← child v) (← child b)
-      | #[.str "n", i] => do pure <| mkRawNatLit (← i.getNat?)
+      | #[.str "n", .str s] => do
+        let some n := s.toNat? | throw "invalid natural literal"
+        pure (mkRawNatLit n)
       | #[.str "s", .str s] => pure <| mkStrLit s
       | #[.str "p", n, i, v] => do
         let index ← i.getNat?
@@ -110,4 +112,4 @@ def decode (env : Environment) (rows : Array Name) (data : Json) : Except String
   if root.hasLooseBVars || root.hasSorry then throw "incomplete candidate"
   return root
 
-end Svr.Verification.ProofData
+end Svr.Protocol.ProofData

@@ -4,12 +4,14 @@
 
 #[macro_use]
 mod codec;
+pub mod archive;
 mod catalog;
 mod declaration;
 mod expr;
 pub mod program;
 mod proof;
 pub mod requests;
+pub mod source;
 mod syntax;
 pub use catalog::*;
 pub use declaration::*;

@@ -1,4 +1,5 @@
 //! Report proof failures on the same Cargo stream as rustc diagnostics.
+use crate::TargetReport;
 use crate::{
     archive::Origin,
     session::Session,
@@ -11,12 +12,12 @@ use std::{
     fs,
     path::PathBuf,
 };
-use svr_ir::wire::FunctionSite;
+use svr_ir::extraction::FunctionSite;
 
 /// An imported book is checked in the client's kernel. Keep its actual
 /// compiler origin only for this invocation, outside the portable archive.
 pub(crate) struct ProofLocation<'a> {
-    pub report: &'a Value,
+    pub report: &'a TargetReport,
     pub src: Source,
     pub book: Book,
     pub imports: BTreeMap<String, Origin>,
@@ -29,7 +30,7 @@ pub(crate) fn imported(error: &str) -> Option<(&str, &str)> {
 }
 
 impl<'a> ProofLocation<'a> {
-    pub fn error(&self, error: &str) -> (&'a Value, String) {
+    pub fn error(&self, error: &str) -> (&'a TargetReport, String) {
         (self.report, self.src.proof_diagnostic(&self.book, error))
     }
 
@@ -40,7 +41,7 @@ impl<'a> ProofLocation<'a> {
         locations: &ProofLocations<'a>,
         imports: &BTreeMap<String, Origin>,
         error: &str,
-    ) -> Option<(&'a Value, String)> {
+    ) -> Option<(&'a TargetReport, String)> {
         let (module, detail) = imported(error)?;
         let mut pending = vec![imports];
         let mut seen = BTreeSet::new();
@@ -112,20 +113,20 @@ impl Source {
 }
 
 pub(crate) trait SiteExt: Sized {
-    fn lookup(report: &Value, label: &str) -> Option<Self>;
-    fn for_error(report: &Value, label: &str, message: &str) -> Option<Self>;
+    fn lookup(report: &TargetReport, label: &str) -> Option<Self>;
+    fn for_error(report: &TargetReport, label: &str, message: &str) -> Option<Self>;
     fn diagnostic(&self, message: &str) -> String;
-    fn span(session: &Session, report: &Value, message: &str) -> Option<Value>;
+    fn span(session: &Session, report: &TargetReport, message: &str) -> Option<Value>;
 }
 
 impl SiteExt for FunctionSite {
-    fn lookup(report: &Value, label: &str) -> Option<Self> {
-        serde_json::from_value(report["function_sites"].get(label)?.clone()).ok()
+    fn lookup(report: &TargetReport, label: &str) -> Option<Self> {
+        report.function_sites.get(label).cloned()
     }
 
     // An indexed proof goal points at the macro invocation, even when
     // several invocations share a line or have identical scripts.
-    fn for_error(report: &Value, label: &str, message: &str) -> Option<Self> {
+    fn for_error(report: &TargetReport, label: &str, message: &str) -> Option<Self> {
         let mut site = Self::lookup(report, label)?;
         let point = message.lines().rev().find_map(|line| {
             line.strip_prefix("proof! at bb")
@@ -134,15 +135,15 @@ impl SiteExt for FunctionSite {
                 .map(|(prefix, _)| prefix)
         });
         if let Some(point) = point
-            && let Some(sites) = report["proof_sites"][label].as_array()
+            && let Some(sites) = report.proof_sites.get(label)
             && let Some(mark) = sites
                 .iter()
-                .find(|m| format!("{}[{}", m["point"][0], m["point"][1]) == point)
+                .find(|m| format!("{}[{}", m.point[0], m.point[1]) == point)
         {
-            site.file = mark["file"].as_str()?.to_owned();
-            site.text = mark["text"].as_str()?.to_owned();
-            site.line = mark["line"].as_u64()? as usize;
-            site.column = mark["column"].as_u64()? as usize;
+            site.file.clone_from(&mark.source.file);
+            site.text.clone_from(&mark.source.text);
+            site.line = mark.source.line;
+            site.column = mark.source.column;
         }
         Some(site)
     }
@@ -175,7 +176,7 @@ impl SiteExt for FunctionSite {
         result
     }
 
-    fn span(session: &Session, report: &Value, message: &str) -> Option<Value> {
+    fn span(session: &Session, report: &TargetReport, message: &str) -> Option<Value> {
         let (_, label) = message
             .lines()
             .next()?
@@ -221,17 +222,17 @@ fn span(
 }
 
 impl Session {
-    pub fn function_status(&self, report: &Value, name: &str, status: &str, detail: &str) {
+    pub fn function_status(&self, report: &TargetReport, name: &str, status: &str, detail: &str) {
         if self.json {
             println!(
                 "{}",
-                json!({"reason":"svr-function","package_id":report["package_id"],
-                "target":report["target"],"name":name,"status":status,"detail":detail})
+                json!({"reason":"svr-function","package_id":report.package_id,
+                "target":report.target,"name":name,"status":status,"detail":detail})
             );
         }
     }
 
-    pub fn diagnostic(&self, report: &Value, message: &str) {
+    pub fn diagnostic(&self, report: &TargetReport, message: &str) {
         if !self.json {
             return;
         }
@@ -242,8 +243,8 @@ impl Session {
             .or_else(|| FunctionSite::span(self, report, message));
         let spans = span.into_iter().collect::<Vec<_>>();
         let event = json!({
-            "reason":"compiler-message", "package_id":report["package_id"],
-            "manifest_path":report["manifest_path"], "target":report["target"],
+            "reason":"compiler-message", "package_id":report.package_id,
+            "manifest_path":report.manifest_path, "target":report.target,
             "message":{"$message_type":"diagnostic", "message":message, "level":"error",
                 "code":null, "spans":spans, "children":[], "rendered":format!("error: {message}\n")}
         });

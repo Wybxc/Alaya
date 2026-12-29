@@ -27,6 +27,7 @@ MODULES = {
     "Svr": ("Svr", "Alaya", "LifetimeLogic", "Noel", "Jingle"),
     "Svr/Rust": ("Svr.Rust",),
     "Svr/Semantics": ("Svr.Rust", "Svr.Semantics"),
+    "Svr/Protocol": ("Svr.Protocol", "Svr.Rust", "Svr.Spec", "Alaya"),
     "Checker": ("Alaya", "Svr"),
 }
 IMPORTS = re.compile(r"^\s*(?:(?:public|meta) )*import\s+(\S+)", re.M)

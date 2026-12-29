@@ -1,7 +1,7 @@
 #![cfg(feature = "language")]
 //! Resolution tests use proof-free public views. They inspect lowering
 //! only. The Lean verifier independently checks every permission.
-use alaya::language::{Book, Code, Interface, Law, Profile, elaborate};
+use alaya::language::{Book, Code, Interface, InterfaceExt, Law, Profile, elaborate};
 use alaya::{Catalog, Theorem};
 
 fn profile() -> Profile {

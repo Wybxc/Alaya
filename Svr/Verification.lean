@@ -1,3 +1,3 @@
 import Svr.Verification.Check
 
-/-! Decode indexed programs, check local VCs and install kernel proofs. -/
+/-! Check local VCs and install kernel proofs. -/

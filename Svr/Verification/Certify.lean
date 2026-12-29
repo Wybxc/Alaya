@@ -1,6 +1,7 @@
 import Svr.Verification.Prove
 
 namespace Svr.Verification
+open Svr.Protocol
 open Lean Lean.Elab Alaya Svr.Rust Svr.Semantics Svr.Spec Svr.VC Svr.Link
 
 /-- Keep the public syntax used by inference separate from the checked
@@ -33,26 +34,9 @@ theorem reuseCFG (old current : Source) (lib : Interface) (api : PublicSpec)
     CFGCorrect current.body lib api :=
   same ▸ checked
 
-private def scalar : Scalar → Json
-  | .num i => toJson ["int", toString i]
-  | .slot n => .arr #["slot", toJson n]
-  | .bin op a b =>
-    let key := match op with
-      | .add => "add" | .sub => "sub" | .mul => "mul" | .lt => "lt"
-      | .eq => "eq" | .ne => "ne" | .le => "le" | .and => "and" | .or => "or"
-    .arr #[.str key, scalar a, scalar b]
-
-private def inferred : Clause → Except String Json
-  | .scalar e => .ok (scalar e)
-  | .neg p => do return .arr #["not", ← inferred p]
-  | .either p q => do return .arr #["or", ← inferred p, ← inferred q]
-  | _ => .error "unsupported inferred relation"
-
 private def publicAPI (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr) : MetaM API := do
-  let mut desc := f.contract
-  if f.ensures.isEmpty then
-    let .ok clauses := post.mapM inferred | throwError "cannot reify postcondition"
-    desc := desc.setObjVal! "ensures" (toJson clauses)
+  let inferred := if f.ensures.isEmpty then some post else none
+  let .ok desc := publicDescription f.contract inferred | throwError "cannot reify postcondition"
   return ⟨spec, f.cfg.layout, post, desc⟩
 
 /-- Certify a *client* under public slots. No Image, compiler identity
@@ -61,7 +45,7 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     (base : Name) (f : Input.Procedure) (slots : List API)
     (reuse : Option (Name × Input.Slot) := none) (hint : Option Json := none) :
     Term.TermElabM Certified := do
-  let src := f.source (slots.map API.layout)
+  let src : Source := ⟨⟨f.cfg, slots.map API.layout⟩, f.proofs⟩
   let plan ← match Plan.build src with
     | .error err => throwError "{err}"
     | .ok plan => pure plan

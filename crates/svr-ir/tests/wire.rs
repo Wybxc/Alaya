@@ -1,20 +1,29 @@
-//! Protocol checks are independent of rustc and Lean. Semantic validity is
-//! established by the Lean reader when the linked artifact is replayed.
+//! Test the transport boundary without rustc or Lean. Logical validity is
+//! checked independently during replay, including every cached proof node.
+use alaya_ir::{Term, archive::Archive, program::Law};
 use serde_json::{Value, from_value, json, to_value};
 use svr_ir::{
-    cfg::{Body, Terminator},
-    program::{Function, Linked, Program},
-    wire::{FORMAT, Report},
+    annotation::ProofSite,
+    certificate::{ProofNode, VerificationReceipt},
+    cfg::{ExtractedBody, ImportSlot, LinkedBody, Operand, Statement, Terminator},
+    contract::{Clause, ExtractedClause, Predicate, Scalar},
+    extraction::DefinitionId,
+    linking::{ExtractedProcedure, Library, LinkedFunction, LinkedProcedure, LinkedProgram},
+    wire::FORMAT,
 };
 
+fn id(local: u64) -> DefinitionId {
+    DefinitionId::new(0x1234, local)
+}
+
 #[test]
-fn round_trip_compiler_locations_and_bindings() {
-    let value = json!({
+fn locations_round_trip_but_calls_cannot_cross_phases() {
+    let mut value = json!({
         "blocks": [
             {"statements": [
                 ["borrow", 7, 2, ["deref", 1, 0], 1],
-                ["marker", 0, [0, ["deref", 2, 0]]]],
-             "terminator": ["call", "def", [["mut", 2, 1]], ["ref", 3], 1]},
+                ["marker", 0]],
+             "terminator": ["call", id(1), [["mut", 2, 1]], ["ref", 3], 1]},
             {"statements": [], "terminator": ["return"]}
         ],
         "loans": [{"id": 7, "region": 9, "issued": [0, 0], "activation": null,
@@ -22,19 +31,183 @@ fn round_trip_compiler_locations_and_bindings() {
         "roots": [[1, 0, 1]],
         "returns_ref": true
     });
-    let body: Body = from_value(value.clone()).unwrap();
-    assert_eq!(to_value(body).unwrap(), value);
-    let mut malformed = value;
-    malformed["loans"][0]["issued"] = json!([0]);
-    assert!(from_value::<Body>(malformed).is_err());
+    let body: ExtractedBody = from_value(value.clone()).unwrap();
+    assert_eq!(to_value(&body).unwrap(), value);
+    assert!(from_value::<LinkedBody>(value.clone()).is_err());
+    let linked = body
+        .try_map_calls(|callee| {
+            assert_eq!(callee, id(1));
+            Ok::<_, ()>(ImportSlot(0))
+        })
+        .unwrap();
+    value["blocks"][0]["terminator"][1] = json!(0);
+    assert_eq!(to_value(&linked).unwrap(), value);
+    assert!(from_value::<ExtractedBody>(value.clone()).is_err());
+    assert_eq!(from_value::<LinkedBody>(value.clone()).unwrap(), linked);
+    value["loans"][0]["issued"] = json!([0]);
+    assert!(from_value::<LinkedBody>(value).is_err());
     for malformed in [
         json!(["return", null]),
         json!(["goto"]),
         json!(["call", -1, [], 1, 0]),
         json!(["unknown"]),
     ] {
-        assert!(from_value::<Terminator>(malformed).is_err());
+        assert!(from_value::<Terminator<ImportSlot>>(malformed).is_err());
     }
+    for bad in [
+        json!(123),
+        json!(""),
+        json!("x".repeat(32)),
+        json!("A".repeat(32)),
+        json!("0".repeat(33)),
+    ] {
+        assert!(from_value::<DefinitionId>(bad).is_err());
+    }
+}
+
+#[test]
+fn annotations_and_predicates_are_not_executable() {
+    let marker = json!(["marker", 1, [0, ["deref", 2, 0]]]);
+    assert!(from_value::<Statement>(marker).is_err());
+    let proof = json!(["proof", [1, 2], [0, ["deref", 2, 0]], [[null, "auto"]]]);
+    assert!(from_value::<ProofSite>(proof.clone()).is_ok());
+    assert!(from_value::<Statement>(proof).is_err());
+    let pred = json!(["predicate", {"item":{"identity":id(7),"path":"m::test"}}, [["slot",0]]]);
+    let clause = json!(["and", ["not", pred], ["eq", ["slot", 0], ["int", "0"]]]);
+    assert!(from_value::<ExtractedClause>(clause.clone()).is_ok());
+    assert!(from_value::<Clause>(clause.clone()).is_err());
+    assert!(from_value::<Operand>(clause).is_err());
+    assert!(from_value::<Operand>(pred).is_err());
+    let indirect = json!(["deref", 2, 0]);
+    assert!(from_value::<Operand>(indirect.clone()).is_ok());
+    assert!(from_value::<Clause>(indirect.clone()).is_err());
+    assert!(from_value::<Scalar>(indirect).is_err());
+    let inferred = json!(["eq", ["slot", 0], ["and", ["slot", 1], ["slot", 2]]]);
+    assert_eq!(
+        to_value(from_value::<Clause>(inferred.clone()).unwrap()).unwrap(),
+        inferred
+    );
+}
+
+fn library(name: &str) -> Library {
+    (
+        name.into(),
+        Archive {
+            format: Archive::FORMAT.into(),
+            modules: vec![],
+        },
+    )
+}
+
+fn procedure(name: &str, owner: &str, calls: &[u64]) -> ExtractedProcedure {
+    let mut blocks: Vec<_> = calls
+        .iter()
+        .enumerate()
+        .map(|(i, n)| json!({"statements": [], "terminator": ["call", id(*n), [], 0, i+1]}))
+        .collect();
+    blocks.push(json!({"statements": [], "terminator": ["return"]}));
+    from_value(json!({
+        "name":name, "inputs":[], "outputs":[], "locals":[],
+        "requires":[], "ensures":[], "using":[[owner,"law",[],null]], "proofs":[],
+        "body":{"blocks":blocks,"loans":[],"roots":[],"returns_ref":false}
+    }))
+    .unwrap()
+}
+
+fn linked(local: u64, name: &str, owner: &str, calls: &[u64]) -> LinkedFunction {
+    procedure(name, owner, calls)
+        .link(id(local), |_, _| unreachable!(), |_, _| unreachable!())
+        .unwrap()
+}
+
+#[test]
+fn compiler_bindings_require_elaboration_before_linking() {
+    let mut data = to_value(procedure("client", "logic", &[1])).unwrap();
+    data["using"] = json!([
+        ["math", "plain", [], null],
+        ["trait", "bound", [], {"signatures":[],"value":"Int","members":[]}]
+    ]);
+    data["requires"] =
+        json!([["predicate",{"item":{"identity":id(8),"path":"test"}},[["int","1"]]]]);
+    let extracted: ExtractedProcedure = from_value(data).unwrap();
+    assert!(
+        extracted
+            .clone()
+            .link(
+                id(2),
+                |_, _| Err("unknown predicate".into()),
+                |_, _| unreachable!()
+            )
+            .is_err()
+    );
+    let predicate = |_, arity| {
+        assert_eq!(arity, 1);
+        Ok(Predicate(vec![]))
+    };
+    assert!(
+        extracted
+            .clone()
+            .link(id(2), predicate, |_, _| Err("unknown law".into()))
+            .is_err()
+    );
+    let resolved = extracted
+        .link(id(2), predicate, |instance, name| {
+            assert_eq!((instance.value.as_str(), name), ("Int", "bound"));
+            Ok(Law {
+                id: name.into(),
+                params: 0,
+                args: vec![],
+                requires: vec![],
+                result: None,
+                ensures: Term::symbol("True"),
+                decreases: None,
+            })
+        })
+        .unwrap();
+    let f = resolved.function;
+    assert!(f.annotations.using[0].3.is_none());
+    assert_eq!(f.annotations.using[1].3.as_ref().unwrap().id, "bound");
+    let mut encoded = to_value(&f).unwrap();
+    assert_eq!(from_value::<LinkedProcedure>(encoded.clone()).unwrap(), f);
+    encoded["blocks"] = json!([]);
+    assert!(from_value::<LinkedProcedure>(encoded).is_err());
+    let mut open = to_value(procedure("c", "logic", &[])).unwrap();
+    open["using"] = to_value(&f.annotations.using).unwrap();
+    assert!(from_value::<ExtractedProcedure>(open).is_err());
+}
+
+#[test]
+fn graphs_are_closed_and_first_use_determines_slots() {
+    let p = linked(1, "p", "private", &[]);
+    let q = linked(2, "q", "logic", &[]);
+    let c = linked(3, "c", "logic", &[2, 1, 2]);
+    assert_eq!(c.imports, [id(2), id(1)]);
+    assert_eq!(
+        c.function.body.calls().map(|i| i.0).collect::<Vec<_>>(),
+        [0, 1, 0]
+    );
+    let libs = || vec![library("private"), library("logic")];
+    assert!(LinkedProgram::new(libs(), vec![p.clone(), c.clone(), q.clone()]).is_err());
+    assert!(LinkedProgram::new(libs(), vec![p.clone(), p.clone()]).is_err());
+    assert!(LinkedProgram::new(libs(), vec![p.clone()]).is_err());
+    assert!(LinkedProgram::new(vec![], vec![p.clone()]).is_err());
+    let close = |c| LinkedProgram::new(libs(), vec![p.clone(), q.clone(), c]);
+    let mut invalid = c.clone();
+    invalid.imports.pop();
+    assert!(close(invalid).is_err());
+    let mut invalid = c.clone();
+    invalid.imports.push(id(1));
+    assert!(close(invalid).is_err());
+    let mut invalid = c.clone();
+    invalid.imports[1] = id(2);
+    assert!(close(invalid).is_err());
+    let mut program = close(c).unwrap();
+    assert_eq!(program.without_provider("p").unwrap(), ["c"]);
+    assert_eq!(program.functions(), &[q]);
+    assert_eq!(
+        to_value(program.input()).unwrap()["libraries"],
+        json!([library("logic")])
+    );
 }
 
 fn signature() -> Value {
@@ -42,112 +215,123 @@ fn signature() -> Value {
            "requires": [], "ensures": []})
 }
 
-fn linked(name: &str, imports: Vec<String>) -> Linked {
-    let mut data = json!({
-        "name": name, "inputs": [], "outputs": [], "locals": [],
-        "requires": [], "ensures": [], "using": [], "proofs": [],
-        "body": {"blocks": [{"statements": [], "terminator": ["return"]}],
-                 "loans": [], "roots": [], "returns_ref": false}
-    });
-    if !imports.is_empty() {
-        data["using"] = json!([["logic", "law", [], null]]);
-    }
-    Linked {
-        identity: format!("{name}-id"),
-        function: from_value::<Function>(data).unwrap(),
-        imports,
-        evidence: None,
-    }
-}
-
-fn pair() -> (Program, Report) {
-    let program = Program::new(
-        vec![("private".into(), json!({})), ("logic".into(), json!({}))],
-        vec![linked("p", vec![]), linked("c", vec!["p-id".into()])],
-    );
-    let report = from_value(json!({
-        "ok": true, "checked": ["p", "c"],
-        "evidence": [
-            {"identity": "p-id", "imports": [], "slots": [],
-             "public": signature(), "plan": [[0,0,0,[]]]},
-            {"identity": "c-id", "imports": ["p-id"], "slots": [signature()],
-             "public": signature(), "plan": [[0,0,0,[]]]}
-        ]
+fn pair() -> (LinkedProgram, VerificationReceipt) {
+    let p = linked(1, "p", "private", &[]);
+    let c = linked(2, "c", "logic", &[1]);
+    let receipt = from_value(json!({
+        "ok":true, "checked":["p","c"], "reused":["c"],
+        "evidence":[
+            {"identity":id(1),"imports":[],"slots":[],"public":signature(),"plan":[[0,0,0,[]]]},
+            {"identity":id(2),"imports":[id(1)],"slots":[signature()],"public":signature(),
+             "plan":[[0,0,1,[1]],[1,0,0,[]]]}
+        ],
+        "proofs":{"c":{
+            "key":[[[],c.function.body,[]], [signature(),c.function.annotations.using,
+                    [library("logic")],[signature()]]],
+            "proof":[["n","340282366920938463463374607431768211456"]]
+        }}
     }))
     .unwrap();
-    (program, report)
-}
-
-#[test]
-fn a_compiler_binding_cannot_decode_as_an_elaborated_law() {
-    let mut data = to_value(linked("c", vec!["p-id".into()]).function).unwrap();
-    data["using"] = json!([
-        ["math", "plain", [], null],
-        ["trait", "bound", [], "instance"]
-    ]);
-    assert!(from_value::<Function>(data.clone()).is_err());
-    let extracted = || Linked {
-        function: from_value::<Function<String>>(data.clone()).unwrap(),
-        identity: "c-id".into(),
-        imports: vec!["p-id".into()],
-        evidence: None,
-    };
-    assert!(
-        extracted()
-            .resolve_laws(|_, _| Err("unknown law".into()))
-            .is_err()
-    );
-    let resolved = extracted()
-        .resolve_laws(|instance, name| {
-            assert_eq!((instance.as_str(), name), ("instance", "bound"));
-            Ok(alaya_ir::program::Law {
-                id: name.into(),
-                params: 0,
-                args: vec![],
-                requires: vec![],
-                result: None,
-                ensures: alaya_ir::Term::symbol("True"),
-                decreases: None,
-            })
-        })
-        .unwrap();
-    assert!(resolved.using[0].3.is_none());
-    assert_eq!(resolved.using[1].3.as_ref().unwrap().id, "bound");
-    let encoded = to_value(&resolved.function).unwrap();
-    assert!(from_value::<Function<String>>(encoded.clone()).is_err());
-    assert_eq!(from_value::<Function>(encoded).unwrap(), resolved.function);
+    let program =
+        LinkedProgram::new(vec![library("private"), library("logic")], vec![p, c]).unwrap();
+    (program, receipt)
 }
 
 #[test]
 fn attachment_rejects_incomplete_or_stale_results_atomically() {
     for mutate in [
-        (|r: &mut Report| r.ok = false) as fn(&mut Report),
+        (|r: &mut VerificationReceipt| r.ok = false) as fn(&mut VerificationReceipt),
         |r| r.checked.reverse(),
         |r| r.evidence.truncate(1),
-        |r| r.evidence[1].identity.push('x'),
-        |r| r.evidence[1].imports[0].push('x'),
+        |r| r.evidence[1].identity = id(9),
+        |r| r.evidence[1].imports[0] = id(9),
         |r| r.evidence[1].slots.clear(),
+        |r| r.evidence[1].slots[0].returns_ref = true,
+        |r| r.evidence[1].public.returns_ref = true,
         |r| r.evidence[1].plan.clear(),
+        |r| r.reused.push("c".into()),
+        |r| r.reused[0] = "p".into(),
+        |r| {
+            r.proofs
+                .as_mut()
+                .unwrap()
+                .get_mut("c")
+                .unwrap()
+                .key
+                .0
+                .1
+                .blocks
+                .clear()
+        },
+        |r| {
+            r.proofs
+                .as_mut()
+                .unwrap()
+                .get_mut("c")
+                .unwrap()
+                .key
+                .1
+                .2
+                .clear()
+        },
+        |r| {
+            r.proofs
+                .as_mut()
+                .unwrap()
+                .get_mut("c")
+                .unwrap()
+                .proof
+                .clear()
+        },
     ] {
-        let (mut program, mut report) = pair();
-        mutate(&mut report);
-        let before = report.evidence.clone();
-        assert!(program.attach(&mut report).is_err());
-        assert_eq!(report.evidence, before);
-        assert!(program.functions.iter().all(|f| f.evidence.is_none()));
+        let (program, mut receipt) = pair();
+        mutate(&mut receipt);
+        let before = to_value(&receipt.evidence).unwrap();
+        assert!(program.input().bind(&receipt).is_err());
+        assert_eq!(to_value(&receipt.evidence).unwrap(), before);
+        assert!(to_value(program.input()).unwrap()["functions"][0]["evidence"].is_null());
     }
+    assert!(from_value::<ProofNode>(json!(["n", 1])).is_err());
 }
 
 #[test]
 fn projected_clients_retain_only_public_bindings_and_referenced_libraries() {
-    let (mut program, mut report) = pair();
-    assert!(program.clients().is_err());
-    program.attach(&mut report).unwrap();
-    assert!(report.evidence.is_empty());
-    let projected = to_value(program.clients().unwrap()).unwrap();
+    let (program, receipt) = pair();
+    let certified = program.input().bind(&receipt).unwrap();
+    assert_eq!(
+        to_value(&certified).unwrap()["functions"][1]["evidence"],
+        json!(receipt.evidence[1])
+    );
+    let projected = to_value(certified.clients()).unwrap();
     assert_eq!(projected["format"], FORMAT);
-    assert_eq!(projected["libraries"], json!([["logic", {}]]));
-    let mut client = to_value(&program.functions[1].function).unwrap();
+    assert_eq!(projected["libraries"], json!([library("logic")]));
+    let mut client = to_value(&program.functions()[1].function).unwrap();
     client["slots"] = json!([signature()]);
     assert_eq!(projected["clients"], json!([client]));
+}
+
+#[test]
+fn harness_comparison_preserves_call_targets_and_external_references() {
+    let report = |first, second, caller, callee, test| {
+        from_value::<svr_ir::extraction::ExtractionReport>(json!({
+            "crate":"local","test":test,"manifest_path":"Cargo.toml","books":[],"math":[],
+            "declarations":[],"obligations":[],"proof_sites":{},"function_sites":{},
+            "external_functions":{id(9).to_string():"dependency::helper"},
+            "functions":[
+                {"identity": id(first), "function": procedure("a","logic",&[])},
+                {"identity": id(second), "function": procedure("b","logic",&[])},
+                {"identity": id(caller), "function": procedure("c","logic",&[callee,9])}
+            ]
+        }))
+        .unwrap()
+    };
+    let library = report(1, 2, 3, 1, false);
+    assert!(library.same_inputs(&report(4, 5, 6, 4, true)));
+    assert!(!library.same_inputs(&report(4, 5, 6, 5, true)));
+    assert!(!library.same_inputs(&report(4, 4, 6, 4, true)));
+    assert!(!library.same_inputs(&report(4, 5, 6, 9, true)));
+    assert!(!library.same_inputs(&report(4, 5, 9, 4, true)));
+    let mut different = report(4, 5, 6, 4, true);
+    different.external_functions.clear();
+    assert!(!library.same_inputs(&different));
 }

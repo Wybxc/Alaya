@@ -1,11 +1,13 @@
 //! Construct verification obligations for every selected executable body.
 use svr_ir::{
-    program::Program as Input,
-    wire::{FunctionSite, Report},
+    certificate::VerificationReceipt,
+    extraction::{FunctionSite, Status},
+    linking::LinkedProgram,
 };
 mod predicates;
 use crate::link::{self, Registry};
 
+use crate::TargetReport;
 use crate::{
     Check,
     archive::{Publication, destination},
@@ -13,14 +15,15 @@ use crate::{
     library::Libraries,
     session::{Session, write},
 };
-use serde_json::{Value, json};
+use alaya::{archive::Archive, language::required_law};
+use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
 };
 
 pub(crate) struct Program<'a> {
-    pub report: &'a Value,
+    pub report: &'a TargetReport,
     body: link::Bundle<'a>,
     imports: BTreeMap<String, PathBuf>,
 }
@@ -29,27 +32,24 @@ impl<'a> Program<'a> {
     pub(crate) fn read(
         session: &Session,
         registry: &Registry<'a>,
-        report: &'a Value,
+        report: &'a TargetReport,
         strict: bool,
         rejected: &mut Vec<String>,
     ) -> Check<Option<Self>> {
-        let obligations = report["obligations"]
-            .as_array()
-            .ok_or("missing Rust obligations")?;
-        let body = report["functions"]
-            .as_array()
-            .is_some_and(|fs| !fs.is_empty())
-            .then(|| registry.close(report))
-            .transpose()?;
-        let explicit: BTreeSet<_> = obligations
+        let body = (!report.functions.is_empty()).then(|| registry.close(report));
+        let explicit: BTreeSet<_> = report
+            .obligations
             .iter()
-            .filter(|o| o["contract"] == true || o["proof"] == true)
-            .filter_map(|o| o["name"].as_str())
+            .filter(|o| o.contract || o.proof)
+            .map(|o| o.name.as_str())
             .collect();
-        let unsupported = obligations
+        let unsupported = report
+            .obligations
             .iter()
-            .filter(|o| o["status"] == "Unsupported")
-            .map(|o| (o["name"].as_str().unwrap(), o["reason"].as_str().unwrap()))
+            .filter_map(|o| match &o.status {
+                Status::Pending => None,
+                Status::Unsupported { reason } => Some((o.name.as_str(), reason.as_str())),
+            })
             .chain(body.iter().flat_map(|b| {
                 b.unsupported
                     .iter()
@@ -70,7 +70,7 @@ impl<'a> Program<'a> {
             }
         }
         if !session.verbose && skipped > PREVIEW {
-            let name = report["crate"].as_str().unwrap_or("target");
+            let name = &report.krate;
             session.status(format_args!(
                 "{name} has {skipped} unsupported functions. Showing the first {PREVIEW}. Use -v to list all."
             ));
@@ -80,7 +80,7 @@ impl<'a> Program<'a> {
         };
         let mut imports = BTreeMap::new();
         for f in &body.functions {
-            for application in &f.using {
+            for application in &f.function.annotations.using {
                 let owner = application.0.as_str();
                 let (krate, path) = owner.split_once("::").ok_or("missing module owner")?;
                 imports.insert(
@@ -104,7 +104,7 @@ impl<'a> Program<'a> {
         &self,
         locations: &ProofLocations<'a>,
         error: String,
-    ) -> (&'a Value, String) {
+    ) -> (&'a TargetReport, String) {
         if let Some((owner, detail)) = error
             .strip_prefix("in program library ")
             .and_then(|e| e.split_once('\n'))
@@ -175,38 +175,33 @@ impl<'a> Program<'a> {
     ) -> Check<()> {
         let report = self.report;
         let mut functions = Vec::with_capacity(self.body.functions.len());
-        let catalog = std::cell::OnceCell::new();
-        let mut profile = || {
-            catalog
-                .get_or_init(|| libraries.program_profile(session, report))
-                .as_ref()
-                .map_err(Clone::clone)
-        };
-        for mut f in std::mem::take(&mut self.body.functions) {
-            let origin = self.body.sources[&f.name];
-            for reference in f.references() {
-                predicates::bind(reference, origin, registry, profile()?)?;
-            }
-            functions.push(f.resolve_laws(|selected, name| selected.required(profile()?, name))?);
+        let profile = std::cell::LazyCell::new(|| libraries.program_profile(session, report));
+        let selected_profile = || profile.as_ref().map_err(Clone::clone);
+        for item in &self.body.functions {
+            functions.push(item.function.clone().link(
+                item.identity,
+                |source, count| predicates::bind(source, count, registry, selected_profile),
+                |selected, name| required_law(&selected, selected_profile()?, name),
+            )?);
         }
         let mut imports = Vec::new();
         for (name, path) in &self.imports {
             let bytes = libraries.outputs.read(path)?;
-            let archive: Value =
+            let archive: Archive =
                 serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             imports.push((name.clone(), archive));
         }
         let file = session.scratch.join("program.json");
-        let kind = report["target"]["kind"][0].as_str().unwrap_or("target");
+        let kind = report.kind();
         let root = session.scratch.parent().unwrap();
-        let name = PathBuf::from(report["crate"].as_str().unwrap()).join(format!("{kind}.json"));
+        let name = PathBuf::from(&report.krate).join(format!("{kind}.json"));
         let manifest = root.join("clients").join(&name);
         let proofs = manifest.with_extension("proofs.json");
         let clients = functions.iter().any(|f| !f.imports.is_empty());
         let hints = ((clients && libraries.build) || proofs.is_file()).then_some(proofs.as_path());
-        let mut data = Input::new(imports, functions);
+        let mut data = LinkedProgram::new(imports, functions)?;
         let result = loop {
-            write(&file, &data)?;
+            write(&file, &data.input())?;
             let error = match libraries.check_program(session, report, &file, hints) {
                 Ok(text) => break text,
                 Err(e) => e,
@@ -218,7 +213,7 @@ impl<'a> Program<'a> {
             if !keep {
                 return Ok(());
             }
-            for blocked in link::without_provider(&mut data.functions, &label)? {
+            for blocked in data.without_provider(&label)? {
                 let reason = format!("depends on unverified function {label}");
                 session.function_status(
                     self.body.sources[blocked.as_str()],
@@ -228,32 +223,17 @@ impl<'a> Program<'a> {
                 );
                 session.status(format_args!("Unproved {blocked} — {reason}"));
             }
-            if data.functions.is_empty() {
+            if data.functions().is_empty() {
                 return Ok(());
             }
-            data.libraries.retain(|(owner, _)| {
-                data.functions
-                    .iter()
-                    .any(|f| f.using.iter().any(|a| a.0 == *owner))
-            });
         };
-        let mut result: Report = serde_json::from_str(&result)
+        let result: VerificationReceipt = serde_json::from_str(&result)
             .map_err(|e| format!("invalid program verification report: {e}"))?;
-        data.attach(&mut result)?;
-        for name in report["functions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|f| &f["name"])
-        {
-            let name = name.as_str().unwrap();
+        let data = data.input().bind(&result)?;
+        for obligation in &report.obligations {
+            let name = obligation.name.as_str();
             if result.checked.iter().any(|label| label == name) {
-                let kind = if report["obligations"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|o| o["name"] == name && o["contract"] == true)
-                {
+                let kind = if obligation.contract {
                     "contract"
                 } else {
                     "safety"
@@ -263,8 +243,8 @@ impl<'a> Program<'a> {
                 if replayed && session.json {
                     println!(
                         "{}",
-                        json!({"reason":"svr-client-replay", "package_id":report["package_id"],
-                        "target":report["target"], "name":name})
+                        json!({"reason":"svr-client-replay", "package_id":report.package_id,
+                        "target":report.target, "name":name})
                     );
                 }
                 let detail = if replayed {
@@ -276,7 +256,7 @@ impl<'a> Program<'a> {
             }
         }
         if libraries.build && rejected.is_empty() {
-            let clients = data.clients()?;
+            let clients = data.clients();
             libraries
                 .outputs
                 .stage(session, manifest, &clients, Publication::Clients)?;

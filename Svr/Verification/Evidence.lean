@@ -1,4 +1,4 @@
-import Svr.Semantics.Scalar
+import Svr.Spec.Annotation
 import Alaya.Language.Linking.Archive
 
 /-! A specification can apply an exported mathematical lemma to expressions
@@ -6,15 +6,9 @@ in its input state. The proof checker installs the declaration. The program
 checker only instantiates it. Premises of a lemma stay in its type. -/
 namespace Svr.Verification
 open Svr.Semantics
-open Svr.Rust
+open Svr.Rust Svr.Spec
 open Alaya
 open Lean
-
-structure Application where
-  owner : String
-  theoremId : String
-  args : List Scalar
-  expected : Option Language.Law
 
 abbrev Imports := List (String × Language.CheckedModule)
 
@@ -32,7 +26,7 @@ def checkImports (basis : Language.Basis) (root : Name) (archives : List (String
     imports := (owner, checked) :: imports
   return imports
 
-private def Application.prove (use : Application) (imports : Imports) (s : Lean.Expr) :
+private def proveApplication (use : LogicalApplication) (imports : Imports) (s : Lean.Expr) :
     MetaM Lean.Expr := do
   let some (_, m) := imports.find? (·.1 == use.owner)
     | throwError "missing proof module {use.owner}"
@@ -51,11 +45,11 @@ private def Application.prove (use : Application) (imports : Imports) (s : Lean.
 
 /-- Build a closed pair of terms of types `Store → Prop` and `∀ s, facts s`.
 No proposition, proof tactic or Lean declaration name comes from the caller. -/
-def factsFor (imports : Imports) (uses : List Application) : MetaM (Lean.Expr × Lean.Expr) :=
+def factsFor (imports : Imports) (uses : List LogicalApplication) : MetaM (Lean.Expr × Lean.Expr) :=
   Meta.withLocalDeclD `s (mkConst ``Store) fun s => do
     let mut proof := mkConst ``True.intro
     for use in uses.reverse do
-      proof ← Meta.mkAppM ``And.intro #[← use.prove imports s, proof]
+      proof ← Meta.mkAppM ``And.intro #[← proveApplication use imports s, proof]
     let facts ← Meta.inferType proof
     return (← Meta.mkLambdaFVars #[s] facts, ← Meta.mkLambdaFVars #[s] proof)
 

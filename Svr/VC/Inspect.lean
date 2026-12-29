@@ -7,7 +7,7 @@ open Svr.Rust Svr.Semantics Svr.Logic LifetimeLogic
 
 structure Source where
   body : Body
-  proofs : List Script
+  proofs : List Svr.Spec.ProofSite
   deriving Lean.ToExpr
 
 def Source.pointValid (t : Source) (p : Point) : Bool :=
@@ -27,7 +27,7 @@ def Source.validate (t : Source) : Except String Unit := do
     for stmt in b.statements, j in [:b.statements.length] do
       let p : Point := ⟨i,j⟩
       match stmt with
-      | .marker k _ =>
+      | .marker k =>
         let some script := t.proofs[k]? | throw "missing proof script"
         unless script.point == p do throw "detached proof marker"
       | .borrow k .. =>
@@ -57,7 +57,7 @@ def Source.validate (t : Source) : Except String Unit := do
     if let some p := loan.activation then
       unless t.pointValid p do throw "invalid loan activation"
   for script in t.proofs, i in [:t.proofs.length] do
-    let some (.marker index _) := t.statement script.point | throw "detached proof marker"
+    let some (.marker index) := t.statement script.point | throw "detached proof marker"
     unless index == i && !script.steps.isEmpty do throw "missing or ambiguous proof script"
   let _ ← replay [] (acquire t.body)
   return ()
@@ -66,7 +66,7 @@ def Source.validate (t : Source) : Except String Unit := do
 field order for a returned reference. -/
 def edges : Action → List Edge
   | .fault | .ret .. => []
-  | .assign _ _ _ e | .guard _ e | .jump e | .marker _ _ e => [e]
+  | .assign _ _ _ e | .guard _ e | .jump e | .marker _ e => [e]
   | .switch _ cases other => cases.map Prod.snd ++ [other]
   | .call _ _ d =>
     match d.resume with

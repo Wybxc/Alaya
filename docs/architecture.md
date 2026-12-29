@@ -79,9 +79,9 @@ lender's obligation and proofs that access, reborrowing and release preserve it.
    have their own table keyed to those points.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/2` artifact retains the corresponding definition IDs.
-   [Decode](../Svr/Verification/Input.lean) checks the data format and
-   [resolve](../Svr/Verification/Resolve.lean) checks which providers fill the slots.
+   The full `svr/program/3` artifact retains the corresponding definition IDs.
+   [Decode](../Svr/Protocol/Input.lean) checks the data format and
+   [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
    reference bindings, permissions and initialization facts agree.
    [Inspection](../Svr/VC/Inspect.lean) reads the original operation and its
@@ -94,6 +94,31 @@ lender's obligation and proofs that access, reborrowing and release preserve it.
    requires a `Provides` proof and the actual compiler identity for every slot.
    [Export](../Svr/Verification/Export.lean) installs the results after kernel and
    axiom checks. Cargo publishes staged artifacts only after a successful build.
+
+## Who owns each representation?
+
+| Boundary | Data and checks |
+| --- | --- |
+| [Extraction](../crates/svr-ir/src/extraction.rs) | An `ExtractionReport` pairs each function with a compiler identity. Calls in `ExtractedBody` contain `DefinitionId` values. Source locations and unsupported obligations stay here. |
+| [Linking](../crates/svr-ir/src/linking.rs) | A `LinkedProgram` closes the graph in dependency order. Calls in `LinkedBody` use per-caller `ImportSlot` values. Predicate references become closed definitions and trait applications acquire expected laws. |
+| [Submission](../crates/svr-ir/src/wire.rs) | `VerificationInput` borrows the linked program. It contains the selected archives, CFGs, contracts and proof annotations. Each evidence field is initially null. |
+| [Replay](../Svr/Protocol.lean) | `Svr.Protocol` reads the input and encodes results. `Svr.Link` resolves the identities and public slots. `Svr.Verification` reconstructs the proof and compares any proposed certificate. |
+| [Receipt](../crates/svr-ir/src/certificate.rs) | `VerificationReceipt` reports the checked names, public interfaces, plan rows and optional client proof candidates. Binding it to the complete submission yields a `CertifiedProgram`, from which Cargo can project clients. |
+
+The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
+[contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical
+predicate over slots. A [proof site](../crates/svr-ir/src/annotation.rs)
+holds its MIR location, visible places and proof expressions. The only
+reference to this table in the executable instruction stream is a marker
+index. Changing a script can affect whether a proof succeeds. The
+interpreter has no script parameter.
+
+The mathematical path has a similar boundary. [Source descriptors](../crates/alaya-ir/src/source.rs)
+go to the [resolver](../crates/alaya-elab/src/language/resolution.rs).
+[Archives](../crates/alaya-ir/src/archive.rs) contain typed books and
+optional evidence. The elaborator can assign an explicit proof without
+starting a search. An unresolved request can go to a strategy, and the
+checker replays the resulting certificate in the selected environment.
 
 ## What does a VC mean?
 
@@ -140,7 +165,7 @@ The [public plugin](../crates/cargo-alaya) selects Cargo units and launches
 the [rustc adapter](../crates/svr-rustc). The adapter lowers active Rust
 definitions into [typed SVR data](../crates/svr-ir/src). The plugin closes
 the call graph and asks the [Lean host](../Checker/Main.lean) to check the
-result. Rust [receipts and projections](../crates/svr-ir/src/program.rs)
+result. Rust [receipts and projections](../crates/svr-ir/src/wire.rs)
 carry slot bindings for reuse. Lean independently reconstructs the plan
 and checks the current implementation behind each binding.
 

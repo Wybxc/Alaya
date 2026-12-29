@@ -1,38 +1,40 @@
 //! Resolve mathematical imports by rustc identity and rebuild definitions
 //! without executing code from the selected target.
-use crate::Check;
-use alaya::{Definition, math::Profile};
-use serde::Deserialize;
-use serde_json::Value;
+use crate::{
+    Definition, Result,
+    math::Profile,
+    source::{DeclarationKind, MathSource},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Deserialize)]
-struct Decl {
-    item: String,
-    id: String,
-    kind: String,
-    file: String,
-    text: String,
-    catalog: String,
-    definitions: Vec<String>,
+type Items<'a> = BTreeMap<&'a str, &'a MathSource>;
+
+fn index<'a>(items: impl IntoIterator<Item = &'a MathSource>) -> Result<Items<'a>> {
+    let mut by_path = BTreeMap::new();
+    for item in items {
+        if by_path.insert(item.item.as_str(), item).is_some() {
+            return Err(format!("ambiguous definition {}", item.item));
+        }
+    }
+    Ok(by_path)
 }
 
-fn lookup<'a>(items: &'a [Decl], path: &str) -> Check<&'a Decl> {
-    let mut candidates = items.iter().filter(|d| d.item == path);
-    let item = candidates
-        .next()
-        .ok_or_else(|| format!("expected a local #[logic] definition for {path}"))?;
-    if candidates.next().is_some() {
-        return Err(format!("ambiguous definition {path}"));
-    }
-    Ok(item)
+fn lookup<'a>(items: &Items<'a>, path: &str) -> Result<&'a MathSource> {
+    items
+        .get(path)
+        .copied()
+        .ok_or_else(|| format!("expected a local #[logic] definition for {path}"))
 }
 
 /// A contract selects one predicate. Follow that declaration's own
 /// dependency lists, sharing a common ancestor only once.
-pub(crate) fn predicate(report: &Value, path: &str, profile: &Profile) -> Check<Vec<Definition>> {
-    let items: Vec<Decl> =
-        serde_json::from_value(report["math"].clone()).map_err(|e| e.to_string())?;
+pub fn integer_predicate<'a>(
+    count: usize,
+    sources: impl IntoIterator<Item = &'a MathSource>,
+    path: &str,
+    profile: &Profile,
+) -> Result<Vec<Definition>> {
+    let items = index(sources)?;
     let (owner, _) = path.split_once("::").ok_or("missing definition owner")?;
     let mut pending = vec![(path, false)];
     let mut order = Vec::new();
@@ -55,31 +57,46 @@ pub(crate) fn predicate(report: &Value, path: &str, profile: &Profile) -> Check<
             pending.extend(decl.definitions.iter().rev().map(|s| (s.as_str(), false)));
         }
     }
-    elaborate(&items, &order, profile, owner)
+    let definitions = elaborate(&items, &order, profile, owner)?;
+    let d = definitions.last().ok_or("empty predicate definition")?;
+    if d.params != 0
+        || d.result != crate::Ty::Prop
+        || !d.args.iter().all(|a| a == &crate::Ty::int())
+    {
+        return Err(format!(
+            "{path} must be a predicate on mathematical integers"
+        ));
+    }
+    if d.args.len() != count {
+        return Err(format!(
+            "{path} expects {} arguments, got {count}",
+            d.args.len()
+        ));
+    }
+    Ok(definitions)
 }
 
 /// Mirror the descriptor factories. A declaration sees just its listed
 /// dependencies. A module receives the resulting definitions in source order.
-pub(crate) fn resolve(
-    report: &Value,
+pub fn resolve<'a>(
+    sources: impl IntoIterator<Item = &'a MathSource>,
     imports: &[String],
     profile: &Profile,
     owner: &str,
-) -> Check<Vec<Definition>> {
+) -> Result<Vec<Definition>> {
     if imports.is_empty() {
         return Ok(Vec::new());
     }
-    let items: Vec<Decl> =
-        serde_json::from_value(report["math"].clone()).map_err(|e| e.to_string())?;
+    let items = index(sources)?;
     elaborate(&items, imports, profile, owner)
 }
 
 fn elaborate(
-    items: &[Decl],
+    items: &Items<'_>,
     imports: &[String],
     profile: &Profile,
     owner: &str,
-) -> Check<Vec<Definition>> {
+) -> Result<Vec<Definition>> {
     let mut defined = BTreeMap::new();
     let mut result = Vec::new();
     for path in imports {
@@ -87,7 +104,7 @@ fn elaborate(
         if defined.contains_key(path) {
             return Err(format!("ambiguous or repeated definition {path}"));
         }
-        if item.kind != "definition" || item.catalog != "standard" {
+        if item.kind != DeclarationKind::Definition || item.catalog != "standard" {
             return Err(format!(
                 "{path} must be a #[logic] definition using the standard catalog"
             ));

@@ -10,13 +10,15 @@ pub struct Source {
     pub definitions: &'static [crate::math::DefinitionFactory],
 }
 mod associated;
-pub use associated::Associated;
+pub use alaya_ir::source::Associated;
+pub use associated::{elaborate_associated, required_law};
 mod branches;
 mod calls;
 mod functions;
 use crate::logic;
 pub use crate::math::{CompositionRule, Constructor, Cover, Family, Profile};
 mod lower;
+pub mod resolution;
 mod signature;
 mod statements;
 pub use lower::elaborate;

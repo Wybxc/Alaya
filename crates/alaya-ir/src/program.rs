@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Linked means the verifier's own catalog, independently of which
 /// names occur in the proof. Lists narrow the available context.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
     Linked,
@@ -13,16 +13,37 @@ pub enum Access {
     Only(Vec<String>),
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct Hint(
     pub String,
     pub Option<Access>,
-    #[serde(skip_serializing_if = "Vec::is_empty")] pub Vec<ProofExpr>,
-    #[serde(skip_serializing_if = "Vec::is_empty")] pub Vec<Subproof>,
+    #[serde(default)] pub Vec<ProofExpr>,
+    #[serde(skip)] pub Vec<Subproof>,
     // Per-premise hole locations are only for Rust diagnostics. They
     // never participate in the proof program or its replay identity.
     #[serde(skip)] pub Vec<(usize, Site)>,
 );
+
+impl Serialize for Hint {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        if !self.3.is_empty() {
+            return Err(serde::ser::Error::custom("unattached local proof"));
+        }
+        if self.2.is_empty() {
+            (&self.0, &self.1).serialize(ser)
+        } else {
+            (&self.0, &self.1, &self.2).serialize(ser)
+        }
+    }
+}
+
+// Diagnostic coordinates stay in the editor and never enter replay identity.
+impl PartialEq for Hint {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.0, &self.1, &self.2, &self.3) == (&other.0, &other.1, &other.2, &other.3)
+    }
+}
+impl Eq for Hint {}
 
 impl Default for Hint {
     fn default() -> Self {
@@ -63,21 +84,21 @@ impl Law {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Invocation(pub String, pub Vec<Ty>, pub Vec<Term>);
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Split {
     Value(Term),
     Cover(
         Invocation,
         usize,
-        #[serde(skip_serializing_if = "Option::is_none")] Option<Hint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] Option<Hint>,
     ),
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Code {
     Contract(Site, Hint),
@@ -96,17 +117,17 @@ pub enum Code {
 
 /// The optional last component names the premise supplied by the
 /// eliminator. The premise itself is reconstructed, never serialized.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arm(
     pub String,
     pub usize,
     pub Code,
-    #[serde(skip_serializing_if = "Option::is_none")] pub Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub Option<String>,
 );
 
 /// Pending local programs belong to the consuming instruction, never
 /// to a sibling or to the whole declaration.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Subproof(pub Site, pub Law, pub Box<Code>);
 
 impl Code {
@@ -179,12 +200,13 @@ impl Code {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program(pub Site, pub Law, pub Code);
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Book {
-    pub format: &'static str,
+    pub format: String,
     pub module: String,
     pub exports: Vec<String>,
     pub programs: Vec<Program>,

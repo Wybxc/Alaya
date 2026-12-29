@@ -4,24 +4,23 @@ import Svr.Verification.Clients
 /-! One entry point for executable functions. The host proposes declarations
 in dependency order. A failure anywhere discards the whole environment. -/
 namespace Svr.Verification
+open Svr.Protocol
 open Lean Lean.Elab Alaya Svr.Spec
 
 /-- Explicit proof instructions must be replayed as written. A kernel
 proof of the underlying VC alone would not validate a requested rule or
 report a hole. Clients with automatic VCs can reuse a proof candidate. -/
-private def clientHint (cache : Option Json) (f : Input.Procedure) (slots : List API)
+private def eligibleHint (cache : Option Json) (f : Input.Procedure) (slots : List API)
     (libraries : List (String × Json)) : Option (Json × Json) := do
   let data ← cache
   guard (!slots.isEmpty && f.proofs.all fun script => script.steps.all fun
     | (_, .auto) => true
     | _ => false)
-  let key := Json.arr #[f.code, signature f slots libraries]
-  let entry := data.getObjValD f.label
-  return (key, if entry.getObjValD "key" == key then entry.getObjValD "proof" else .null)
+  return clientHint data f (slots.map API.description) libraries
 
 private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : Option Name)
     (cache : Option Json) :
-    Term.TermElabM Json := do
+    Term.TermElabM VerificationReceipt := do
   let compiled ← match reuse with
     | some ns => compiledClients ns bundle
     | none => pure []
@@ -38,20 +37,20 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     -- an implementation, a Lean declaration or a solver tactic.
     let base := checkedName ns f.label
     try
-      let providers ← match resolve f prior with
+      let providers ← match Svr.Link.resolve f prior with
         | .ok ps => pure ps
         | .error err => throwError "{err}"
       let slots := providers.map Provider.api
       let existing ← reuseFor compiled f.toProcedure slots bundle.libraries
-      let hint := clientHint cache f.toProcedure slots bundle.libraries
+      let hint := eligibleHint cache f.toProcedure slots bundle.libraries
       let client ← certifyClient basis imports bindings base f.toProcedure slots existing
         (hint.map Prod.snd)
       if let some (key, _) := hint then
         if client.candidate != .null then
-          saved := (f.label, Json.mkObj [("key",key), ("proof",client.candidate)]) :: saved
+          saved := (f.label, candidate key client.candidate) :: saved
         if client.reused then reused := reused.push f.label
       let record := receipt f client slots
-      unless f.evidence == .null || record == f.evidence do
+      unless f.evidence.all (· == record) do
         throwError "stale or altered CFG plan, public interface or compiler binding"
       let linked ← linkClient base f.identity f.imports client providers
       exportProvider base linked
@@ -59,15 +58,11 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
       evidence := evidence.push record
     catch e =>
       throwError "contract verification failed for {f.label}\n{e.toMessageData}"
-  let result := Json.mkObj [("ok", true), ("checked", toJson (bundle.functions.map (·.label))),
-    ("evidence", .arr evidence)]
-  if cache.isSome then
-    return (result.setObjVal! "proofs" (Json.mkObj saved)).setObjVal! "reused" (toJson reused)
-  return result
+  return ⟨bundle.functions.map (·.label), evidence, cache.map fun _ => saved, reused⟩
 
 def verify (basis : Language.Basis) (bundle : Input.Bundle) (reuse : Option Name := none)
     (cache : Option Json := none) :
-    Term.TermElabM Json :=
+    Term.TermElabM VerificationReceipt :=
   atomicCheck (verifyAll basis bundle reuse cache)
 
 /-- Install checked contracts in the current namespace using the project's
@@ -85,7 +80,7 @@ def checkFile (basis : Language.Basis) (file : String) (reuse : Option Name := n
     let base := checkedName ns f.label
     [base ++ `source, base ++ `image, base ++ `run]
   Command.liftCoreM <| compileDecls declarations.toArray
-  IO.println (result.getObjValD "checked").compress
+  IO.println (toJson result.checked).compress
 
 elab "#alaya_program " file:str : command =>
   checkFile Language.Standard.profile file.getString

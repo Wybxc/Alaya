@@ -23,7 +23,7 @@ promises with the resolved ghost definitions.
 For an associated law, [rustc](../../crates/svr-rustc/src/declarations/laws.rs)
 selects the concrete implementation and reads the required signatures from
 the trait. The [elaborator](../../crates/alaya-elab/src/language/associated.rs)
-specializes them with the selected definitions. The [program builder](../../crates/svr-ir/src/program.rs)
+specializes them with the selected definitions. The [program builder](../../crates/svr-ir/src/linking.rs)
 accepts only resolved mathematical laws. Lean checks the imported theorem
 against the expected statement.
 

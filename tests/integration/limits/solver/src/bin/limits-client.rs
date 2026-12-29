@@ -1,4 +1,4 @@
-use alaya::language::{Interface, Profile, Requests, elaborate};
+use alaya::language::{Interface, InterfaceExt, Profile, Requests, elaborate};
 use limit_tools::Bounds;
 use std::{env, fs};
 

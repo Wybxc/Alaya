@@ -1,6 +1,6 @@
 //! Resolve ghost clauses using the typed expressions from the nested
 //! function. All bindings use HIR identities, including renamed variants.
-use crate::layout::{Shape, bin, number, scalar, slot};
+use crate::layout::Shape;
 use crate::{Check, path};
 use alaya_elab::language::Associated;
 use rustc_ast::LitKind;
@@ -11,7 +11,60 @@ use rustc_hir::{
 };
 use rustc_middle::ty::{self, TyCtxt, TypeckResults};
 use std::collections::HashMap;
-use svr_ir::{contract::Application, types::Expr as Scalar};
+use svr_ir::{
+    annotation::LogicalApplication as Application,
+    contract::{ExtractedClause as Clause, Logical, Predicate, PredicateSource, Scalar},
+    types::{bin, scalar},
+};
+
+fn number(value: impl std::fmt::Display) -> Clause {
+    Clause::Scalar(Scalar::Int(value.to_string()))
+}
+
+fn slot(index: usize) -> Clause {
+    Clause::Scalar(Scalar::Slot(index))
+}
+
+fn both(a: Clause, b: Clause) -> Clause {
+    Clause::Logical(bin(Logical::And, a, b))
+}
+
+fn equals(a: Clause, b: Clause) -> Check<Clause> {
+    Ok(Clause::Scalar(bin(
+        Scalar::Eq,
+        a.into_scalar()?,
+        b.into_scalar()?,
+    )))
+}
+
+/// A boolean field can itself be an interpreted proposition. Compare it
+/// logically even inside a product of integers and booleans.
+fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Clause> {
+    fn fields(shape: &Shape, booleans: &mut Vec<bool>) {
+        match shape {
+            Shape::Tuple(xs) => xs.iter().for_each(|s| fields(s, booleans)),
+            _ => booleans.push(*shape == Shape::Bool),
+        }
+    }
+    let mut booleans = Vec::new();
+    fields(shape, &mut booleans);
+    if booleans.len() != left.len() || booleans.len() != right.len() {
+        return Err("incompatible equality operands".into());
+    }
+    let mut clauses: Option<Clause> = None;
+    for ((boolean, x), y) in booleans.into_iter().zip(left).zip(right) {
+        let eq = if boolean {
+            Clause::Logical(bin(Logical::Iff, x, y))
+        } else {
+            equals(x, y)?
+        };
+        clauses = Some(match clauses {
+            None => eq,
+            Some(prior) => both(prior, eq),
+        });
+    }
+    Ok(clauses.unwrap_or_else(|| number(1)))
+}
 
 pub(crate) fn functions(tcx: TyCtxt<'_>) -> Check<Vec<(DefId, LocalDefId)>> {
     let mut items = Vec::new();
@@ -101,12 +154,12 @@ impl<'tcx> Clauses<'tcx> {
                 if !self.types.expr_ty(arg).is_integral() {
                     return Err("expected integer arguments in a mathematical application".into());
                 }
-                scalar(self.expr(arg)?)
+                scalar(self.expr(arg)?)?.into_scalar()
             })
             .collect()
     }
 
-    fn predicate(&self, callee: &Expr<'tcx>, inputs: &'tcx [Expr<'tcx>]) -> Check<Scalar> {
+    fn predicate(&self, callee: &Expr<'tcx>, inputs: &'tcx [Expr<'tcx>]) -> Check<Clause> {
         let tcx = self.tcx;
         let [entry, tuple] = inputs else {
             return Err("expected a ghost predicate".into());
@@ -122,10 +175,13 @@ impl<'tcx> Clauses<'tcx> {
             self.types.qpath_res(q, entry.hir_id),
         ) {
             ("alaya::spec::contract::logic", Res::Def(DefKind::Fn, factory)) => {
-                return Ok(Scalar::Logic(
-                    (Some(crate::identity(tcx, factory)), path(tcx, factory)),
+                return Ok(Clause::Logical(Logical::Predicate(
+                    PredicateSource::Item {
+                        identity: crate::identity(tcx, factory),
+                        path: path(tcx, factory),
+                    },
                     self.integers(args)?,
-                ));
+                )));
             }
             ("alaya::spec::contract::predicate", Res::Def(DefKind::AssocFn, slot)) => slot,
             _ => return Err("expected a #[logic] function or qualified ghost predicate".into()),
@@ -154,10 +210,10 @@ impl<'tcx> Clauses<'tcx> {
                 args.len()
             ));
         }
-        Ok(Scalar::Predicate(
-            vec![definition.clone()],
+        Ok(Clause::Logical(Logical::Predicate(
+            PredicateSource::Inline(Predicate(vec![definition.clone()])),
             self.integers(args)?,
-        ))
+        )))
     }
 
     fn application(&self, item: &'tcx Expr<'tcx>) -> Check<Application<Associated>> {
@@ -221,7 +277,7 @@ impl<'tcx> Clauses<'tcx> {
             if matches!(self.types.qpath_res(q, e.hir_id), Res::Local(id) if self.result == Some(id)))
     }
 
-    fn refers_to(&self, reference: &Expr<'tcx>, field: &'tcx Expr<'tcx>) -> Check<Scalar> {
+    fn refers_to(&self, reference: &Expr<'tcx>, field: &'tcx Expr<'tcx>) -> Check<Clause> {
         if !self.post || self.returned.is_none() || !self.is_result(reference) {
             return Err(
                 "refers_to requires a returned mutable reference in a postcondition".into(),
@@ -242,24 +298,24 @@ impl<'tcx> Clauses<'tcx> {
             .get(&id)
             .ok_or("expected a mutable input owner")?;
         let cell = scalar(self.expr(field)?)?;
-        let Scalar::Slot(slot) = cell else {
+        let Clause::Scalar(Scalar::Slot(field_slot)) = cell else {
             return Err("expected a scalar owner projection".into());
         };
-        let index = slot
+        let index = field_slot
             .checked_sub(base)
             .filter(|&i| i < self.bindings[&id].1.width())
             .ok_or("expected a scalar owner projection")?;
         let result = self.bindings[&self.result.unwrap()].0;
-        Ok(bin(Scalar::Eq, Scalar::Slot(result), number(index)))
+        equals(slot(result), number(index))
     }
 
-    fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Scalar>> {
+    fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Clause>> {
         let ty = self.types.expr_ty(e);
         let shape = shape_of(self.tcx, ty)?;
         let one = |x| scalar(self.expr(x)?);
         let value = match e.kind {
             E::Lit(lit) => match lit.node {
-                LitKind::Int(n, _) => shape.integer(n.get(), false)?,
+                LitKind::Int(n, _) => number(shape.integer(n.get(), false)?),
                 LitKind::Bool(b) => number(u8::from(b)),
                 _ => return Err("unsupported contract literal".into()),
             },
@@ -274,7 +330,8 @@ impl<'tcx> Clauses<'tcx> {
                         .bindings
                         .get(&id)
                         .ok_or("result is not available in a precondition")?;
-                    return Ok(slot(*self.finals.get(&id).unwrap_or(base), binding));
+                    let first = *self.finals.get(&id).unwrap_or(base);
+                    return Ok((first..first + binding.width()).map(slot).collect());
                 }
                 Res::Def(DefKind::Ctor(CtorOf::Variant, _), ctor) => {
                     let Shape::Enum(id, _) = shape else {
@@ -299,7 +356,7 @@ impl<'tcx> Clauses<'tcx> {
                         .map_err(|_| "invalid integer constant")?
                         .try_to_scalar_int()
                         .ok_or("expected scalar constant")?;
-                    shape.literal(scalar.to_bits(scalar.size()))?
+                    number(shape.literal(scalar.to_bits(scalar.size()))?)
                 }
                 _ => return Err("expected a parameter, enum variant or scalar constant".into()),
             },
@@ -310,7 +367,7 @@ impl<'tcx> Clauses<'tcx> {
                 if !self.post {
                     return Err("result is not available in a precondition".into());
                 }
-                Scalar::Slot(cell)
+                slot(cell)
             }
             E::Unary(UnOp::Deref, x) if self.types.expr_ty(x).is_ref() => return self.expr(x),
             E::Call(callee, [reference, field])
@@ -371,13 +428,17 @@ impl<'tcx> Clauses<'tcx> {
                 if let E::Lit(lit) = x.kind
                     && let LitKind::Int(n, _) = lit.node
                 {
-                    shape.integer(n.get(), true)?
+                    number(shape.integer(n.get(), true)?)
                 } else {
-                    bin(Scalar::Sub, number(0), one(x)?)
+                    Clause::Scalar(bin(
+                        Scalar::Sub,
+                        Scalar::Int("0".into()),
+                        one(x)?.into_scalar()?,
+                    ))
                 }
             }
             E::Unary(UnOp::Not, x) if shape == Shape::Bool && self.types.expr_ty(x).is_bool() => {
-                Scalar::Not(Box::new(one(x)?))
+                Clause::Logical(Logical::Not(Box::new(one(x)?)))
             }
             E::Binary(op, a, b) => {
                 use B::*;
@@ -387,16 +448,21 @@ impl<'tcx> Clauses<'tcx> {
                     return Err("contracts require matching types and structural operators".into());
                 }
                 if matches!(kind, Eq | Ne) {
-                    let eq = Shape::of(self.tcx, lhs)?.equality(self.expr(a)?, self.expr(b)?)?;
+                    let eq = equality(&Shape::of(self.tcx, lhs)?, self.expr(a)?, self.expr(b)?)?;
                     if kind == Eq {
                         eq
                     } else {
-                        Scalar::Not(Box::new(eq))
+                        Clause::Logical(Logical::Not(Box::new(eq)))
                     }
+                } else if matches!(kind, And | Or) {
+                    let code = if kind == And {
+                        Logical::And
+                    } else {
+                        Logical::Or
+                    };
+                    Clause::Logical(bin(code, one(a)?, one(b)?))
                 } else {
                     let code = match kind {
-                        And => Scalar::And,
-                        Or => Scalar::Or,
                         Add => Scalar::Add,
                         Sub => Scalar::Sub,
                         Mul => Scalar::Mul,
@@ -404,14 +470,15 @@ impl<'tcx> Clauses<'tcx> {
                         Le | Ge => Scalar::Le,
                         _ => return Err("unsupported contract operator".into()),
                     };
-                    if !matches!(kind, And | Or) && !self.types.expr_ty(a).is_integral() {
+                    if !self.types.expr_ty(a).is_integral() {
                         return Err("contract arithmetic and ordering require integers".into());
                     }
-                    if matches!(kind, Gt | Ge) {
-                        bin(code, one(b)?, one(a)?)
+                    let (x, y) = if matches!(kind, Gt | Ge) {
+                        (b, a)
                     } else {
-                        bin(code, one(a)?, one(b)?)
-                    }
+                        (a, b)
+                    };
+                    Clause::Scalar(bin(code, one(x)?.into_scalar()?, one(y)?.into_scalar()?))
                 }
             }
             _ => return Err("unsupported contract expression".into()),
@@ -421,8 +488,8 @@ impl<'tcx> Clauses<'tcx> {
 }
 
 pub(crate) struct Contract {
-    pub requires: Vec<Scalar>,
-    pub ensures: Vec<Scalar>,
+    pub requires: Vec<Clause>,
+    pub ensures: Vec<Clause>,
     pub names: Vec<String>,
     pub using: Vec<Application<Associated>>,
 }
@@ -493,7 +560,7 @@ pub(crate) fn read<'tcx>(
         ctx.bindings.insert(ident, (base, shape.clone()));
         base += shape.width();
     }
-    let parse = |key: &str, ctx: &Clauses<'tcx>| -> Check<Vec<Scalar>> {
+    let parse = |key: &str, ctx: &Clauses<'tcx>| -> Check<Vec<Clause>> {
         let f = fields
             .iter()
             .find(|f| f.ident.name.as_str() == key)
@@ -534,7 +601,7 @@ pub(crate) fn read<'tcx>(
 
 /// A returned loan encodes the field number at the result slot, followed
 /// by every owner cell. Share clauses that are independent of the choice.
-pub(crate) fn select_result(index: usize, clauses: Vec<Vec<Scalar>>) -> Check<Vec<Scalar>> {
+pub(crate) fn select_result(index: usize, clauses: Vec<Vec<Clause>>) -> Check<Vec<Clause>> {
     let row = clauses.first().ok_or("expected a nonempty owner")?;
     let mut out = Vec::new();
     for (i, clause) in row.iter().enumerate() {
@@ -546,10 +613,14 @@ pub(crate) fn select_result(index: usize, clauses: Vec<Vec<Scalar>>) -> Check<Ve
             .iter()
             .enumerate()
             .map(|(j, row)| {
-                let chosen = bin(Scalar::Eq, Scalar::Slot(index), number(j));
-                bin(Scalar::And, chosen, row[i].clone())
+                let chosen = Clause::Scalar(bin(
+                    Scalar::Eq,
+                    Scalar::Slot(index),
+                    Scalar::Int(j.to_string()),
+                ));
+                both(chosen, row[i].clone())
             })
-            .reduce(|a, b| bin(Scalar::Or, a, b))
+            .reduce(|a, b| Clause::Logical(bin(Logical::Or, a, b)))
             .ok_or("missing returned field")?;
         out.push(selected);
     }

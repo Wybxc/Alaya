@@ -1,23 +1,23 @@
 //! A host interpretation comes from the selected Cargo package. Its Lean
 //! executable implements the same catalog, plan, and replay protocol as
 //! the standard library, with no case registry in the driver.
+use crate::TargetReport;
 use crate::{
     Check,
-    archive::{Archive, Import, Origin, Outputs, Publication, destination},
+    archive::{self, Import, Origin, Outputs, Publication, destination},
     diagnostics::{ProofLocation, ProofLocations, imported},
     session::{Session, cargo, output, write},
     verify::{Source, candidate, lake},
 };
-use alaya::language::{Book, DefaultSolver, Evidence, Interface, Profile, Requests};
+use alaya::archive::{Entry, ModuleReceipt};
+use alaya::language::{Book, DefaultSolver, Evidence, Interface, InterfaceExt, Profile, Requests};
 use serde::Deserialize;
-use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
     path::{Path, PathBuf},
     process::Command,
 };
-use svr_ir::contract::Application;
 
 /// A local solver shares the selected package's features. A separate
 /// workspace tool owns its dependencies and selects its own features.
@@ -86,13 +86,9 @@ struct Settings {
 }
 
 impl Logic {
-    fn package<'a>(session: &Session, report: &'a Value) -> Check<(&'a Path, Host, Self)> {
-        let id = report["package_id"].as_str().ok_or("missing package ID")?;
-        let manifest = Path::new(
-            report["manifest_path"]
-                .as_str()
-                .ok_or("missing package manifest")?,
-        );
+    fn package<'a>(session: &Session, report: &'a TargetReport) -> Check<(&'a Path, Host, Self)> {
+        let id = &report.package_id;
+        let manifest = report.manifest_path.as_path();
         let dir = manifest.parent().ok_or("invalid package manifest")?;
         let metadata = session.logic(id, manifest)?;
         let mut config = if metadata.is_null() {
@@ -144,7 +140,12 @@ impl Logic {
 }
 
 impl Settings {
-    fn resolve(session: &Session, report: &Value, src: &Source, dependency: bool) -> Check<Self> {
+    fn resolve(
+        session: &Session,
+        report: &TargetReport,
+        src: &Source,
+        dependency: bool,
+    ) -> Check<Self> {
         let (dir, host, mut config) = Logic::package(session, report)?;
         let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
         let module = config.modules.remove(path).unwrap_or_default();
@@ -184,31 +185,24 @@ impl Settings {
 /// exact active module and an unambiguous Cargo configuration.
 pub(crate) fn proof_crates(
     session: &Session,
-    reports: &[Value],
+    reports: &[TargetReport],
     focus: Option<&str>,
 ) -> Check<BTreeSet<String>> {
-    let mut available = BTreeMap::<&str, Vec<&Value>>::new();
+    let mut available = BTreeMap::<&str, Vec<&TargetReport>>::new();
     let mut pending = BTreeSet::new();
     for report in reports {
-        for book in report["books"].as_array().into_iter().flatten() {
-            let path = book["item"]
-                .as_str()
-                .and_then(|n| n.strip_suffix("::BOOK"))
+        for book in &report.books {
+            let path = book
+                .item
+                .strip_suffix("::BOOK")
                 .ok_or("invalid proof module path")?;
-            if report["dependency"] != true && focus.is_none_or(|p| candidate(path, p)) {
+            if !report.dependency && focus.is_none_or(|p| candidate(path, p)) {
                 pending.insert(path.to_owned());
             }
             available.entry(path).or_default().push(report);
         }
-        for function in report["functions"].as_array().into_iter().flatten() {
-            for item in function["using"].as_array().into_iter().flatten() {
-                // Discover the module before its profile is loaded. The
-                // linker resolves the associated instance with that profile.
-                let Application(owner, ..) =
-                    Application::<serde::de::IgnoredAny>::deserialize(item)
-                        .map_err(|e| format!("invalid theorem application: {e}"))?;
-                pending.insert(owner);
-            }
+        for function in report.items() {
+            pending.extend(function.annotations.using.iter().map(|a| a.0.clone()));
         }
     }
     let mut missing = BTreeSet::new();
@@ -243,7 +237,7 @@ pub(crate) fn proof_crates(
 /// select it, and even a custom solver's entire result is checked again.
 fn solve(
     session: &Session,
-    report: &Value,
+    report: &TargetReport,
     solver: Option<&Solver>,
     data: &str,
 ) -> Check<Evidence> {
@@ -256,12 +250,11 @@ fn solve(
     let mut cmd = cargo();
     cmd.current_dir(&session.root)
         .args(["run", "--quiet", "--offline", "--manifest-path"])
-        .arg(report["manifest_path"].as_str().unwrap());
+        .arg(&report.manifest_path);
     let bin = match solver {
         Solver::Local(bin) => {
             cmd.arg("--no-default-features");
-            let features: Vec<String> =
-                serde_json::from_value(report["features"].clone()).map_err(|e| e.to_string())?;
+            let features = &report.features;
             if !features.is_empty() {
                 cmd.args(["--features", &features.join(",")]);
             }
@@ -307,7 +300,7 @@ impl Libraries {
     pub fn check_program(
         &mut self,
         session: &Session,
-        report: &Value,
+        report: &TargetReport,
         file: &Path,
         hints: Option<&Path>,
     ) -> Check<String> {
@@ -333,7 +326,7 @@ impl Libraries {
         output(&mut cmd)
     }
 
-    pub fn program_profile(&mut self, session: &Session, report: &Value) -> Check<Profile> {
+    pub fn program_profile(&mut self, session: &Session, report: &TargetReport) -> Check<Profile> {
         let (_, host, config) = Logic::package(session, report)?;
         self.profile(&host, &config.flags(None))
     }
@@ -358,9 +351,9 @@ impl Libraries {
     pub fn check_all<'a>(
         &mut self,
         session: &Session,
-        selected: Vec<(&'a Value, Source)>,
+        selected: Vec<(&'a TargetReport, Source)>,
         mut needed: BTreeSet<PathBuf>,
-        mut record_error: impl FnMut(&'a Value, String) -> Check<()>,
+        mut record_error: impl FnMut(&'a TargetReport, String) -> Check<()>,
         focus: Option<&str>,
     ) -> Check<ProofLocations<'a>> {
         let mut locations = ProofLocations::new();
@@ -371,7 +364,7 @@ impl Libraries {
                 .inspect_err(|e| session.diagnostic(report, e))
         };
         for (report, src) in selected {
-            if report["dependency"] == true || focus.is_some_and(|id| src.path() != id) {
+            if report.dependency || focus.is_some_and(|id| src.path() != id) {
                 let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
                 let dest = destination(&session.artifacts(), krate, path)?;
                 dependencies.push((report, src, dest));
@@ -446,28 +439,29 @@ impl Libraries {
     fn check(
         &mut self,
         session: &Session,
-        report: &Value,
+        report: &TargetReport,
         src: &Source,
         settings: &Settings,
         export: bool,
     ) -> Check<Book> {
         let mut profile = self.profile(&settings.host, &settings.flags)?;
-        let (mut archive, imports) = Archive::open(&settings.imports, &self.outputs, &mut profile)?;
+        let (mut archive, imports) = archive::open(&settings.imports, &self.outputs, &mut profile)?;
         let definitions = src.definitions(report, &profile)?;
         let (book, required) = src.lower(&profile, &imports, &definitions)?;
         let api = export
             .then(|| Interface::from_book(&profile, &book, definitions.clone(), &[]))
             .transpose()?;
-        archive.append(
-            settings.imports.keys().cloned().collect(),
-            settings.without.clone(),
-            api,
-            definitions,
-            required,
-            &book,
-        )?;
+        archive.modules.push(Entry {
+            imports: settings.imports.keys().cloned().collect(),
+            without: settings.without.clone(),
+            definitions: if api.is_some() { vec![] } else { definitions },
+            interface: api,
+            implements: required,
+            program: book.clone(),
+            evidence: None,
+        });
         if settings.dependency && self.no_search {
-            archive.recover_answers(&settings.dest);
+            archive::recover_answers(&mut archive, &settings.dest);
         }
         let file = session.scratch.join("archive.json");
         let run = |action: &str| {
@@ -483,7 +477,7 @@ impl Libraries {
             if !self.no_search {
                 write(&file, &archive)?;
                 let jobs = run("plan-archive")?;
-                archive.submit(solve(session, report, settings.solver.as_ref(), &jobs)?);
+                archive.submit(solve(session, report, settings.solver.as_ref(), &jobs)?)?;
             }
             // An implicit dependency is only an input proposal. The
             // selected client's check-archive or check-program verifies
@@ -493,18 +487,9 @@ impl Libraries {
                 return Ok(());
             }
             write(&file, &archive)?;
-            let result: Value = serde_json::from_str(&run("check-archive")?)
+            let result: ModuleReceipt = serde_json::from_str(&run("check-archive")?)
                 .map_err(|e| format!("invalid Lean response: {e}"))?;
-            if result["ok"] != true
-                || result["module"] != book.module
-                || result["theorems"].as_array().is_none_or(|proofs| {
-                    proofs.len() != book.programs.len()
-                        || proofs
-                            .iter()
-                            .zip(&book.programs)
-                            .any(|(r, p)| r["theorem"] != p.1.id)
-                })
-            {
+            if !result.covers(&book) {
                 return Err("Lean response does not cover this module".into());
             }
             Ok(())
@@ -536,8 +521,8 @@ impl Libraries {
             println!(
                 "{}",
                 serde_json::json!({
-                    "reason":"alaya-proof", "package_id":report["package_id"],
-                    "target":report["target"], "module":src.path(), "theorems":theorems
+                    "reason":"alaya-proof", "package_id":report.package_id,
+                    "target":report.target, "module":src.path(), "theorems":theorems
                 })
             );
         }

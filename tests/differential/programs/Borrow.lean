@@ -1,7 +1,7 @@
 import Svr.Semantics
-import Svr.Verification.Resolve
+import Svr.Link.Resolve
 
-open Svr.Semantics Svr.Verification
+open Svr.Semantics Svr.Protocol
 
 private def check (image : Image) (s : Store) (expected : List Int) : IO Unit := do
   let .returned r := image.run 512 s
@@ -13,7 +13,7 @@ private def check (image : Image) (s : Store) (expected : List Int) : IO Unit :=
 def main (args : List String) : IO Unit := do
   let [program, samples] := args | throw (IO.userError "expected a program and Rust output")
   let data ← IO.ofExcept (Input.decode (← IO.FS.readFile program))
-  let images ← IO.ofExcept data.images
+  let images ← IO.ofExcept (Svr.Link.images data)
   let find := fun (suffix : String) => do
     let some (_,image) := images.find? (·.1.endsWith suffix)
       | throw (IO.userError s!"missing {suffix}")

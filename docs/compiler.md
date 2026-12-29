@@ -225,8 +225,12 @@ locals, borrow facts and a separate proof table. The [MIR extractor](../crates/s
 and loan endpoints use the same pre-optimization body.
 
 Both local and external calls carry rustc's `DefPathHash` in the raw report.
-`function_ids` records the definitions in report order and `math_ids`
-identifies the mathematical declarations.
+The [typed report](../crates/svr-ir/src/extraction.rs) pairs each
+`functions` entry's `identity` with its `function`. Each `math` entry
+also carries its own `identity`. The identifier is a 32-digit lowercase
+hexadecimal string. The [wrapper](../crates/svr-rustc/src/wrapper.rs)
+writes optional observations from a compiler probe to a separate file.
+Those observations never enter the report or program.
 `external_functions` supplies the resolved paths of referenced functions,
 including `#[logic]` predicates used in program contracts.
 When a callee is missing, the driver asks for it in a further pass over
@@ -248,8 +252,8 @@ that build are visible. Two modules with the same short name in different
 scopes retain their distinct Rust identities.
 
 For [mathematical imports](language.md#name-a-predicate), the driver
-follows the resolved function identities in `definitions(...)` and
-[reconstructs the bodies](../crates/cargo-alaya/src/definitions.rs)
+follows the resolved function identities in `definitions(...)`. The
+[elaborator reconstructs the bodies](../crates/alaya-elab/src/language/resolution.rs)
 without calling the target's descriptor factories. Direct replay supports
 local `#[logic]` definitions using the standard catalog. A module lists
 all dependencies in order. The same list goes to Lean for planning and

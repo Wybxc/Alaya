@@ -9,4 +9,5 @@ description = "Project-specific correspondence checks for the compiler different
 [dependencies]
 svr-rustc.workspace = true
 cargo-alaya = { path = "../../../../crates/cargo-alaya" }
+serde.workspace = true
 serde_json.workspace = true

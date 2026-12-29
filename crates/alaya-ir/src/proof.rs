@@ -102,11 +102,70 @@ tagged! {
     }
 }
 
+/// An extension of an earlier scope. The parent precedes the tag in
+/// `alaya/certificate/1`, so the tag selects the type of the third field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProofScope {
+    Variable(ScopeId, Ty),
+    Assume(ScopeId, Term),
+}
+
+impl Serialize for ProofScope {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::Variable(parent, ty) => (parent, "var", ty).serialize(ser),
+            Self::Assume(parent, fact) => (parent, "assume", fact).serialize(ser),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ProofScope {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> std::result::Result<Self, D::Error> {
+        struct Read;
+        impl<'de> serde::de::Visitor<'de> for Read {
+            type Value = ProofScope;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                write!(
+                    f,
+                    "a parent, scope kind and corresponding type or proposition"
+                )
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<ProofScope, A::Error> {
+                use serde::de::Error;
+                let parent = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(0, &self))?;
+                let tag: String = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(1, &self))?;
+                let missing = || A::Error::invalid_length(2, &self);
+                let scope = match tag.as_str() {
+                    "var" => ProofScope::Variable(parent, seq.next_element()?.ok_or_else(missing)?),
+                    "assume" => {
+                        ProofScope::Assume(parent, seq.next_element()?.ok_or_else(missing)?)
+                    }
+                    _ => return Err(A::Error::unknown_variant(&tag, &["var", "assume"])),
+                };
+                if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                    return Err(A::Error::invalid_length(4, &self));
+                }
+                Ok(scope)
+            }
+        }
+        de.deserialize_tuple(3, Read)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Certificate {
     format: String,
-    pub scopes: Vec<(ScopeId, String, serde_json::Value)>,
+    pub scopes: Vec<ProofScope>,
     pub steps: Vec<(ScopeId, Inference)>,
     pub conclusion: StepId,
 }
@@ -188,7 +247,7 @@ impl Certificate {
 /// Forward reasoning. Step IDs can be reused in any later step in scope.
 #[derive(Default)]
 pub struct Builder {
-    scopes: Vec<(ScopeId, String, serde_json::Value)>,
+    scopes: Vec<ProofScope>,
     steps: Vec<(ScopeId, Inference)>,
 }
 impl Builder {
@@ -200,13 +259,11 @@ impl Builder {
         self.steps.truncate(steps);
     }
     pub fn variable(&mut self, parent: ScopeId, ty: Ty) -> ScopeId {
-        self.scopes
-            .push((parent, "var".into(), serde_json::json!(ty)));
+        self.scopes.push(ProofScope::Variable(parent, ty));
         self.scopes.len()
     }
     pub fn assume(&mut self, parent: ScopeId, p: Term) -> ScopeId {
-        self.scopes
-            .push((parent, "assume".into(), serde_json::json!(p)));
+        self.scopes.push(ProofScope::Assume(parent, p));
         self.scopes.len()
     }
     pub fn step(&mut self, scope: ScopeId, rule: Inference) -> StepId {

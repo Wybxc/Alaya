@@ -4,12 +4,12 @@
 
 mod archive;
 mod command;
-mod definitions;
 mod diagnostics;
 mod library;
 mod link;
 pub mod session;
 mod targets;
+pub use targets::TargetReport;
 mod verification;
 mod verify;
 
@@ -17,7 +17,7 @@ use std::{env, process::ExitCode};
 pub type Check<T> = Result<T, String>;
 
 fn dispatch() -> Check<ExitCode> {
-    if let Some(status) = svr_rustc::wrapper(None) {
+    if let Some(status) = svr_rustc::wrapper() {
         return status;
     }
     let mut args = env::args().skip(1).collect::<Vec<_>>();

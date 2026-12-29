@@ -1,235 +1,153 @@
-//! Close a Rust call graph using the actual definitions from one Cargo
-//! compilation. External names are diagnostic. Neither a published
-//! contract nor a same-named function can stand in for a missing body.
-use crate::Check;
-use alaya::language::Associated;
-use serde_json::Value;
+//! Close a graph using only identities from the selected compilation.
+//! Display paths select candidate Cargo units and identify diagnostics.
+use crate::{Check, TargetReport};
 use std::collections::{BTreeMap, BTreeSet};
-use svr_ir::{
-    cfg::Callee,
-    program::{Function, Linked},
-};
+use svr_ir::extraction::{DefinitionId, ExtractedFunction};
 
-/// Names identify possible Cargo units only. Linking below requires
-/// the complete definition identity from the resulting compilation.
-pub(crate) fn missing_crates(reports: &[Value]) -> BTreeMap<&str, BTreeSet<&str>> {
+pub(crate) fn missing_crates(reports: &[TargetReport]) -> BTreeMap<&str, BTreeSet<DefinitionId>> {
     let present = reports
         .iter()
-        .filter_map(|r| r["function_ids"].as_array())
-        .flatten()
-        .filter_map(Value::as_str)
-        .chain(
-            reports
+        .flat_map(|r| {
+            r.functions
                 .iter()
-                .filter_map(|r| r["math_ids"].as_object())
-                .flat_map(|m| m.keys().map(String::as_str)),
-        )
+                .map(|f| f.identity)
+                .chain(r.math.iter().map(|d| d.identity))
+        })
         .collect::<BTreeSet<_>>();
     let mut missing = BTreeMap::new();
-    for (key, name) in reports
-        .iter()
-        .filter_map(|r| r["external_functions"].as_object())
-        .flatten()
-        .filter(|(id, _)| !present.contains(id.as_str()))
-    {
-        if let Some((krate, _)) = name.as_str().and_then(|n| n.split_once("::")) {
+    for (id, name) in reports.iter().flat_map(|r| &r.external_functions) {
+        if !present.contains(id)
+            && let Some((krate, _)) = name.split_once("::")
+        {
             missing
                 .entry(krate)
                 .or_insert_with(BTreeSet::new)
-                .insert(key.as_str());
+                .insert(*id);
         }
     }
     missing
 }
 
+#[derive(Clone, Copy)]
 struct Definition<'a> {
-    report: &'a Value,
-    function: Function<Associated>,
+    report: &'a TargetReport,
+    item: &'a ExtractedFunction,
 }
 
-#[derive(Default)]
 pub(crate) struct Registry<'a> {
-    items: BTreeMap<&'a str, Definition<'a>>,
-    pub(crate) math: BTreeMap<&'a str, &'a Value>,
+    items: BTreeMap<DefinitionId, Definition<'a>>,
+    pub(crate) math: BTreeMap<DefinitionId, (&'a str, &'a TargetReport)>,
 }
 
+/// Reachable compiler inputs in dependency order. Profiles and archives
+/// are selected only after proof-module dependencies have been discovered.
+#[derive(Default)]
 pub(crate) struct Bundle<'a> {
     pub unsupported: Vec<(String, String)>,
-    pub functions: Vec<Linked<Associated>>,
-    pub sources: BTreeMap<String, &'a Value>,
+    pub functions: Vec<&'a ExtractedFunction>,
+    pub sources: BTreeMap<String, &'a TargetReport>,
 }
 
 impl<'a> Registry<'a> {
-    pub(crate) fn new(reports: &[&'a Value]) -> Check<Self> {
+    pub(crate) fn new(reports: &[&'a TargetReport]) -> Check<Self> {
         let mut items = BTreeMap::new();
         let mut math = BTreeMap::new();
         for &report in reports {
-            if let Some(ids) = report["math_ids"].as_object() {
-                for (id, path) in ids {
-                    if math.insert(id.as_str(), report).is_some() {
-                        return Err(format!("ambiguous mathematical definition {path}"));
-                    }
+            for d in &report.math {
+                let path = d.source.item.as_str();
+                if items.contains_key(&d.identity)
+                    || math.insert(d.identity, (path, report)).is_some()
+                {
+                    return Err(format!("ambiguous mathematical definition {path}"));
                 }
             }
-            let Some(ids) = report["function_ids"].as_array() else {
-                continue;
-            };
-            let functions = report["functions"]
-                .as_array()
-                .ok_or("missing Rust bodies")?;
-            if ids.len() != functions.len() {
-                return Err("inconsistent rustc function identities".into());
-            }
-            for (id, function) in ids.iter().zip(functions) {
-                let id = id.as_str().ok_or("invalid rustc function identity")?;
-                let typed = serde_json::from_value(function.clone())
-                    .map_err(|e| format!("invalid SVR function: {e}"))?;
-                if items
-                    .insert(
-                        id,
-                        Definition {
-                            report,
-                            function: typed,
-                        },
-                    )
-                    .is_some()
+            for item in &report.functions {
+                if math.contains_key(&item.identity)
+                    || items
+                        .insert(item.identity, Definition { report, item })
+                        .is_some()
                 {
-                    return Err(format!("ambiguous Rust definition {}", function["name"]));
+                    return Err(format!("ambiguous Rust definition {}", item.function.name));
                 }
             }
         }
         Ok(Self { items, math })
     }
 
-    pub(crate) fn close(&self, root: &Value) -> Check<Bundle<'a>> {
+    pub(crate) fn close(&self, root: &TargetReport) -> Bundle<'a> {
         let mut linker = Linker {
             registry: self,
             active: BTreeSet::new(),
-            linked: BTreeMap::new(),
-            bundle: Bundle {
-                functions: vec![],
-                unsupported: vec![],
-                sources: BTreeMap::new(),
-            },
+            linked: BTreeSet::new(),
+            bundle: Bundle::default(),
         };
-        for id in root["function_ids"]
-            .as_array()
-            .ok_or("missing Rust definitions")?
-        {
-            let key = id.as_str().ok_or("invalid Rust definition")?;
+        for item in &root.functions {
             let start = linker.bundle.functions.len();
-            if let Err(reason) = linker.add(key) {
+            if let Err(reason) = linker.add(item.identity) {
                 // Roll back providers reached only from this rejected root.
                 linker.active.clear();
-                linker.linked.retain(|_, index| *index < start);
                 for f in linker.bundle.functions.drain(start..) {
-                    linker.bundle.sources.remove(&f.name);
+                    linker.linked.remove(&f.identity);
+                    linker.bundle.sources.remove(&f.function.name);
                 }
-                let label = self.items[key].function.name.clone();
-                linker.bundle.unsupported.push((label, reason));
+                linker
+                    .bundle
+                    .unsupported
+                    .push((item.function.name.clone(), reason));
             }
         }
-        Ok(linker.bundle)
+        linker.bundle
     }
 }
 
 struct Linker<'a, 'r> {
     registry: &'r Registry<'a>,
-    active: BTreeSet<&'a str>,
-    linked: BTreeMap<&'a str, usize>,
+    active: BTreeSet<DefinitionId>,
+    linked: BTreeSet<DefinitionId>,
     bundle: Bundle<'a>,
 }
 
 impl Linker<'_, '_> {
-    /// Assign a slot only after the entire implementation of every callee
-    /// has a slot. A diamond shares its provider. Unused dependencies stay
-    /// outside the client's proof, including unused local proof imports.
-    fn add(&mut self, id: &str) -> Check<usize> {
-        if let Some(&index) = self.linked.get(id) {
-            return Ok(index);
+    fn add(&mut self, id: DefinitionId) -> Check<()> {
+        if self.linked.contains(&id) {
+            return Ok(());
         }
-        let (&key, Definition { report, function }) = self
+        let &Definition { report, item } = self
             .registry
             .items
-            .get_key_value(id)
+            .get(&id)
             .ok_or("unknown Rust definition")?;
-        let name = &function.name;
+        let name = &item.function.name;
         if self.active.len() >= 256 {
             return Err(format!("{name}: excessively deep contract dependency"));
         }
-        if !self.active.insert(key) {
+        if !self.active.insert(id) {
             return Err(format!("{name}: recursive calls need a termination proof"));
         }
-        let mut item = function.clone();
-        let mut imports = Vec::<String>::new();
-        for slot in item.body.calls_mut() {
-            let Callee::Definition(callee) = slot else {
-                return Err("expected an unlinked Rust function identity".into());
-            };
-            let callee = callee.as_str();
+        for callee in item.function.body.calls() {
+            let target = report.external_functions.get(callee);
             let Some(found) = self.registry.items.get(callee) else {
-                let target = report["external_functions"][callee]
-                    .as_str()
-                    .unwrap_or("a local function");
+                let target = target.map_or("a local function", String::as_str);
                 return Err(format!(
                     "{name}: call to {target} has no supported body in this Cargo build"
                 ));
             };
-            if let Some(target) = report["external_functions"][callee].as_str()
-                && found.function.name != target
+            if let Some(target) = target
+                && &found.item.function.name != target
             {
                 return Err(format!("{name}: Rust identity differs for {target}"));
             }
-            self.add(callee)?;
-            // A slot is local to this body, in first-use order. Keep the
-            // exact rustc definition in the separate link environment.
-            let index = imports.iter().position(|s| s == callee).unwrap_or_else(|| {
-                imports.push(callee.to_owned());
-                imports.len() - 1
-            });
-            *slot = Callee::Slot(index);
+            self.add(*callee)?;
         }
-        let item = Linked {
-            function: item,
-            identity: key.to_owned(),
-            imports,
-            evidence: None,
-        };
-        self.active.remove(key);
+        self.active.remove(&id);
         let std::collections::btree_map::Entry::Vacant(entry) =
             self.bundle.sources.entry(name.clone())
         else {
             return Err(format!("conflicting Rust paths for {name}"));
         };
         entry.insert(report);
-        let index = self.bundle.functions.len();
         self.bundle.functions.push(item);
-        self.linked.insert(key, index);
-        Ok(index)
+        self.linked.insert(id);
+        Ok(())
     }
-}
-
-/// Local slots never change when an unrelated provider fails. Follow
-/// the retained rustc identities through the topologically ordered bundle.
-pub(crate) fn without_provider(functions: &mut Vec<Linked>, name: &str) -> Check<Vec<String>> {
-    let mut available = BTreeSet::new();
-    let mut blocked = Vec::new();
-    let mut removed = false;
-    for f in std::mem::take(functions) {
-        let label = &f.name;
-        if label == name {
-            removed = true;
-            continue;
-        }
-        if f.imports.iter().all(|dep| available.contains(dep)) {
-            available.insert(f.identity.clone());
-            functions.push(f);
-        } else {
-            blocked.push(label.to_owned());
-        }
-    }
-    if !removed {
-        return Err(format!("unknown rejected provider {name}"));
-    }
-    Ok(blocked)
 }

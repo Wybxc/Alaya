@@ -8,13 +8,10 @@ open Lean Alaya Alaya.Language
 
 private def program (basis : Basis) (modules : Array Name) (file : String)
     (cache : Option String := none) : IO UInt32 := do
-  let bundle ← match Svr.Verification.Input.decode (← IO.FS.readFile file) with
+  let bundle ← match Svr.Protocol.Input.decode (← IO.FS.readFile file) with
     | .ok p => pure p
     | .error e => return ← Language.Cli.report (.error s!"invalid SVR program: {e}")
-  let hints ← cache.mapM fun path => do
-    try
-      return (Json.parse (← IO.FS.readFile path)).toOption.getD .null
-    catch _ => return Json.null
+  let hints ← cache.mapM Svr.Protocol.readCandidates
   let imports : Array Import := #[{module := `Svr.Verification.Check}] ++
     modules.map fun m => {module := m}
   initSearchPath (← findSysroot)
@@ -26,7 +23,7 @@ private def program (basis : Basis) (modules : Array Name) (file : String)
   -- Tactic elaboration refreshes its recursion budget from the options.
   -- Use the same bound as the kernel runner for the generated demands.
   let check := withOptions (fun opts => maxRecDepth.set opts 16384)
-    (Svr.Verification.verify basis bundle (cache := hints)).run'
+    (Svr.Protocol.VerificationReceipt.encode <$> Svr.Verification.verify basis bundle (cache := hints)).run'
   Language.Cli.report (← Language.Cli.kernel env file check)
 
 def library (basis : Basis) (modules : Array Name) : List String → IO UInt32

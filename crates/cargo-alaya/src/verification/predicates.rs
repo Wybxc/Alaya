@@ -1,46 +1,27 @@
-//! Resolve only the mathematical function items that occur in Rust
-//! contracts. A matching name or executable factory is insufficient.
+//! A factory is resolved by identity in this build, including local uses.
 use super::Registry;
-use crate::{Check, definitions};
-use alaya::{Ty, math::Profile};
-use serde_json::Value;
-use svr_ir::types::Expr;
+use crate::Check;
+use alaya::{language::resolution, math::Profile};
+use svr_ir::contract::{Predicate, PredicateSource};
 
-pub(super) fn bind(
-    expression: &mut Expr,
-    origin: &Value,
+pub(super) fn bind<'a>(
+    source: PredicateSource,
+    count: usize,
     registry: &Registry<'_>,
-    profile: &Profile,
-) -> Check<()> {
-    let Expr::Logic((identity, path), args) = expression else {
-        return Err("expected a predicate reference".into());
-    };
-    let path = path.as_str();
-    let report = match identity.as_deref() {
-        None => origin,
-        Some(id) => registry
-            .math
-            .get(id)
-            .copied()
-            .filter(|r| r["math_ids"][id] == path)
-            .ok_or_else(|| format!("{path} needs a #[logic] definition from this Cargo build"))?,
-    };
-    let declarations = definitions::predicate(report, path, profile)?;
-    let d = declarations.last().ok_or("empty predicate definition")?;
-    if d.params != 0 || d.result != Ty::Prop || !d.args.iter().all(|a| a == &Ty::int()) {
-        return Err(format!(
-            "{path} must be a predicate on mathematical integers"
-        ));
+    profile: impl FnOnce() -> Check<&'a Profile>,
+) -> Check<Predicate> {
+    match source {
+        PredicateSource::Inline(predicate) => Ok(predicate),
+        PredicateSource::Item { identity, path } => {
+            let (_, report) = registry
+                .math
+                .get(&identity)
+                .filter(|(name, _)| *name == path)
+                .ok_or_else(|| {
+                    format!("{path} needs a #[logic] definition from this Cargo build")
+                })?;
+            resolution::integer_predicate(count, report.definitions(), &path, profile()?)
+                .map(Predicate)
+        }
     }
-    let count = args.len();
-    if d.args.len() != count {
-        return Err(format!(
-            "{path} expects {} arguments, got {count}",
-            d.args.len()
-        ));
-    }
-    // Remove all rustc identities from the portable program. Lean
-    // interprets the actual definition and its ordered dependencies.
-    *expression = Expr::Predicate(declarations, std::mem::take(args));
-    Ok(())
 }

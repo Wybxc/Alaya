@@ -1,22 +1,11 @@
 import Svr.VC.Replay
+import Svr.Spec.Annotation
 import Svr.Logic.WP
 
 /-! Proof scripts and local claims are data for checking, outside the
 machine. A marker sees only initialized places visible at this point. -/
 namespace Svr.VC
 open Svr.Rust Svr.Semantics Svr.Logic Lean
-
-inductive Request where
-  | auto
-  | hole
-  | exact (fact : Operand)
-  | rule (name : String) (args : List Operand) (premises : List (Option Operand))
-  deriving Lean.ToExpr
-
-structure Script where
-  point : Point
-  steps : List (Option Operand × Request)
-  deriving Lean.ToExpr
 
 inductive Method where
   | auto
@@ -43,11 +32,11 @@ private def read (b : Body) (f : Frame) (refs : Refs) (visible : List Place) (op
       unless visible.contains p do throw "moved or out-of-scope place in proof!"
   return expr
 
-def mark (scripts : List Script) (b : Body) (f : Frame) (pc : Point) : Action → Except String Steps
-  | .marker i visible e => do
+def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : Frame) (pc : Point) : Action → Except String Steps
+  | .marker i e => do
     let some script := scripts[i]? | throw "missing proof script"
     unless script.point == pc do throw "proof at the wrong program point"
-    let load := read b f e.target.refs visible
+    let load := read b f e.target.refs script.visible
     let mut prior : List Scalar := []
     let mut steps := []
     for (goal, method) in script.steps do

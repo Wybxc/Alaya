@@ -3,8 +3,7 @@
 use crate::Check;
 use rustc_hir::def_id::DefId;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypingEnv};
-use svr_ir::types::{Binary, Expr as Scalar, Range};
-pub(crate) use svr_ir::types::{bin, number, scalar};
+use svr_ir::types::Range;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Shape {
@@ -76,30 +75,6 @@ impl Shape {
         }
     }
 
-    /// A boolean field can be an interpreted proposition. Compare it
-    /// logically even when nested inside a product of integers and booleans.
-    pub fn equality(&self, left: Vec<Scalar>, right: Vec<Scalar>) -> Check<Scalar> {
-        fn operations(shape: &Shape, out: &mut Vec<Binary>) {
-            match shape {
-                Shape::Tuple(fields) => fields.iter().for_each(|s| operations(s, out)),
-                Shape::Bool => out.push(Scalar::Iff),
-                _ => out.push(Scalar::Eq),
-            }
-        }
-        let mut ops = Vec::new();
-        operations(self, &mut ops);
-        if ops.len() != left.len() || ops.len() != right.len() {
-            return Err("incompatible equality operands".into());
-        }
-        Ok(ops
-            .into_iter()
-            .zip(left)
-            .zip(right)
-            .map(|((op, x), y)| bin(op, x, y))
-            .reduce(|x, y| bin(Scalar::And, x, y))
-            .unwrap_or_else(|| number(1)))
-    }
-
     pub fn field(&self, index: usize) -> Check<(usize, &Self)> {
         if let Self::Newtype(_, inner) = self
             && index == 0
@@ -143,13 +118,13 @@ impl Shape {
         }
     }
 
-    pub fn literal(&self, v: u128) -> Check<Scalar> {
+    pub fn literal(&self, v: u128) -> Check<String> {
         match self {
             Self::Int { bits, signed: true } => {
                 let shift = 128 - bits;
-                Ok(number(((v << shift) as i128) >> shift))
+                Ok((((v << shift) as i128) >> shift).to_string())
             }
-            Self::Int { signed: false, .. } | Self::Bool | Self::Enum(..) => Ok(number(v)),
+            Self::Int { signed: false, .. } | Self::Bool | Self::Enum(..) => Ok(v.to_string()),
             Self::Newtype(_, inner) => inner.literal(v),
             Self::Tuple(_) => Err("a tuple is not a scalar".into()),
         }
@@ -157,7 +132,7 @@ impl Shape {
 
     /// HIR retains a source magnitude even if rustc's overflow lint was
     /// disabled. Accept the extra signed magnitude only under unary minus.
-    pub fn integer(&self, magnitude: u128, negative: bool) -> Check<Scalar> {
+    pub fn integer(&self, magnitude: u128, negative: bool) -> Check<String> {
         let Self::Int { bits, signed } = self else {
             return Err("expected an integer literal".into());
         };
@@ -170,13 +145,9 @@ impl Shape {
             return Err("contract literal is outside its Rust type's range".into());
         }
         Ok(if negative {
-            number(format!("-{magnitude}"))
+            format!("-{magnitude}")
         } else {
-            number(magnitude)
+            magnitude.to_string()
         })
     }
-}
-
-pub(crate) fn slot(base: usize, shape: &Shape) -> Vec<Scalar> {
-    (base..base + shape.width()).map(Scalar::Slot).collect()
 }

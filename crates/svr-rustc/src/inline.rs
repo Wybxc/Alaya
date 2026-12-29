@@ -2,25 +2,26 @@
 //! to a line of source. Elaborate only the proof language at that point.
 use crate::{
     Check,
-    layout::{Shape, bin, number, scalar},
+    layout::Shape,
     mir::{Address, Marker},
 };
 use alaya_elab::language::inline::Evidence;
 use rustc_ast::LitKind;
 use rustc_hir::{ExprKind, def::DefKind, def_id::LocalDefId};
 use rustc_middle::ty::TyCtxt;
-use serde_json::{Value, json};
 use std::collections::HashMap;
 use svr_ir::{
-    certificate::{Evidence as Action, Explicit, Mode, Script as Proof},
-    types::Expr as Scalar,
+    annotation::{Explicit, Mode, ProofExpression as Action, ProofSite},
+    cfg::{Operand, number},
+    extraction::SourceLocation,
+    types::{bin, scalar},
 };
 use syn::{BinOp, Expr, UnOp};
 
 pub(crate) struct Script {
     pub owner: LocalDefId,
     text: String,
-    pub location: Value,
+    pub location: SourceLocation,
 }
 
 pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
@@ -62,7 +63,12 @@ pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
                 Script {
                     owner,
                     text: text.to_string(),
-                    location: json!({"file":file,"line":line,"column":column,"text":captured}),
+                    location: SourceLocation {
+                        file,
+                        line,
+                        column,
+                        text: captured,
+                    },
                 },
             )
             .is_some()
@@ -107,7 +113,7 @@ enum Sort {
     Bool,
 }
 
-fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<Scalar> {
+fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<Operand> {
     let (kind, value) = term(site, e)?;
     if expected != kind {
         return Err(match expected {
@@ -119,7 +125,7 @@ fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<Scalar> {
     Ok(value)
 }
 
-fn term(site: &Marker, e: &Expr) -> Check<(Sort, Scalar)> {
+fn term(site: &Marker, e: &Expr) -> Check<(Sort, Operand)> {
     use Sort::{Bool, Int};
     let int = |x| expect(site, x, Int);
     let boolean = |x| expect(site, x, Bool);
@@ -136,21 +142,21 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, Scalar)> {
                 BinOp::Eq(_) | BinOp::Ne(_) => {
                     let (kind, x) = term(site, a)?;
                     let op = if matches!(expr.op, BinOp::Eq(_)) {
-                        Scalar::Eq
+                        Operand::Eq
                     } else {
-                        Scalar::Ne
+                        Operand::Ne
                     };
                     (Bool, bin(op, x, expect(site, b, kind)?))
                 }
-                BinOp::Lt(_) => (Bool, bin(Scalar::Lt, int(a)?, int(b)?)),
-                BinOp::Le(_) => (Bool, bin(Scalar::Le, int(a)?, int(b)?)),
-                BinOp::Gt(_) => (Bool, bin(Scalar::Lt, int(b)?, int(a)?)),
-                BinOp::Ge(_) => (Bool, bin(Scalar::Le, int(b)?, int(a)?)),
-                BinOp::Add(_) => (Int, bin(Scalar::Add, int(a)?, int(b)?)),
-                BinOp::Sub(_) => (Int, bin(Scalar::Sub, int(a)?, int(b)?)),
-                BinOp::Mul(_) => (Int, bin(Scalar::Mul, int(a)?, int(b)?)),
-                BinOp::And(_) => (Bool, bin(Scalar::And, boolean(a)?, boolean(b)?)),
-                BinOp::Or(_) => (Bool, bin(Scalar::Or, boolean(a)?, boolean(b)?)),
+                BinOp::Lt(_) => (Bool, bin(Operand::Lt, int(a)?, int(b)?)),
+                BinOp::Le(_) => (Bool, bin(Operand::Le, int(a)?, int(b)?)),
+                BinOp::Gt(_) => (Bool, bin(Operand::Lt, int(b)?, int(a)?)),
+                BinOp::Ge(_) => (Bool, bin(Operand::Le, int(b)?, int(a)?)),
+                BinOp::Add(_) => (Int, bin(Operand::Add, int(a)?, int(b)?)),
+                BinOp::Sub(_) => (Int, bin(Operand::Sub, int(a)?, int(b)?)),
+                BinOp::Mul(_) => (Int, bin(Operand::Mul, int(a)?, int(b)?)),
+                BinOp::And(_) => (Bool, bin(Operand::And, boolean(a)?, boolean(b)?)),
+                BinOp::Or(_) => (Bool, bin(Operand::Or, boolean(a)?, boolean(b)?)),
                 _ => return Err("unsupported proof operator".into()),
             }
         }
@@ -167,17 +173,17 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, Scalar)> {
             (
                 Bool,
                 bin(
-                    Scalar::Or,
-                    bin(Scalar::Eq, boolean(&c.args[0])?, number(0)),
+                    Operand::Or,
+                    bin(Operand::Eq, boolean(&c.args[0])?, number(0)),
                     boolean(&c.args[1])?,
                 ),
             )
         }
         Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => {
-            (Int, bin(Scalar::Sub, number(0), int(&u.expr)?))
+            (Int, bin(Operand::Sub, number(0), int(&u.expr)?))
         }
         Expr::Unary(u) if matches!(u.op, UnOp::Not(_)) => {
-            (Bool, bin(Scalar::Eq, number(0), boolean(&u.expr)?))
+            (Bool, bin(Operand::Eq, number(0), boolean(&u.expr)?))
         }
         _ => {
             let (a, shape, reference) = local(site, e)?;
@@ -194,9 +200,9 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, Scalar)> {
     })
 }
 
-pub(crate) fn bind(site: &Marker, script: &Script) -> Check<Proof> {
+pub(crate) fn bind(site: &mut Marker, script: &Script) -> Check<ProofSite> {
     let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
-    let mut facts: Vec<Option<Scalar>> = Vec::new();
+    let mut facts: Vec<Option<Operand>> = Vec::new();
     let mut checked = Vec::new();
     for step in steps {
         let goal = step
@@ -239,5 +245,9 @@ pub(crate) fn bind(site: &Marker, script: &Script) -> Check<Proof> {
         checked.push((goal.clone(), by));
         facts.push(goal);
     }
-    Ok(Proof::Proof([site.block, site.index], checked))
+    Ok(ProofSite::Proof(
+        [site.block, site.index],
+        std::mem::take(&mut site.visible),
+        checked,
+    ))
 }

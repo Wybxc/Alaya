@@ -1,19 +1,19 @@
 //! Read only the modules selected by rustc, including cfg and include! expansion.
-use crate::{Check, session::Session};
+use crate::{Check, TargetReport, session::Session};
 use alaya::Definition;
-use alaya::language::{Associated, Book, Law, Profile, elaborate};
-use serde::Deserialize;
-use serde_json::Value;
+use alaya::{
+    language::{Book, Law, Profile, elaborate, elaborate_associated, resolution},
+    source::BookSource,
+};
 use std::{path::Path, process::Command};
 
-#[derive(Deserialize)]
-pub(crate) struct Source {
-    pub file: String,
-    pub item: String,
-    module: String,
-    pub text: String,
-    definitions: Vec<String>,
-    associated: Option<Associated>,
+pub(crate) struct Source(BookSource);
+
+impl std::ops::Deref for Source {
+    type Target = BookSource;
+    fn deref(&self) -> &BookSource {
+        &self.0
+    }
 }
 
 pub(crate) fn lake(root: &Path) -> Command {
@@ -24,9 +24,8 @@ pub(crate) fn lake(root: &Path) -> Command {
     cmd
 }
 
-pub(crate) fn sources(session: &Session, report: &Value) -> Check<Vec<Source>> {
-    let mut sources: Vec<Source> =
-        serde_json::from_value(report["books"].clone()).map_err(|e| e.to_string())?;
+pub(crate) fn sources(session: &Session, report: &TargetReport) -> Check<Vec<Source>> {
+    let mut sources = report.books.clone();
     for src in &mut sources {
         if let Ok(file) = session.root.join(&src.file).canonicalize()
             && let Ok(short) = file.strip_prefix(&session.root)
@@ -34,17 +33,18 @@ pub(crate) fn sources(session: &Session, report: &Value) -> Check<Vec<Source>> {
             src.file = short.display().to_string();
         }
     }
-    Ok(sources)
+    Ok(sources.into_iter().map(Source).collect())
 }
 
 impl Source {
-    pub fn path(&self) -> &str {
-        self.item.strip_suffix("::BOOK").unwrap_or(&self.item)
-    }
-
-    pub fn definitions(&self, report: &Value, profile: &Profile) -> Check<Vec<Definition>> {
-        crate::definitions::resolve(report, &self.definitions, profile, &self.module)
-            .map_err(|e| format!("{} ({}): {e}", self.file, self.item))
+    pub fn definitions(&self, report: &TargetReport, profile: &Profile) -> Check<Vec<Definition>> {
+        resolution::resolve(
+            report.definitions(),
+            &self.definitions,
+            profile,
+            &self.module,
+        )
+        .map_err(|e| format!("{} ({}): {e}", self.file, self.item))
     }
 
     pub fn lower(
@@ -61,8 +61,7 @@ impl Source {
         }
         let profile = profile.with_definitions(definitions)?;
         let (book, required) = match &self.associated {
-            Some(laws) => laws
-                .elaborate(&self.module, &self.text, &profile, imports)
+            Some(laws) => elaborate_associated(laws, &self.module, &self.text, &profile, imports)
                 .map(|(book, required)| (book, Some(required))),
             None => elaborate(&self.text, &profile, imports).map(|book| (book, None)),
         }
@@ -84,10 +83,10 @@ pub fn candidate(module: &str, path: &str) -> bool {
     }
 }
 
-pub fn select(books: &[(&Value, Source)], path: &str) -> Check<String> {
+pub fn select(books: &[(&TargetReport, Source)], path: &str) -> Check<String> {
     let candidates = books
         .iter()
-        .filter(|(report, _)| report["dependency"] != true)
+        .filter(|(report, _)| !report.dependency)
         .collect::<Vec<_>>();
     let exact = candidates.iter().any(|(_, s)| s.path() == path);
     let mut matches = candidates
@@ -119,13 +118,13 @@ pub fn select(books: &[(&Value, Source)], path: &str) -> Check<String> {
         .into_iter()
         .map(|i| {
             let (report, src) = &candidates[i];
-            let target = &report["target"];
+            let target = &report.target;
             format!(
                 "{} ({} {}{})",
                 src.path(),
                 target["kind"][0].as_str().unwrap_or("target"),
                 target["name"].as_str().unwrap_or_default(),
-                if report["test"] == true { ", test" } else { "" }
+                if report.test { ", test" } else { "" }
             )
         })
         .collect::<Vec<_>>();

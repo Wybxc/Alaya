@@ -1,4 +1,4 @@
-use alaya::language::{Interface, Profile, elaborate};
+use alaya::language::{Interface, InterfaceExt, Profile, elaborate};
 use std::{env, fs};
 fn main() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();

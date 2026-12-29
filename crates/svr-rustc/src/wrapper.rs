@@ -1,12 +1,11 @@
 //! Dispatch rustc probes unchanged and collect facts for selected Cargo units.
-use crate::{Check, hir::sources};
+use crate::Check;
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::def_id::LOCAL_CRATE;
 use rustc_interface::interface::{Compiler, Config};
 use rustc_middle::ty::TyCtxt;
 use rustc_span::Symbol;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::Serialize;
 use std::{
     collections::BTreeSet,
     env,
@@ -14,9 +13,19 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
+use svr_ir::extraction::{DefinitionId, ExtractionRequest};
 
 pub const WRAPPER: &str = "ALAYA_REPORT_DIR";
-type Observe = for<'tcx> fn(TyCtxt<'tcx>, &mut Value) -> Check<()>;
+pub type Observe<T> = for<'tcx> fn(TyCtxt<'tcx>) -> Check<T>;
+
+pub fn observation_path(report: &Path) -> PathBuf {
+    report.with_extension("observation.json")
+}
+
+fn write(path: &Path, value: &impl Serialize) -> Check<()> {
+    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
 
 // A library and its test harness share a source path, as can two binaries.
 // Never key by Cargo's display name or the list of input files alone.
@@ -32,22 +41,16 @@ pub fn marker(path: &Path, name: &str, test: bool, platform: Option<&str>) -> St
     format!("ALAYA_UNIT_{:016X}", hash.finish())
 }
 
-#[derive(Deserialize)]
-struct Request {
-    dir: PathBuf,
-    functions: Option<BTreeSet<String>>,
-}
-
-struct Collect {
-    observe: Option<Observe>,
-    functions: Option<BTreeSet<String>>,
+struct Collect<T> {
+    observe: Option<Observe<T>>,
+    functions: Option<BTreeSet<DefinitionId>>,
     dir: PathBuf,
     platform: Option<String>,
     report: Option<PathBuf>,
     test: bool,
 }
 
-impl Callbacks for Collect {
+impl<T: Serialize> Callbacks for Collect<T> {
     fn config(&mut self, config: &mut Config) {
         let (Some(src), Some(name)) = (config.input.opt_path(), config.opts.crate_name.as_deref())
         else {
@@ -59,7 +62,7 @@ impl Callbacks for Collect {
         let value = env::var(&key).ok();
         if let Some(request) = value
             .as_deref()
-            .and_then(|s| serde_json::from_str::<Request>(s).ok())
+            .and_then(|s| serde_json::from_str::<ExtractionRequest>(s).ok())
             && request.dir == self.dir
         {
             self.report = Some(self.dir.join(&key));
@@ -85,18 +88,20 @@ impl Callbacks for Collect {
         };
         let result = (|| -> Check<()> {
             let krate = tcx.crate_name(LOCAL_CRATE).to_string();
-            let mut report = json!({"crate":krate, "test":self.test});
-            // This is the manifest Cargo used, even for a nonstandard lib.path
-            // or a local dependency belonging to another workspace.
-            report["manifest_path"] = json!(env::var_os("CARGO_MANIFEST_PATH").map(PathBuf::from));
-            sources(tcx, &mut report)?;
-            report["declarations"] = Value::Array(crate::declarations::collect(tcx));
-            crate::extraction::collect(tcx, &mut report, self.functions.as_ref())?;
+            let manifest =
+                env::var_os("CARGO_MANIFEST_PATH").ok_or("missing Cargo manifest path")?;
+            let report = crate::extraction::collect(
+                tcx,
+                krate,
+                self.test,
+                PathBuf::from(manifest),
+                self.functions.as_ref(),
+            )?;
+            write(file, &report)?;
             if let Some(observe) = self.observe {
-                observe(tcx, &mut report)?;
+                write(&observation_path(file), &observe(tcx)?)?;
             }
-            let bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
-            std::fs::write(file, bytes).map_err(|e| format!("{}: {e}", file.display()))
+            Ok(())
         })();
         if let Err(msg) = result {
             tcx.dcx().err(format!("Alaya: {msg}"));
@@ -106,9 +111,17 @@ impl Callbacks for Collect {
     }
 }
 
-/// An optional typed observer runs inside the embedding executable's
-/// wrapper. The public plugin always uses the standard reports.
-pub fn wrapper(observe: Option<Observe>) -> Option<Check<ExitCode>> {
+pub fn wrapper() -> Option<Check<ExitCode>> {
+    run::<()>(None)
+}
+
+/// An embedding tool may request a separate observation for each selected
+/// Cargo unit. Its callback receives no access to the extraction report.
+pub fn wrapper_with_observer<T: Serialize>(observe: Observe<T>) -> Option<Check<ExitCode>> {
+    run(Some(observe))
+}
+
+fn run<T: Serialize>(observe: Option<Observe<T>>) -> Option<Check<ExitCode>> {
     let dir = PathBuf::from(env::var_os(WRAPPER)?);
     // Cargo passes the rustc executable first. Leave probes, build scripts
     // and host executables entirely to rustc.

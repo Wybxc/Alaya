@@ -40,7 +40,7 @@ inductive Statement where
   | raw (holder : Nat) (source : Place)
   | recover (src dst : Nat)
   | transfer (src dst : Nat)
-  | marker (site : Nat) (visible : List Place)
+  | marker (site : Nat)
   deriving ToExpr
 
 inductive Terminator where

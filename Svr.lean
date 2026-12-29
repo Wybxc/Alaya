@@ -4,6 +4,7 @@ import Svr.Logic
 import Svr.VC
 import Svr.Spec
 import Svr.Link
+import Svr.Protocol
 import Svr.Verification
 import Svr.Verify
 

@@ -30,15 +30,12 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
     Language.audit [proof.constName!]
   Language.audit [valid.constName!, impl.constName!, frame.constName!, totality.constName!]
 
-/-- Save the exact public interfaces and slot bindings, plus the row
-indices needed to cross-check the plan. Replay reconstructs every row
-from the graph and checks the equality premises again in the kernel. -/
-def receipt (f : Input.Item) (c : Certified) (imports : List API) : Json :=
+/-- Project the newly certified graph onto its public evidence. -/
+def receipt (f : Svr.Protocol.Input.Item) (c : Certified) (imports : List API) :
+    Svr.Protocol.Certificate :=
   let rows := c.plan.rows.map fun row =>
     let pc := row.site.control.pc
-    Json.arr #[toJson pc.block, toJson pc.statement, toJson row.rank, toJson row.children]
-  Json.mkObj [("identity", .str f.identity), ("imports", toJson f.imports),
-    ("slots", toJson (imports.map API.description)), ("public", c.api.description),
-    ("plan", .arr rows)]
+    Svr.Protocol.PlanRow.mk pc.block pc.statement row.rank row.children
+  ⟨f.identity, f.imports, imports.map API.description, c.api.description, rows⟩
 
 end Svr.Verification

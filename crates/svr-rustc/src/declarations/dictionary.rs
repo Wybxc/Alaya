@@ -5,9 +5,12 @@ use alaya_elab::{Catalog, Definition, Ty};
 use rustc_hir::def_id::DefId;
 use rustc_middle::ty::TyCtxt;
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
-use svr_ir::{cfg::Body, types::Expr as Scalar};
+use svr_ir::{
+    cfg::ExtractedBody,
+    contract::{ExtractedClause, Logical, Predicate, PredicateSource, Scalar},
+    extraction::MethodContract,
+};
 
 #[derive(Deserialize)]
 struct Trait {
@@ -67,15 +70,19 @@ impl Dictionary {
         })
     }
 
-    pub fn method(&self, owner: &str, ty: &str, name: &str) -> Check<Value> {
+    pub fn method(&self, owner: &str, ty: &str, name: &str) -> Check<MethodContract> {
         let clause = self
             .methods
             .get(name)
             .ok_or_else(|| format!("missing clause for {owner}::{name}"))?;
-        Ok(json!({
-            "traitId":owner, "implId":ty, "members":self.members,
-            "footprint":clause.footprint, "inputs":clause.inputs, "ensures":clause.ensures,
-        }))
+        Ok(MethodContract {
+            trait_id: owner.to_owned(),
+            impl_id: ty.to_owned(),
+            members: self.members.clone(),
+            footprint: clause.footprint.clone(),
+            inputs: clause.inputs.clone(),
+            ensures: clause.ensures.clone(),
+        })
     }
 }
 
@@ -87,7 +94,12 @@ pub(crate) struct Guarantee {
 impl Guarantee {
     /// Instantiate the declared predicate at the entry arguments and
     /// actual result. A field loan reads its value from the final owner.
-    pub(crate) fn apply(&self, args: &[Shape], result: &Shape, body: &Body) -> Check<Vec<Scalar>> {
+    pub(crate) fn apply(
+        &self,
+        args: &[Shape],
+        result: &Shape,
+        body: &ExtractedBody,
+    ) -> Check<Vec<ExtractedClause>> {
         let clause = &self.clause;
         if !matches!(result, Shape::Int { .. }) {
             return Err("a mathematical integer result is required".into());
@@ -100,7 +112,10 @@ impl Guarantee {
                 .chain([cell])
                 .map(Scalar::Slot)
                 .collect::<Vec<_>>();
-            vec![Scalar::Predicate(self.definitions.clone(), operands)]
+            vec![ExtractedClause::Logical(Logical::Predicate(
+                PredicateSource::Inline(Predicate(self.definitions.clone())),
+                operands,
+            ))]
         };
         match clause.footprint.as_str() {
             "value"

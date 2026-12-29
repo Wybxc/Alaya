@@ -1,4 +1,4 @@
-use alaya::language::{Book, Interface, Profile, Requests};
+use alaya::language::{Book, Interface, InterfaceExt, Profile, Requests};
 use limit_tools::Bounds;
 use limits::verification::limits as api;
 use std::{env, fs};

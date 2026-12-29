@@ -1,4 +1,5 @@
 //! Cargo subcommand surface. Cargo owns package, target and feature selection.
+use crate::TargetReport;
 use crate::{
     Check,
     library::Libraries,
@@ -8,7 +9,6 @@ use crate::{
     verification::Program,
     verify,
 };
-use serde_json::Value;
 use std::{collections::HashSet, path::Path};
 
 const PROOF_OPTIONS: &str = "Proof options:
@@ -196,18 +196,13 @@ fn check(
     // Keep the configurations apart in inspect. A test harness
     // with identical proof, definition and MIR inputs needs only
     // one replay. A cfg(test) difference must survive this step.
-    reports.sort_by_key(|r| r["test"] == true);
-    let mut targets: Vec<&Value> = Vec::new();
+    reports.sort_by_key(|r| r.test);
+    let mut targets: Vec<&TargetReport> = Vec::new();
     for report in &reports {
-        if report["test"] == true
-            && targets.iter().any(|other| {
-                other["test"] == false
-                    && report["dependency"] == other["dependency"]
-                    && report.as_object().unwrap().iter().all(|(k, v)| {
-                        matches!(k.as_str(), "test" | "function_ids" | "math_ids")
-                            || other.get(k) == Some(v)
-                    })
-            })
+        if report.test
+            && targets
+                .iter()
+                .any(|other| !other.test && report.same_inputs(other))
         {
             continue;
         }
@@ -217,8 +212,8 @@ fn check(
     // a proof module. Report each error once per compiler configuration.
     let keep = !matches!(mode, Mode::Module(_)) && args.iter().any(|s| s == "--keep-going");
     let mut failures = HashSet::new();
-    let mut record_error = |report, error: String| -> Check<()> {
-        if keep && !failures.insert((report, error.clone())) {
+    let mut record_error = |report: &TargetReport, error: String| -> Check<()> {
+        if keep && !failures.insert((report.file.clone(), error.clone())) {
             return Ok(());
         }
         session.diagnostic(report, &error);
@@ -236,7 +231,7 @@ fn check(
             }
         }
         let focus = verify::select(&books, path).inspect_err(|e| {
-            let mut roots = targets.iter().filter(|r| r["dependency"] != true);
+            let mut roots = targets.iter().filter(|r| !r.dependency);
             if let (Some(&target), None) = (roots.next(), roots.next()) {
                 session.diagnostic(target, e);
             }
@@ -305,26 +300,23 @@ fn check(
 fn check_target<'a>(
     session: &Session,
     registry: &Registry<'a>,
-    report: &'a Value,
+    report: &'a TargetReport,
     strict: bool,
-    proofs: &mut Vec<(&'a Value, verify::Source)>,
+    proofs: &mut Vec<(&'a TargetReport, verify::Source)>,
     programs: &mut Vec<Program<'a>>,
     rejected: &mut Vec<String>,
 ) -> Check<bool> {
     let sources = verify::sources(session, report)?;
     let active = !sources.is_empty();
     proofs.extend(sources.into_iter().map(|src| (report, src)));
-    if report["dependency"] == true {
+    if report.dependency {
         // Only the reachable functions and proof modules enter the client.
         return Ok(false);
     }
-    if report["declarations"]
-        .as_array()
-        .is_some_and(|ds| ds.iter().any(|d| d["interpretation"].is_null()))
-    {
+    if report.declarations.iter().any(|d| !d.interpreted()) {
         let message = format!(
             "Found model or trait declarations in {}. They require a separate Lean interpretation.",
-            report["crate"].as_str().unwrap_or_default()
+            report.krate
         );
         if strict {
             rejected.push(message);

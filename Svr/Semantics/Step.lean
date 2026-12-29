@@ -19,7 +19,7 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
   let next := fun rs => Edge.mk ⟨⟨p.block, p.statement + 1⟩, rs⟩ []
   match s with
   | .nop => return .jump (next refs)
-  | .marker i visible => return .marker i visible (next refs)
+  | .marker i => return .marker i (next refs)
   | .assign dest es =>
     let xs ← es.mapM (operand b refs)
     let base ← locate b refs .write dest xs.length
@@ -72,7 +72,7 @@ def advance (image : Image) (s : Store) (k : Stack) (events : Events) : Action �
   | .ret xs types =>
     let r := values s xs
     if xs.length = types.length ∧ fits r 0 types then some (events, .returning r k) else none
-  | .jump e | .marker _ _ e => follow events image s k e
+  | .jump e | .marker _ e => follow events image s k e
   | .assign base types xs e =>
     let t := update s base xs.length (values s xs)
     if types.length = xs.length ∧ fits t base types then follow events image t k e else none
@@ -98,7 +98,7 @@ theorem deterministic {c d d' : Config} {es es' : Events} (h : Step c es d) (h' 
   Prod.mk.inj (Option.some.inj (h.symm.trans h'))
 
 theorem marker_skip (i : Image) (s : Store) (k : Stack) (es : Events) (n : Nat)
-    (visible : List Place) (e : Edge) :
-    advance i s k es (.marker n visible e) = advance i s k es (.jump e) := rfl
+    (e : Edge) :
+    advance i s k es (.marker n e) = advance i s k es (.jump e) := rfl
 
 end Svr.Semantics

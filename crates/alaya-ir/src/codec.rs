@@ -2,14 +2,14 @@
 // A missing operand or extra field must never turn into a different rule.
 #[macro_export]
 macro_rules! tagged {
-    ($(#[$meta:meta])* pub enum $name:ident {
+    ($(#[$meta:meta])* pub enum $name:ident $(<$param:ident>)? {
         $($tag:literal => $variant:ident $(($($field:ident : $ty:ty),+))?),+ $(,)?
     }) => {
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq, Eq)]
-        pub enum $name { $($variant $(($($ty),+))?),+ }
+        pub enum $name $(<$param>)? { $($variant $(($($ty),+))?),+ }
 
-        impl serde::Serialize for $name {
+        impl $(<$param: serde::Serialize>)? serde::Serialize for $name $(<$param>)? {
             fn serialize<S: serde::Serializer>(&self, ser: S) -> std::result::Result<S::Ok, S::Error> {
                 match self {
                     $(Self::$variant $(($($field),+))? =>
@@ -18,16 +18,16 @@ macro_rules! tagged {
             }
         }
 
-        impl<'de> serde::Deserialize<'de> for $name {
+        impl<'de $(, $param: serde::Deserialize<'de>)?> serde::Deserialize<'de> for $name $(<$param>)? {
             fn deserialize<D: serde::Deserializer<'de>>(de: D) -> std::result::Result<Self, D::Error> {
-                struct Read;
-                impl<'de> serde::de::Visitor<'de> for Read {
-                    type Value = $name;
+                struct Read<T>(std::marker::PhantomData<T>);
+                impl<'de $(, $param: serde::Deserialize<'de>)?> serde::de::Visitor<'de> for Read<$name $(<$param>)?> {
+                    type Value = $name $(<$param>)?;
                     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
                         write!(f, "tagged {} array", stringify!($name))
                     }
                     fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A)
-                        -> std::result::Result<$name, A::Error> {
+                        -> std::result::Result<Self::Value, A::Error> {
                         use serde::de::Error;
                         let tag: String = seq.next_element()?.ok_or_else(|| A::Error::custom("missing tag"))?;
                         let value = match tag.as_str() {
@@ -41,7 +41,7 @@ macro_rules! tagged {
                         Ok(value)
                     }
                 }
-                de.deserialize_seq(Read)
+                de.deserialize_seq(Read::<Self>(std::marker::PhantomData))
             }
         }
     };

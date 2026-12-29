@@ -77,6 +77,7 @@ name = "compiler-probe"
 version = "0.1.0"
 dependencies = [
  "cargo-alaya",
+ "serde",
  "serde_json",
  "svr-rustc",
 ]
@@ -256,7 +257,6 @@ version = "0.1.0"
 dependencies = [
  "alaya-ir",
  "serde",
- "serde_json",
 ]
 
 [[package]]

@@ -1,9 +1,10 @@
 //! Resolve mathematical declarations through HIR and actual definition identities.
 use crate::{Check, declarations};
+use alaya_elab::source::{BookSource, DeclarationKind, MathSource};
 use rustc_ast::LitKind;
 use rustc_hir::{ExprKind, def::DefKind, def_id::DefId};
 use rustc_middle::ty::{self, TyCtxt};
-use serde_json::{Value, json};
+use svr_ir::extraction::{DefinitionId, ExtractedMath};
 
 pub fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
     let mut text = tcx.crate_name(id.krate).to_string();
@@ -35,18 +36,14 @@ pub(crate) fn generated_by(
 /// A DefId is local to one compiler invocation. The DefPathHash contains
 /// both the disambiguated crate and item identities. Only compare hashes
 /// produced by this Cargo check, never across stored artifacts.
-pub(crate) fn identity(tcx: TyCtxt<'_>, id: DefId) -> String {
+pub(crate) fn identity(tcx: TyCtxt<'_>, id: DefId) -> DefinitionId {
     let key = tcx.def_path_hash(id);
-    format!(
-        "{:016x}{:016x}",
-        key.stable_crate_id().as_u64(),
-        key.local_hash().as_u64()
-    )
+    DefinitionId::new(key.stable_crate_id().as_u64(), key.local_hash().as_u64())
 }
 
 /// Read the typed constructors expanded by the module and math attributes.
 /// HIR includes external modules, cfg selection and include! expansions.
-pub(crate) fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
+pub(crate) fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<BookSource>, Vec<ExtractedMath>)> {
     let mut books = Vec::new();
     let mut math = Vec::new();
     let mut factories = std::collections::HashSet::new();
@@ -56,10 +53,10 @@ pub(crate) fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
             continue;
         }
         let key = tcx.item_name(id.to_def_id());
-        let (ty_name, items) = match key.as_str() {
-            "BOOK" => ("alaya_elab::language::Source", &mut books),
+        let ty_name = match key.as_str() {
+            "BOOK" => "alaya_elab::language::Source",
             "__ALAYA_MATH" if generated_by(tcx, id, &["logic", "goal"]) => {
-                ("alaya_elab::math::Source", &mut math)
+                "alaya_elab::math::Source"
             }
             _ => continue,
         };
@@ -79,7 +76,10 @@ pub(crate) fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
         } else {
             id.to_def_id()
         };
-        let mut descriptor = json!({"item": path(tcx, owner)});
+        let item = path(tcx, owner);
+        let mut definitions = None;
+        let (mut file, mut source, mut module) = (None, None, None);
+        let (mut name, mut kind, mut catalog) = (None, None, None);
         for field in fields {
             if field.ident.name.as_str() == "definitions" {
                 // Follow typed function references. An import alias, nested
@@ -103,7 +103,7 @@ pub(crate) fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
                     imported.push(def);
                     references.push(path(tcx, def));
                 }
-                descriptor["definitions"] = json!(references);
+                definitions = Some(references);
                 continue;
             }
             let ExprKind::Lit(lit) = field.expr.kind else {
@@ -112,9 +112,48 @@ pub(crate) fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
             let LitKind::Str(text, _) = lit.node else {
                 return Err("non-string source field".into());
             };
-            descriptor[field.ident.name.as_str()] = Value::String(text.to_string());
+            let target = match field.ident.name.as_str() {
+                "file" => &mut file,
+                "text" => &mut source,
+                "module" if key.as_str() == "BOOK" => &mut module,
+                "id" if key.as_str() != "BOOK" => &mut name,
+                "kind" if key.as_str() != "BOOK" => &mut kind,
+                "catalog" if key.as_str() != "BOOK" => &mut catalog,
+                name => return Err(format!("unexpected source field {name}")),
+            };
+            *target = Some(text.to_string());
         }
-        items.push(descriptor);
+        let file = file.ok_or("missing source file")?;
+        let text = source.ok_or("missing source text")?;
+        let definitions = definitions.ok_or("missing definition list")?;
+        if key.as_str() == "BOOK" {
+            books.push(BookSource {
+                item,
+                file,
+                text,
+                definitions,
+                module: module.ok_or("missing proof module")?,
+                associated: None,
+            });
+        } else {
+            let kind = match kind.as_deref() {
+                Some("definition") => DeclarationKind::Definition,
+                Some("goal") => DeclarationKind::Goal,
+                _ => return Err("unknown mathematical declaration".into()),
+            };
+            math.push(ExtractedMath {
+                identity: identity(tcx, owner),
+                source: MathSource {
+                    item,
+                    file,
+                    text,
+                    definitions,
+                    kind,
+                    id: name.ok_or("missing declaration id")?,
+                    catalog: catalog.ok_or("missing mathematical catalog")?,
+                },
+            });
+        }
     }
     // Matching a textual path alone would let a crate of the same name,
     // or an ordinary function returning a Definition, stand in for an item.
@@ -127,15 +166,5 @@ pub(crate) fn sources(tcx: TyCtxt<'_>, report: &mut Value) -> Check<()> {
         }
     }
     declarations::laws(tcx, &mut books)?;
-    if !factories.is_empty() {
-        report["math_ids"] = Value::Object(
-            factories
-                .into_iter()
-                .map(|id| (identity(tcx, id), json!(path(tcx, id))))
-                .collect(),
-        );
-    }
-    report["books"] = Value::Array(books);
-    report["math"] = Value::Array(math);
-    Ok(())
+    Ok((books, math))
 }

@@ -10,6 +10,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[derive(serde::Deserialize)]
+struct Failure {
+    diagnostic: String,
+}
+
 pub fn output(command: &mut Command) -> Check<String> {
     let out = command.output().map_err(|e| format!("{command:?}: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -19,10 +24,9 @@ pub fn output(command: &mut Command) -> Check<String> {
     if !out.status.success() || panic {
         if !panic
             && stderr.is_empty()
-            && let Ok(value) = serde_json::from_str::<Value>(&stdout)
-            && let Some(diagnostic) = value["diagnostic"].as_str()
+            && let Ok(Failure { diagnostic }) = serde_json::from_str(&stdout)
         {
-            return Err(diagnostic.to_owned());
+            return Err(diagnostic);
         }
         if command.get_program() == "lake" && !panic {
             // Preserve the first Lean diagnostic and its continuation. Downstream
@@ -69,7 +73,7 @@ pub fn cargo() -> Command {
     nightly(Path::new(env!("ALAYA_SYSROOT")).join("bin/cargo"))
 }
 
-pub fn read(path: &Path) -> Check<Value> {
+pub fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Check<T> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }

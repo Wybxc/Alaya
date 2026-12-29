@@ -8,9 +8,15 @@ use rustc_hir::{
     def_id::{DefId, LocalDefId},
 };
 use rustc_middle::ty::TyCtxt;
-use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use svr_ir::{cfg::Statement, types::Expr as Scalar, wire::FunctionSite};
+use std::path::PathBuf;
+use svr_ir::{
+    contract::PredicateSource,
+    extraction::{
+        DefinitionId, ExtractedFunction, ExtractionReport, FunctionSite, Obligation, ProofLocation,
+        Status,
+    },
+};
 
 fn descriptor(tcx: TyCtxt<'_>, id: LocalDefId) -> bool {
     let parent = tcx.local_parent(id);
@@ -31,9 +37,13 @@ fn descriptor(tcx: TyCtxt<'_>, id: LocalDefId) -> bool {
 
 pub(crate) fn collect(
     tcx: TyCtxt<'_>,
-    report: &mut Value,
-    requested: Option<&BTreeSet<String>>,
-) -> Check<()> {
+    krate: String,
+    test: bool,
+    manifest_path: PathBuf,
+    requested: Option<&BTreeSet<DefinitionId>>,
+) -> Check<ExtractionReport> {
+    let (books, math) = crate::hir::sources(tcx)?;
+    let math_ids: BTreeMap<_, _> = math.iter().map(|d| (d.identity, &d.source.item)).collect();
     let mut bodies = borrowck::take();
     let guarantees = crate::declarations::guarantees(tcx)?;
     let helpers: HashMap<_, _> = contract::functions(tcx)?.into_iter().collect();
@@ -42,7 +52,6 @@ pub(crate) fn collect(
     let mut visited = HashSet::new();
     let mut obligations = vec![];
     let mut functions = vec![];
-    let mut ids = vec![];
     let mut external = BTreeMap::new();
     let mut sites = BTreeMap::new();
     let mut proof_sites = BTreeMap::new();
@@ -54,7 +63,7 @@ pub(crate) fn collect(
             continue;
         }
         let key = identity(tcx, id.to_def_id());
-        if !report["math_ids"][&key].is_null() {
+        if math_ids.contains_key(&key) {
             continue;
         }
         if requested.is_none_or(|items| items.contains(&key)) {
@@ -70,8 +79,12 @@ pub(crate) fn collect(
         let helper = helpers.get(&def);
         let method = guarantees.get(&def);
         let has_proof = scripts.values().any(|s| s.owner == id);
-        let mut obligation =
-            json!({"name":name,"contract":helper.is_some() || method.is_some(),"proof":has_proof});
+        let obligation = |status| Obligation {
+            name: name.clone(),
+            contract: helper.is_some() || method.is_some(),
+            proof: has_proof,
+            status,
+        };
         let snapshot = if tcx.generics_of(id).count() != 0 {
             Err("generic Rust bodies require monomorphization".to_string())
         } else {
@@ -82,9 +95,7 @@ pub(crate) fn collect(
         let mut body = match snapshot {
             Ok(body) => body,
             Err(why) => {
-                obligation["status"] = json!("Unsupported");
-                obligation["reason"] = json!(why);
-                obligations.push(obligation);
+                obligations.push(obligation(Status::Unsupported { reason: why }));
                 continue;
             }
         };
@@ -98,9 +109,9 @@ pub(crate) fn collect(
                 body.function.body.returns_ref,
             )
             .map_err(|e| format!("{name}: {e}"))?;
-            body.function.requires = c.requires;
-            body.function.ensures = c.ensures;
-            body.function.using = c.using;
+            body.function.contract.requires = c.requires;
+            body.function.contract.ensures = c.ensures;
+            body.function.annotations.using = c.using;
             names = c.names;
         } else {
             for (i, (param, ty)) in tcx
@@ -121,7 +132,7 @@ pub(crate) fn collect(
             if helper.is_some() {
                 return Err(format!("{name}: method guarantees belong to the trait"));
             }
-            body.function.ensures = guarantee
+            body.function.contract.ensures = guarantee
                 .apply(&body.args, &body.result, &body.function.body)
                 .map_err(|e| format!("{name}: {e}"))?;
         }
@@ -137,25 +148,24 @@ pub(crate) fn collect(
                         site.block, site.index
                     )
                 })?;
-            let mut location = script.location.clone();
-            location["point"] = json!([site.block, site.index]);
-            body.function.body.blocks[site.block].statements[site.index] =
-                Statement::Marker(proofs.len(), std::mem::take(&mut site.visible));
-            let proof = inline::bind(&site, &script).map_err(|e| {
+            let point = [site.block, site.index];
+            let proof = inline::bind(&mut site, &script).map_err(|e| {
+                let loc = &script.location;
                 format!(
                     "{name} proof! at {}:{}:{}: {e}",
-                    location["file"].as_str().unwrap_or_default(),
-                    location["line"],
-                    location["column"]
+                    loc.file, loc.line, loc.column
                 )
             })?;
             proofs.push(proof);
-            marks.push(location);
+            marks.push(ProofLocation {
+                point,
+                source: script.location,
+            });
         }
         if scripts.values().any(|s| s.owner == id) {
             return Err(format!("{name}: proof! has no unique executable MIR point"));
         }
-        body.function.proofs = proofs;
+        body.function.annotations.proofs = proofs;
         if !marks.is_empty() {
             proof_sites.insert(name.clone(), marks);
         }
@@ -166,39 +176,41 @@ pub(crate) fn collect(
                 external.insert(identity(tcx, callee), label(tcx, callee));
             }
         }
-        for expr in body.function.references() {
-            let Scalar::Logic((key, path), _) = expr else {
-                unreachable!()
-            };
-            let id = key.as_ref().ok_or("missing predicate identity")?;
-            if report["math_ids"][id] == *path {
-                *key = None;
-            } else {
-                external.insert(id.clone(), path.clone());
-            }
+        let contract = &body.function.contract;
+        for clause in contract.requires.iter().chain(&contract.ensures) {
+            clause.visit_predicates(&mut |source| {
+                if let PredicateSource::Item { identity, path } = source
+                    && math_ids.get(identity).copied() != Some(path)
+                {
+                    external.insert(*identity, path.clone());
+                }
+            });
         }
         if let Some(site) = capture(tcx, def, names) {
-            sites.insert(name, site);
+            sites.insert(name.clone(), site);
         }
-        obligation["status"] = json!("Pending");
-        obligations.push(obligation);
-        ids.push(identity(tcx, def));
-        functions.push(body.function);
+        obligations.push(obligation(Status::Pending));
+        functions.push(ExtractedFunction {
+            identity: identity(tcx, def),
+            function: body.function,
+        });
     }
     if requested.is_none() && scripts.values().any(|s| !visited.contains(&s.owner)) {
         return Err("proof! must occur in a verified Rust function body".into());
     }
-    if !ids.is_empty() {
-        report["function_ids"] = json!(ids);
-    }
-    if !external.is_empty() {
-        report["external_functions"] = json!(external);
-    }
-    report["functions"] = serde_json::to_value(functions).map_err(|e| e.to_string())?;
-    report["obligations"] = Value::Array(obligations);
-    report["function_sites"] = json!(sites);
-    report["proof_sites"] = json!(proof_sites);
-    Ok(())
+    Ok(ExtractionReport {
+        krate,
+        test,
+        manifest_path,
+        books,
+        math,
+        declarations: crate::declarations::collect(tcx),
+        obligations,
+        functions,
+        external_functions: external,
+        function_sites: sites,
+        proof_sites,
+    })
 }
 
 fn capture(tcx: TyCtxt<'_>, id: DefId, inputs: Vec<String>) -> Option<FunctionSite> {
