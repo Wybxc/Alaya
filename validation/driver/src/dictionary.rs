@@ -1,7 +1,7 @@
 //! A trait owns its promises, an implementation supplies its ghost members.
 //! Read both from the selected definitions after Rust has checked the impl.
-use crate::Check;
 use alaya::{Catalog, Definition, Ty};
+use cargo_alaya::Check;
 use rustc_hir::def_id::DefId;
 use rustc_middle::ty::TyCtxt;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -21,7 +21,7 @@ struct Clause {
 }
 
 fn metadata<T: DeserializeOwned>(tcx: TyCtxt<'_>, owner: DefId, key: &str) -> Check<T> {
-    let text = crate::declarations::literal(tcx, owner, key)?;
+    let text = cargo_alaya::project::literal(tcx, owner, key)?;
     serde_json::from_str(&text).map_err(|e| format!("{key}: {e}"))
 }
 

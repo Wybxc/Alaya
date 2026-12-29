@@ -10,7 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(crate) fn output(command: &mut Command) -> Check<String> {
+pub fn output(command: &mut Command) -> Check<String> {
     let out = command.output().map_err(|e| format!("{command:?}: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -56,7 +56,7 @@ pub(crate) fn output(command: &mut Command) -> Check<String> {
 // The compiler embedded in the wrapper and the compiler building its
 // dependencies must agree on the rustc metadata format. An installed
 // subcommand may have been launched by a different Cargo.
-pub(crate) fn nightly(tool: impl AsRef<std::ffi::OsStr>) -> Command {
+pub fn nightly(tool: impl AsRef<std::ffi::OsStr>) -> Command {
     let root = Path::new(env!("ALAYA_SYSROOT"));
     let mut cmd = Command::new(tool);
     cmd.env("RUSTUP_TOOLCHAIN", root)
@@ -65,16 +65,16 @@ pub(crate) fn nightly(tool: impl AsRef<std::ffi::OsStr>) -> Command {
     cmd
 }
 
-pub(crate) fn cargo() -> Command {
+pub fn cargo() -> Command {
     nightly(Path::new(env!("ALAYA_SYSROOT")).join("bin/cargo"))
 }
 
-pub(crate) fn read(path: &Path) -> Check<Value> {
+pub fn read(path: &Path) -> Check<Value> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub(crate) fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
+pub fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
     let mut json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
     json.push(b'\n');
     fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))
@@ -82,18 +82,19 @@ pub(crate) fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
 
 pub(crate) struct Package {
     pub manifest: PathBuf,
-    pub adapters: Value,
+    pub metadata: Value,
     pub logic: Value,
 }
 
-pub(crate) struct Session {
+pub struct Session {
+    pub(crate) project: Option<&'static dyn crate::project::Workspace>,
     pub root: PathBuf,
     pub scratch: PathBuf,
     pub invocation: Cell<usize>,
     pub quiet: bool,
     pub verbose: bool,
     pub json: bool,
-    pub packages: HashMap<String, Package>,
+    pub(crate) packages: HashMap<String, Package>,
 }
 
 impl Drop for Session {
@@ -103,7 +104,10 @@ impl Drop for Session {
 }
 
 impl Session {
-    pub fn new(args: &[String]) -> Check<Self> {
+    pub(crate) fn new(
+        args: &[String],
+        project: Option<&'static dyn crate::project::Workspace>,
+    ) -> Check<Self> {
         let mut metadata = cargo();
         metadata.args(["metadata", "--format-version=1", "--no-deps"]);
         let mut target_dir = None;
@@ -159,10 +163,6 @@ impl Session {
         let out = std::path::absolute(target)
             .map_err(|e| e.to_string())?
             .join("alaya");
-        // These adapters interpret the reviewed examples in this project.
-        // Downstream packages cannot opt into them by sharing a crate name.
-        let reviewed = root.join("crates/cargo-alaya/Cargo.toml").is_file()
-            && root.join("validation/fixtures").is_dir();
         let mut packages = HashMap::new();
         for package in meta["packages"]
             .as_array()
@@ -177,11 +177,7 @@ impl Session {
                 Package {
                     manifest: manifest.into(),
                     logic: package["metadata"]["alaya"]["logic"].clone(),
-                    adapters: if reviewed {
-                        package["metadata"]["alaya"].clone()
-                    } else {
-                        Value::Null
-                    },
+                    metadata: package["metadata"]["alaya"].clone(),
                 },
             );
         }
@@ -192,6 +188,7 @@ impl Session {
         let scratch = out.join(format!("run-{}-{}", std::process::id(), now.as_nanos()));
         fs::create_dir(&scratch).map_err(|e| e.to_string())?;
         Ok(Self {
+            project,
             root,
             scratch,
             invocation: Cell::new(0),

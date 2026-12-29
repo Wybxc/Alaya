@@ -3,7 +3,7 @@
 use crate::{
     Check,
     session::{Session, cargo, output, read},
-    sources, validation,
+    sources,
 };
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::def_id::LOCAL_CRATE;
@@ -63,7 +63,7 @@ pub(crate) enum Mode<'a> {
 }
 
 impl Session {
-    pub fn reports(&self, args: &[String], mode: Mode<'_>) -> Check<Vec<Value>> {
+    pub(crate) fn reports(&self, args: &[String], mode: Mode<'_>) -> Check<Vec<Value>> {
         if args
             .iter()
             .any(|s| matches!(s.as_str(), "--unit-graph" | "--"))
@@ -182,19 +182,14 @@ impl Session {
                 .packages
                 .get(&unit.pkg_id)
                 .ok_or_else(|| format!("unknown Cargo package {}", unit.pkg_id))?;
-            // Reviewed program extractors run only when explicitly requested.
-            // Daily proof checks never depend on frozen workspace inputs.
-            let adapter = (|| {
-                if matches!(mode, Mode::Check | Mode::Module(_)) {
-                    return None;
-                }
-                let config = &package.adapters;
-                match unit.target["kind"][0].as_str()? {
-                    "lib" => config["lib"].as_str(),
-                    "bin" => config["bin"][unit.target["name"].as_str()?].as_str(),
-                    _ => None,
-                }
-            })();
+            // Project extensions are only visible in inspection and extraction.
+            // Checking a Rust body never depends on a workspace fixture.
+            let adapter = if matches!(mode, Mode::Inspect | Mode::Extract) {
+                self.project
+                    .and_then(|project| project.select(&self.root, &package.metadata, &unit.target))
+            } else {
+                None
+            };
             let none = BTreeSet::new();
             let functions = if matches!(mode, Mode::Module(_)) {
                 Some(&none)
@@ -298,6 +293,7 @@ struct Request {
 }
 
 struct Collect {
+    project: Option<&'static dyn crate::project::Workspace>,
     adapter: Option<String>,
     functions: Option<BTreeSet<String>>,
     dir: PathBuf,
@@ -324,7 +320,6 @@ impl Callbacks for Collect {
             self.report = Some(self.dir.join(&key));
             self.adapter = request.adapter;
             self.functions = request.functions;
-            // Frozen validation adapters still inspect optimized MIR.
             if !self.functions.as_ref().is_some_and(BTreeSet::is_empty) {
                 crate::rust::borrowck::install(config);
             }
@@ -353,8 +348,8 @@ impl Callbacks for Collect {
             }
             report["declarations"] = Value::Array(crate::declarations::collect(tcx));
             crate::verification::collect(tcx, &mut report, self.functions.as_ref())?;
-            if self.adapter.is_some() {
-                validation::collect(tcx, self.adapter.as_deref(), &mut report)?;
+            if let (Some(project), Some(key)) = (self.project, self.adapter.as_deref()) {
+                project.inspect(tcx, key, &mut report)?;
             }
             crate::session::write(file, &report)
         })();
@@ -366,7 +361,9 @@ impl Callbacks for Collect {
     }
 }
 
-pub(crate) fn wrapper() -> Option<Check<ExitCode>> {
+pub(crate) fn wrapper(
+    project: Option<&'static dyn crate::project::Workspace>,
+) -> Option<Check<ExitCode>> {
     let dir = PathBuf::from(env::var_os(WRAPPER)?);
     // Cargo passes the rustc executable first. Leave probes, build scripts
     // and host executables entirely to rustc.
@@ -389,6 +386,7 @@ pub(crate) fn wrapper() -> Option<Check<ExitCode>> {
         .find(|w| w[0] == "--target")
         .map(|w| w[1].clone());
     let mut driver = Collect {
+        project,
         dir,
         platform,
         report: None,

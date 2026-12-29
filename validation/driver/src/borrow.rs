@@ -1,7 +1,7 @@
 //! Compare typed client operations across the two implementations. Project
 //! the actual call, operands and control flow without file positions or rustc
 //! debug formatting. The source and resource theorems are separate checks.
-use crate::{Check, path};
+use cargo_alaya::{Check, path};
 use rustc_hir::def_id::{CRATE_DEF_ID, DefId};
 use rustc_middle::{
     mir::{

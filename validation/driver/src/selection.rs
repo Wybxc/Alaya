@@ -1,6 +1,6 @@
 //! Bind the concrete Rust projections and forwarding methods.
 use super::local;
-use crate::{Check, path};
+use cargo_alaya::{Check, path};
 use rustc_hir::{def::DefKind, def_id::DefId};
 use rustc_middle::{
     mir::{self, BorrowKind, ProjectionElem, Rvalue, StatementKind, TerminatorKind},
@@ -8,7 +8,7 @@ use rustc_middle::{
 };
 use serde_json::{Value, json};
 
-use crate::declarations::is_contract;
+use cargo_alaya::project::is_contract;
 
 fn name<'tcx>(tcx: TyCtxt<'tcx>, t: Ty<'tcx>) -> Check<String> {
     Ok(match t.kind() {

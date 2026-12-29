@@ -3,9 +3,9 @@ use crate::{
     Check,
     library::Libraries,
     link::Registry,
+    project::Workspace,
     session::{Session, cargo, nightly, output},
     targets::Mode,
-    validation,
     verification::Program,
     verify,
 };
@@ -17,7 +17,8 @@ const PROOF_OPTIONS: &str = "Proof options:
       --no-search        Disable solver calls for proof holes
       --deny-unverified  Reject unsupported bodies, uninterpreted declarations and empty checks";
 
-fn help(verb: Option<&str>) -> Check<()> {
+fn help(verb: Option<&str>, project: Option<&dyn Workspace>) -> Check<()> {
+    let extra = project.map_or("", |ws| ws.help());
     match verb {
         None | Some("help") => println!(
             "Verify Rust functions and proof modules with Cargo and Lean
@@ -29,9 +30,7 @@ Commands:
   check      Check selected Cargo targets and replay their proofs (default)
   build      Check and publish replayable interfaces under target/alaya
   inspect    Print compiler reports as JSON without running Lean
-  extract    Compare the Alaya workspace's program inputs across providers
-  verify     Run the workspace acceptance suite or one of its groups
-  help       Show help for a command
+{extra}  help       Show help for a command
 
 {PROOF_OPTIONS}
 
@@ -69,10 +68,9 @@ Run 'cargo alaya help check' for the full Cargo options."
                 }
             }
         }
-        Some("verify") => {
-            println!("Usage: cargo alaya verify [proofs|core|links|compiler|comparison|extended]")
+        Some("verify" | "extract") if project.is_some() => {
+            println!("Usage: cargo alaya {} [OPTIONS]", verb.unwrap())
         }
-        Some("extract") => println!("Usage: cargo alaya extract [CARGO OPTIONS]"),
         Some(name) => {
             return Err(format!(
                 "unknown command {name:?}. See `cargo alaya --help`"
@@ -106,15 +104,16 @@ fn module_arg(args: &mut Vec<String>) -> Check<Option<String>> {
     Ok(module)
 }
 
-pub fn run(mut args: Vec<String>) -> Check<()> {
+pub fn run(mut args: Vec<String>, project: Option<&'static dyn Workspace>) -> Check<()> {
     if args.first().is_some_and(|s| s == "help") {
-        return help(args.get(1).map(String::as_str));
+        return help(args.get(1).map(String::as_str), project);
     }
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
         return help(
             args.first()
                 .filter(|s| !s.starts_with('-'))
                 .map(String::as_str),
+            project,
         );
     }
     if args
@@ -154,7 +153,10 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
     if (module.is_some() || no_search || deny) && !matches!(verb.as_str(), "check" | "build") {
         return Err("--module, --deny-unverified and --no-search require check or build".into());
     }
-    let session = Session::new(&args)?;
+    let session = Session::new(&args, project)?;
+    if matches!(verb.as_str(), "extract" | "verify") && project.is_none() {
+        return Err(format!("{verb} needs a project extension"));
+    }
     match verb.as_str() {
         "inspect" => {
             let reports = session.reports(&args, Mode::Inspect)?;
@@ -188,21 +190,8 @@ pub fn run(mut args: Vec<String>) -> Check<()> {
             }
             result?;
         }
-        "verify" | "extract" if !session.joint() => {
-            return Err(format!("{verb} runs in the Alaya workspace"));
-        }
-        "extract" if args.is_empty() => validation::extract(&session)?,
-        "verify" if args.len() <= 1 => {
-            let status = nightly("bash")
-                .current_dir(&session.root)
-                .arg("scripts/verify.sh")
-                .args(&args)
-                .status()
-                .map_err(|e| e.to_string())?;
-            if !status.success() {
-                return Err("acceptance suite failed".into());
-            }
-        }
+        "extract" if args.is_empty() => project.unwrap().extract(&session)?,
+        "verify" => project.unwrap().verify(&session, &args)?,
         _ => {
             return Err(format!(
                 "unexpected arguments. See `cargo alaya help {verb}`"
@@ -284,7 +273,10 @@ fn check(
     for report in targets {
         let mut rejected = Vec::new();
         let result = if mode == Mode::Extract {
-            validation::check_target(session, report)
+            session
+                .project
+                .ok_or("missing project extension")?
+                .compare(session, report)
         } else {
             check_target(
                 session,

@@ -36,6 +36,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "alaya-validation"
+version = "0.1.0"
+dependencies = [
+ "alaya",
+ "cargo-alaya",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "borrowing"
 version = "0.1.0"
 dependencies = [

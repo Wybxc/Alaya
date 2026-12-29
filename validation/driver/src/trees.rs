@@ -1,7 +1,7 @@
 //! Project the typed HIR of the two by-value visitors into the syntax
 //! interpreted and independently rendered by Lean.
 use super::local;
-use crate::{Check, path};
+use cargo_alaya::{Check, path};
 use rustc_ast::LitKind;
 use rustc_hir::{
     Arm, BinOpKind, BindingMode, Expr, ExprKind as E, HirId, Pat, PatExprKind, PatKind as P,

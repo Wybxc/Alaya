@@ -1,5 +1,5 @@
 //! Compare compiler-selected inputs with the artifacts consumed by Lean.
-use crate::{
+use cargo_alaya::{
     Check,
     session::{Session, cargo, output, read, write},
 };

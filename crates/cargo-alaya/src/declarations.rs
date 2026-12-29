@@ -8,13 +8,13 @@ use rustc_hir::{ExprKind, def::DefKind, def_id::DefId};
 use rustc_middle::ty::{self, TyCtxt};
 use serde_json::{Value, json};
 
-pub(crate) fn is_contract(tcx: TyCtxt<'_>, id: DefId) -> bool {
+pub fn is_contract(tcx: TyCtxt<'_>, id: DefId) -> bool {
     tcx.associated_items(id)
         .in_definition_order()
         .any(|a| a.name().as_str() == "__ALAYA_IMPL")
 }
 
-pub(crate) fn literal(tcx: TyCtxt<'_>, owner: DefId, key: &str) -> Check<String> {
+pub fn literal(tcx: TyCtxt<'_>, owner: DefId, key: &str) -> Check<String> {
     let id = tcx
         .associated_items(owner)
         .in_definition_order()

@@ -1,2 +1,2 @@
 [alias]
-alaya = "run --quiet --locked -p cargo-alaya --"
+alaya = "run --quiet --locked -p alaya-validation --"

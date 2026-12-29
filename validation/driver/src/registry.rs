@@ -1,7 +1,7 @@
 //! Read only the constants in the model descriptor vocabulary. Rustc
 //! evaluates trait projections and substitutions, including generic ones.
 use super::local;
-use crate::{Check, path};
+use cargo_alaya::{Check, path};
 use rustc_hir::def::DefKind;
 use rustc_middle::{
     mir::interpret::GlobalId,

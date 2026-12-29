@@ -52,7 +52,7 @@ links() (
 )
 
 compiler() (
-    cargo build --locked -p cargo-alaya
+    cargo build --locked -p cargo-alaya -p alaya-validation
     python3 validation/scripts/compiler.py
 )
 

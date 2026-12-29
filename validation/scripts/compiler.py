@@ -9,6 +9,7 @@ import tempfile
 from staging import WORKSPACE, rust_env, stage
 
 OUT = WORKSPACE / "target" / "compiler-controls"
+VALIDATION = WORKSPACE / "target/debug/alaya-validation"
 CARGO_ALAYA = WORKSPACE / "target/debug/cargo-alaya"
 
 
@@ -166,7 +167,7 @@ def main():
 
         def reject(package, reason, *options):
             command = "check" if "--module" in options else "extract"
-            result = subprocess.run([CARGO_ALAYA, command, "--offline", "-p", package, "--lib",
+            result = subprocess.run([VALIDATION, command, "--offline", "-p", package, "--lib",
                                      "--message-format=json", *options],
                                     cwd=repo, env=env, capture_output=True, text=True, timeout=240)
             events = list(map(json.loads, result.stdout.splitlines()))
@@ -187,7 +188,7 @@ def main():
         # Neither a Cargo dependency nor a serializer is a selected target.
         # This library must remain checkable even with a broken sibling bin.
         with change(spec / "main.rs", ("fn main()", 'compile_error!("unselected exporter"); fn main()')):
-            subprocess.check_call([CARGO_ALAYA, "extract", "--frozen", "--package=contracts", "--lib"],
+            subprocess.check_call([VALIDATION, "extract", "--frozen", "--package=contracts", "--lib"],
                                   cwd=repo, env=env)
 
         with change(library, ("integer: Declaration<i64>", "integer: Declaration<i32>"),
