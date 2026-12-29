@@ -429,6 +429,23 @@ def differential(root, out, env):
     print(run("lake", "env", "lean", "--run", tests / "Dispatch.lean", program, expected).strip())
 
 
+def borrowing_differential(root, out, env):
+    tests = ROOT / "tests/programs"
+    (root / "src/main.rs").write_text((tests / "borrow.rs").read_text())
+    manifest = root / "Cargo.toml"
+    owner = json.dumps(str(ROOT / "examples/borrowing"))
+    with manifest.open("a") as f:
+        f.write(f'borrowing = {{path = {owner}}}\n')
+    program = ROOT / "target/alaya/contracts/borrowing/lib.json"
+    for raw in (False, True):
+        run("cargo", "alaya", "build", "-p", "borrowing", "--lib", "--release",
+            "--deny-unverified", "--locked", *(["--features", "raw"] if raw else []))
+        expected = root / "borrowing.txt"
+        expected.write_text(run("cargo", "run", "--release", "--quiet",
+                                *(["--features", "borrowing/raw"] if raw else []), cwd=root, env=env))
+        print(run("lake", "env", "lean", "--run", tests / "Borrow.lean", program, expected).strip())
+
+
 def exercise(root, out, env):
     source = root / "src/lib.rs"
 
@@ -507,4 +524,7 @@ if __name__ == "__main__":
     test = differential if parser.parse_args().differential else exercise
     with tempfile.TemporaryDirectory(prefix="alaya-programs-") as folder:
         root = Path(folder)
-        test(root, *project(root))
+        out, env = project(root)
+        test(root, out, env)
+        if test == differential:
+            borrowing_differential(root, out, env)

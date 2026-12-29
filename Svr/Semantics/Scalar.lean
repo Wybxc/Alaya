@@ -1,6 +1,6 @@
 import Svr.Rust.Scalar
 
-namespace Svr.Program
+namespace Svr.Semantics
 open Svr.Rust
 
 abbrev Store := Nat → Int
@@ -27,4 +27,18 @@ def _root_.Svr.Rust.Scalar.eval (s : Store) : Scalar → Int
   | .slot i => s i
   | .bin op a b => op.apply (a.eval s) (b.eval s)
 
-end Svr.Program
+/-- Read all operands from the old state before writing any destinations. -/
+def values (s : Store) (es : List Scalar) : Store :=
+  fun i => ((es.map (Scalar.eval s))[i]?).getD 0
+
+def update (s : Store) (base width : Nat) (v : Store) : Store :=
+  fun i => if base ≤ i ∧ i < base + width then v (i - base) else s i
+
+instance fitsDec (s : Store) (i : Nat) (rs : List Range) : Decidable (fits s i rs) :=
+  match rs with
+  | [] => isTrue trivial
+  | t :: ts =>
+    have := fitsDec s (i + 1) ts
+    show Decidable (t.lo ≤ s i ∧ s i ≤ t.hi ∧ fits s (i + 1) ts) from inferInstance
+
+end Svr.Semantics

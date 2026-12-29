@@ -5,6 +5,7 @@ import Alaya.Language.Linking.Archive
 in its input state. The proof checker installs the declaration. The program
 checker only instantiates it. Premises of a lemma stay in its type. -/
 namespace Svr.Verification
+open Svr.Semantics
 open Svr.Logic
 open Svr.Rust Svr.Program
 open Alaya

@@ -6,6 +6,7 @@ Translate a ghost definition to a native candidate and require the kernel
 to identify it with the denotation of the checked definition. Only then
 can that predicate enter an executable function's specification. -/
 namespace Svr.Spec
+open Svr.Semantics
 open Svr.Rust Svr.Program
 open Alaya
 open Lean

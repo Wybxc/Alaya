@@ -3,6 +3,7 @@ import Svr.Verification.Input
 /-! Focus an inline script *after* reducing its prefix, under its branch
 hypotheses. A hole remains an error even for a trivially true continuation. -/
 namespace Svr.Verification
+open Svr.Semantics
 open Svr.Rust Svr.Program Lean Elab Tactic
 
 private theorem supply {p : Point} {m : Method} {s : Store} {goal : Prop} (h : goal) :

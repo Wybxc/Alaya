@@ -5,17 +5,9 @@ import Svr.Logic.Semantics
 only executable functions. A separate invariant relates those functions
 to the contracts the verifier used for modular reasoning. -/
 namespace Svr.Program
+open Svr.Semantics
 open Svr.Logic
 open Svr.Spec Svr.Rust
-
-@[instance_reducible] private def fitsDec (s : Store) (i : Nat) (rs : List Range) : Decidable (fits s i rs) :=
-  match rs with
-  | [] => isTrue trivial
-  | t :: ts =>
-    have := fitsDec s (i + 1) ts
-    show Decidable (t.lo ≤ s i ∧ s i ≤ t.hi ∧ fits s (i + 1) ts) from inferInstance
-
-attribute [local instance] fitsDec
 
 abbrev Machine := Nat → Store → Option Store
 

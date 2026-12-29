@@ -65,7 +65,7 @@ comparison() (
 )
 
 extended() (
-    lake build alaya-proof Alaya.Language.Metatheory
+    lake build alaya-proof Svr.Semantics Alaya.Language.Metatheory
     cargo build --locked -p alaya -p cargo-alaya
     python3 scripts/programs.py --differential
     lake env python3 scripts/language.py

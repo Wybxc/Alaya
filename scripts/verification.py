@@ -18,6 +18,7 @@ def layers():
         ("AlayaTest", ("Alaya", "AlayaTest")),
         ("LifetimeLogic", ("LifetimeLogic", "Noel")),
         ("Svr/Rust", ("Svr.Rust",)),
+        ("Svr/Semantics", ("Svr.Rust", "Svr.Semantics")),
     ]:
         base = ROOT / directory
         for source in [base.with_suffix(".lean"), *base.rglob("*.lean")]:

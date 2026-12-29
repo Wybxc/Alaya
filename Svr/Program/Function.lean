@@ -1,5 +1,5 @@
 import Svr.Program.Point
-import Svr.Program.Scalar
+import Svr.Semantics.Scalar
 import Svr.Logic.WP
 import Alaya.Language.Audit
 
@@ -8,6 +8,7 @@ integers. The frontend flattens products and gives each slot a machine
 range. Each write must fit, including intermediate arithmetic whose
 result is subsequently discarded. -/
 namespace Svr.Program
+open Svr.Semantics
 open Svr.Logic
 open Svr.Spec Svr.Rust
 open Lean
@@ -29,13 +30,6 @@ def Signature.contract (sig : Signature) : Contract Store Store where
 structure Provider where
   signature : Signature
   valid : signature.contract.Valid
-
-/-- Read all operands from the old state before writing any destinations. -/
-def values (s : Store) (es : List Scalar) : Store :=
-  fun i => ((es.map (Scalar.eval s))[i]?).getD 0
-
-def update (s : Store) (base width : Nat) (v : Store) : Store :=
-  fun i => if base ≤ i ∧ i < base + width then v (i - base) else s i
 
 inductive Code where
   | ret (base : Nat)

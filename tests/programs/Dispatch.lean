@@ -1,6 +1,7 @@
-import Svr.Verification.Check
+import Svr.Semantics
+import Svr.Verification.Input
 
-open Svr.Program Svr.Verification
+open Svr.Semantics Svr.Verification
 
 -- Compare every byte pair returned by the release binary with the checked
 -- program's interpreter. Decode signed bytes before comparing mathematical
@@ -9,6 +10,7 @@ def main (args : List String) : IO Unit := do
   let [input, output] := args | throw (IO.userError "expected a program and Rust output")
   let data ← IO.ofExcept (Input.decode (← IO.FS.readFile input))
   let [fn] := data.functions | throw (IO.userError "expected a single function")
+  let image := Image.link fn.label ⟨fn.translation.cfg, []⟩ []
   let rust ← IO.FS.readBinFile output
   unless rust.size == 3 * 2 * 256 * 256 * 2 do
     throw (IO.userError s!"unexpected Rust output length {rust.size}")
@@ -25,7 +27,7 @@ def main (args : List String) : IO Unit := do
             | 2 => flag
             | 3 => mode
             | _ => 0
-          let some r := fn.body.exec (fun _ _ => none) s
+          let .returned r := image.run 512 s
             | throw (IO.userError s!"stuck on {x}, {y}, {flag}, {mode}")
           let expected := (rust[offset]!.toInt8.toInt, (rust[offset+1]!.toNat : Int))
           let actual := (r 0, r 1)
