@@ -76,16 +76,16 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
       let indices := List.range' field.base field.type.scalars.length
       if indices.any lent.contains then throw "overlapping mutable arguments"
       lent := lent ++ indices
-      holders := (h,field.type) :: holders
+      holders := h :: holders
       xs := xs ++ indices.map Scalar.slot
   let pc : Point := ⟨next,0⟩
   match dest with
   | .reference dst =>
-    let [(src,ty)] := holders | throw "ambiguous returned reference"
+    let [src] := holders | throw "ambiguous returned reference"
     unless abi.returnsRef && (← register b dst false) == abi.result.target do
       throw "unexpected returned reference"
     let storage := (← get).storage
-    let choices ← (List.range ty.scalars.length).mapM fun i => do
+    let choices ← abi.projections.mapM fun i => do
       let moved ← relocate storage refs src dst (some i)
       return ((i : Int), ⟨⟨pc, moved, storage⟩, [.transfer src dst (some i)]⟩)
     return .call slot xs ⟨lent,0,[],.select choices⟩
@@ -104,7 +104,9 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
     unless view.width == 1 && r.base ≤ view.base && view.base < r.base + r.width do
       throw "returned loan escapes its owner"
     let target ← locate b refs .lend (.indirect 0)
-    result := [.num (target.base - r.base : Nat)]
+    let index := target.base - r.base
+    unless index ∈ sig.projections do throw "incompatible returned field"
+    result := [.num index]
   else
     let x ← locate b refs .read (.direct 0)
     result := (List.range' x.base x.type.scalars.length).map Scalar.slot

@@ -33,8 +33,9 @@ private def Source.validateBody (t : Source) : Except String Unit := do
     unless sig.resultWidth == 1 && sig.outputs.head? == some (.index r.width) do
       throw "invalid returned projection"
     let owner := (sig.inputs.drop r.base).take r.width
-    unless owner.all (fun ty => some ty == owner.head?) && sig.result.target.scalars == owner.take 1 do
-      throw "incompatible fields in returned owner"
+    let [ty] := sig.result.target.scalars | throw "expected a scalar loan result"
+    if sig.projections.isEmpty || !sig.projections.all (fun i => owner[i]? == some ty) then
+      throw "no compatible returned field"
   for script in t.proofs do
     if script.steps.isEmpty then throw "missing proof script"
   let _ ← replay [] (acquire t.body)

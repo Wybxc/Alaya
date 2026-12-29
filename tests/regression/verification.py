@@ -176,6 +176,39 @@ pub fn fill(p: &mut (u8, u8, u8), z: u8) { *reserve(p) = z; }
            reject="refers_to requires a returned mutable reference in a postcondition")
 
 
+def check_typed_views(root):
+    """The compatible subobjects are non-contiguous and have the same Rust type."""
+    project = """
+pub struct Mixed { pub tag: bool, pub left: u32, pub count: usize, pub right: u32 }
+
+#[alaya::ensures((b && refers_to(result, p.left)) || (!b && refers_to(result, p.right)))]
+#[alaya::ensures(p.tag == old(p.tag) && p.count == old(p.count))]
+pub fn pick(p: &mut Mixed, b: bool) -> &mut u32 {
+    if b { &mut p.left } else { &mut p.right }
+}
+
+#[alaya::ensures((b && p.left == z) || (!b && p.right == z))]
+#[alaya::ensures(p.tag == old(p.tag) && p.count == old(p.count))]
+pub fn fill(p:&mut Mixed, b:bool, z:u32) { *pick(p,b) = z; }
+
+pub fn count(p:&mut Mixed) -> &mut usize { &mut p.count }
+
+#[alaya::ensures(p.count == z)]
+pub fn reset(p:&mut Mixed, z:usize) { *count(p) = z; }
+"""
+    strict = ("check", "--lib", "--deny-unverified")
+    ok = driver(root, project, *strict)
+    require("Verified safety of consumer::count" in ok.stderr, ok.stderr)
+    for name in ("pick", "fill", "reset"):
+        require(f"Verified contract of consumer::{name}" in ok.stderr, ok.stderr)
+    swapped = project.replace("if b {", "if !b {")
+    driver(root, swapped, *strict, reject="contract verification failed for consumer::pick")
+    # A u64 and usize have equal byte width but different Rust types.
+    # An unrelated same-layout field must not become a possible call result.
+    other = project.replace("pub tag: bool", "pub tag: u64")
+    driver(root, other, *strict)
+
+
 def check_methods(root):
     """Bind a trait promise to the resolved item, for values and for loans."""
     source = """
@@ -328,8 +361,11 @@ def mutate(root, data):
     replay(root, d, "unresolved local loan at return")
     d, first = item("first")
     owner = first["body"]["signature"]["parameters"][0]["kind"][1]
-    owner["kind"][1][1]["ty"]["kind"] = ["int", "i8"]
-    replay(root, d, "incompatible fields in returned owner")
+    owner["kind"][1][0]["ty"]["kind"] = ["int", "i8"]
+    replay(root, d, "invalid borrowed place")
+    d, first = item("first")
+    first["body"]["signature"]["result"]["kind"][1]["kind"] = ["int", "i8"]
+    replay(root, d, "no compatible returned field")
     d, bump = item("bump")
     loan = bump["loans"][0]
     b, i = loan["issued"]
@@ -425,6 +461,7 @@ pub fn ordinary() {
     check_client_replay(root)
     check_increase(root)
     check_views(root)
+    check_typed_views(root)
     check_methods(root)
     inline = (ROOT / "examples/getting-started/examples/inline.rs").read_text().split("fn main()")[0]
     valid = inline + """

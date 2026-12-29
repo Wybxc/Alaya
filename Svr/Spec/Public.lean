@@ -12,9 +12,16 @@ structure PublicSpec where
   requires : Values → Prop
   ensures : Values → Values → Prop
 
+/-- Even a function with no explicit postcondition must return a loan
+of a subobject with the declared pointee type. -/
+def allowedResult : Option (List Int) → Int → Prop
+  | none, _ => True
+  | some choices, z => z ∈ choices
+
 def PublicSpec.contract (spec : PublicSpec) : Contract Values Values where
   pre s := fits s 0 spec.signature.inputs ∧ s.data.length = spec.signature.inputs.length ∧ spec.requires s
-  post s r := fits r 0 spec.signature.outputs ∧ r.data.length = spec.signature.outputs.length ∧ spec.ensures s r
+  post s r := fits r 0 spec.signature.outputs ∧ r.data.length = spec.signature.outputs.length ∧
+    allowedResult spec.signature.resultChoices (r 0) ∧ spec.ensures s r
 
 def PublicSpec.clauses (signature : Svr.Rust.Signature) (pre post : Values → Prop) : PublicSpec where
   signature := signature

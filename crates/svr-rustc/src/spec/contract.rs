@@ -571,8 +571,8 @@ pub(crate) fn read<'tcx>(
         es.iter().map(|e| scalar(ctx.expr(e)?)).collect()
     };
     let ensures = if returns_ref {
-        // The MIR adapter checks one nonempty homogeneous owner. Split on
-        // its actual result index only for clauses that read *result.
+        // Keep declaration-order indices in the public clauses. The typed
+        // signature restricts the possible indices to compatible subobjects.
         if ctx.finals.len() != 1 || result.width() != 1 || tail <= base {
             return Err("a returned loan requires one nonempty owner".into());
         }

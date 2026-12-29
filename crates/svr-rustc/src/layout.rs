@@ -193,13 +193,6 @@ impl Shape {
         }
     }
 
-    pub fn leaves<'a>(&'a self, out: &mut Vec<&'a Self>) {
-        match self {
-            Self::Tuple(fs) | Self::Struct(_, fs) => fs.iter().for_each(|f| f.leaves(out)),
-            _ => out.push(self),
-        }
-    }
-
     pub fn literal(&self, v: u128) -> Check<String> {
         match self {
             Self::Int { bits, signed: true } => {

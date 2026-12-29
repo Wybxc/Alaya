@@ -17,7 +17,7 @@ structure SelectedField (image : Image) (ty : ScalarType) (s r : Values)
   bound : i < cells.length
   target : r 0 = i
   native : ty.Representable
-  typed : ∀ z ∈ cells, ty.word.contains z = true
+  typed : ∀ z, cells[i]? = some z → ty.word.contains z = true
   atType : image.body.cfg.signature.ownedTypes[i]? = some ty
   ready : ∀ [_m : Model] (k : Allocation), post (port k image s) r =
     loan k (port k image s).owners.fields image.body.cfg.signature.ownedTypes cells i
@@ -76,20 +76,25 @@ end SelectedField
 theorem hasView {image : Image} {ty : ScalarType} {s r : Values}
     (abi : ReturnedView image.body.cfg.signature ty)
     (output : Svr.Semantics.fits r 0 image.body.cfg.signature.outputs)
-    (arity : r.data.length = image.body.cfg.signature.outputs.length) : HasView image ty s r := by
-  obtain ⟨i,bound,selected⟩ := abi.chosen output
-  have typed := abi.typed output
-  obtain ⟨loaned,root,_,layout,native⟩ := abi
+    (arity : r.data.length = image.body.cfg.signature.outputs.length)
+    (allowed : allowedResult image.body.cfg.signature.resultChoices (r 0)) :
+    HasView image ty s r := by
+  obtain ⟨i,bound,selected,atType⟩ := abi.chosen allowed
+  obtain ⟨loaned,root,len,native,_⟩ := abi
   have size : i < image.body.cfg.signature.tail.length := by simpa [ownerCells] using bound
-  have owner : image.body.cfg.signature.ownedTypes = List.replicate image.body.cfg.signature.tail.length ty := by
-    rw [Memory.outputs_eq,Svr.Rust.Signature.resultTypes,ite_eq_left loaned] at layout
-    exact (List.cons.inj layout).2
-  refine ⟨i,bound,selected,native,typed,by simp [owner,size],?_⟩
+  refine ⟨i,bound,selected,native,?_,?_,?_⟩
+  · intro z atIndex
+    simp [ownerCells,size] at atIndex
+    subst z
+    apply native.encoded
+    simpa using Memory.fits_iff.mp output _ _ atType
+  · rw [Memory.outputs_eq,Svr.Rust.Signature.resultTypes,ite_eq_left loaned] at atType
+    simpa [Nat.add_comm] using atType
   intro m k
   have width : image.body.cfg.signature.resultWidth = 1 := by
     simp [Svr.Rust.Signature.resultWidth,Svr.Rust.Signature.resultTypes,loaned]
   have cells : r.data.drop 1 = ownerCells image.body.cfg.signature r := by
-    simp only [layout,List.length_cons,List.length_replicate] at arity
+    rw [len] at arity
     apply List.ext_getElem
     · simp [ownerCells,arity]
     · intro j _ hi
@@ -103,7 +108,8 @@ theorem returnedView {image : Image} {api : PublicSpec} {ty : ScalarType}
     ∃ r, Execution image s r ∧ api.contract.post s r ∧ HasView image ty s r := by
   obtain ⟨r,run,correct⟩ := p.execute s pre
   exact ⟨r,run,correct,hasView (by rw [p.signature]; exact abi)
-    (by rw [p.signature]; exact correct.1) (by rw [p.signature]; exact correct.2.1)⟩
+    (by rw [p.signature]; exact correct.1) (by rw [p.signature]; exact correct.2.1)
+    (by rw [p.signature]; exact correct.2.2.1)⟩
 
 run_meta Alaya.Language.audit [``hasView, ``returnedView, ``SelectedField.updated,
   ``SelectedField.read, ``SelectedField.release, ``SelectedField.writeRelease, ``SelectedField.modifyRelease]

@@ -502,28 +502,17 @@ pub(super) fn capture<'tcx>(
         .collect::<Check<Vec<_>>>()?;
     let args = shapes[1..1 + body.arg_count].to_vec();
     let result = shapes[0].clone();
-    let mut owners = Vec::new();
+    let mut owners = 0;
     for l in body.args_iter() {
         if body.local_decls[l].ty.is_ref() {
-            let shape = &shapes[l.index()];
-            if shape.width() == 0 {
+            if shapes[l.index()].width() == 0 {
                 return Err("zero-sized reference input".into());
             }
-            owners.push(shape);
+            owners += 1;
         }
     }
-    if body.return_ty().is_ref() {
-        let [root] = owners.as_slice() else {
-            return Err("returning a loan requires one input owner and a scalar projection".into());
-        };
-        if result.width() != 1 {
-            return Err("returning a loan requires one input owner and a scalar projection".into());
-        }
-        let mut fields = Vec::new();
-        root.leaves(&mut fields);
-        if !fields.iter().all(|r| **r == result) {
-            return Err("returning a loan from a heterogeneous product".into());
-        }
+    if body.return_ty().is_ref() && (owners != 1 || result.width() != 1) {
+        return Err("returning a loan requires one input owner and a scalar projection".into());
     }
     let mut types = body.local_decls.iter().map(|d| rust_type(tcx, d.ty));
     let signature = Signature {

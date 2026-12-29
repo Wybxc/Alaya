@@ -74,6 +74,7 @@ private def layoutFacts (base : Name) (b : Body) : MetaM (Array Name) := do
     eqs := eqs ++ #[(app ``Svr.Rust.Signature.inputs, toExpr sg.inputs),
       (app ``Svr.Rust.Signature.outputs, toExpr sg.outputs),
       (app ``Svr.Rust.Signature.order, toExpr sg.order),
+      (app ``Svr.Rust.Signature.resultChoices, toExpr sg.resultChoices),
       (app ``Svr.Rust.Signature.resultWidth, toExpr sg.resultWidth)]
   for ty in (b.fields ++ sigs.flatMap (fun sg => sg.inputs ++ sg.outputs)).eraseDups do
     let app := fun name => mkApp (mkConst name) (toExpr ty)

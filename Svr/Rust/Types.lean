@@ -138,6 +138,21 @@ end
 
 def scalars (t : RustType) : List ScalarType := t.leaves.map Leaf.type
 
+mutual
+  /-- Declaration-order indices of subobjects with the requested Rust type.
+  These indices describe public observations. Physical access uses the
+  compiler's byte offsets, and equal layouts alone do not identify types. -/
+  def projections (wanted : RustType) : RustType → List Nat
+    | .product l name fs =>
+      if wanted == .product l name fs then [0] else projectionsOf wanted fs
+    | t => if wanted == t then [0] else []
+
+  def projectionsOf (wanted : RustType) : List (Nat × RustType) → List Nat
+    | [] => []
+    | (_,f) :: fs =>
+      projections wanted f ++ (projectionsOf wanted fs).map (f.leaves.length + ·)
+end
+
 def field? (t : RustType) (index : Nat) : Option (Nat × Nat × RustType) := do
   let .product _ _ fields := t | none
   let (offset,field) ← fields[index]?
@@ -196,6 +211,14 @@ def tail (l : Signature) : List Nat :=
   l.roots.flatMap fun r => (List.range r.width).map (r.base + ·)
 
 def returnsRef (l : Signature) := l.result.reference
+
+def projections (l : Signature) : List Nat :=
+  match l.parameters.filter RustType.reference with
+  | [root] => RustType.projections l.result.target root.target
+  | _ => []
+
+def resultChoices (l : Signature) : Option (List Int) :=
+  if l.returnsRef then some (l.projections.map Int.ofNat) else none
 
 def resultTypes (l : Signature) :=
   if l.returnsRef then [ScalarType.index l.tail.length] else l.result.scalars

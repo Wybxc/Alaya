@@ -49,6 +49,13 @@ pub fn relay{index}(p: &mut Packet{index}, x: u64, y: u16) -> u64 {{
     before
 }}
 
+pub fn project{index}(p: &mut Packet{index}) -> &mut u64 {{ &mut p.mid }}
+
+#[alaya::ensures(p.mid == x)]
+pub fn set{index}(p: &mut Packet{index}, x: u64) {{
+    *project{index}(p) = x;
+}}
+
 pub fn nested{index}(p: &mut Packet{index}, x: i32) -> i32 {{
     let r = &mut p.inner.0;
     let saved = *r;
@@ -78,6 +85,11 @@ pub fn choose{index}(p: Packet{index}, x: Small, y: Wide) -> i32 {{
         let input = [{values}, x as i128, y as i128];
         let r = relay{index}(&mut p, x, y);
         println!("relay {index} {{:?}}|{{:?}}", input, [r as i128, {values}]);
+        let input = [{values}];
+        let base = std::ptr::addr_of!(p).addr();
+        let ptr = std::ptr::from_mut(project{index}(&mut p));
+        let ordinal = [{offsets}].iter().position(|&o| o == ptr.addr() - base).unwrap();
+        println!("project {index} {{:?}}|{{:?}}", input, [ordinal as i128, {values}]);
         let input = [{values}, z as i128];
         let r = nested{index}(&mut p, z);
         println!("nested {index} {{:?}}|{{:?}}", input, [r as i128, {values}]);
@@ -151,8 +163,8 @@ def samples(program, rust, shapes):
             continue
         size, offsets = layouts[index]
         args, output = map(json.loads, result.split("|"))
-        extra = {"relay": [8, 2], "nested": [4], "choose": [1, 8]}[kind]
-        out_widths = [8 if kind == "relay" else 4] + (widths if kind != "choose" else [])
+        extra = {"relay": [8, 2], "nested": [4], "choose": [1, 8], "project": []}[kind]
+        out_widths = [8 if kind in ("relay", "project") else 4] + (widths if kind != "choose" else [])
         # The callee borrows two nonadjacent fields of the same packet.
         lent = [offsets[leaves.index(k)] for k in ("end", "mid")] if kind == "relay" else []
         cases.append({
@@ -162,7 +174,7 @@ def samples(program, rust, shapes):
             "after": native(size, offsets, widths, output[1:]) if kind != "choose" else [],
             "lent": lent,
         })
-    require(len(cases) == len(CASES) * 18 and len(layouts) == len(CASES), layouts)
+    require(len(cases) == len(CASES) * 21 and len(layouts) == len(CASES), layouts)
     require(any(offsets != sorted(offsets) for _, offsets in layouts.values()), "no field reordering")
     require(any(-1 in c["before"] for c in cases), "no padding")
     return cases
@@ -200,7 +212,7 @@ def exercise(root):
     program = build_program(root, out, env, release=True)
     rust = run_release(root, env).read_text()
     data = json.loads(program.read_bytes())
-    require(len(data["functions"]) == 1 + 3 * len(parts), "incomplete cargo alaya coverage")
+    require(len(data["functions"]) == 1 + 5 * len(parts), "incomplete cargo alaya coverage")
     inputs = root / "cases.json"
     inputs.write_text(json.dumps(samples(data, rust, [ls for _, _, ls in parts])))
     print(run("lake", "-d", "tests", "exe", "compare-layout", program, inputs).strip())

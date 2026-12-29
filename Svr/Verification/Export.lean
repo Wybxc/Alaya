@@ -27,7 +27,7 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
     (mkApp2 (mkConst ``Total) p.image api)
     (mkApp3 (mkConst ``total) p.image api frame)
   if p.api.signature.returnsRef then
-    let some ty := p.api.signature.outputs[1]? | throwError "missing returned owner"
+    let [ty] := p.api.signature.result.target.scalars | throwError "expected a scalar loan result"
     let abi := mkApp2 (mkConst ``ReturnedView) (mkApp (mkConst ``PublicSpec.signature) api) (toExpr ty)
     let view := mkAppN (mkConst ``returnedView) #[p.image, api, toExpr ty, p.provides,
       ← Meta.mkDecideProof abi]
