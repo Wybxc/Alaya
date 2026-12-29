@@ -84,13 +84,31 @@ def cache_step(directory, cache, role, binary, header, program):
     return activity
 
 
+def client_modules(repo, env, destination):
+    """Keep both proof modules in their real Cargo targets. The lowerer
+    receives the active module text and the public API as data."""
+    inspect = ROOT.parent / "target/debug/cargo-alaya"
+    result = json.loads(run(inspect, "inspect", "--offline", "--locked", "-p", "limit-client",
+                            "--features", "proofs", "--lib", "--example", "direct", cwd=repo, env=env))
+    selected = {}
+    for target in result["targets"]:
+        [book] = target["books"]
+        require(book["module"] == "consumer_laws" and not book["definitions"], book["item"])
+        [kind] = target["target"]["kind"]
+        require(kind not in selected, ("duplicate Cargo target", kind))
+        selected[kind] = book["text"]
+    require(set(selected) == {"lib", "example"}, selected.keys())
+    for kind, text in selected.items():
+        put(destination / f"{kind}.rs", text)
+
+
 def direct_client(out, header, client, isolated):
-    # Lower the real proof-only Cargo binary with only the basis and API
+    # Lower the proof-only example with only the basis and API
     # in scope. The public link, including both mathematical signatures,
     # is determined by the verifier again below.
     folder = out / "proofs/limits/direct"
     program = folder / "program.json"
-    run(client, "lower-explicit", "profile.json", "api.json", cwd=isolated, save=program)
+    run(client, "lower", "profile.json", "api.json", "example.rs", cwd=isolated, save=program)
     jobs = json.loads(run(LINK, "client", header, program, save=out / "direct.jobs.json"))["plans"]
     ordinary = json_file(out / "client.jobs.json")["plans"]
     require(len(jobs) == len(ordinary) == 2 and all(
@@ -131,12 +149,13 @@ def build_rust(repo, out, cache):
     header, profile = pub / "api.json", OUT / "profile.json"
     run(provider, "export", profile, header, pub / "program.json", cwd=out)
     library_activity = cache_step(out, cache, "library", provider, header, pub / "program.json")
-    # There is no crate source, provider proof or certificate in this process's cwd.
+    # Only the client's own proof modules, profile and public header are available here.
     isolated = repo / "client-input"
     isolated.mkdir(exist_ok=True)
     shutil.copyfile(profile, isolated / "profile.json")
     shutil.copyfile(header, isolated / "api.json")
-    run(client, "lower", "profile.json", "api.json", cwd=isolated, save=consumer / "program.json")
+    client_modules(repo, env, isolated)
+    run(client, "lower", "profile.json", "api.json", "lib.rs", cwd=isolated, save=consumer / "program.json")
     client_activity = cache_step(out, cache, "client", client, header, consumer / "program.json")
     direct_client(out, header, client, isolated)
     return {"library": library_activity, "client": client_activity}
@@ -266,15 +285,14 @@ def logical_only(repo, public, proof):
             And::intro(first_pair, last_pair)
         )""")
     cargo = rust_env(CARGO_TARGET_DIR=str(OUT / "cargo"))
-    run("cargo", "build", "--offline", "--locked", "-p", "limit-tools", cwd=repo, env=cargo)
     client = OUT / "cargo/debug/limits-client"
     directory = OUT / "logical-only"
     directory.mkdir(exist_ok=True)
     (directory / "api.json").write_bytes(proof[1].read_bytes())
-    shutil.copyfile(src, directory / "proofs.rs")
+    client_modules(repo, cargo, directory)
     program = directory / "program.json"
     evidence = directory / "evidence.json"
-    run(client, "lower", OUT / "profile.json", "api.json", cwd=directory, save=program)
+    run(client, "lower", OUT / "profile.json", "api.json", "lib.rs", cwd=directory, save=program)
     require(json_file(program)["programs"][0][1] == json_file(proof[2])["programs"][0][1],
             "logical control changed the original contract")
     jobs = directory / "jobs.json"

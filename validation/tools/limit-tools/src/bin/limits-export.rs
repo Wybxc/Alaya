@@ -1,6 +1,13 @@
-use alaya::language::Requests;
-use limit_tools::{Bounds, export};
+use alaya::language::{Book, Interface, Profile, Requests};
+use limit_tools::Bounds;
+use limits::verification::limits as api;
 use std::{env, fs};
+
+fn export(profile: Profile) -> Result<(Interface, Book), String> {
+    let (book, definitions) = api::BOOK.lower_with_definitions(&profile, &[])?;
+    let header = Interface::from_book(&profile, &book, definitions, &["limits::enclose"])?;
+    Ok((header, book))
+}
 
 fn main() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();

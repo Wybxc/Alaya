@@ -114,7 +114,6 @@ name = "limit-tools"
 version = "0.1.0"
 dependencies = [
  "alaya",
- "limit-client",
  "limits",
  "serde_json",
 ]

@@ -48,11 +48,25 @@ def layers():
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=ROOT))
     for package in metadata["packages"]:
-        if Path(package["manifest_path"]).is_relative_to(ROOT / "crates"):
+        folder = Path(package["manifest_path"]).parent
+        if folder.is_relative_to(ROOT / "crates"):
             for dependency in package["dependencies"]:
                 if "path" in dependency:
                     require(Path(dependency["path"]).is_relative_to(ROOT / "crates"),
                             (package["name"], dependency["path"]))
+        if not folder.is_relative_to(ROOT / "examples"):
+            for target in package["targets"]:
+                source = Path(target["src_path"])
+                require("example" not in target["kind"] and
+                        not source.is_relative_to(ROOT / "examples"), source)
+        # Loading an example by path in a helper would compile the proof
+        # a second time under the helper's (possibly different) profile.
+        for source in (folder / "src").rglob("*.rs"):
+            for rel in re.findall(r'(?:#\s*\[\s*path\s*=|include!\s*\()\s*"([^"]+)"',
+                                  source.read_text()):
+                imported = (source.parent / rel).resolve()
+                require(imported.is_relative_to(ROOT / "examples") ==
+                        folder.is_relative_to(ROOT / "examples"), (source, imported))
     print("Checked Lean imports, fixture use and Rust tool dependencies")
 
 

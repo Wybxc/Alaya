@@ -37,6 +37,11 @@ def packages():
     return workspaces
 
 
+def target_key(package_id, target):
+    # A single source can be the entry point of more than one Cargo target.
+    return (package_id, tuple(target["kind"]), target["name"], target["src_path"])
+
+
 def check(workspace, group, all_features):
     command = ["cargo", "alaya", "check", "--manifest-path", workspace / "Cargo.toml",
                "--locked", "--all-targets", "--deny-unverified", "--keep-going",
@@ -51,7 +56,7 @@ def check(workspace, group, all_features):
                 continue
             if not all_features and target.get("required-features"):
                 continue
-            expected.add(Path(target["src_path"]))
+            expected.add(target_key(package["id"], target))
     label = "all features" if all_features else "default features"
     print(f"Checking {len(expected)} targets with {label} in {workspace.relative_to(ROOT)}",
           flush=True)
@@ -67,16 +72,16 @@ def check(workspace, group, all_features):
             success = event["success"]
         if reason not in ("svr-function", "alaya-proof"):
             continue
-        source = Path(event["target"]["src_path"])
+        key = target_key(event["package_id"], event["target"])
         if reason == "svr-function":
             if event["status"] != "Verified":
-                raise RuntimeError(f"{source}: {event['name']} is {event['status']}")
-            bodies.add((source, event["name"]))
+                raise RuntimeError(f"{key[-1]}: {event['name']} is {event['status']}")
+            bodies.add((key, event["name"]))
         else:
-            proofs.update((source, event["module"], name) for name in event["theorems"])
+            proofs.update((key, event["module"], name) for name in event["theorems"])
             if not event["theorems"]:
                 continue
-        seen.add(source)
+        seen.add(key)
     if result.returncode:
         raise RuntimeError(f"cargo alaya failed in {workspace} ({label})")
     if not success or expected - seen:

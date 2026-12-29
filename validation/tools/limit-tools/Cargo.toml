@@ -7,5 +7,4 @@ publish.workspace = true
 [dependencies]
 alaya = { workspace = true, features = ["language"] }
 limits = { path = "../../../examples/limits", features = ["proofs"] }
-limit-client = { path = "../../../examples/limit-client", features = ["proofs"] }
 serde_json.workspace = true
