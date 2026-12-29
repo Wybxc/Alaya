@@ -1,4 +1,5 @@
 import Svr.Spec.Facts
+import Svr.Spec.Sites
 import Svr.Semantics.State
 import LifetimeLogic.Protocol
 
@@ -8,22 +9,55 @@ schedule. Resuming an edge never replays the caller's entry transitions. -/
 namespace Svr.Logic
 open Svr.Rust Svr.Semantics Svr.Spec LifetimeLogic
 
-/-- Check both directions. Every borrow has exactly one matching issue
-point and every schedule entry names a real instruction of this body.
-Whether a request is legal on a particular path is a separate obligation. -/
-def validateSchedule (b : Body) (loans : Schedule) : Except String Unit := do
-  for block in b.cfg.blocks, i in [:b.cfg.blocks.length] do
-    for stmt in block.statements, j in [:block.statements.length] do
-      if let .borrow k .. := stmt then
-        let some loan := loans[k]? | throw "borrow without compiler loan"
-        unless loan.issued == ⟨i,j⟩ do throw "missing borrow at reservation"
-  for loan in loans, i in [:loans.length] do
-    unless loan.id == i && loan.ends.all b.cfg.pointValid do throw "invalid loan or NLL endpoint"
-    let some (.borrow index ..) := b.cfg.statementAt loan.issued | throw "missing borrow at reservation"
-    unless index == i do throw "reservation does not match loan"
+/-- The logical index is recovered from the reservation point. A complete
+schedule below ensures that this lookup succeeds for every borrow. -/
+def reservation (loans : Schedule) (p : Point) := loans.findIdx (·.issued == p)
+
+private def borrow : Statement → Bool
+  | .borrow .. => true
+  | _ => false
+
+private def issues (b : Body) (loans : Schedule) :=
+  Sites.check (Sites.points b.cfg borrow) (loans.map Loan.issued)
+    "multiple loans at reservation" "missing borrow at reservation" "borrow without compiler loan"
+
+private def checkEndpoints (b : Body) (loans : Schedule) : Except String Unit := do
+  for loan in loans do
+    unless loan.ends.all b.cfg.pointValid do throw "invalid loan or NLL endpoint"
     unless loan.ends.Nodup do throw "repeated loan endpoint"
     if let some p := loan.activation then
       unless b.cfg.pointValid p do throw "invalid loan activation"
+
+/-- Each compiler fact identifies a real borrow. The converse also holds
+for borrows in blocks that a particular execution never reaches. -/
+def validateSchedule (b : Body) (loans : Schedule) : Except String Unit := do
+  issues b loans
+  unless loans.map Loan.id = List.range loans.length do throw "invalid compiler loan index"
+  checkEndpoints b loans
+
+/-- A physical reservation selects exactly one compiler fact. Only this
+proof layer needs to recover its loan number. -/
+theorem reservation_sound {b : Body} {loans : Schedule} {p h src width}
+    (checked : validateSchedule b loans = .ok ())
+    (atPoint : b.cfg.statementAt p = some (.borrow h src width)) :
+    ∃ l, loans[reservation loans p]? = some l ∧ l.issued = p ∧ l.id = reservation loans p ∧
+      ∀ other ∈ loans, other.issued = p → other = l := by
+  cases ok : issues b loans with
+  | error => simp [validateSchedule, ok, Bind.bind, Except.bind] at checked
+  | ok u =>
+    cases u
+    have ids : loans.map Loan.id = List.range loans.length := by
+      by_cases valid : loans.map Loan.id = List.range loans.length
+      · exact valid
+      · simp [validateSchedule, ok, valid, Bind.bind, Except.bind] at checked
+    obtain ⟨unique, covers⟩ := Sites.coverage ok
+    have mem := (covers p).mp (Sites.mem_points.mpr ⟨_, atPoint, rfl⟩)
+    obtain ⟨l, found, point, only⟩ := Sites.lookup unique mem
+    rw [List.find?_eq_getElem?_findIdx] at found
+    refine ⟨l, found, point, ?_, only⟩
+    obtain ⟨bound, rfl⟩ := List.getElem?_eq_some_iff.mp found
+    have same := congrArg (fun xs => xs[reservation loans p]?) ids
+    simpa [reservation, bound] using same
 
 inductive Notice where
   | expire (ids : List Nat)
@@ -43,7 +77,8 @@ def enter (loans : Schedule) (pc : Point) : Notices :=
 
 def request (loans : Schedule) : Event → Operation
   | .access kind p base width => .access (kind == .read) p.holder p.offset ⟨base,width⟩
-  | .reserve id h p base width =>
+  | .reserve point h p base width =>
+    let id := reservation loans point
     .borrow (.loan id) h p.holder p.offset ⟨base,width⟩
       (loans[id]?.any fun loan => loan.activation.isNone)
   | .seal h p base => .borrow (.projection h) h p.holder p.offset ⟨base,1⟩ false

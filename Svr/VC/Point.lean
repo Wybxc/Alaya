@@ -31,30 +31,29 @@ private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visib
       unless visible.contains p do throw "moved or out-of-scope place in proof!"
   return expr
 
-def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permissions) (pc : Point) : Action → Except String Steps
-  | .marker i e => do
-    let some script := scripts[i]? | throw "missing proof script"
-    unless script.point == pc do throw "proof at the wrong program point"
-    let load := read b f e.target script.visible
-    let mut prior : List Scalar := []
-    let mut steps := []
-    for (goal, method) in script.steps do
-      let cut ← goal.mapM load
-      let how : Method ← match method with
-        | .auto => pure .auto
-        | .hole => pure .hole
-        | .rule name args premises => do
-          let hypotheses ← premises.mapM (fun p => p.mapM load)
-          unless hypotheses.all (fun f => f.all prior.contains) do throw "unknown proof premise"
-          pure (.rule name (← args.mapM load) hypotheses)
-        | .exact fact => do
-          let claim ← load fact
-          unless prior.contains claim && cut.all (· == claim) do throw "invalid local proof reference"
-          pure (.exact claim)
-      if let some claim := cut then prior := claim :: prior
-      steps := steps ++ [(how,cut)]
-    return steps
-  | _ => pure []
+def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permissions)
+    (c : Control) : Except String Steps := do
+  let some .marker := b.cfg.statementAt c.pc | return []
+  let some script := scripts.find? (·.point == c.pc) | throw "missing proof script"
+  let load := read b f c script.visible
+  let mut prior : List Scalar := []
+  let mut steps := []
+  for (goal, method) in script.steps do
+    let cut ← goal.mapM load
+    let how : Method ← match method with
+      | .auto => pure .auto
+      | .hole => pure .hole
+      | .rule name args premises => do
+        let hypotheses ← premises.mapM (fun p => p.mapM load)
+        unless hypotheses.all (fun f => f.all prior.contains) do throw "unknown proof premise"
+        pure (.rule name (← args.mapM load) hypotheses)
+      | .exact fact => do
+        let claim ← load fact
+        unless prior.contains claim && cut.all (· == claim) do throw "invalid local proof reference"
+        pure (.exact claim)
+    if let some claim := cut then prior := claim :: prior
+    steps := steps ++ [(how,cut)]
+  return steps
 
 /-- The local claim is protected from simplification until the Alaya
 rule has been selected. Its proof can then be used in the suffix. -/

@@ -13,7 +13,7 @@ private def single (stmts : List Statement) (last : Terminator) : Image :=
 
 private def swap := single [
   .assign ⟨none,0⟩ [.read ⟨none,1⟩, .read ⟨none,0⟩],
-  .marker 13,
+  .marker,
   .assign ⟨none,2⟩ [.read ⟨none,0⟩, .read ⟨none,1⟩]] .ret
 
 example : swap.run 3 s = .timeout := rfl

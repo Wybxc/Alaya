@@ -1,6 +1,6 @@
 import Svr.Rust.Scalar
 
-/-! Indexed normal control flow. A marker refers to a separate proof table.
+/-! Indexed normal control flow. Borrow and marker sites are identified by position.
 No predicate, proof script, WP or resource logic occurs in executable Rust. -/
 namespace Svr.Rust
 open Lean
@@ -46,11 +46,11 @@ inductive Statement where
   | nop
   | assign (dest : Place) (values : List Operand)
   | arithmetic (dest : Place) (op : Arithmetic) (lhs rhs : Operand) (withOverflow : Bool)
-  | borrow (loan holder : Nat) (source : Place) (width : Nat)
+  | borrow (holder : Nat) (source : Place) (width : Nat)
   | raw (holder : Nat) (source : Place)
   | recover (src dst : Nat)
   | transfer (src dst : Nat)
-  | marker (site : Nat)
+  | marker
   deriving ToExpr
 
 inductive Terminator where

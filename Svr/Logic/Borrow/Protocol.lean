@@ -7,42 +7,42 @@ lifetime protocol. The machine imports no part of this interpretation. -/
 namespace Svr.Logic
 open Svr.Rust Svr.Semantics LifetimeLogic
 
-def reference (b : Binding) : Reference :=
+def reference (loans : Svr.Spec.Schedule) (b : Binding) : Reference :=
   let id := match b.origin with
     | .input n => Token.input n
-    | .loan n => Token.loan n
-    | .projection n => Token.projection n
+    | .borrowed pc => Token.loan (reservation loans pc)
+    | .raw n => Token.projection n
   ⟨id, b.holder, ⟨b.base,b.width⟩⟩
 
 /-- Retain all bindings for outstanding capabilities, including the provenance
 of suspended parents whose pointer registers have gone out of scope. Access
 to such a register still fails in the physical address operation. -/
-def liveRefs (c : Control) (ps : Permissions) : List Reference :=
-  (c.refs.filter fun r => ps.any (·.holder == r.holder)).map reference
+def liveRefs (loans : Svr.Spec.Schedule) (c : Control) (ps : Permissions) : List Reference :=
+  (c.refs.filter fun r => ps.any (·.holder == r.holder)).map (reference loans)
 
 def Initialized (c : Control) (ps : Permissions) :=
   ∀ p ∈ ps, ∀ i ∈ List.range p.view.width, p.view.base + i ∈ c.storage.initialized
 
-def Covers (b : Body) (c : Control) (ps : Permissions) :=
-  Agrees b.slots.length (liveRefs c ps) ps ∧ Initialized c ps
+def Covers (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (ps : Permissions) :=
+  Agrees b.slots.length (liveRefs loans c ps) ps ∧ Initialized c ps
 
-instance (b : Body) (c : Control) (ps : Permissions) : Decidable (Covers b c ps) := by
+instance (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (ps : Permissions) : Decidable (Covers loans b c ps) := by
   unfold Covers Initialized
   infer_instance
 
-theorem Covers.realizes {b : Body} {c : Control} {ps : Permissions}
-    (h : Covers b c ps) (k : Region) (s : Store) :
-    Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs c ps) ps :=
+theorem Covers.realizes {loans : Svr.Spec.Schedule} {b : Body} {c : Control} {ps : Permissions}
+    (h : Covers loans b c ps) (k : Region) (s : Store) :
+    Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs loans c ps) ps :=
   Agrees.realizes h.1 k s
 
 /-- Dereferencing requires both a physical register and a logical capability.
 Together they locate the initialized cells of the actual allocation. -/
-theorem Covers.located {b c ps} (h : Covers b c ps) (k : Region) (s : Store)
+theorem Covers.located {loans b c ps} (h : Covers loans b c ps) (k : Region) (s : Store)
     {shared : Bool} {holder offset width : Nat} {owner : Option Token} {span : Span}
     (physical : address c.storage c.refs ⟨some holder, offset⟩ width = .ok span.base)
     (access : Permitted ps shared (some holder) offset width owner span) :
     ∃ r ∈ c.refs, r.holder = holder ∧ Local.pointer holder ∉ c.storage.vacant ∧
-      owner = some (reference r).token ∧ span.Inside ⟨r.base, r.width⟩ ∧
+      owner = some (reference loans r).token ∧ span.Inside ⟨r.base, r.width⟩ ∧
       ∀ i < width, span.base+i ∈ c.storage.initialized ∧
         cells k b.slots.length s ⟨k,span.base+i⟩ = some (s (span.base+i)) := by
   obtain ⟨r, mem, eq, token, within, read⟩ := (h.realizes k s).located access
@@ -139,11 +139,11 @@ theorem Observations.expiry {ps qs es k s finals ids}
 The owner chooses an allocation identity independently of rustc region IDs. -/
 structure AtPoint (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (s : Store)
     (ps : Permissions) (es : Events) (qs : Permissions) : Prop where
-  memory : ∀ k, Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs c ps) ps
+  memory : ∀ k, Realizes k b.slots.length (cells k b.slots.length s) s (liveRefs loans c ps) ps
   initialized : Initialized c ps
   releases : ∀ k, ∃ finals, Observations k s ps (auditStep loans c.pc es) qs finals
 
-theorem Covers.atPoint {loans b c ps es qs} (h : Covers b c ps)
+theorem Covers.atPoint {loans b c ps es qs} (h : Covers loans b c ps)
     (p : Permits ps (auditStep loans c.pc es) qs) (s : Store) :
     AtPoint loans b c s ps es qs :=
   ⟨fun k => h.realizes k s, h.2, p.observe s⟩

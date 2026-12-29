@@ -1,9 +1,10 @@
 import Svr.VC.Point
+import Svr.Spec.Sites
 
 /-! Each row checks one instruction at its actual program point. No other
 row can supply the destination, operands or proof site of that instruction. -/
 namespace Svr.VC
-open Svr.Rust Svr.Semantics Svr.Logic LifetimeLogic
+open Svr.Rust Svr.Semantics Svr.Logic Svr.Spec LifetimeLogic
 
 structure Source where
   body : Body
@@ -14,16 +15,9 @@ structure Source where
 private def Source.validateBody (t : Source) : Except String Unit := do
   if t.body.cfg.blocks.isEmpty then throw "missing entry block"
   validateStorage t.body.cfg
-  for b in t.body.cfg.blocks, i in [:t.body.cfg.blocks.length] do
+  for b in t.body.cfg.blocks do
     for n in b.terminator.successors do
       if n ≥ t.body.cfg.blocks.length then throw s!"unknown basic block bb{n}"
-    for stmt in b.statements, j in [:b.statements.length] do
-      let p : Point := ⟨i,j⟩
-      match stmt with
-      | .marker k =>
-        let some script := t.proofs[k]? | throw "missing proof script"
-        unless script.point == p do throw "detached proof marker"
-      | _ => pure ()
   let sig := t.body.cfg.layout
   for r in sig.roots do
     unless r.holder > 0 && r.width > 0 && r.base + r.width ≤ sig.inputs.length do
@@ -39,15 +33,23 @@ private def Source.validateBody (t : Source) : Except String Unit := do
     let owner := (sig.inputs.drop r.base).take r.width
     unless owner.all (fun ty => some ty == owner.head?) do
       throw "incompatible fields in returned owner"
-  for script in t.proofs, i in [:t.proofs.length] do
-    let some (.marker index) := t.body.cfg.statementAt script.point | throw "detached proof marker"
-    unless index == i && !script.steps.isEmpty do throw "missing or ambiguous proof script"
+  for script in t.proofs do
+    if script.steps.isEmpty then throw "missing proof script"
   let _ ← replay [] (acquire t.body)
   return ()
+
+private def marker : Statement → Bool
+  | .marker => true
+  | _ => false
+
+private def Source.markers (t : Source) :=
+  Sites.check (Sites.points t.body.cfg marker) (t.proofs.map ProofSite.point)
+    "ambiguous proof script" "detached proof marker" "missing proof script"
 
 def Source.validate (t : Source) : Except String Unit := do
   validateSchedule t.body t.loans
   unless Representable t.body.slots do throw "invalid or unrepresentable scalar range"
+  t.markers
   t.validateBody
 
 theorem Source.checkedSchedule {t : Source} (h : t.validate = .ok ()) :
@@ -63,11 +65,25 @@ theorem Source.checkedSlots {t : Source} (h : t.validate = .ok ()) :
   · exact native
   · simp [Source.validate, valid, native, Bind.bind, Except.bind] at h
 
+/-- Every original marker selects a single submitted script. -/
+theorem Source.scriptAt {t : Source} {p : Point} (h : t.validate = .ok ())
+    (atPoint : t.body.cfg.statementAt p = some .marker) :
+    ∃ script, t.proofs.find? (·.point == p) = some script ∧ script.point = p ∧
+      ∀ other ∈ t.proofs, other.point = p → other = script := by
+  have checked : t.markers = .ok () := by
+    cases ok : t.markers with
+    | ok => rfl
+    | error =>
+      simp [Source.validate, Source.checkedSchedule h, ite_eq_left (Source.checkedSlots h), ok,
+        Bind.bind, Except.bind] at h
+  obtain ⟨unique, covers⟩ := Sites.coverage checked
+  exact Sites.lookup unique ((covers p).mp (Sites.mem_points.mpr ⟨_, atPoint, rfl⟩))
+
 /-- Successors are in source case order followed by the default, or in
 field order for a returned reference. -/
 def edges : Action → List Edge
   | .fault | .ret .. => []
-  | .assign _ _ _ e | .guard _ e | .jump e | .marker _ e => [e]
+  | .assign _ _ _ e | .guard _ e | .jump e => [e]
   | .switch _ cases other => cases.map Prod.snd ++ [other]
   | .call _ _ d =>
     match d.resume with
@@ -89,25 +105,25 @@ instance (b : Body) (ps : Permissions) (a : Action) : Decidable (exitOK b ps a) 
   cases a <;> simp only [exitOK] <;> infer_instance
 
 def inspect (u : Source) (site : Site) : Except String Inspection := do
-  unless Covers u.body site.control site.live do
+  unless Covers u.loans u.body site.control site.live do
     throw "runtime references disagree with the capability graph"
   let (a, events) ← fetch u.body site.control
   let after ← replayEvents site.live (auditStep u.loans site.control.pc events)
   unless exitOK u.body after a do
     throw (if u.body.cfg.layout.returnsRef then "unrelated live loan on return"
       else "unresolved local loan at return")
-  let proof ← mark u.proofs u.body after site.control.pc a
+  let proof ← mark u.proofs u.body after site.control
   return ⟨a,events,after,proof⟩
 
 structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
-  covers : Covers u.body site.control site.live
+  covers : Covers u.loans u.body site.control site.live
   fetched : fetch u.body site.control = .ok (row.action,row.events)
   permitted : Permits site.live (auditStep u.loans site.control.pc row.events) row.after
   returned : exitOK u.body row.after row.action
 
 theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
     (ok : inspect u site = .ok row) : Matches u site row := by
-  by_cases cov : Covers u.body site.control site.live
+  by_cases cov : Covers u.loans u.body site.control site.live
   · cases found : fetch u.body site.control with
     | error => simp [inspect, cov, found, Bind.bind, Except.bind] at ok
     | ok pair =>
@@ -117,7 +133,7 @@ theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
         simp [inspect, cov, found, replayed, Bind.bind, Except.bind] at ok
       | ok f =>
         by_cases returned : exitOK u.body f a
-        · cases marked : mark u.proofs u.body f site.control.pc a with
+        · cases marked : mark u.proofs u.body f site.control with
           | error =>
             simp [inspect, cov, found, replayed, returned, marked, Bind.bind, Except.bind] at ok
           | ok steps =>

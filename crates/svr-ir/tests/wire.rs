@@ -21,8 +21,8 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
     let mut value = json!({
         "blocks": [
             {"statements": [
-                ["borrow", 7, 2, ["deref", 1, 0], 1],
-                ["marker", 0]],
+                ["borrow", 2, ["deref", 1, 0], 1],
+                ["marker"]],
              "terminator": ["call", id(1), [["mut", 2, 1]], ["ref", 3], 1]},
             {"statements": [], "terminator": ["return"]}
         ],
@@ -42,6 +42,14 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
     assert_eq!(to_value(&linked).unwrap(), value);
     assert!(from_value::<ExtractedBody>(value.clone()).is_err());
     assert_eq!(from_value::<LinkedBody>(value.clone()).unwrap(), linked);
+    // Compiler facts and proofs are joined by MIR position, never by an
+    // index stored in the executable instruction.
+    for legacy in [
+        json!(["borrow", 7, 2, ["deref", 1, 0], 1]),
+        json!(["marker", 0]),
+    ] {
+        assert!(from_value::<Statement>(legacy).is_err());
+    }
     let mut fact = json!({"id": 7, "region": 9, "issued": [0, 0], "activation": null,
                            "ends": [[1, 0]]});
     assert!(from_value::<Loan>(fact.clone()).is_ok());

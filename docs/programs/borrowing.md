@@ -15,6 +15,13 @@ records compiler indices, reservation, optional activation and NLL end
 points. A point identifies a statement or the terminator at
 `statements.len()`. End points can occur before the closing brace.
 
+A borrow instruction carries a destination, source and width. The physical
+reference keeps its creation point across moves and projections. Only
+[permission replay](../../Svr/Logic/Borrow/Schedule.lean) looks up its
+compiler loan by that point. `reservation_sound` proves this selects exactly
+one fact and returns its correct loan number. [Schedule tests](../../tests/lean/SvrTest/Schedule.lean)
+renumber loans and reorder proof scripts with the same executable graph.
+
 [Machine steps](../../Svr/Semantics/Step.lean) emit the operations used
 by the current instruction. [Replay](../../Svr/VC/Replay.lean) checks them
 against [LifetimeLogic](../../LifetimeLogic/Protocol.lean). A two-phase

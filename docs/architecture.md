@@ -15,7 +15,7 @@ transitions. The three libraries have separate build targets.
 | [`Svr.Semantics`](../Svr/Semantics) | Execute the CFG on stores, references and a call stack. Emit events as part of each step. |
 | [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, public contracts, returned views and proof inputs, including [borrow facts](../Svr/Spec/Facts.lean). |
 | [`Svr.Link`](../Svr/Link/Provides.lean) | State what a provider must prove and what a client may assume at each import slot. |
-| [`Svr.Logic`](../Svr/Logic) | Relate executions to permissions and connect logical commands, ownership, weakest preconditions and total correctness. |
+| [`Svr.Logic`](../Svr/Logic) | Connect machine steps to permissions, ownership, total weakest preconditions and adequacy. |
 | [`Svr.VC`](../Svr/VC) | Build and check obligations for program points, including all normal successors. |
 | [`Svr.Protocol`](../Svr/Protocol) | Decode compiler data, certificates and reuse proposals. Encode receipts for the driver. |
 | [`Svr.Verification`](../Svr/Verification) | Check proof inputs, certify the original graph, bind providers and export theorems. |
@@ -158,10 +158,14 @@ operations as the finite allocation model.
    definition. The [extractor](../crates/svr-rustc/src/mir.rs) records
    reservations, activations, NLL endpoints and visible initialized places
    at each proof marker. [Proof expressions](../crates/svr-rustc/src/inline.rs)
-   have their own table keyed to those points.
+   have their own table keyed to those points. A physical reservation
+   records where the reference was created. [The schedule](../Svr/Logic/Borrow/Schedule.lean)
+   recovers its rustc index there. A marker decodes to an ordinary jump.
+   [Coverage](../Svr/Spec/Sites.lean) checks both tables against the graph,
+   including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/4` artifact retains the corresponding definition IDs.
+   The full `svr/program/5` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,

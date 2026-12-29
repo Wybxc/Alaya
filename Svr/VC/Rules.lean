@@ -34,7 +34,7 @@ def actionWP (lib : Interface) (ds : List Demand) (s : Store) (K : Store → Pro
     let r := values s xs
     xs.length = ts.length ∧ fits r 0 ts ∧ K r
   | .fault => False
-  | .jump _ | .marker .. => first ds s K
+  | .jump _ => first ds s K
   | .assign base ts rhs _ =>
     let xs := exactFields rhs
     let t := update s base xs.length (values s xs)

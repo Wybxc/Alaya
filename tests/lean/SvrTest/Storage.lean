@@ -11,7 +11,7 @@ private def ptr : Local := .pointer 1
 private def byte : Range := ⟨0,255⟩
 private def writePair : Statement := .assign ⟨none,1⟩ [.num 4,.num 8]
 private def readSlot (i : Nat) : Statement := .assign ⟨none,0⟩ [.read ⟨none,i⟩]
-private def borrow : Statement := .borrow 0 1 ⟨none,1⟩ 1
+private def borrow : Statement := .borrow 1 ⟨none,1⟩ 1
 private def deref : Statement := .assign ⟨none,0⟩ [.read ⟨some 1,0⟩]
 private def code (ss : List Statement) : Body :=
   ⟨⟨⟨[], [byte], [], false⟩, [byte,byte], [⟨ss,.ret⟩]⟩, []⟩
@@ -45,7 +45,7 @@ private def check (ss : List Statement) : Option String :=
 
 private def nested : Source :=
   let ss := [Statement.live ptr, .live (.pointer 2), writePair, borrow,
-    .borrow 1 2 ⟨some 1,0⟩ 1, .dead ptr, .assign ⟨none,0⟩ [.read ⟨some 2,0⟩],
+    .borrow 2 ⟨some 1,0⟩ 1, .dead ptr, .assign ⟨none,0⟩ [.read ⟨some 2,0⟩],
     .dead (.pointer 2), .dead localPair]
   let ss := Statement.live localPair :: ss
   ⟨code ss, [⟨0,10,⟨0,4⟩,none,[⟨0,8⟩]⟩,⟨1,11,⟨0,5⟩,none,[⟨0,8⟩]⟩], []⟩

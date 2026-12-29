@@ -25,10 +25,9 @@ private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) 
 private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Decode Action := do
   let pc : Point := ⟨p.block, p.statement + 1⟩
   match s with
-  | .nop => return .jump (← nextEdge pc refs)
+  | .nop | .marker => return .jump (← nextEdge pc refs)
   | .live place => changeStorage pc refs place true
   | .dead place => changeStorage pc refs place false
-  | .marker i => return .marker i (← nextEdge pc refs)
   | .assign dest es =>
     let xs ← es.mapM (operand b refs)
     let base ← locate b refs .write dest xs.length
@@ -41,15 +40,15 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let types := (b.slots.drop base).take width
     if flag && types[1]? != some ⟨0,1⟩ then throw "expected a boolean overflow flag"
     return .assign base types (.arithmetic op a b' flag) (← nextEdge pc refs)
-  | .borrow id h src w =>
+  | .borrow h src w =>
     let base ← borrowAddress b refs h src w
-    emit (.reserve id h src base w)
-    return .jump (← nextEdge pc (install refs ⟨.loan id, h, base, w⟩))
+    emit (.reserve p h src base w)
+    return .jump (← nextEdge pc (install refs ⟨.borrowed p, h, base, w⟩))
   | .raw h src =>
     if src.holder.isNone then throw "raw pointer without a source loan"
     let base ← borrowAddress b refs h src 1
     emit (.seal h src base)
-    return .jump (← nextEdge pc (install refs ⟨.projection h, h, base, 1⟩))
+    return .jump (← nextEdge pc (install refs ⟨.raw h, h, base, 1⟩))
   | .recover src dst =>
     emit (.recover src dst)
     return .jump (← nextEdge pc (← relocate (← get).storage refs src dst none))
@@ -116,7 +115,7 @@ def advance (image : Image) (s : Store) (k : Stack) (events : Events) : Action �
   | .fault => none
   | .ret xs types => do
     return (events, .returning (← materialize s xs types) k)
-  | .jump e | .marker _ e => follow events image s k e
+  | .jump e => follow events image s k e
   | .assign base types rhs e => do
     let fields ← rhs.store s types
     follow events image (update s base types.length fields) k e
@@ -142,8 +141,9 @@ theorem deterministic {c d d' : Config} {es es' : Events} (h : Step c es d) (h' 
     es = es' ∧ d = d' :=
   Prod.mk.inj (Option.some.inj (h.symm.trans h'))
 
-theorem marker_skip (i : Image) (s : Store) (k : Stack) (es : Events) (n : Nat)
-    (e : Edge) :
-    advance i s k es (.marker n e) = advance i s k es (.jump e) := rfl
+/-- A marker is erased before building an action. This equality includes
+all storage effects, successor control and the emitted event list. -/
+theorem marker_skip (b : Body) (p : Point) (refs : Refs) :
+    statement b p refs .marker = statement b p refs .nop := rfl
 
 end Svr.Semantics

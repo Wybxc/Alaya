@@ -227,7 +227,7 @@ def mutate(root, data):
         return d, d["functions"][0]
 
     old, _ = item("one")
-    for version in ("svr/program/1", "svr/program/2", "svr/program/3"):
+    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4"):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
@@ -253,6 +253,13 @@ def mutate(root, data):
         replay(root, d, reason)
     d, cut = item("cut")
     block, slot = cut["proofs"][0][1]
+    require(cut["body"]["blocks"][block]["statements"][slot] == ["marker"], cut)
+    cut["body"]["blocks"][block]["statements"][slot].append(0)
+    replay(root, d, "invalid MIR statement")
+    d, cut = item("cut")
+    cut["proofs"].append(deepcopy(cut["proofs"][0]))
+    replay(root, d, "ambiguous proof script")
+    d, cut = item("cut")
     cut["body"]["blocks"][block]["statements"][slot].append(cut["proofs"][0][2])
     replay(root, d, "invalid MIR statement")
     stale = "stale or altered CFG plan, public interface or compiler binding"
@@ -295,6 +302,21 @@ def mutate(root, data):
         sites[0][0] = "dead"
         replay(root, d, error)
     d, bump = item("bump")
+    block, slot = bump["loans"][0]["issued"]
+    instr = bump["body"]["blocks"][block]["statements"][slot]
+    require(len(instr) == 4 and instr[0] == "borrow", instr)
+    instr.insert(1, 0)
+    replay(root, d, "invalid MIR statement")
+    d, bump = item("bump")
+    bump["loans"].append({**bump["loans"][0], "id": len(bump["loans"])})
+    replay(root, d, "multiple loans at reservation")
+    d, bump = item("bump")
+    bump["loans"][0]["id"] = 5
+    replay(root, d, "invalid compiler loan index")
+    d, bump = item("bump")
+    bump["loans"].clear()
+    replay(root, d, "borrow without compiler loan")
+    d, bump = item("bump")
     bump["body"]["loans"] = bump["loans"]
     replay(root, d, "unknown field loans")
     d, bump = item("bump")
@@ -327,11 +349,11 @@ def mutate(root, data):
     one["body"]["blocks"][0]["statements"] = []
     replay(root, d, "uninitialized slot")
     d, one = item("one")
-    one["body"]["blocks"].append({"statements": [["marker", 0]], "terminator": ["unreachable"]})
+    one["body"]["blocks"].append({"statements": [["marker"]], "terminator": ["unreachable"]})
     one["proofs"] = [["proof", [1, 0], [], [[None, "auto"]]]]
     replay(root, d, "unreachable in the normal control-flow graph")
     d, one = item("one")
-    one["body"]["blocks"].append({"statements": [["marker", 0]], "terminator": ["return"]})
+    one["body"]["blocks"].append({"statements": [["marker"]], "terminator": ["return"]})
     replay(root, d, "missing proof script")
     for name, reason in [("copy", "access to a suspended place"),
                          ("lend", "overlapping mutable arguments")]:
@@ -485,7 +507,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/4", data["format"])
+    require(data["format"] == "svr/program/5", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

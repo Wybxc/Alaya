@@ -6,7 +6,7 @@ open Svr.Rust Svr.Semantics Svr.VC Svr.Logic
 
 private def byte : Range := ⟨0,255⟩
 private def block : BasicBlock :=
-  ⟨[.borrow 0 4 ⟨none,0⟩ 1,
+  ⟨[.borrow 4 ⟨none,0⟩ 1,
     .assign ⟨some 4,0⟩ [.num 17],
     .assign ⟨none,1⟩ [.read ⟨none,0⟩]], .ret⟩
 
@@ -39,8 +39,8 @@ example : (match (image (input 1)).run 4 (fun _ => 8) with
 -- Writes to a holder replace stale bits left by an earlier NLL expiry.
 private def reuse : Source :=
   let stmts := [
-    Statement.borrow 0 5 ⟨none,0⟩ 1,
-    .borrow 1 4 ⟨none,1⟩ 1,
+    Statement.borrow 5 ⟨none,0⟩ 1,
+    .borrow 4 ⟨none,1⟩ 1,
     .transfer 4 5,
     .assign ⟨some 5,0⟩ [.num 12],
     .assign ⟨none,2⟩ [.read ⟨none,1⟩]]
@@ -51,5 +51,32 @@ private def reuse : Source :=
 example : (match (image reuse).run 6 (fun _ => 1) with
     | .returned r => some (r 0)
     | _ => none) = some 12 := rfl
+
+-- Swapping the compiler's numbering leaves both the program and its
+-- observable behavior untouched. The logical token follows the new table.
+private def reordered : Source := {reuse with loans :=
+  [⟨0,100,⟨0,1⟩,none,[⟨0,4⟩]⟩, ⟨1,99,⟨0,0⟩,none,[⟨0,1⟩]⟩]}
+
+example (fuel : Nat) (s : Store) :
+    (image reuse).run fuel s = (image reordered).run fuel s := rfl
+#guard error? reordered == none
+#guard reservation reuse.loans ⟨0,0⟩ == 0
+#guard reservation reordered.loans ⟨0,0⟩ == 1
+#guard error? {reuse with loans := reuse.loans ++ reuse.loans} ==
+  some "multiple loans at reservation"
+
+private def markers : Source :=
+  let m := BasicBlock.mk [.marker, .marker, .assign ⟨none,1⟩ [.num 0]] .ret
+  ⟨{body with cfg.blocks := [m]}, [],
+    [⟨⟨0,1⟩,[],[(none,.auto)]⟩, ⟨⟨0,0⟩,[],[(none,.hole)]⟩]⟩
+
+#guard error? markers == none
+#guard (match inspect markers (entry markers.body) with
+        | .ok {steps := [(.hole, none)], ..} => true
+        | _ => false)
+#guard error? {markers with proofs := markers.proofs.reverse} == none
+#guard error? {markers with proofs := markers.proofs.drop 1} == some "missing proof script"
+#guard error? {markers with proofs := markers.proofs ++ markers.proofs} ==
+  some "ambiguous proof script"
 
 end SvrTest.Schedule

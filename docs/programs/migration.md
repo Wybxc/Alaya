@@ -3,7 +3,7 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/4`. The full program retains the original control flow,
+`svr/program/5`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Regenerate old artifacts from Rust before replay.
 Each procedure carries a `loans` table next to `proofs`. The `live` and
@@ -16,8 +16,13 @@ word and optionally a boolean overflow flag. Supported operators are
 Earlier versions nested the loan schedule in `body`. The replay key now has named `source`
 and `signature` fields. Changing a loan endpoint or a proof invalidates
 the old candidate even if every executable instruction stays the same.
-The marker is `["marker", index]`. Visible places reside in the proof
-table and client proof nodes encode natural literals as decimal strings.
+Version 5 uses `["borrow", holder, source, width]` and `["marker"]`.
+Loan IDs and script indices have been removed from instructions. Each
+loan names its `issued` point and each script names its marker. The
+[site check](../../Svr/Spec/Sites.lean) rejects duplicates, missing
+entries and positions with the wrong kind of instruction. Visible places
+reside in the proof table. Client proof nodes encode natural literals
+as decimal strings.
 A [linked procedure](../../crates/svr-ir/src/linking.rs)
 accepts local call slots and resolved predicates. Use
 [`Svr.Protocol`](../../Svr/Protocol.lean) to read the exchange format.

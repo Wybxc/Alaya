@@ -112,7 +112,7 @@ private def statement (j : Json) : Except String Statement := do
   | [.str "live", p] => return .live (← storage p)
   | [.str "dead", p] => return .dead (← storage p)
   | [.str "nop"] => return .nop
-  | [.str "marker", i] => return .marker (← i.getNat?)
+  | [.str "marker"] => return .marker
   | [.str "assign", dst, values] => return .assign (← place dst) (← many operand values)
   | [.str "arithmetic", dst, .str key, lhs, rhs, .bool flag] =>
     let op : Arithmetic ← match key with
@@ -121,8 +121,8 @@ private def statement (j : Json) : Except String Statement := do
       | "mul" => pure .mul
       | _ => throw "invalid arithmetic operation"
     return .arithmetic (← place dst) op (← operand lhs) (← operand rhs) flag
-  | [.str "borrow", i, dst, src, w] =>
-    return .borrow (← i.getNat?) (← dst.getNat?) (← place src) (← w.getNat?)
+  | [.str "borrow", dst, src, w] =>
+    return .borrow (← dst.getNat?) (← place src) (← w.getNat?)
   | [.str "raw", dst, src] => return .raw (← dst.getNat?) (← place src)
   | [.str "recover", src, dst] => return .recover (← src.getNat?) (← dst.getNat?)
   | [.str "transfer", src, dst] => return .transfer (← src.getNat?) (← dst.getNat?)
@@ -258,7 +258,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/4" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/5" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

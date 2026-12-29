@@ -73,9 +73,9 @@ alaya_ir::tagged! {
         "arithmetic" => Arithmetic(destination: Place, op: Arithmetic, lhs: Operand, rhs: Operand, with_overflow: bool),
         "raw" => Raw(local: usize, from: Place),
         "recover" => Recover(source: usize, destination: usize),
-        "borrow" => Borrow(loan: usize, local: usize, from: Place, width: usize),
+        "borrow" => Borrow(local: usize, from: Place, width: usize),
         "transfer" => Transfer(source: usize, destination: usize),
-        "marker" => Marker(index: usize),
+        "marker" => Marker,
     }
 }
 

@@ -65,7 +65,7 @@ private theorem actual {k : Stack} {next : Config} {events : Events}
   exact move
 
 private theorem localStep {e : Edge} {t : Store}
-    (cov : Covers i.body c ps) (found : fetch i.body c = .ok (a,es))
+    (cov : Covers loans i.body c ps) (found : fetch i.body c = .ok (a,es))
     (allow : Permits ps (auditStep loans c.pc es) qs)
     (move : ∀ k, advance i s k es a = follow es i t k e)
     (after : Delivers loans i qs e t K) : Reaches loans i c ps s K := by
@@ -78,7 +78,7 @@ private theorem localStep {e : Edge} {t : Store}
 
 private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d : Delivery}
     (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.layout)
-    (cov : Covers i.body c ps)
+    (cov : Covers loans i.body c ps)
     (found : fetch i.body c = .ok (.call slot args d,es))
     (allow : Permits ps (auditStep loans c.pc es) qs) (ready : Ready loans i qs (edges (.call slot args d)) ds)
     (h : actionWP lib ds s K (.call slot args d)) : Reaches loans i c ps s K := by
@@ -108,7 +108,7 @@ private theorem callStep {lib : Interface} {slot : Nat} {args : List Scalar} {d 
 
 private theorem action_sound {lib : Interface}
     (linked : Linked lib i.targets) (slots : i.body.imports = lib.map PublicSpec.layout)
-    (cov : Covers i.body c ps)
+    (cov : Covers loans i.body c ps)
     (found : fetch i.body c = .ok (a,es)) (allow : Permits ps (auditStep loans c.pc es) qs)
     (exit : exitOK i.body qs a)
     (ready : Ready loans i qs (edges a) ds) (h : actionWP lib ds s K a) : Reaches loans i c ps s K := by
@@ -121,7 +121,7 @@ private theorem action_sound {lib : Interface}
     have step : Step (.running i c s k) es (.returning (values s xs) k) :=
       actual found (by simp [advance, fields])
     exact .cons step (.pop (cov.atPoint allow s) exit) (.refl _ _)
-  | jump e | marker _ e =>
+  | jump e =>
     exact localStep cov found allow (fun _ => rfl) (direct ready h)
   | assign base types rhs e =>
     rw [actionWP, requireThen] at h
@@ -181,7 +181,7 @@ theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {rank : Nat} {
   exact ⟨r, ⟨replay_sound initial, u.loans, Source.checkedSchedule checked, trace⟩, post⟩
 
 run_meta Alaya.Language.audit [``assign_exact, ``ValidPlan.sound, ``certify, ``inspect_sound, ``arrive_sound,
-  ``replayEvents_sound, ``Audited.progress, ``Authorized.running, ``Covers.atPoint,
+  ``Source.scriptAt, ``reservation_sound, ``replayEvents_sound, ``Audited.progress, ``Authorized.running, ``Covers.atPoint,
   ``Covers.located, ``absent_forbids, ``Observations.permits, ``Observations.reads, ``Observations.expiry, ``Provides.implements]
 
 end Svr.VC

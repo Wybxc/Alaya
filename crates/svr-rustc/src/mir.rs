@@ -18,7 +18,7 @@ use rustc_middle::{
     ty::{self, TyCtxt, TypingEnv},
 };
 use rustc_mir_dataflow::{Analysis, impls::MaybeUninitializedPlaces, move_paths::MoveData};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use svr_ir::{
     annotation::{Annotations, Loan},
     cfg::{
@@ -84,7 +84,7 @@ struct Frame<'a, 'tcx> {
     body: &'a mir::Body<'tcx>,
     offsets: Vec<usize>,
     shapes: Vec<Shape>,
-    loans: HashMap<Location, usize>,
+    reservations: HashSet<Location>,
 }
 
 impl<'tcx> Frame<'_, 'tcx> {
@@ -329,7 +329,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 bindings: self.bindings(stmt.source_info.scope),
                 visible: Vec::new(),
             });
-            return Ok(Statement::Marker(sites.len() - 1));
+            return Ok(Statement::Marker);
         }
         // Raw pointers are confined to an exclusive, typed projection.
         // No casts, aliases, arithmetic or loads/stores via raw pointers.
@@ -349,19 +349,20 @@ impl<'tcx> Frame<'_, 'tcx> {
                 if !matches!(source.projection[..], [ProjectionElem::Deref])
                     || !dest.projection.is_empty()
                     || !self.reference(dest.local)
-                    || self.loans.contains_key(&loc)
+                    || self.reservations.contains(&loc)
                 {
                     return Err("invalid raw reborrow".into());
                 }
                 return Ok(Statement::Recover(source.local.index(), dest.local.index()));
             }
-            let loan = self.loans.get(&loc).ok_or("untracked mutable borrow")?;
+            if !self.reservations.contains(&loc) {
+                return Err("untracked mutable borrow".into());
+            }
             let (from, ty) = self.place(*source)?;
             if !dest.projection.is_empty() || !self.reference(dest.local) || ty.width() == 0 {
                 return Err("expected a nonempty loan in a reference local".into());
             }
             return Ok(Statement::Borrow(
-                *loan,
                 dest.local.index(),
                 from.destination(),
                 ty.width(),
@@ -586,7 +587,7 @@ pub(super) fn capture<'tcx>(
         &facts.region_inference_context,
         &facts.borrow_set,
     );
-    let mut loans = HashMap::new();
+    let mut reservations = HashSet::new();
     let mut events = Vec::new();
     for (idx, loan) in facts.borrow_set.iter_enumerated() {
         let loc = loan.reserve_location();
@@ -601,7 +602,9 @@ pub(super) fn capture<'tcx>(
             .map(|(l, _)| point(*l))
             .collect();
         deaths.sort();
-        loans.insert(loc, idx.index());
+        if !reservations.insert(loc) {
+            return Err("multiple mutable loans at one MIR point".into());
+        }
         events.push(Loan {
             id: idx.index(),
             region: loan.region().index(),
@@ -615,7 +618,7 @@ pub(super) fn capture<'tcx>(
         body,
         shapes,
         offsets,
-        loans,
+        reservations,
     };
     let mut calls = vec![];
     let mut markers = vec![];

@@ -28,12 +28,12 @@ def Image.targets : Image → List Image | .link _ _ ts => ts
 
 inductive Origin where
   | input (holder : Nat)
-  | loan (id : Nat)
-  | projection (src : Nat)
+  | borrowed (point : Point)
+  | raw (src : Nat)
   deriving DecidableEq, ToExpr, Repr
 
-/-- A reference stores an actual slice of the current activation. The origin
-survives moves, recovery and narrowing across a call. -/
+/-- The origin records the input register, the instruction that took the
+address or the raw register. Moves and projections preserve that origin. -/
 structure Binding where
   origin : Origin
   holder : Nat
@@ -104,7 +104,7 @@ inductive Access where
 The caller of the machine supplies any logical interpretation. -/
 inductive Event where
   | access (kind : Access) (place : Place) (base width : Nat)
-  | reserve (id holder : Nat) (src : Place) (base width : Nat)
+  | reserve (point : Point) (holder : Nat) (src : Place) (base width : Nat)
   | seal (holder : Nat) (src : Place) (base : Nat)
   | recover (src dst : Nat)
   | transfer (src dst : Nat) (index : Option Nat)
@@ -153,7 +153,6 @@ inductive Action where
   | ret (result : List Scalar) (types : List Range)
   | fault
   | jump (edge : Edge)
-  | marker (site : Nat) (edge : Edge)
   | assign (base : Nat) (types : List Range) (rhs : Rvalue) (edge : Edge)
   | guard (test : Scalar) (edge : Edge)
   | switch (test : Scalar) (cases : List (Int × Edge)) (other : Edge)
