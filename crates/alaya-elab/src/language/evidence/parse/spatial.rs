@@ -128,6 +128,10 @@ impl Builder<'_, '_> {
                     let proof = self.intro_forall(names, tree, goal, pat, rest)?;
                     return Ok(self.then(chain, proof));
                 }
+                ("learn", [h]) => {
+                    let proof = self.learn(names, tree, goal, pat, h, rest)?;
+                    return Ok(self.then(chain, proof));
+                }
                 ("unpack", [h]) => {
                     let proof = self.unpack(names, tree, goal, pat, h, rest)?;
                     return Ok(self.then(chain, proof));
@@ -171,8 +175,14 @@ impl Builder<'_, '_> {
                 }
                 ("apply", [rule, input]) => {
                     if let Ok(n) = ident(rule)
-                        && let Some(w) = tree.find(&n)
+                        && names.contains(&n)
                     {
+                        let w = tree.find(&n).ok_or_else(|| {
+                            error(
+                                rule,
+                                format!("spatial hypothesis `{n}` is already consumed"),
+                            )
+                        })?;
                         let (p, q) = self.logic.op("BI.wand", w).ok_or_else(|| {
                             error(rule, format!("expected wand, found {}", self.show(w)))
                         })?;
@@ -191,7 +201,7 @@ impl Builder<'_, '_> {
                 _ => {
                     return Err(error(
                         e,
-                        "expected apply, destruct, embed, intro_wand, intro_forall, specialize or unpack",
+                        "expected apply, destruct, embed, learn, intro_wand, intro_forall, specialize or unpack",
                     ));
                 }
             };

@@ -69,6 +69,7 @@ def controls(work, checker):
         ("let (x,y) = intro(); split(x, exact(y), exact(y))", "already consumed"),
         ("let (x,y) = intro(); let (v,z) = unpack(x); frame()", "some_of hypothesis"),
         ("let (x,y) = intro(); let v = intro_forall(); frame()", "all_of goal"),
+        ("let (x,y) = intro(); let fact = learn(x); frame()", "pure assertion"),
     ]:
         source = work / "wrong.rs"
         source.write_text("""#[alaya::module] pub mod negative {
@@ -91,6 +92,10 @@ def controls(work, checker):
     # A restoration wand is linear and keyed by the final value.
     params = "field: fn(Int) -> IProp, owner: fn(Int) -> IProp, old: Int, new: Int"
     claim = "entails(sep(field(new), all_of(|v: Int| wand(field(v), owner(v)))), owner(new))"
+    negative(params, claim, "let (x, close) = intro(); _",
+             "close: all_of(|x0| wand(field(x0), owner(x0)))")
+    negative("p:IProp, phi:Prop", "entails(sep(p,pure(phi)),p)",
+             "let (hp,hphi) = intro(); let fact = learn(hphi); _", "facts [fact: phi]")
     negative(params, claim, """let (x, close) = intro();
         let wand = specialize(close, old);
         let h = apply(wand, x);
@@ -101,6 +106,8 @@ def controls(work, checker):
         frame()""", "already consumed")
     negative("p:IProp, f:fn(Int)->IProp", "entails(sep(p,some_of(f)),p)",
              "let (hp,ex) = intro(); let (v,hv) = unpack(ex); exact(hp)", "unaccounted")
+    negative("p:IProp, phi:Prop", "entails(sep(p,pure(phi)),p)",
+             "let (hp,hphi) = intro(); let fact = learn(hphi); exact(hp)", "unaccounted")
     negative("p:IProp, q:IProp", "entails(sep(p,q),p)",
              "let (hp,hq) = intro(); exact(hp)", "unaccounted")
     negative("p:IProp, q:IProp", "entails(sep(p,q),p)",
@@ -109,6 +116,13 @@ def controls(work, checker):
     # A user can state an inference of the host logic. Removing that
     # inference still prevents its use, even after successful elaboration.
     source.write_text("""#[alaya::module] pub mod units {
+        pub fn remember(phi: Prop)
+            -> proof!(entails(pure(phi), sep(pure(phi),pure(phi)))) {
+            let original = intro();
+            let fact = learn(original);
+            let again = embed(fact);
+            frame(original, again)
+        }
         pub fn reflexive(p:IProp) -> proof!(entails(p,p)) {
             let hp = intro(); exact(hp)
         }
@@ -131,7 +145,7 @@ def controls(work, checker):
     data = work / "units.json"
     data.write_text(run(ELAB, catalog, source))
     run(*checker, "check", "--no-search", data)
-    for rule in ("BI.refl", "BI.remove_unit", "BI.unpack"):
+    for rule in ("BI.refl", "BI.remove_unit", "BI.unpack", "BI.learn"):
         run(*checker, "--without", rule, "check", "--no-search", data,
             reject=f"rule {rule} is not allowed")
 

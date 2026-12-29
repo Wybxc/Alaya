@@ -71,6 +71,13 @@ theorem embed (φ : Prop) : φ → entails b (emp b) (pureFact b φ) := by
   letI := b
   exact Noel.BI.pure_intro
 
+/-- A pure assertion can justify a reusable mathematical premise. Keep
+the assertion as well. General BI does not assume affine weakening. -/
+theorem learn (φ : Prop) (p q : A) :
+    (φ → entails b (sep b (pureFact b φ) p) q) → entails b (sep b (pureFact b φ) p) q := by
+  letI := b
+  exact Noel.BI.pure_elim φ (Jingle.BI.sep_elim_left (P := Noel.Connectives.pure φ))
+
 theorem casesOf (p q r : A) :
     entails b p r → entails b q r → entails b (either b p q) r := by
   letI := b
@@ -164,6 +171,7 @@ def rules : List Rule := [
   rule%[library] "BI.wand_intro" curryWand,
   rule%[library] "BI.wand_elim" useWand,
   rule%[library] "BI.pure_intro" embed,
+  rule%[library] "BI.learn" learn,
   rule%[library] "BI.cases" casesOf,
   rule%[library] "BI.distribute" distribute,
   rule%[library] "BI.specialize" specialize,

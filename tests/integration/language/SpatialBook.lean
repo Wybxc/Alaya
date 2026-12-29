@@ -51,6 +51,10 @@ theorem branch (l : p ⊢ₙ q) (h : r ⊢ₙ q) : s ∗ₙ (p ∨ₙ r) ⊢ₙ 
 theorem keepFact (φ : Prop) (h : φ) : p ⊢ₙ p ∗ₙ Connectives.pure φ :=
   Checked.keep_fact A b p φ h
 
+theorem useFact (φ : Prop) (step : φ → p ⊢ₙ q) :
+    p ∗ₙ Connectives.pure φ ⊢ₙ q ∗ₙ Connectives.pure φ :=
+  Checked.use_fact A b p q φ step
+
 open LifetimeLogic.Borrow
 
 variable {V : Type} (ticket child : A) (P Q U : V → A) (v : V)
@@ -103,7 +107,7 @@ run_meta do
   Svr.DependencyAudit.check [``reborrow] [``Checked.reborrow, ``Svr.ProofMode.arbitrary]
     [``LifetimeLogic.Borrow.reborrow]
 
-run_meta Alaya.Language.audit [``mapFrame, ``forward, ``close, ``postpone, ``branch, ``keepFact,
+run_meta Alaya.Language.audit [``mapFrame, ``forward, ``close, ``postpone, ``branch, ``keepFact, ``useFact,
   ``finish, ``release, ``reborrow, ``distribute, ``writeBack, ``lendField, ``Checked.map_frame.accounted, ``Checked.copy_with]
 
 end SpatialBook

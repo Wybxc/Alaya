@@ -15,12 +15,12 @@ impl Logic {
 }
 
 impl Builder<'_, '_> {
-    /// Install an eigenvariable only while elaborating the inner proof.
-    /// A sibling branch cannot refer to it, even if it uses the same name.
-    fn arbitrary(
+    /// A sibling branch cannot refer to a local fact or eigenvariable,
+    /// even if it introduces a binder with the same name.
+    fn scoped(
         &mut self,
         pat: &Pat,
-        ty: &Ty,
+        parameter: Parameter,
         names: &Names,
         inner: impl FnOnce(&mut Self) -> Result<Proof>,
     ) -> Result<String> {
@@ -30,12 +30,13 @@ impl Builder<'_, '_> {
             return Err(error(pat, format!("duplicate spatial binding `{name}`")));
         }
         let saved = self.parser.frames.clone();
-        let child = self
-            .parser
-            .bind(&self.frame, name, Parameter::Arbitrary(ty.clone()))?;
+        let shift = matches!(parameter, Parameter::Arbitrary(_));
+        let child = self.parser.bind(&self.frame, name, parameter)?;
         let parent = std::mem::replace(&mut self.frame, child);
         let outer = self.logic.model.clone();
-        self.logic.model = outer.shift(1)?;
+        if shift {
+            self.logic.model = outer.shift(1)?;
+        }
         let result = inner(self)?;
         let node = self.finish(result);
         self.frame = parent;
@@ -44,6 +45,35 @@ impl Builder<'_, '_> {
         Ok(self
             .parser
             .emit(&self.frame, None, Head::Introduce, vec![node]))
+    }
+
+    /// Pure elimination adds a mathematical fact. It cannot justify
+    /// discarding the selected assertion in a non-affine model.
+    pub(super) fn learn(
+        &mut self,
+        names: Names,
+        tree: Tree,
+        goal: &Term,
+        pat: &Pat,
+        h: &Expr,
+        rest: &[Stmt],
+    ) -> Result<Proof> {
+        let selected = names.select(&tree, &[h])?;
+        let source = selected.term(&self.logic);
+        let phi = match source.binary_args("BI.pure") {
+            Ok(([ty], model, phi)) if ty == &self.logic.carrier && model == &self.logic.model => {
+                phi
+            }
+            _ => return Err(error(h, "learn requires a pure assertion")),
+        };
+        let (start, others) = self.partition(tree, &selected)?;
+        let r = others.term(&self.logic);
+        let premise = self.scoped(pat, Parameter::Assume(phi.clone()), &names, |b| {
+            b.script(names.clone(), Tree::pair(selected, others), goal, rest)
+        })?;
+        let n = self.rule("learn", &[phi, &r, goal], vec![premise]);
+        let step = Proof::checked(start.to.clone(), goal.clone(), n);
+        Ok(self.then(start, step))
     }
 
     pub(super) fn intro_forall(
@@ -60,7 +90,7 @@ impl Builder<'_, '_> {
             .ok_or_else(|| error(pat, "intro_forall requires an all_of goal"))?;
         let p = tree.term(&self.logic);
         let body = f.shift(1)?.app(Term::Var(0)).normal()?;
-        let h = self.arbitrary(pat, ty, &names, |b| {
+        let h = self.scoped(pat, Parameter::Arbitrary(ty.clone()), &names, |b| {
             b.script(names.clone(), tree.under_binder()?, &body, rest)
         })?;
         let node = self.instance("arbitrary", Some(ty), &[&p, f], vec![h]);
@@ -120,16 +150,21 @@ impl Builder<'_, '_> {
             .quantified("BI.some_of", &source)
             .ok_or_else(|| error(h, "unpack requires a some_of hypothesis"))?;
         let (start, others) = self.take(tree, &selected)?;
-        let inner = self.arbitrary(&pair.elems[0], ty, &names, |b| {
-            let p = f.shift(1)?.app(Term::Var(0)).normal()?;
-            let mut locals = names.clone();
-            let new = locals.bind(b, &pair.elems[1], &p)?;
-            let tree = match &others {
-                None => new,
-                Some(r) => Tree::pair(new, r.under_binder()?),
-            };
-            b.script(locals, tree, &goal.shift(1)?, rest)
-        })?;
+        let inner = self.scoped(
+            &pair.elems[0],
+            Parameter::Arbitrary(ty.clone()),
+            &names,
+            |b| {
+                let p = f.shift(1)?.app(Term::Var(0)).normal()?;
+                let mut locals = names.clone();
+                let new = locals.bind(b, &pair.elems[1], &p)?;
+                let tree = match &others {
+                    None => new,
+                    Some(r) => Tree::pair(new, r.under_binder()?),
+                };
+                b.script(locals, tree, &goal.shift(1)?, rest)
+            },
+        )?;
         let n = if let Some(r) = others {
             self.instance(
                 "unpack_with",

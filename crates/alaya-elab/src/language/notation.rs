@@ -14,6 +14,17 @@ use syn::{
 fn implicit(f: &ItemFn) -> bool {
     struct UsesCarrier(bool);
     impl Visit<'_> for UsesCarrier {
+        fn visit_type_macro(&mut self, t: &syn::TypeMacro) {
+            // A closed entailment such as emp ⊢ pure(φ) can quantify over
+            // the BI without mentioning IProp in any value parameter.
+            if t.mac.path.is_ident("proof")
+                && let Ok(Expr::Call(call)) =
+                    t.mac.parse_body_with(crate::math::formula::proposition)
+                && matches!(&*call.func, Expr::Path(p) if p.qself.is_none() && p.path.is_ident("entails"))
+            {
+                self.0 = true;
+            }
+        }
         fn visit_type_path(&mut self, p: &syn::TypePath) {
             self.0 |= p.qself.is_none() && p.path.is_ident("IProp");
             visit::visit_type_path(self, p);

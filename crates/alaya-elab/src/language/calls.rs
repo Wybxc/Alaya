@@ -190,6 +190,10 @@ impl Locals {
         self.facts.contains_key(name)
     }
 
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.facts.keys().map(String::as_str)
+    }
+
     pub fn get(&self, name: &str, depth: usize) -> Result<Option<Term>> {
         self.facts
             .get(name)

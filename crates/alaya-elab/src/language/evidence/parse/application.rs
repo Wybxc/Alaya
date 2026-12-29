@@ -7,7 +7,7 @@ use crate::{Result, Term, Ty};
 use syn::{Expr, ExprCall};
 
 impl Frame<'_> {
-    fn premise(&self, name: &str) -> Result<Option<(Head, Term)>> {
+    pub(super) fn premise(&self, name: &str) -> Result<Option<(Head, Term)>> {
         let (mut index, mut depth) = (0, 0);
         for (n, param) in self.path.iter().rev() {
             match param {
@@ -444,7 +444,7 @@ impl<'a> Parser<'_, 'a> {
                     let invoke = app.invoke(child, c, &mut hint)?;
                     // The call result is private to this block. If it is a
                     // package, return its freshly bound witness with its proof.
-                    let fact = "§induction";
+                    let fact = "`induction";
                     let end = crate::language::Code::Ret(
                         at,
                         returns.then_some(Term::Var(0)),

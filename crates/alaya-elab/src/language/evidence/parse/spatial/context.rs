@@ -29,6 +29,7 @@ impl Names {
         let ctx = b.parser.ctx;
         if !self.0.insert(name.clone())
             || ctx.facts.contains(&name)
+            || b.frame.names.facts.contains(&name)
             || b.frame.values.vars.iter().any(|(v, _)| *v == name)
             || ctx.local_function(&name)
         {
@@ -91,6 +92,10 @@ impl Names {
 
 impl Builder<'_, '_> {
     pub fn show(&self, t: &Term) -> String {
+        self.show_at(t, 0)
+    }
+
+    fn show_at(&self, t: &Term, depth: usize) -> String {
         let mut args = vec![];
         let mut f = t;
         while let Term::App(g, x) = f {
@@ -98,23 +103,31 @@ impl Builder<'_, '_> {
             f = g;
         }
         let head = match f {
+            Term::Lam(_, body) => format!("|x{depth}| {}", self.show_at(body, depth + 1)),
+            Term::Var(index) if *index < depth => format!("x{}", depth - 1 - index),
             Term::Var(index) => self
                 .frame
                 .values
                 .vars
                 .iter()
                 .rev()
-                .nth(*index)
+                .nth(*index - depth)
                 .map(|x| x.0.clone())
                 .unwrap_or_else(|| format!("#{index}")),
             Term::Const(id, _)
-                if id.starts_with("BI.") && args.last() == Some(&&self.logic.model) =>
+                if id.starts_with("BI.")
+                    && !args.is_empty()
+                    && args.last().copied() == self.logic.model.shift(depth).ok().as_ref() =>
             {
                 args.pop();
-                id[3..].to_owned()
+                if id == "BI.emp" {
+                    "emp()".to_owned()
+                } else {
+                    id[3..].to_owned()
+                }
             }
             Term::Const(id, _) => id.clone(),
-            _ => format!("{f:?}"),
+            Term::App(..) => unreachable!("application head was already separated"),
         };
         if args.is_empty() {
             return head;
@@ -122,7 +135,7 @@ impl Builder<'_, '_> {
         let params = args
             .iter()
             .rev()
-            .map(|a| self.show(a))
+            .map(|a| self.show_at(a, depth))
             .collect::<Vec<_>>()
             .join(", ");
         format!("{head}({params})")
@@ -136,7 +149,26 @@ impl Builder<'_, '_> {
             .map(|(n, t)| format!("{n}: {}", self.show(t)))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("spatial [{rest}] ⊢ {}", self.show(target))
+        let depth = self.frame.values.vars.len();
+        let facts = &self.parser.ctx.facts;
+        let mut reusable: Vec<_> = facts
+            .names()
+            .filter_map(|n| {
+                let p = facts.get(n, depth).ok()??;
+                Some(format!("{n}: {}", self.show(&p)))
+            })
+            .collect();
+        for name in &self.frame.names.facts {
+            if let Ok(Some((_, p))) = self.frame.premise(name) {
+                reusable.push(format!("{name}: {}", self.show(&p)));
+            }
+        }
+        let context = if reusable.is_empty() {
+            String::new()
+        } else {
+            format!("facts [{}], ", reusable.join(", "))
+        };
+        format!("{context}spatial [{rest}] ⊢ {}", self.show(target))
     }
 }
 

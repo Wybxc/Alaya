@@ -75,6 +75,18 @@ pub mod resources {
         frame(hp, fact)
     }
 
+    pub fn use_fact(
+        p: IProp,
+        q: IProp,
+        phi: Prop,
+        step: fn(h: proof!(phi)) -> proof!(entails(p, q)),
+    ) -> proof!(entails(sep(p, pure(phi)), sep(q, pure(phi)))) {
+        let (hp, hphi) = intro();
+        let fact = learn(hphi);
+        let hq = apply(step(fact), hp);
+        frame()
+    }
+
     pub fn copy_with(
         p: IProp,
         copy: proof!(entails(p, sep(p, p))),
