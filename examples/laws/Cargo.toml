@@ -1,14 +1,17 @@
+[workspace]
+resolver = "3"
+
 [package]
 name = "laws"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
+version = "0.1.0"
+edition = "2024"
+publish = false
 
 [package.metadata.alaya.logic]
-lake = "../.."
-checker = "svr-proof"
+checker = "laws-proof"
 
 [package.metadata.alaya.logic.modules]
+induction.profile = "expressions"
 addition.profile = "zero"
 simplification.profile = "simplify"
 substitution.profile = "substitution"
@@ -18,7 +21,7 @@ trees.profile = "trees"
 "casts::lambda".profile = "stlc"
 
 [dependencies]
-alaya = { workspace = true, features = ["language"] }
+alaya = { path = "../../crates/alaya", default-features = false, features = ["language"] }
 
 [features]
 comparison = []

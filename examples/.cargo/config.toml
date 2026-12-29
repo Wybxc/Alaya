@@ -1,0 +1,3 @@
+# Use the public verifier from this checkout.
+[alias]
+alaya = "run --quiet --locked --manifest-path ../crates/cargo-alaya/Cargo.toml --"

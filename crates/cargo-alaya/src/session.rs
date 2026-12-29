@@ -82,12 +82,10 @@ pub fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
 
 pub(crate) struct Package {
     pub manifest: PathBuf,
-    pub metadata: Value,
     pub logic: Value,
 }
 
 pub struct Session {
-    pub(crate) project: Option<&'static dyn crate::project::Workspace>,
     pub root: PathBuf,
     pub scratch: PathBuf,
     pub invocation: Cell<usize>,
@@ -104,10 +102,7 @@ impl Drop for Session {
 }
 
 impl Session {
-    pub(crate) fn new(
-        args: &[String],
-        project: Option<&'static dyn crate::project::Workspace>,
-    ) -> Check<Self> {
+    pub fn new(args: &[String]) -> Check<Self> {
         let mut metadata = cargo();
         metadata.args(["metadata", "--format-version=1", "--no-deps"]);
         let mut target_dir = None;
@@ -177,7 +172,6 @@ impl Session {
                 Package {
                     manifest: manifest.into(),
                     logic: package["metadata"]["alaya"]["logic"].clone(),
-                    metadata: package["metadata"]["alaya"].clone(),
                 },
             );
         }
@@ -188,7 +182,6 @@ impl Session {
         let scratch = out.join(format!("run-{}-{}", std::process::id(), now.as_nanos()));
         fs::create_dir(&scratch).map_err(|e| e.to_string())?;
         Ok(Self {
-            project,
             root,
             scratch,
             invocation: Cell::new(0),
@@ -203,12 +196,40 @@ impl Session {
         })
     }
 
-    pub fn artifacts(&self) -> PathBuf {
-        self.scratch.parent().unwrap().join("interfaces")
+    /// A local path dependency may have a different workspace root. Read
+    /// its declared logic only if a referenced proof actually needs it.
+    pub(crate) fn logic(&self, id: &str, manifest: &Path) -> Check<Value> {
+        if let Some(package) = self.packages.get(id) {
+            return Ok(package.logic.clone());
+        }
+        let metadata = output(
+            cargo()
+                .args([
+                    "metadata",
+                    "--format-version=1",
+                    "--no-deps",
+                    "--offline",
+                    "--manifest-path",
+                ])
+                .arg(manifest),
+        )?;
+        let result: Value = serde_json::from_str(&metadata).map_err(|e| e.to_string())?;
+        let package = result["packages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| {
+                p["id"] == id
+                    && p["manifest_path"]
+                        .as_str()
+                        .is_some_and(|p| Path::new(p) == manifest)
+            })
+            .ok_or_else(|| format!("Cargo did not identify {id} in {}", manifest.display()))?;
+        Ok(package["metadata"]["alaya"]["logic"].clone())
     }
 
-    pub fn joint(&self) -> bool {
-        self.root.join("Alaya.lean").is_file() && self.root.join("Svr.lean").is_file()
+    pub fn artifacts(&self) -> PathBuf {
+        self.scratch.parent().unwrap().join("interfaces")
     }
 
     pub fn status(&self, message: impl std::fmt::Display) {

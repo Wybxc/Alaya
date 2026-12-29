@@ -1,0 +1,11 @@
+[package]
+name = "limits"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+proofs = ["dep:alaya"]
+
+[dependencies]
+alaya = { path = "../../../crates/alaya", default-features = false, optional = true, features = ["language"] }

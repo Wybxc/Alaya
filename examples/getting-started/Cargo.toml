@@ -1,0 +1,8 @@
+[package]
+name = "pure"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+alaya = { path = "../../crates/alaya", default-features = false, features = ["spec", "language"] }

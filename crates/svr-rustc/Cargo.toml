@@ -1,0 +1,15 @@
+[package]
+name = "svr-rustc"
+description = "Translate typed HIR, MIR and borrow checker facts into SVR inputs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+svr-ir.workspace = true
+alaya-elab = { workspace = true, features = ["language"] }
+serde.workspace = true
+serde_json.workspace = true
+syn.workspace = true

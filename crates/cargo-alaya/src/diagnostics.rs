@@ -5,15 +5,13 @@ use crate::{
     verify::{self, Source},
 };
 use alaya::language::Book;
-use rustc_hir::def_id::DefId;
-use rustc_middle::ty::TyCtxt;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::PathBuf,
 };
+use svr_ir::wire::FunctionSite;
 
 /// An imported book is checked in the client's kernel. Keep its actual
 /// compiler origin only for this invocation, outside the portable archive.
@@ -113,38 +111,21 @@ impl Source {
     }
 }
 
-// Keep compiler source locations and parameter names out of the verified
-// artifact. The location is advisory and never affects a proof goal.
-#[derive(Serialize, Deserialize)]
-pub(crate) struct FunctionSite {
-    file: String,
-    line: usize,
-    column: usize,
-    text: String,
-    inputs: Vec<String>,
+pub(crate) trait SiteExt: Sized {
+    fn lookup(report: &Value, label: &str) -> Option<Self>;
+    fn for_error(report: &Value, label: &str, message: &str) -> Option<Self>;
+    fn diagnostic(&self, message: &str) -> String;
+    fn span(session: &Session, report: &Value, message: &str) -> Option<Value>;
 }
 
-impl FunctionSite {
-    pub fn capture(tcx: TyCtxt<'_>, id: DefId, inputs: Vec<String>) -> Option<Self> {
-        let ident = tcx.def_ident_span(id)?;
-        let (src, line, column, _, _) = tcx.sess.source_map().span_to_location_info(ident);
-        let src = src?;
-        Some(Self {
-            file: src.name.prefer_local_unconditionally().to_string(),
-            text: src.get_line(line.checked_sub(1)?)?.into_owned(),
-            line,
-            column,
-            inputs,
-        })
-    }
-
-    pub fn lookup(report: &Value, label: &str) -> Option<Self> {
+impl SiteExt for FunctionSite {
+    fn lookup(report: &Value, label: &str) -> Option<Self> {
         serde_json::from_value(report["function_sites"].get(label)?.clone()).ok()
     }
 
     // An indexed proof goal points at the macro invocation, even when
     // several invocations share a line or have identical scripts.
-    pub fn for_error(report: &Value, label: &str, message: &str) -> Option<Self> {
+    fn for_error(report: &Value, label: &str, message: &str) -> Option<Self> {
         let mut site = Self::lookup(report, label)?;
         let point = message.lines().rev().find_map(|line| {
             line.strip_prefix("proof! at bb")
@@ -166,7 +147,7 @@ impl FunctionSite {
         Some(site)
     }
 
-    pub fn diagnostic(&self, message: &str) -> String {
+    fn diagnostic(&self, message: &str) -> String {
         // Omega names scalar expressions in its counterexample. Translate
         // only projections from the initial store, never a callee result.
         let mut result = format!("{}:{}:{}: ", self.file, self.line, self.column);

@@ -1,0 +1,21 @@
+[package]
+name = "limit-client"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.alaya.logic]
+imports.limits = { crate = "limits", module = "verification::limits" }
+
+[features]
+proofs = ["limits/proofs", "dep:alaya"]
+
+[dependencies]
+limits = { path = "../provider" }
+alaya = { path = "../../../crates/alaya", default-features = false, optional = true, features = ["language"] }
+
+[[example]]
+name = "direct"
+path = "src/direct.rs"
+crate-type = ["lib"]
+required-features = ["proofs"]

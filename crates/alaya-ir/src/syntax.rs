@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 tagged! {
+    #[derive(Hash)]
     /// Explicit type arguments. Type variables have their own index space.
     pub enum Ty {
         "param" => Param(index: usize),
@@ -51,6 +52,7 @@ impl Ty {
 }
 
 tagged! {
+    #[derive(Hash)]
     /// Syntax in the alaya/1 format. Index zero denotes the nearest binder.
     pub enum Term {
         "var" => Var(index: usize),

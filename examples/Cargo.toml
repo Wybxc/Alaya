@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = ["getting-started", "borrowing", "contracts", "proofs"]
+exclude = ["laws", "limits", "search-tree"]
+
+# Keep the checked increment's overflow edge in release builds.
+[profile.release.package.borrowing]
+overflow-checks = true

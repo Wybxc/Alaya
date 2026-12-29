@@ -1,0 +1,12 @@
+[package]
+name = "compiler-probe"
+version.workspace = true
+edition.workspace = true
+publish = false
+build = "../../../../crates/svr-rustc/build.rs"
+description = "Project-specific correspondence checks for the compiler differential tests"
+
+[dependencies]
+svr-rustc.workspace = true
+cargo-alaya = { path = "../../../../crates/cargo-alaya" }
+serde_json.workspace = true

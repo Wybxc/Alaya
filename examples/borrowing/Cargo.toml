@@ -1,14 +1,11 @@
 [package]
 name = "borrowing"
-edition.workspace = true
-version.workspace = true
-publish.workspace = true
-
-[package.metadata.alaya]
-lib = "borrowing"
+edition = "2024"
+version = "0.1.0"
+publish = false
 
 [features]
 raw = []
 
 [dependencies]
-alaya = { workspace = true, features = ["spec"] }
+alaya = { path = "../../crates/alaya", default-features = false, features = ["spec"] }

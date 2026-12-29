@@ -1,14 +1,6 @@
 [workspace]
 resolver = "3"
-members = [
-    "crates/*", "examples/*", "validation/driver",
-    "validation/producers/*", "validation/programs/*", "validation/tools/*", "validation/tests",
-]
-exclude = ["examples/search-tree"]
-default-members = [
-    "crates/alaya", "crates/alaya-ir", "crates/alaya-elab", "crates/alaya-search", "crates/alaya-macros",
-    "examples/*",
-]
+members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
@@ -17,11 +9,9 @@ version = "0.1.0"
 license = "Apache-2.0"
 repository = "https://github.com/Wybxc/Alaya"
 
-# The checked client MIR includes the overflow edge of each increment.
-[profile.release.package.borrowing]
-overflow-checks = true
-
 [workspace.dependencies]
+svr-rustc = { path = "crates/svr-rustc", version = "0.1.0" }
+svr-ir = { path = "crates/svr-ir", version = "0.1.0" }
 alaya-ir = { path = "crates/alaya-ir", version = "0.1.0" }
 alaya-elab = { path = "crates/alaya-elab", version = "0.1.0" }
 alaya-search = { path = "crates/alaya-search", version = "0.1.0" }
@@ -32,4 +22,3 @@ alaya = { path = "crates/alaya", version = "0.1.0", default-features = false }
 syn = { version = "2", features = ["full", "extra-traits"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
-expressions = { path = "validation/programs/expressions" }

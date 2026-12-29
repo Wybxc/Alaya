@@ -46,10 +46,7 @@ struct Logic {
     modules: BTreeMap<String, Module>,
 }
 
-pub(crate) fn home(session: &Session) -> PathBuf {
-    if session.joint() {
-        return session.root.clone();
-    }
+fn home() -> PathBuf {
     env::var_os("ALAYA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -88,23 +85,28 @@ struct Settings {
 }
 
 impl Logic {
-    fn package<'a>(session: &'a Session, report: &Value) -> Check<(&'a Path, Host, Self)> {
+    fn package<'a>(session: &Session, report: &'a Value) -> Check<(&'a Path, Host, Self)> {
         let id = report["package_id"].as_str().ok_or("missing package ID")?;
-        let package = &session.packages[id];
-        let dir = package.manifest.parent().unwrap();
-        let mut config = if package.logic.is_null() {
+        let manifest = Path::new(
+            report["manifest_path"]
+                .as_str()
+                .ok_or("missing package manifest")?,
+        );
+        let dir = manifest.parent().ok_or("invalid package manifest")?;
+        let metadata = session.logic(id, manifest)?;
+        let mut config = if metadata.is_null() {
             Logic::default()
         } else {
-            serde_json::from_value::<Logic>(package.logic.clone()).map_err(|e| {
+            serde_json::from_value::<Logic>(metadata).map_err(|e| {
                 format!(
                     "{}: invalid Alaya logic configuration: {e}",
-                    package.manifest.display()
+                    manifest.display()
                 )
             })?
         };
         let host = match (config.lake.take(), config.checker.clone()) {
             (None, None) => Host {
-                root: home(session),
+                root: home(),
                 tool: "alaya-proof".into(),
             },
             (root, Some(tool))
@@ -118,9 +120,7 @@ impl Logic {
                     root: dir
                         .join(root.unwrap_or_default())
                         .canonicalize()
-                        .map_err(|e| {
-                            format!("{}: Lake project: {e}", package.manifest.display())
-                        })?,
+                        .map_err(|e| format!("{}: Lake project: {e}", manifest.display()))?,
                     tool,
                 }
             }

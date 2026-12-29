@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [examples, proofs, core, links, compiler]
+        group: [examples, proofs, core, links, compiler, regression, isolation]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,10 +36,10 @@ jobs:
           build: "false"
           test: "false"
       - name: Run acceptance group
-        run: bash scripts/verify.sh "${{ matrix.group }}"
+        run: cargo xtask test "${{ matrix.group }}"
       - name: Check additional explicit forms and replacements
         if: inputs.extended && matrix.group == 'proofs'
-        run: bash scripts/verify.sh extended
+        run: cargo xtask test extended
       - name: Compare proof styles and logical witnesses
         if: inputs.extended && matrix.group == 'core'
-        run: bash scripts/verify.sh comparison
+        run: cargo xtask test comparison

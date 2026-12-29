@@ -1,0 +1,10 @@
+[package]
+name = "model-registry"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+alaya = { workspace = true, features = ["spec"] }
+expressions = { workspace = true, features = ["spec"] }
+serde.workspace = true

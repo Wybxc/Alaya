@@ -1,18 +1,13 @@
 [package]
 name = "contracts"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
-
-[package.metadata.alaya]
-lib = "contracts"
+version = "0.1.0"
+edition = "2024"
+publish = false
 
 [features]
 raw = ["borrowing/raw"]
 
 [dependencies]
-expressions = { workspace = true, features = ["spec"] }
-limits = { path = "../limits" }
+limits = { path = "../limits/provider" }
 borrowing = { path = "../borrowing" }
-alaya = { workspace = true, features = ["spec"] }
-serde.workspace = true
+alaya = { path = "../../crates/alaya", default-features = false, features = ["spec"] }

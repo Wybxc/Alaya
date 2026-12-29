@@ -1,0 +1,166 @@
+"""Check package ownership, the resolved tool graph and public entry points."""
+import json
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import tomllib
+
+from tests.integration.examples.verify import packages
+from tests.support.replay import ROOT, require
+
+# Allowed local dependencies, including optional features and build dependencies.
+CRATES = {
+    "alaya-ir": set(),
+    "alaya-elab": {"alaya-ir"},
+    "alaya-search": {"alaya-ir"},
+    "alaya-macros": {"alaya-elab"},
+    "alaya": {"alaya-ir", "alaya-elab", "alaya-search", "alaya-macros"},
+    "svr-ir": {"alaya-ir"},
+    "svr-rustc": {"alaya-elab", "svr-ir"},
+    "cargo-alaya": {"alaya", "svr-ir", "svr-rustc"},
+}
+MODULES = {
+    "Alaya": ("Alaya",),
+    "LifetimeLogic": ("LifetimeLogic", "Noel"),
+    "Svr": ("Svr", "Alaya", "LifetimeLogic", "Noel", "Jingle"),
+    "Svr/Rust": ("Svr.Rust",),
+    "Svr/Semantics": ("Svr.Rust", "Svr.Semantics"),
+    "Checker": ("Alaya", "Svr"),
+}
+IMPORTS = re.compile(r"^(?:(?:public|meta) )*import (\S+)", re.M)
+EXTERNAL = ("Lean", "Init", "Std")
+FORBIDDEN = re.compile(r"(?:examples|experiments|validation|benchmarks|dev/xtask)/|"
+                       r"tests/(?:lean|integration|fixtures|differential|regression)/|"
+                       r"\b(?:svr-proof|laws-proof|tree-proof|compiler-probe|alaya-validation)\b")
+
+
+def config(path):
+    return tomllib.loads(path.read_text())
+
+
+def lean():
+    for folder, allowed in MODULES.items():
+        root = ROOT / folder
+        for source in [root.with_suffix(".lean"), *root.rglob("*.lean")]:
+            if source.name == "Checker.lean":
+                continue
+            text = source.read_text()
+            require(not re.search(r"^\s*(?:example\b|#(?:guard|eval|check)\b)", text, re.M), source)
+            require(not re.search(r"\binclude_(?:str|bytes)\b", text) and not FORBIDDEN.search(text),
+                    f"downstream data in {source}")
+            for name in IMPORTS.findall(text):
+                require(any(name == m or name.startswith(m + ".") for m in allowed + EXTERNAL),
+                        (source, name))
+    root = config(ROOT / "lakefile.toml")
+    libs = {"Alaya", "LifetimeLogic", "Svr"}
+    require({target["name"] for target in root["lean_lib"]} == libs, root["lean_lib"])
+    require(root["lean_exe"] == [{"name": "alaya-proof", "root": "Checker.Main",
+                                 "supportInterpreter": True}], root["lean_exe"])
+    require(all(t.keys() == {"name"} for t in root["lean_lib"]), "unexpected library roots or inputs")
+    require(set(root["defaultTargets"]) <= libs | {"Alaya.Language", "Alaya.Language.Metatheory",
+                                                    "alaya-proof"}, root["defaultTargets"])
+    require(not {"input_file", "input_dir", "testDriver", "srcDir"}.intersection(root), root)
+    require(all("git" in dep and "path" not in dep for dep in root["require"]), root["require"])
+    manifest = json.loads((ROOT / "lake-manifest.json").read_text())
+    require(all(p["type"] == "git" for p in manifest["packages"]), "local Lean dependency")
+    for name in ("examples", "experiments", "benchmarks", "tests"):
+        base = ROOT / name
+        for path in base.rglob("lakefile.toml"):
+            if {"target", ".lake"}.intersection(path.parts):
+                continue
+            cfg = config(path)
+            for dep in cfg.get("require", []):
+                if "path" not in dep:
+                    continue
+                package = (path.parent / dep["path"]).resolve()
+                allowed = {ROOT, path.parent}
+                if name in ("experiments", "tests"):
+                    allowed.add(ROOT / "examples/laws")
+                if name == "tests":
+                    allowed.update((ROOT / "experiments/expression-transforms", ROOT / "benchmarks"))
+                require(package in allowed, (path, dep))
+            for target in cfg.get("lean_lib", []) + cfg.get("lean_exe", []):
+                src = (path.parent / target.get("srcDir", ".")).resolve()
+                require(src.is_relative_to(path.parent), (path, target))
+            for input_ in cfg.get("input_file", []) + cfg.get("input_dir", []):
+                location = (path.parent / input_["path"]).resolve()
+                if name != "tests":
+                    require(location.is_relative_to(path.parent), (path, input_))
+                require("target" in location.parts or location.exists(), (path, input_))
+
+
+def rust():
+    meta = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--format-version=1", "--locked", "--all-features"], cwd=ROOT))
+    local = {p["id"]: p for p in meta["packages"] if p["source"] is None}
+    require(local.keys() == set(meta["workspace_members"]), "non-member path in tool dependency graph")
+    require({p["name"] for p in local.values()} == CRATES.keys(), list(local))
+    for node in meta["resolve"]["nodes"]:
+        if node["id"] not in local:
+            continue
+        package = local[node["id"]]
+        name = package["name"]
+        folder = ROOT / "crates" / name
+        require(Path(package["manifest_path"]) == folder / "Cargo.toml", folder)
+        edges = {local[dep]["name"] for dep in node["dependencies"] if dep in local}
+        require(edges <= CRATES[name], (name, edges - CRATES[name]))
+        for dep in package["dependencies"]:
+            if "path" in dep:
+                require(dep["name"] in CRATES[name] and
+                        Path(dep["path"]) == ROOT / "crates" / dep["name"], (name, dep))
+        for target in package["targets"]:
+            src = Path(target["src_path"])
+            require("example" not in target["kind"] and src.is_relative_to(ROOT / "crates"), src)
+        for source in [folder / "Cargo.toml", *folder.rglob("*.rs")]:
+            if "target" in source.parts:
+                continue
+            text = source.read_text()
+            require(not FORBIDDEN.search(text), f"downstream dependency in {source}")
+            if not source.is_relative_to(folder / "src"):
+                continue
+            require(not re.search(r"^\s*#\s*\[\s*test\s*\]", text, re.M), source)
+            require(not re.search(r"^\s*//[/!]\s*(?:#\s*)?(?:pub\s+)?fn\s+\w+\(", text, re.M), source)
+            if name != "svr-rustc":
+                require(not re.search(r"\bextern crate rustc_|\buse rustc_", text), source)
+            for rel in re.findall(r'(?:#\s*\[\s*path\s*=|include(?:_str|_bytes)?!\s*\()\s*"([^"]+)"', text):
+                imported = (source.parent / rel).resolve()
+                require(imported.is_relative_to(folder) and imported.is_file(), (source, imported))
+    aliases = config(ROOT / ".cargo/config.toml")["alias"]
+    require(shlex.split(aliases["alaya"]) == ["run", "--quiet", "--locked", "-p", "cargo-alaya", "--"],
+            aliases)
+    require("dev/xtask/Cargo.toml" in aliases["xtask"], aliases)
+
+
+def examples():
+    for root, members in packages().items():
+        for package in members:
+            folder = Path(package["manifest_path"]).parent
+            for dep in package["dependencies"]:
+                if "path" in dep:
+                    path = Path(dep["path"])
+                    require(path == ROOT / "crates/alaya" or path.is_relative_to(ROOT / "examples"),
+                            (folder, dep))
+            logic = package["metadata"].get("alaya", {}).get("logic", {}) if package["metadata"] else {}
+            if "checker" in logic or "lake" in logic:
+                host = (folder / logic.get("lake", ".")).resolve()
+                require(host.is_relative_to(root), (folder, host))
+                executables = config(host / "lakefile.toml")["lean_exe"]
+                [exe] = [e for e in executables if e["name"] == logic["checker"]]
+                entry = host / exe.get("srcDir", ".") / (exe["root"].replace(".", "/") + ".lean")
+                require("Svr.Verify.librar" in entry.read_text(), entry)
+            for target in package["targets"]:
+                require(Path(target["src_path"]).is_relative_to(folder), target["src_path"])
+            alias = folder / ".cargo/config.toml"
+            if alias.exists():
+                args = shlex.split(config(alias)["alias"]["alaya"])
+                require(args[:4] == ["run", "--quiet", "--locked", "--manifest-path"] and
+                        args[5:] == ["--"] and
+                        (folder / args[4]).resolve() == ROOT / "crates/cargo-alaya/Cargo.toml", alias)
+
+
+if __name__ == "__main__":
+    lean()
+    rust()
+    examples()
+    print("Checked Lean targets and imports, Cargo edges, source inputs, checker hosts and aliases.")

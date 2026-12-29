@@ -16,15 +16,15 @@ function meets its contract.
 
 | I want to | Start here |
 | --- | --- |
-| Check a function without a contract | [Ordinary Rust and inline proofs](examples/pure/examples/inline.rs) and the [verification guide](docs/programs/pure.md) |
+| Check a function without a contract | [Ordinary Rust and inline proofs](examples/getting-started/examples/inline.rs) and the [verification guide](docs/programs/pure.md) |
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
-| Verify a Rust function | [A maximum with three postconditions](examples/pure/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
-| Call a verified workspace function | [A client and two library calls](examples/pure/examples/peak.rs) and [cross-crate verification](docs/programs/pure.md#call-a-workspace-library) |
-| Apply a mathematical lemma to a Rust implementation | [A multiplication shortcut](examples/pure/examples/scaled.rs) and [`#[using]`](docs/programs/pure.md#use-a-proved-lemma) |
-| Verify a private integer model | [A counter](examples/pure/examples/counter.rs) and [`.model()`](docs/programs/models.md#expose-a-private-integer-field) |
-| Give a type a model | [An expression datatype](validation/programs/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
-| Require a proof from each implementation | [An ordering trait](examples/pure/examples/ordered.rs) and [associated laws](docs/programs/models.md#associated-laws) |
+| Verify a Rust function | [A maximum with three postconditions](examples/getting-started/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
+| Call a verified workspace function | [A client and two library calls](examples/getting-started/examples/peak.rs) and [cross-crate verification](docs/programs/pure.md#call-a-workspace-library) |
+| Apply a mathematical lemma to a Rust implementation | [A multiplication shortcut](examples/getting-started/examples/scaled.rs) and [`#[using]`](docs/programs/pure.md#use-a-proved-lemma) |
+| Verify a private integer model | [A counter](examples/getting-started/examples/counter.rs) and [`.model()`](docs/programs/models.md#expose-a-private-integer-field) |
+| Give a type a model | [An expression datatype](experiments/expression-transforms/programs/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
+| Require a proof from each implementation | [An ordering trait](examples/getting-started/examples/ordered.rs) and [associated laws](docs/programs/models.md#associated-laws) |
 | Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |
 | Verify a program | [Borrowing](docs/programs/borrowing.md) and [cross-crate contracts](docs/programs/cross-crate.md) |
 | Use the logic library independently | [Rust tactics](docs/rust.md) or [Lean terms](#try-the-expression-library-in-lean) |
@@ -35,28 +35,24 @@ expression, a library or an execution model, see [Extending Alaya](docs/extendin
 
 ## Check Rust proofs
 
-Run `cargo alaya verify examples` to check [every example](examples) in
-both Cargo workspaces. Each example target must pass strict verification.
-The [repository guide](docs/programs/repositories.md) separates the tool
-libraries, runnable examples, test programs and proof producers.
-
 Install [rustup](https://rustup.rs/) and [Elan](https://lean-lang.org/install/).
-Run these commands from the checkout. The [Cargo command](docs/compiler.md)
-uses the [same pinned nightly](rust-toolchain.toml) for the driver, libraries,
-programs and proof modules. The first command checks the active proof
-modules and reports coverage of Rust bodies in the [workspace](Cargo.toml).
+The checkout pins [Rust](rust-toolchain.toml) and [Lean](lean-toolchain).
+Run `cargo alaya` from an example package, or select its manifest from the
+repository root. Both forms invoke the [public plugin](crates/cargo-alaya).
 
 ```sh
-cargo alaya
-cargo alaya -p proofs -p laws --lib
-cargo alaya -p pure --lib --deny-unverified
-cargo alaya -p pure --example inline --deny-unverified
-cargo alaya -p borrowing --lib --deny-unverified
-cargo alaya -p pure --example scaled --no-search
-cargo alaya -p pure --example ordered --no-search
-cargo alaya -p laws --module addition --no-search
-cargo alaya inspect -p contracts --lib
+cargo alaya --manifest-path examples/getting-started/Cargo.toml --lib --deny-unverified
+cargo alaya --manifest-path examples/getting-started/Cargo.toml --example inline
+cargo alaya --manifest-path examples/borrowing/Cargo.toml --lib --features raw
+cargo alaya --manifest-path examples/proofs/Cargo.toml --lib --no-search
+cargo alaya --manifest-path examples/laws/Cargo.toml --module addition --no-search
+cargo alaya inspect --manifest-path examples/contracts/Cargo.toml --lib
 ```
+
+Run `cargo xtask test-examples` to check [every example](examples).
+The runner discovers independent workspaces and invokes `cargo alaya` with
+strict coverage for all their targets. The [repository guide](docs/programs/repositories.md)
+describes the toolchain, downstream projects, tests and experiments.
 
 Cargo selects the workspace members, targets and features. Use
 `cargo alaya --workspace --all-targets --all-features` to check all
@@ -71,7 +67,7 @@ the whole selection. [Publishing](docs/modules.md) with `cargo alaya build`
 also requires strict coverage. It records the checked CFG and public
 slots, and can [reuse client proofs](docs/programs/pure.md#reuse-a-client-proof)
 across changes in the provider. For the default acceptance suite use
-`cargo alaya verify`. The [test guide](docs/testing.md) lists smaller groups.
+`cargo xtask test`. The [test guide](docs/testing.md) lists smaller groups.
 
 ## Verify a Rust function
 
@@ -129,7 +125,7 @@ See [using another Cargo target](docs/compiler.md#a-separate-cargo-target).
 ## Try the expression library in Lean
 
 Alaya uses Lean 4.34.1 and its bundled libraries. The workspace also pins Noel for resource proofs.
-Run `lake build` and `lake test` from the root without installing Rust.
+Run `lake build` and `lake -d tests test` from the root without installing Rust.
 
 Save the following as `Try.lean` in the checkout. Run `lake env lean Try.lean`
 to check it. The example is silent on success.
@@ -198,8 +194,8 @@ proofs without the standard libraries, reflection notation or JSON support.
 
 Alaya supports simply typed functions with explicit type arguments on
 polymorphic declarations. It includes logic, booleans, natural numbers and
-lists. The checker also includes integers. The [tree example](validation/lean/Validation/Math/Tree.lean)
-shows how to add another datatype. The [validation suite](validation/README.md)
+lists. The checker also includes integers. The [tree example](examples/laws/lean/Laws/Math/Tree.lean)
+shows how to add another datatype. The [integration suite](tests/README.md)
 relates selected executable fragments to their mathematical models, with
 [explicit assumptions](docs/programs/compiler.md). The current theorems
 cover those fragments. Arbitrary Rust programs and unrestricted recursion
@@ -212,17 +208,19 @@ and how to inspect them in Lean.
 
 ## Contributing
 
-Run the relevant checks from the repository root. Add program tests to
-[SvrTest.lean](SvrTest.lean) and proof-language tests to [AlayaTest.lean](AlayaTest.lean).
-Place new runnable examples in [examples/](examples), crate tests in each
-crate's `tests/` directory and experiment-specific controls in [validation/tests/](validation/tests). For changes to the checker,
-include a small accepted input and an example of the error it should reject.
+The root Cargo and Lake packages build the public tools. Place downstream
+projects in [examples/](examples), unit tests in the owning crate's `tests/`
+directory and cross-package checks in [tests/](tests). Lean tests have
+separate roots for [SVR](tests/lean/SvrTest.lean), [Alaya](tests/lean/AlayaTest.lean)
+and [lifetime logic](tests/lean/LifetimeLogicTest.lean). Keep experimental
+models, programs and proof producers together under [experiments/](experiments).
+For a verifier change include an accepted input and a counterexample.
 
 ```sh
-lake test
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-cargo alaya verify
+lake build
+lake -d tests test
+cargo build --workspace --locked
+cargo xtask test
 ```
 
 ## License

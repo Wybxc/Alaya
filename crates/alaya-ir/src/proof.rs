@@ -74,6 +74,7 @@ pub enum Direction {
 }
 
 tagged! {
+    #[derive(Hash)]
     /// Low-level operations of the independent checker. User strategies can
     /// expose a different vocabulary and share previously constructed nodes.
     pub enum Inference {

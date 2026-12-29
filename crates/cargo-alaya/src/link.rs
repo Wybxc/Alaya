@@ -2,8 +2,12 @@
 //! compilation. External names are diagnostic. Neither a published
 //! contract nor a same-named function can stand in for a missing body.
 use crate::Check;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use svr_ir::{
+    cfg::Callee,
+    program::{Function, Linked},
+};
 
 /// Names identify possible Cargo units only. Linking below requires
 /// the complete definition identity from the resulting compilation.
@@ -37,10 +41,9 @@ pub(crate) fn missing_crates(reports: &[Value]) -> BTreeMap<&str, BTreeSet<&str>
     missing
 }
 
-#[derive(Clone, Copy)]
 struct Definition<'a> {
     report: &'a Value,
-    function: &'a Value,
+    function: Function,
 }
 
 #[derive(Default)]
@@ -50,9 +53,9 @@ pub(crate) struct Registry<'a> {
 }
 
 pub(crate) struct Bundle<'a> {
-    pub unsupported: Vec<(&'a str, String)>,
-    pub functions: Vec<Value>,
-    pub sources: BTreeMap<&'a str, &'a Value>,
+    pub unsupported: Vec<(String, String)>,
+    pub functions: Vec<Linked>,
+    pub sources: BTreeMap<String, &'a Value>,
 }
 
 impl<'a> Registry<'a> {
@@ -78,7 +81,18 @@ impl<'a> Registry<'a> {
             }
             for (id, function) in ids.iter().zip(functions) {
                 let id = id.as_str().ok_or("invalid rustc function identity")?;
-                if items.insert(id, Definition { report, function }).is_some() {
+                let typed = serde_json::from_value(function.clone())
+                    .map_err(|e| format!("invalid SVR function: {e}"))?;
+                if items
+                    .insert(
+                        id,
+                        Definition {
+                            report,
+                            function: typed,
+                        },
+                    )
+                    .is_some()
+                {
                     return Err(format!("ambiguous Rust definition {}", function["name"]));
                 }
             }
@@ -108,11 +122,9 @@ impl<'a> Registry<'a> {
                 linker.active.clear();
                 linker.linked.retain(|_, index| *index < start);
                 for f in linker.bundle.functions.drain(start..) {
-                    linker.bundle.sources.remove(f["name"].as_str().unwrap());
+                    linker.bundle.sources.remove(&f.name);
                 }
-                let label = self.items[key].function["name"]
-                    .as_str()
-                    .ok_or("invalid Rust path")?;
+                let label = self.items[key].function.name.clone();
                 linker.bundle.unsupported.push((label, reason));
             }
         }
@@ -135,12 +147,12 @@ impl Linker<'_, '_> {
         if let Some(&index) = self.linked.get(id) {
             return Ok(index);
         }
-        let (&key, &Definition { report, function }) = self
+        let (&key, Definition { report, function }) = self
             .registry
             .items
             .get_key_value(id)
             .ok_or("unknown Rust definition")?;
-        let name = function["name"].as_str().ok_or("invalid Rust path")?;
+        let name = &function.name;
         if self.active.len() >= 256 {
             return Err(format!("{name}: excessively deep contract dependency"));
         }
@@ -149,8 +161,11 @@ impl Linker<'_, '_> {
         }
         let mut item = function.clone();
         let mut imports = Vec::<String>::new();
-        for slot in calls(&mut item["body"])? {
-            let callee = slot.as_str().ok_or("invalid Rust function identity")?;
+        for slot in item.body.calls_mut() {
+            let Callee::Definition(callee) = slot else {
+                return Err("expected an unlinked Rust function identity".into());
+            };
+            let callee = callee.as_str();
             let Some(found) = self.registry.items.get(callee) else {
                 let target = report["external_functions"][callee]
                     .as_str()
@@ -160,7 +175,7 @@ impl Linker<'_, '_> {
                 ));
             };
             if let Some(target) = report["external_functions"][callee].as_str()
-                && found.function["name"] != target
+                && found.function.name != target
             {
                 return Err(format!("{name}: Rust identity differs for {target}"));
             }
@@ -171,13 +186,17 @@ impl Linker<'_, '_> {
                 imports.push(callee.to_owned());
                 imports.len() - 1
             });
-            *slot = json!(index);
+            *slot = Callee::Slot(index);
         }
-        item["identity"] = json!(key);
-        item["imports"] = json!(imports);
-        item["evidence"] = Value::Null;
+        let item = Linked {
+            function: item,
+            identity: key.to_owned(),
+            imports,
+            evidence: None,
+        };
         self.active.remove(key);
-        let std::collections::btree_map::Entry::Vacant(entry) = self.bundle.sources.entry(name)
+        let std::collections::btree_map::Entry::Vacant(entry) =
+            self.bundle.sources.entry(name.clone())
         else {
             return Err(format!("conflicting Rust paths for {name}"));
         };
@@ -189,49 +208,20 @@ impl Linker<'_, '_> {
     }
 }
 
-/// Only call terminators carry function identities. No scalar, block
-/// index, proof obligation or loan is ever interpreted as a callee.
-fn calls(body: &mut Value) -> Check<Vec<&mut Value>> {
-    let mut found = Vec::new();
-    for block in body["blocks"].as_array_mut().ok_or("invalid MIR blocks")? {
-        let term = block["terminator"]
-            .as_array_mut()
-            .ok_or("invalid terminator")?;
-        if let [op, id, _, _, _] = term.as_mut_slice()
-            && op == "call"
-        {
-            found.push(id);
-        }
-    }
-    Ok(found)
-}
-
 /// Local slots never change when an unrelated provider fails. Follow
 /// the retained rustc identities through the topologically ordered bundle.
-pub(crate) fn without_provider(functions: &mut Vec<Value>, name: &str) -> Check<Vec<String>> {
+pub(crate) fn without_provider(functions: &mut Vec<Linked>, name: &str) -> Check<Vec<String>> {
     let mut available = BTreeSet::new();
     let mut blocked = Vec::new();
     let mut removed = false;
     for f in std::mem::take(functions) {
-        let label = f["name"].as_str().ok_or("invalid function name")?;
+        let label = &f.name;
         if label == name {
             removed = true;
             continue;
         }
-        let mut ready = true;
-        for dep in f["imports"].as_array().ok_or("invalid call slots")? {
-            if !available.contains(dep.as_str().ok_or("invalid target identity")?) {
-                ready = false;
-                break;
-            }
-        }
-        if ready {
-            available.insert(
-                f["identity"]
-                    .as_str()
-                    .ok_or("invalid definition")?
-                    .to_owned(),
-            );
+        if f.imports.iter().all(|dep| available.contains(dep)) {
+            available.insert(f.identity.clone());
             functions.push(f);
         } else {
             blocked.push(label.to_owned());

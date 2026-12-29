@@ -56,56 +56,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "alaya-validation"
-version = "0.1.0"
-dependencies = [
- "cargo-alaya",
- "serde_json",
-]
-
-[[package]]
-name = "borrowing"
-version = "0.1.0"
-dependencies = [
- "alaya",
-]
-
-[[package]]
 name = "cargo-alaya"
 version = "0.1.0"
 dependencies = [
  "alaya",
  "serde",
  "serde_json",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "contracts"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "borrowing",
- "expressions",
- "limits",
- "serde",
-]
-
-[[package]]
-name = "expression-search"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "expressions",
- "serde_json",
- "substitution",
-]
-
-[[package]]
-name = "expressions"
-version = "0.1.0"
-dependencies = [
- "alaya",
+ "svr-ir",
+ "svr-rustc",
 ]
 
 [[package]]
@@ -115,72 +73,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "laws"
-version = "0.1.0"
-dependencies = [
- "alaya",
-]
-
-[[package]]
-name = "limit-client"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "limits",
-]
-
-[[package]]
-name = "limit-tools"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "limits",
- "serde_json",
-]
-
-[[package]]
-name = "limits"
-version = "0.1.0"
-dependencies = [
- "alaya",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "model-export"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "contracts",
- "serde_json",
-]
-
-[[package]]
 name = "proc-macro2"
-version = "1.0.107"
+version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "proofs"
-version = "0.1.0"
-dependencies = [
- "alaya",
-]
-
-[[package]]
-name = "pure"
-version = "0.1.0"
-dependencies = [
- "alaya",
 ]
 
 [[package]]
@@ -236,20 +140,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "strategies"
+name = "svr-ir"
 version = "0.1.0"
 dependencies = [
- "alaya",
- "expression-search",
- "expressions",
+ "alaya-ir",
+ "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "substitution"
+name = "svr-rustc"
 version = "0.1.0"
 dependencies = [
- "expressions",
+ "alaya-elab",
+ "serde",
+ "serde_json",
+ "svr-ir",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -279,18 +186,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "validation-tests"
-version = "0.1.0"
-dependencies = [
- "borrowing",
- "contracts",
- "expressions",
- "limit-client",
- "limits",
- "substitution",
-]
 
 [[package]]
 name = "zmij"

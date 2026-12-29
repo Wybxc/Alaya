@@ -3,25 +3,17 @@
 use crate::{
     Check,
     session::{Session, cargo, output, read},
-    sources,
 };
-use rustc_driver::{Callbacks, Compilation};
-use rustc_hir::def_id::LOCAL_CRATE;
-use rustc_interface::interface::{Compiler, Config};
-use rustc_middle::ty::TyCtxt;
-use rustc_span::Symbol;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     env, fs,
-    hash::{DefaultHasher, Hash, Hasher},
     io::{self, BufRead, BufReader, Write},
-    path::{Path, PathBuf},
-    process::{Command, ExitCode, Stdio},
+    path::Path,
+    process::{Command, Stdio},
 };
-
-const WRAPPER: &str = "ALAYA_REPORT_DIR";
+use svr_rustc::{WRAPPER, marker};
 
 #[derive(Deserialize)]
 struct Graph {
@@ -40,24 +32,9 @@ struct Unit {
     features: Vec<String>,
 }
 
-// A library and its test harness share a source path, as can two binaries.
-// Never key by Cargo's display name or the list of input files alone.
-fn marker(path: &Path, name: &str, test: bool, platform: Option<&str>) -> String {
-    let mut hash = DefaultHasher::new();
-    (
-        path.canonicalize().as_deref().unwrap_or(path),
-        name,
-        test,
-        platform,
-    )
-        .hash(&mut hash);
-    format!("ALAYA_UNIT_{:016X}", hash.finish())
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode<'a> {
     Inspect,
-    Extract,
     Check,
     Module(&'a str),
 }
@@ -83,7 +60,7 @@ impl Session {
             return Err(format!("unsupported Cargo unit graph {}", graph.version));
         }
 
-        // Re-run the same Cargo selection only for additional workspace
+        // Re-run the same Cargo selection only for additional local
         // functions or proof modules referenced outside the initial roots.
         // Keep feature resolution, target and profile fixed. Each pass
         // replaces every report, so linking never mixes compilations.
@@ -101,7 +78,8 @@ impl Session {
             for (i, unit) in graph.units.iter().enumerate() {
                 if unit.mode != "build"
                     || unit.target["kind"][0] != "lib"
-                    || !self.packages.contains_key(&unit.pkg_id)
+                    || !unit.pkg_id.starts_with("path+")
+                        && !self.packages.contains_key(&unit.pkg_id)
                     || graph.roots.contains(&i)
                 {
                     continue;
@@ -140,14 +118,25 @@ impl Session {
         self.invocation.set(self.invocation.get() + 1);
         fs::create_dir(&dir).map_err(|e| e.to_string())?;
         let mut check = cargo();
-        check
-            .arg("check")
-            .args(args)
-            .env(
-                "RUSTC_WORKSPACE_WRAPPER",
-                env::current_exe().map_err(|e| e.to_string())?,
-            )
-            .env(WRAPPER, &dir);
+        let wrapper = env::current_exe().map_err(|e| e.to_string())?;
+        check.arg("check").args(args).env(WRAPPER, &dir);
+        if requested
+            .keys()
+            .any(|&i| !self.packages.contains_key(&graph.units[i].pkg_id))
+        {
+            // A workspace wrapper never sees path dependencies outside its
+            // workspace. Use a separate build cache for this pass. Otherwise a
+            // warm plain cargo check could omit a dependency's first report.
+            check
+                .env("RUSTC_WRAPPER", wrapper)
+                .env("RUSTC_WORKSPACE_WRAPPER", "")
+                .env(
+                    "CARGO_BUILD_BUILD_DIR",
+                    self.scratch.parent().unwrap().join("dependencies"),
+                );
+        } else {
+            check.env("RUSTC_WORKSPACE_WRAPPER", wrapper);
+        }
         let mut selected = Vec::new();
         let mut keys = HashSet::new();
         for &i in graph.roots.iter().chain(requested.keys()) {
@@ -178,28 +167,17 @@ impl Session {
                     "indistinguishable Cargo targets for {src} ({name})"
                 ));
             }
-            let package = self
-                .packages
-                .get(&unit.pkg_id)
-                .ok_or_else(|| format!("unknown Cargo package {}", unit.pkg_id))?;
-            // Project extensions are only visible in inspection and extraction.
-            // Checking a Rust body never depends on a workspace fixture.
-            let adapter = if matches!(mode, Mode::Inspect | Mode::Extract) {
-                self.project
-                    .and_then(|project| project.select(&self.root, &package.metadata, &unit.target))
-            } else {
-                None
-            };
+            let package = self.packages.get(&unit.pkg_id);
+            if package.is_none() && !dependency {
+                return Err(format!("unknown Cargo root {}", unit.pkg_id));
+            }
             let none = BTreeSet::new();
             let functions = if matches!(mode, Mode::Module(_)) {
                 Some(&none)
             } else {
                 functions
             };
-            check.env(
-                &key,
-                json!({"dir":dir,"adapter":adapter,"functions":functions}).to_string(),
-            );
+            check.env(&key, json!({"dir":dir,"functions":functions}).to_string());
             selected.push((unit, package, name, test, dependency, dir.join(key)));
         }
         // Reserve inspect's stdout for its own JSON. For check, preserve
@@ -235,7 +213,11 @@ impl Session {
             if dependency {
                 report["dependency"] = Value::Bool(true);
             }
-            report["manifest_path"] = json!(package.manifest);
+            if let Some(package) = package {
+                report["manifest_path"] = json!(package.manifest);
+            } else if !report["manifest_path"].is_string() {
+                return Err(format!("missing Cargo manifest for {}", unit.pkg_id));
+            }
             report["target"] = unit.target.clone();
             report["platform"] = json!(unit.platform);
             report["profile"] = unit.profile["name"].clone();
@@ -245,15 +227,9 @@ impl Session {
         Ok(reports)
     }
 
-    /// Internal evidence builders require one specific target.
-    pub fn inspect(&self, args: &[&str]) -> Check<Value> {
-        let mut args: Vec<_> = args.iter().map(|s| s.to_string()).collect();
-        args.extend(["--quiet".into(), "--locked".into()]);
-        let reports = self.reports(&args, Mode::Inspect)?;
-        let [report] = reports
-            .try_into()
-            .map_err(|_| "expected one Cargo target")?;
-        Ok(report)
+    /// Return reports for the requested Cargo units without proof search.
+    pub fn inspect(&self, args: &[String]) -> Check<Vec<Value>> {
+        self.reports(args, Mode::Inspect)
     }
 }
 
@@ -283,118 +259,4 @@ fn stream_messages(command: &mut Command, additional: bool) -> Check<()> {
         return Err("Rust compilation or compiler binding failed".into());
     }
     Ok(())
-}
-
-#[derive(Deserialize)]
-struct Request {
-    dir: PathBuf,
-    adapter: Option<String>,
-    functions: Option<BTreeSet<String>>,
-}
-
-struct Collect {
-    project: Option<&'static dyn crate::project::Workspace>,
-    adapter: Option<String>,
-    functions: Option<BTreeSet<String>>,
-    dir: PathBuf,
-    platform: Option<String>,
-    report: Option<PathBuf>,
-    test: bool,
-}
-
-impl Callbacks for Collect {
-    fn config(&mut self, config: &mut Config) {
-        let (Some(src), Some(name)) = (config.input.opt_path(), config.opts.crate_name.as_deref())
-        else {
-            return;
-        };
-        // A harness=false test receives --cfg test instead of --test.
-        self.test = config.opts.test || config.crate_cfg.iter().any(|s| s == "test");
-        let key = marker(src, name, self.test, self.platform.as_deref());
-        let value = env::var(&key).ok();
-        if let Some(request) = value
-            .as_deref()
-            .and_then(|s| serde_json::from_str::<Request>(s).ok())
-            && request.dir == self.dir
-        {
-            self.report = Some(self.dir.join(&key));
-            self.adapter = request.adapter;
-            self.functions = request.functions;
-            if !self.functions.as_ref().is_some_and(BTreeSet::is_empty) {
-                crate::rust::borrowck::install(config);
-            }
-            config.opts.unstable_opts.mir_opt_level = Some(0);
-        }
-        // The new directory makes a selected target dirty even on a warm
-        // Cargo cache. Record absence too, so a dependency can become a
-        // selected root next time. Registry dependencies keep their cache.
-        config.track_state = Some(Box::new(move |sess| {
-            sess.env_depinfo
-                .borrow_mut()
-                .insert((Symbol::intern(&key), value.as_deref().map(Symbol::intern)));
-        }));
-    }
-
-    fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        let Some(file) = &self.report else {
-            return Compilation::Continue;
-        };
-        let result = (|| -> Check<()> {
-            let krate = tcx.crate_name(LOCAL_CRATE).to_string();
-            let mut report = json!({"crate":krate, "test":self.test});
-            sources(tcx, &mut report)?;
-            if let Some(adapter) = &self.adapter {
-                report["adapter"] = json!(adapter);
-            }
-            report["declarations"] = Value::Array(crate::declarations::collect(tcx));
-            crate::verification::collect(tcx, &mut report, self.functions.as_ref())?;
-            if let (Some(project), Some(key)) = (self.project, self.adapter.as_deref()) {
-                project.inspect(tcx, key, &mut report)?;
-            }
-            crate::session::write(file, &report)
-        })();
-        if let Err(msg) = result {
-            tcx.dcx().err(format!("Alaya: {msg}"));
-            return Compilation::Stop;
-        }
-        Compilation::Continue
-    }
-}
-
-pub(crate) fn wrapper(
-    project: Option<&'static dyn crate::project::Workspace>,
-) -> Option<Check<ExitCode>> {
-    let dir = PathBuf::from(env::var_os(WRAPPER)?);
-    // Cargo passes the rustc executable first. Leave probes, build scripts
-    // and host executables entirely to rustc.
-    let args: Vec<_> = env::args().skip(1).collect();
-    if !args.iter().any(|a| {
-        a.strip_prefix("--emit=").is_some_and(|list| {
-            list.split(',').any(|s| s == "metadata") && !list.split(',').any(|s| s == "link")
-        })
-    }) {
-        return Some(
-            Command::new(&args[0])
-                .args(&args[1..])
-                .status()
-                .map(|s| ExitCode::from(s.code().unwrap_or(1) as u8))
-                .map_err(|e| e.to_string()),
-        );
-    }
-    let platform = args
-        .windows(2)
-        .find(|w| w[0] == "--target")
-        .map(|w| w[1].clone());
-    let mut driver = Collect {
-        project,
-        dir,
-        platform,
-        report: None,
-        functions: None,
-        adapter: None,
-        test: false,
-    };
-    Some(Ok(rustc_driver::catch_with_exit_code(|| {
-        rustc_driver::compiler_entrypoint(&args, &mut driver)
-    })))
 }

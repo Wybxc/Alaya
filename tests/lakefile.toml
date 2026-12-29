@@ -1,0 +1,306 @@
+name = "svrTests"
+defaultTargets = ["SvrTest"]
+testDriver = "SvrTest"
+
+[[require]]
+name = "svr"
+path = ".."
+
+[[require]]
+name = "benchmarks"
+path = "../benchmarks"
+
+[[require]]
+name = "laws"
+path = "../examples/laws"
+
+[[require]]
+name = "transforms"
+path = "../experiments/expression-transforms"
+
+[[lean_lib]]
+name = "AlayaTest"
+srcDir = "lean"
+
+[[lean_lib]]
+name = "LifetimeLogicTest"
+srcDir = "lean"
+
+[[lean_lib]]
+name = "SvrTest"
+srcDir = "lean"
+
+[[lean_lib]]
+name = "Integration"
+srcDir = "lean"
+
+[[lean_lib]]
+name = "Support"
+srcDir = "lean"
+globs = ["Support.Reduction", "Support.TreeFacts"]
+
+[[lean_exe]]
+name = "test-batch"
+root = "Support.Batch"
+srcDir = "lean"
+supportInterpreter = true
+
+[[lean_lib]]
+name = "WireFixtures"
+srcDir = "lean"
+roots = ["AlayaTest.Wire"]
+needs = ["fixtures"]
+
+[[lean_lib]]
+name = "ModelFixture"
+srcDir = "lean"
+roots = ["AlayaTest.ModelReplay"]
+needs = ["proofFixtures"]
+
+[[input_dir]]
+name = "fixtures"
+path = "fixtures/wire"
+text = true
+
+[[input_dir]]
+name = "proofFixtures"
+path = "fixtures/model"
+text = true
+
+[[input_file]]
+name = "proofValues"
+path = "../target/alaya/books/values.json"
+text = true
+
+[[input_file]]
+name = "proofFunctions"
+path = "../target/alaya/books/functions.json"
+text = true
+
+[[lean_lib]]
+name = "FunctionBook"
+srcDir = "integration/language"
+needs = ["proofValues", "proofFunctions"]
+
+[[input_file]]
+name = "proofSteps"
+path = "../target/alaya/books/steps.json"
+text = true
+
+[[lean_lib]]
+name = "Steps"
+srcDir = "integration/language"
+needs = ["proofSteps"]
+
+[[input_file]]
+name = "proofNesting"
+path = "../target/alaya/books/nesting.json"
+text = true
+
+[[lean_lib]]
+name = "NestingBook"
+srcDir = "integration/language"
+needs = ["proofNesting"]
+
+[[input_file]]
+name = "proofStructural"
+path = "../target/alaya/books/structural.json"
+text = true
+
+[[lean_lib]]
+name = "StructuralBook"
+srcDir = "integration/language"
+needs = ["proofStructural"]
+
+[[input_file]]
+name = "proofInduction"
+path = "../target/alaya/books/induction.json"
+text = true
+
+[[input_file]]
+name = "proofExpressions"
+path = "../target/alaya/books/expression-induction.json"
+text = true
+
+[[lean_lib]]
+name = "InductionBook"
+srcDir = "integration/language"
+needs = ["proofInduction", "proofExpressions"]
+
+[[lean_lib]]
+name = "BorrowTest"
+srcDir = "integration/borrowing/lean"
+
+[[lean_lib]]
+name = "LimitTest"
+srcDir = "integration/limits/lean"
+
+[[lean_lib]]
+name = "CompilerTest"
+srcDir = "differential/compiler/lean"
+
+[[lean_lib]]
+name = "BorrowControls"
+srcDir = "integration/borrowing"
+
+[[lean_lib]]
+name = "PointerControls"
+srcDir = "integration/borrowing"
+
+[[lean_lib]]
+name = "ModelControls"
+srcDir = "differential/compiler"
+
+[[lean_lib]]
+name = "BenchControls"
+srcDir = "integration/benchmarks"
+
+[[input_file]]
+name = "modelInput"
+path = "differential/compiler/fixtures/models.json"
+text = true
+
+[[lean_lib]]
+name = "ModelRegistry"
+srcDir = "differential/compiler/lean"
+roots = ["CompilerTest.Registry"]
+needs = ["modelInput"]
+
+[[input_file]]
+name = "selectorInput"
+path = "differential/compiler/fixtures/selectors.json"
+text = true
+
+[[input_file]]
+name = "dispatchInput"
+path = "differential/compiler/fixtures/dispatch.json"
+text = true
+
+[[lean_lib]]
+name = "ModelSelection"
+srcDir = "differential/compiler/lean"
+roots = ["CompilerTest.Selection"]
+needs = ["selectorInput", "dispatchInput"]
+
+[[input_file]]
+name = "borrowClients"
+path = "../examples/target/alaya/clients/borrowing/lib.json"
+text = true
+
+[[lean_lib]]
+name = "BorrowClients"
+srcDir = "integration/borrowing/proofs"
+needs = ["borrowClients"]
+
+[[input_file]]
+name = "safeProgram"
+path = "../examples/target/alaya/borrowing/safe.json"
+text = true
+
+[[input_file]]
+name = "rawProgram"
+path = "../examples/target/alaya/borrowing/raw.json"
+text = true
+
+[[lean_lib]]
+name = "SafeProvider"
+srcDir = "integration/borrowing/proofs"
+needs = ["safeProgram"]
+
+[[lean_lib]]
+name = "RawProvider"
+srcDir = "integration/borrowing/proofs"
+needs = ["rawProgram"]
+
+[[lean_lib]]
+name = "BorrowExperiment"
+srcDir = "integration/borrowing/proofs"
+
+[[input_dir]]
+name = "limitInterface"
+path = "integration/limits/proofs/public"
+text = true
+
+[[lean_lib]]
+name = "LimitExports"
+srcDir = "integration/limits/proofs"
+needs = ["limitInterface"]
+
+[[lean_exe]]
+name = "svr-link"
+root = "LimitTest.Links"
+srcDir = "integration/limits/lean"
+
+[[input_dir]]
+name = "limitClientBook"
+path = "integration/limits/proofs/client"
+text = true
+
+[[input_dir]]
+name = "limitDirectBook"
+path = "integration/limits/proofs/direct"
+text = true
+
+[[input_file]]
+name = "limitClientRoot"
+path = "../examples/limits/client/src/lib.rs"
+text = true
+
+[[input_file]]
+name = "limitClientSource"
+path = "../examples/limits/client/src/consumer.rs"
+text = true
+
+[[input_file]]
+name = "limitImplementation"
+path = "../examples/limits/provider/src/implementation.rs"
+text = true
+
+[[input_file]]
+name = "limitRoot"
+path = "../examples/limits/provider/src/lib.rs"
+text = true
+
+[[lean_lib]]
+name = "LimitClient"
+srcDir = "integration/limits/proofs"
+needs = ["limitClientBook", "limitDirectBook", "limitClientRoot", "limitClientSource", "limitInterface"]
+
+[[lean_lib]]
+name = "LimitProvider"
+srcDir = "integration/limits/proofs"
+needs = ["limitImplementation", "limitRoot", "limitInterface"]
+
+[[lean_lib]]
+name = "LimitLink"
+srcDir = "integration/limits/proofs"
+
+[[input_dir]]
+name = "treeEvidence"
+path = "integration/laws/trees"
+text = true
+
+[[lean_lib]]
+name = "TreeBook"
+srcDir = "integration/laws/trees"
+needs = ["treeEvidence"]
+
+[[input_file]]
+name = "typingProgram"
+path = "integration/laws/typing/program.json"
+text = true
+
+[[lean_lib]]
+name = "TypingBook"
+srcDir = "integration/laws/typing"
+needs = ["typingProgram"]
+
+[[input_file]]
+name = "typingTransport"
+path = "integration/laws/typing/transport.json"
+text = true
+
+[[lean_lib]]
+name = "TransportBook"
+srcDir = "integration/laws/typing"
+needs = ["typingTransport"]

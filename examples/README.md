@@ -1,86 +1,47 @@
-# Rust examples
+# Verify a Rust project
 
-Run `cargo alaya` in a package directory such as [pure/](pure) to check
-its default targets. From the repository root, select a package with
-`-p` and include its additional targets with `--all-targets`.
+Run `cargo alaya` from a package directory. The local Cargo aliases point to
+the same [public plugin](../crates/cargo-alaya) used from the repository root.
+Each project depends only on the public Rust API and its own program libraries.
+A project that needs a mathematical interpretation owns its Lean code.
 
-```sh
-cargo alaya -p pure --all-targets --deny-unverified
-```
-
-To check the complete set across both workspaces, run the repository suite.
+From the repository root, try one of these commands.
 
 ```sh
-cargo alaya verify examples
-```
-
-The [runner](../validation/scripts/examples.py) discovers Cargo packages
-under this directory, including the separate search-tree workspace. It
-uses `cargo alaya check --all-targets --deny-unverified --locked` with all
-features, then checks configurable packages with their defaults. Each
-selected target must contain at least one verified Rust body or checked
-theorem. Adding a Cargo example requires no change to the verifier.
-
-The [public plugin](../crates/cargo-alaya) checks ordinary programs with
-the standard checker. A project can select a mathematical interpretation
-in its manifest. For example, [laws](laws/Cargo.toml) uses the repository's
-[proof profiles](../validation/README.md#which-checker-runs), while
-[search-tree](search-tree/Cargo.toml) supplies [its own](search-tree/TreeOrder.lean).
-
-The same command runs the [guide tests](../validation/tests/guides.py)
-in a fresh Cargo workspace with the standard proof profile and `--no-search`.
-It reports those temporary targets separately.
-
-## Check executable Rust
-
-[Pure functions](pure/src/lib.rs) cover integers, booleans, tuples, enums
-and calls. [Inline proofs](pure/examples/inline.rs) see the verification
-condition at the current statement. The [borrow providers](borrowing/src)
-specify the returned field in Rust. The [trait methods](contracts/src/selectors.rs)
-must satisfy the contracts on their respective traits.
-
-```sh
-cargo alaya -p pure --example inline --deny-unverified
-cargo alaya -p pure --example scaled --no-search
-cargo alaya -p borrowing --lib --deny-unverified
-cargo alaya -p borrowing --lib --features raw --deny-unverified
-cargo alaya -p contracts --lib --deny-unverified
-```
-
-## Write mathematical proofs
-
-Start with [proof values](proofs/src/values.rs), [named predicates](proofs/examples/definitions.rs),
-[method calls](proofs/src/steps.rs), [higher-order lemmas](proofs/src/functions.rs)
-and [structural induction](proofs/src/structural.rs). [Laws](laws/src)
-contains proofs about expression visitors, trees and typing.
-
-```sh
-cargo alaya -p proofs --deny-unverified
-cargo alaya -p proofs --example definitions --no-search
-cargo alaya -p laws --module addition --no-search
-```
-
-## Link packages
-
-[Limits](limits/src) exports laws to a [client](limit-client/src).
-The explicit proof can reuse the provider's checked archive with search
-disabled. [Search tree](search-tree) has its own Cargo workspace and Lean
-interpretation.
-
-```sh
-cargo alaya build -p limits --lib -F proofs
-cargo alaya -p limit-client --example direct -F proofs --no-search
+cargo alaya --manifest-path examples/getting-started/Cargo.toml --all-targets --deny-unverified
+cargo alaya --manifest-path examples/borrowing/Cargo.toml --lib --features raw --deny-unverified
+cargo alaya --manifest-path examples/contracts/Cargo.toml --lib --deny-unverified
+cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --no-search
+cargo alaya --manifest-path examples/laws/Cargo.toml --module addition --no-search
+cargo alaya build --manifest-path examples/limits/Cargo.toml --workspace --all-features --all-targets
 cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --no-search
 ```
 
-## Related validation work
+| Project | What to look at |
+| --- | --- |
+| [Getting started](getting-started) | Ordinary functions, [inline verification conditions](getting-started/examples/inline.rs), [models](getting-started/examples/counter.rs), [associated laws](getting-started/examples/ordered.rs) and [calls](getting-started/examples/peak.rs) |
+| [Borrowing](borrowing/src) | The same client with safe and raw-pointer implementations of a returned borrow |
+| [Contracts](contracts/src/selectors.rs) | Trait methods forwarding to verified functions in local dependencies |
+| [Proofs](proofs/src) | Proof functions, explicit derivations and structural induction in the standard profile |
+| [Laws](laws) | Project-owned [logic environments](laws/lean/Laws/Main.lean) for expressions, typing and trees |
+| [Limits](limits) | A [provider](limits/provider) and a [client](limits/client) in a separate Cargo workspace |
+| [Search tree](search-tree) | A library and a client using [their own interpretation](search-tree/TreeOrder.lean) |
 
-[Proof producers](../validation/producers), [exporters and solvers](../validation/tools)
-and [integration tests](../validation/tests) live outside the verified packages.
-The recursive [simplifier](../validation/programs/expressions/src) and
-[substitution visitor](../validation/programs/substitution/src) currently have
-dedicated source-linked ownership semantics. `cargo alaya verify examples` also
-checks these programs against their models and builds their correctness
-proofs. They are reported separately from CFG verification.
+## Check every example
 
-[Architecture](../docs/architecture.md) · [Language](../docs/language.md) · [Cargo guide](../docs/compiler.md)
+From the repository root run `cargo xtask test-examples`. The
+[runner](../tests/integration/examples/verify.py) discovers Cargo workspaces,
+checks every target with all features, then checks configurable packages
+with their default features. Every selected target must report a verified
+body or a checked theorem. The [guide tests](../tests/integration/examples/guides.py)
+also check Rust snippets from the documentation in a fresh workspace.
+
+To add an example, add its Cargo package to [the example workspace](Cargo.toml)
+or give it an independent workspace and lockfile. The runner discovers it
+without changes to the verifier. To use an installed plugin outside this
+checkout, omit the checkout's `.cargo/config.toml` aliases and adjust local
+dependency paths, including the Lake dependency for a custom interpretation.
+
+The [expression transformation experiment](../experiments/expression-transforms)
+has its own source semantics and test suite. Its results are tracked separately
+from Rust CFG verification.

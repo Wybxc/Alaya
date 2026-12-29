@@ -1,0 +1,9 @@
+[package]
+name = "transforms-tests"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+expressions.workspace = true
+substitution = { path = "programs/substitution" }

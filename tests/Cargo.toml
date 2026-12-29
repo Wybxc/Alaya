@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["differential/compiler/driver", "differential/compiler/model-export",
+           "differential/compiler/registry", "integration/limits/solver"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+alaya = { path = "../crates/alaya", default-features = false }
+serde_json = "1"
+expressions = { path = "../experiments/expression-transforms/programs/expressions" }
+serde = { version = "1", features = ["derive"] }
+svr-rustc = { path = "../crates/svr-rustc" }
+
+[package]
+name = "integration-tests"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[features]
+raw = ["borrowing/raw"]
+
+[dev-dependencies]
+alaya = { workspace = true, features = ["language"] }
+strategies = { path = "../experiments/proof-strategies" }
+borrowing = { path = "../examples/borrowing" }
+contracts = { path = "../examples/contracts" }
+limit-client = { path = "../examples/limits/client" }
+limits = { path = "../examples/limits/provider" }
+
+[[test]]
+name = "borrowing"
+path = "integration/borrowing/borrowing.rs"
+
+[[test]]
+name = "trait_client"
+path = "integration/borrowing/trait_client.rs"
+
+[[test]]
+name = "limits"
+path = "integration/limits/limits.rs"
+
+[[test]]
+name = "wire"
+path = "integration/wire.rs"

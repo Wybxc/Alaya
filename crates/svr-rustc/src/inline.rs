@@ -1,0 +1,243 @@
+//! Bind proofs by the identity of a zero-sized marker, never by proximity
+//! to a line of source. Elaborate only the proof language at that point.
+use crate::{
+    Check,
+    layout::{Shape, bin, number, scalar},
+    mir::{Address, Marker},
+};
+use alaya_elab::language::inline::Evidence;
+use rustc_ast::LitKind;
+use rustc_hir::{ExprKind, def::DefKind, def_id::LocalDefId};
+use rustc_middle::ty::TyCtxt;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use svr_ir::{
+    certificate::{Evidence as Action, Explicit, Mode, Script as Proof},
+    types::Expr as Scalar,
+};
+use syn::{BinOp, Expr, UnOp};
+
+pub(crate) struct Script {
+    pub owner: LocalDefId,
+    text: String,
+    pub location: Value,
+}
+
+pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
+    let mut out = HashMap::new();
+    for id in tcx.hir_body_owners() {
+        if !matches!(tcx.def_kind(id), DefKind::Const)
+            || tcx.item_name(id.to_def_id()).as_str() != "__ALAYA_SCRIPT"
+            || !crate::generated_by(tcx, id, &["proof"])
+        {
+            continue;
+        }
+        let marker = tcx.local_parent(id);
+        if tcx
+            .opt_item_name(marker.to_def_id())
+            .is_none_or(|n| n.as_str() != "__ALAYA_PROOF")
+        {
+            continue;
+        }
+        let owner = tcx.local_parent(marker);
+        let ExprKind::Lit(lit) = tcx.hir_body_owned_by(id).value.kind else {
+            return Err("invalid proof marker".into());
+        };
+        let LitKind::Str(text, _) = lit.node else {
+            return Err("invalid proof source".into());
+        };
+        let span = tcx.def_span(marker).source_callsite();
+        let (file, line, column, _, _) = tcx.sess.source_map().span_to_location_info(span);
+        let captured = file
+            .as_ref()
+            .and_then(|f| f.get_line(line.checked_sub(1)?))
+            .map(|line| line.into_owned())
+            .unwrap_or_default();
+        let file = file
+            .map(|s| s.name.prefer_local_unconditionally().to_string())
+            .unwrap_or_default();
+        if out
+            .insert(
+                marker,
+                Script {
+                    owner,
+                    text: text.to_string(),
+                    location: json!({"file":file,"line":line,"column":column,"text":captured}),
+                },
+            )
+            .is_some()
+        {
+            return Err("ambiguous proof marker".into());
+        }
+    }
+    Ok(out)
+}
+
+fn local<'a>(site: &'a Marker, e: &Expr) -> Check<(Address, &'a Shape, bool)> {
+    match e {
+        Expr::Path(x) if let Some(name) = x.path.get_ident() => {
+            let (place, ty) = site
+                .bindings
+                .get(&name.to_string())
+                .ok_or_else(|| format!("unknown or out-of-scope binding `{name}`"))?;
+            Ok((*place, ty, matches!(place, Address::Deref(..))))
+        }
+        Expr::Field(f) if let syn::Member::Unnamed(index) = &f.member => {
+            let (a, shape, _) = local(site, &f.base)?;
+            let (off, field) = shape.field(index.index as usize)?;
+            Ok((a.project(off), field, false))
+        }
+        Expr::Paren(p) => local(site, &p.expr),
+        Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => {
+            let (a, shape, reference) = local(site, &u.expr)?;
+            if !reference {
+                return Err("expected a live reference".into());
+            }
+            Ok((a, shape, false))
+        }
+        _ => Err("expected a visible Rust place".into()),
+    }
+}
+
+// Proof operands have mathematical sorts. Sharing the scalar layout of
+// bool and a small integer never permits one to stand for the other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Int,
+    Bool,
+}
+
+fn expect(site: &Marker, e: &Expr, expected: Sort) -> Check<Scalar> {
+    let (kind, value) = term(site, e)?;
+    if expected != kind {
+        return Err(match expected {
+            Sort::Int => "expected an integer proof operand",
+            Sort::Bool => "expected a boolean proof claim",
+        }
+        .into());
+    }
+    Ok(value)
+}
+
+fn term(site: &Marker, e: &Expr) -> Check<(Sort, Scalar)> {
+    use Sort::{Bool, Int};
+    let int = |x| expect(site, x, Int);
+    let boolean = |x| expect(site, x, Bool);
+    Ok(match e {
+        Expr::Lit(l) => match &l.lit {
+            syn::Lit::Int(n) if n.suffix().is_empty() => (Int, number(n.base10_digits())),
+            syn::Lit::Bool(b) => (Bool, number(u8::from(b.value))),
+            _ => return Err("expected a mathematical integer or boolean".into()),
+        },
+        Expr::Paren(p) => term(site, &p.expr)?,
+        Expr::Binary(expr) => {
+            let (a, b) = (&*expr.left, &*expr.right);
+            match expr.op {
+                BinOp::Eq(_) | BinOp::Ne(_) => {
+                    let (kind, x) = term(site, a)?;
+                    let op = if matches!(expr.op, BinOp::Eq(_)) {
+                        Scalar::Eq
+                    } else {
+                        Scalar::Ne
+                    };
+                    (Bool, bin(op, x, expect(site, b, kind)?))
+                }
+                BinOp::Lt(_) => (Bool, bin(Scalar::Lt, int(a)?, int(b)?)),
+                BinOp::Le(_) => (Bool, bin(Scalar::Le, int(a)?, int(b)?)),
+                BinOp::Gt(_) => (Bool, bin(Scalar::Lt, int(b)?, int(a)?)),
+                BinOp::Ge(_) => (Bool, bin(Scalar::Le, int(b)?, int(a)?)),
+                BinOp::Add(_) => (Int, bin(Scalar::Add, int(a)?, int(b)?)),
+                BinOp::Sub(_) => (Int, bin(Scalar::Sub, int(a)?, int(b)?)),
+                BinOp::Mul(_) => (Int, bin(Scalar::Mul, int(a)?, int(b)?)),
+                BinOp::And(_) => (Bool, bin(Scalar::And, boolean(a)?, boolean(b)?)),
+                BinOp::Or(_) => (Bool, bin(Scalar::Or, boolean(a)?, boolean(b)?)),
+                _ => return Err("unsupported proof operator".into()),
+            }
+        }
+        // Alaya's formula parser represents ==> with this logical head.
+        Expr::Call(c)
+            if c.args.len() == 2
+                && let Expr::Macro(head) = &*c.func
+                && head.mac.path.is_ident("symbol")
+                && head
+                    .mac
+                    .parse_body::<syn::LitStr>()
+                    .is_ok_and(|s| s.value() == "Imp") =>
+        {
+            (
+                Bool,
+                bin(
+                    Scalar::Or,
+                    bin(Scalar::Eq, boolean(&c.args[0])?, number(0)),
+                    boolean(&c.args[1])?,
+                ),
+            )
+        }
+        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => {
+            (Int, bin(Scalar::Sub, number(0), int(&u.expr)?))
+        }
+        Expr::Unary(u) if matches!(u.op, UnOp::Not(_)) => {
+            (Bool, bin(Scalar::Eq, number(0), boolean(&u.expr)?))
+        }
+        _ => {
+            let (a, shape, reference) = local(site, e)?;
+            if reference {
+                return Err("dereference a loan to read its value".into());
+            }
+            let kind = match shape {
+                Shape::Int { .. } => Int,
+                Shape::Bool => Bool,
+                _ => return Err("expected an integer or boolean proof operand".into()),
+            };
+            (kind, scalar(a.read(shape))?)
+        }
+    })
+}
+
+pub(crate) fn bind(site: &Marker, script: &Script) -> Check<Proof> {
+    let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
+    let mut facts: Vec<Option<Scalar>> = Vec::new();
+    let mut checked = Vec::new();
+    for step in steps {
+        let goal = step
+            .claim
+            .as_ref()
+            .map(|e| expect(site, e, Sort::Bool))
+            .transpose()?;
+        let fact = |i: usize| {
+            facts
+                .get(i)
+                .and_then(Option::as_ref)
+                .ok_or("unknown local proof")
+        };
+        let by = match step.evidence {
+            Evidence::Auto => Action::Mode(Mode::Auto),
+            Evidence::Hole => Action::Mode(Mode::Hole),
+            Evidence::Exact(index) => {
+                let known = fact(index)?;
+                if goal.as_ref().is_some_and(|g| g != known) {
+                    return Err("local proof does not establish this claim".into());
+                }
+                Action::Explicit(Explicit::Exact(known.clone()))
+            }
+            Evidence::Rule {
+                name,
+                args,
+                premises,
+            } => {
+                let args = args
+                    .iter()
+                    .map(|e| expect(site, e, Sort::Int))
+                    .collect::<Check<Vec<_>>>()?;
+                let premises = premises
+                    .into_iter()
+                    .map(|p| p.map(fact).transpose().map(|x| x.cloned()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Action::Explicit(Explicit::Rule(name, args, premises))
+            }
+        };
+        checked.push((goal.clone(), by));
+        facts.push(goal);
+    }
+    Ok(Proof::Proof([site.block, site.index], checked))
+}

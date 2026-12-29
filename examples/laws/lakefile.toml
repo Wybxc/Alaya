@@ -1,0 +1,16 @@
+name = "laws"
+defaultTargets = ["laws-proof"]
+
+[[require]]
+name = "svr"
+path = "../.."
+
+[[lean_lib]]
+name = "Laws"
+srcDir = "lean"
+
+[[lean_exe]]
+name = "laws-proof"
+root = "Laws.Main"
+srcDir = "lean"
+supportInterpreter = true

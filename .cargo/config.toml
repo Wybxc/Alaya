@@ -1,2 +1,3 @@
 [alias]
-alaya = "run --quiet --locked -p alaya-validation --"
+alaya = "run --quiet --locked -p cargo-alaya --"
+xtask = "run --quiet --locked --manifest-path dev/xtask/Cargo.toml --"

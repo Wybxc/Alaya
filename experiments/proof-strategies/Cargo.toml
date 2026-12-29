@@ -1,0 +1,16 @@
+[package]
+workspace = ".."
+name = "strategies"
+default-run = "strategies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+alaya = { workspace = true, features = ["language"] }
+serde_json.workspace = true
+expression-search = { path = "../expression-transforms/producer" }
+
+[dev-dependencies]
+expressions.workspace = true

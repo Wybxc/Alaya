@@ -1,15 +1,15 @@
 //! Construct verification obligations for every selected executable body.
-mod clients;
-mod collect;
-mod inline;
+use svr_ir::{
+    program::Program as Input,
+    wire::{FunctionSite, Report},
+};
 mod predicates;
 use crate::link::{self, Registry};
-pub(crate) use collect::collect;
 
 use crate::{
     Check,
     archive::{Publication, destination},
-    diagnostics::{FunctionSite, ProofLocation, ProofLocations},
+    diagnostics::{ProofLocation, ProofLocations, SiteExt},
     library::Libraries,
     session::{Session, write},
 };
@@ -53,7 +53,7 @@ impl<'a> Program<'a> {
             .chain(body.iter().flat_map(|b| {
                 b.unsupported
                     .iter()
-                    .map(|(label, why)| (*label, why.as_str()))
+                    .map(|(label, why)| (label.as_str(), why.as_str()))
             }));
         // Keep per-function events and errors intact even for large targets.
         const PREVIEW: usize = 3;
@@ -80,11 +80,8 @@ impl<'a> Program<'a> {
         };
         let mut imports = BTreeMap::new();
         for f in &body.functions {
-            for application in f["using"]
-                .as_array()
-                .ok_or("missing theorem applications")?
-            {
-                let owner = application[0].as_str().ok_or("missing proof module")?;
+            for application in &f.using {
+                let owner = application.0.as_str();
                 let (krate, path) = owner.split_once("::").ok_or("missing module owner")?;
                 imports.insert(
                     owner.to_owned(),
@@ -132,8 +129,11 @@ impl<'a> Program<'a> {
                 rest.split_once('\n')?
             } else {
                 let message = error.strip_prefix("invalid SVR program: ")?;
-                self.body.sources.keys().find_map(|&label| {
-                    Some((label, message.strip_prefix(label)?.strip_prefix(": ")?))
+                self.body.sources.keys().find_map(|label| {
+                    Some((
+                        label.as_str(),
+                        message.strip_prefix(label.as_str())?.strip_prefix(": ")?,
+                    ))
                 })?
             };
         let origin = self.body.sources.get(label).copied()?;
@@ -183,23 +183,16 @@ impl<'a> Program<'a> {
                 .map_err(Clone::clone)
         };
         for f in &mut functions {
-            let label = f["name"].as_str().ok_or("missing function name")?;
-            let origin = self.body.sources[label];
-            for reference in predicates::references(f)? {
-                reference.bind(origin, registry, profile()?)?;
+            let origin = self.body.sources[&f.name];
+            for reference in f.references() {
+                predicates::bind(reference, origin, registry, profile()?)?;
             }
-            for application in f["using"]
-                .as_array_mut()
-                .ok_or("missing theorem applications")?
-            {
-                if application[3].is_null() {
-                    continue;
-                }
-                let selected: alaya::language::Associated =
-                    serde_json::from_value(application[3].take())
+            for application in &mut f.using {
+                if let Some(expected) = application.3.take() {
+                    let selected: alaya::language::Associated = serde_json::from_value(expected)
                         .map_err(|e| format!("invalid associated law: {e}"))?;
-                let name = application[1].as_str().ok_or("missing law name")?;
-                application[3] = json!(selected.required(profile()?, name)?);
+                    application.3 = Some(json!(selected.required(profile()?, &application.1)?));
+                }
             }
         }
         let mut imports = Vec::new();
@@ -207,7 +200,7 @@ impl<'a> Program<'a> {
             let bytes = libraries.outputs.read(path)?;
             let archive: Value =
                 serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-            imports.push((name, archive));
+            imports.push((name.clone(), archive));
         }
         let file = session.scratch.join("program.json");
         let kind = report["target"]["kind"][0].as_str().unwrap_or("target");
@@ -215,15 +208,13 @@ impl<'a> Program<'a> {
         let name = PathBuf::from(report["crate"].as_str().unwrap()).join(format!("{kind}.json"));
         let manifest = root.join("clients").join(&name);
         let proofs = manifest.with_extension("proofs.json");
-        let clients = functions
-            .iter()
-            .any(|f| f["imports"].as_array().is_some_and(|v| !v.is_empty()));
+        let clients = functions.iter().any(|f| !f.imports.is_empty());
         let hints = ((clients && libraries.build) || proofs.is_file()).then_some(proofs.as_path());
-        let (mut data, result) = loop {
-            let data = json!({"format":"svr/program/2","libraries":imports,"functions":functions});
+        let mut data = Input::new(imports, functions);
+        let result = loop {
             write(&file, &data)?;
             let error = match libraries.check_program(session, report, &file, hints) {
-                Ok(text) => break (data, text),
+                Ok(text) => break text,
                 Err(e) => e,
             };
             let Some((label, message)) = self.failure(session, &error) else {
@@ -233,7 +224,7 @@ impl<'a> Program<'a> {
             if !keep {
                 return Ok(());
             }
-            for blocked in link::without_provider(&mut functions, &label)? {
+            for blocked in link::without_provider(&mut data.functions, &label)? {
                 let reason = format!("depends on unverified function {label}");
                 session.function_status(
                     self.body.sources[blocked.as_str()],
@@ -243,43 +234,18 @@ impl<'a> Program<'a> {
                 );
                 session.status(format_args!("Unproved {blocked} — {reason}"));
             }
-            if functions.is_empty() {
+            if data.functions.is_empty() {
                 return Ok(());
             }
-            imports.retain(|(owner, _)| {
-                functions.iter().any(|f| {
-                    f["using"]
-                        .as_array()
-                        .is_some_and(|uses| uses.iter().any(|a| a[0] == **owner))
-                })
+            data.libraries.retain(|(owner, _)| {
+                data.functions
+                    .iter()
+                    .any(|f| f.using.iter().any(|a| a.0 == *owner))
             });
         };
-        let result: Value = serde_json::from_str(&result)
-            .map_err(|e| format!("invalid program verification report: {e}\n{result}"))?;
-        let labels: Vec<_> = functions.iter().map(|f| &f["name"]).collect();
-        if result["ok"] != true || result["checked"] != json!(labels) {
-            return Err("Lean did not check every selected Rust body".into());
-        }
-        let evidence = result["evidence"]
-            .as_array()
-            .filter(|rows| rows.len() == labels.len())
-            .ok_or("Lean did not certify every CFG")?;
-        for (item, proof) in data["functions"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .zip(evidence)
-        {
-            if proof["identity"] != item["identity"]
-                || proof["imports"] != item["imports"]
-                || !proof["plan"]
-                    .as_array()
-                    .is_some_and(|rows| !rows.is_empty())
-            {
-                return Err("Lean certified a different Rust body or binding".into());
-            }
-            item["evidence"] = proof.clone();
-        }
+        let mut result: Report = serde_json::from_str(&result)
+            .map_err(|e| format!("invalid program verification report: {e}"))?;
+        data.attach(&mut result)?;
         for name in report["functions"]
             .as_array()
             .unwrap()
@@ -287,7 +253,7 @@ impl<'a> Program<'a> {
             .map(|f| &f["name"])
         {
             let name = name.as_str().unwrap();
-            if labels.iter().any(|label| *label == name) {
+            if result.checked.iter().any(|label| label == name) {
                 let kind = if report["obligations"]
                     .as_array()
                     .unwrap()
@@ -299,9 +265,7 @@ impl<'a> Program<'a> {
                     "safety"
                 };
                 session.function_status(report, name, "Verified", kind);
-                let replayed = result["reused"]
-                    .as_array()
-                    .is_some_and(|v| v.iter().any(|x| x == name));
+                let replayed = result.reused.iter().any(|x| x == name);
                 if replayed && session.json {
                     println!(
                         "{}",
@@ -318,20 +282,16 @@ impl<'a> Program<'a> {
             }
         }
         if libraries.build && rejected.is_empty() {
-            let clients = clients::project(&data);
+            let clients = data.clients()?;
             libraries
                 .outputs
                 .stage(session, manifest, &clients, Publication::Clients)?;
-            if result["proofs"]
-                .as_object()
-                .is_some_and(|p| !p.is_empty() || proofs.is_file())
+            if let Some(saved) = &result.proofs
+                && (!saved.is_empty() || proofs.is_file())
             {
-                libraries.outputs.stage(
-                    session,
-                    proofs,
-                    &result["proofs"],
-                    Publication::ClientProofs,
-                )?;
+                libraries
+                    .outputs
+                    .stage(session, proofs, saved, Publication::ClientProofs)?;
             }
             libraries.outputs.stage(
                 session,

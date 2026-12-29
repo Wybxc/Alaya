@@ -1,11 +1,12 @@
 // Compact tagged arrays, with one declaration shared by encoder and decoder.
 // A missing operand or extra field must never turn into a different rule.
+#[macro_export]
 macro_rules! tagged {
     ($(#[$meta:meta])* pub enum $name:ident {
         $($tag:literal => $variant:ident $(($($field:ident : $ty:ty),+))?),+ $(,)?
     }) => {
         $(#[$meta])*
-        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        #[derive(Clone, Debug, PartialEq, Eq)]
         pub enum $name { $($variant $(($($ty),+))?),+ }
 
         impl serde::Serialize for $name {

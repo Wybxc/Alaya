@@ -1,5 +1,5 @@
-/.lake/
+.lake/
+target/
 .DS_Store
-/target/
-
 __pycache__/
+*.pyc

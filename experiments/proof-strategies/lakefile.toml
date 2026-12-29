@@ -1,0 +1,15 @@
+name = "strategies"
+defaultTargets = ["alaya-check"]
+
+[[require]]
+name = "svr"
+path = "../.."
+
+[[require]]
+name = "laws"
+path = "../../examples/laws"
+
+[[lean_exe]]
+name = "alaya-check"
+root = "Strategies.Check"
+srcDir = "lean"

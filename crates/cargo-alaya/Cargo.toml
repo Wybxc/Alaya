@@ -3,10 +3,12 @@ name = "cargo-alaya"
 edition.workspace = true
 version.workspace = true
 publish = false
+build = "../svr-rustc/build.rs"
 description = "Compile Rust proof modules and bind SVR contracts to the selected implementations"
 
 [dependencies]
 alaya = { workspace = true, features = ["language"] }
+svr-ir.workspace = true
+svr-rustc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-syn.workspace = true
