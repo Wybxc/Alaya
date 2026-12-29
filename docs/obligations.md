@@ -55,7 +55,7 @@ certificate suffices and no plan is part of the wire format.
 
 ## A small language with verification conditions
 
-The [optional Lean model](../Svr/Logic/Block.lean) uses
+The [optional Lean model](../Svr/Logic/Symbolic/Block.lean) uses
 two continuations. Let `V(s,K,R)` denote the obligations for a block
 `s`. The proposition `K` applies on normal fallthrough and `R(x)` on
 returning a value. For a theorem with an existential result, set `K` to
@@ -77,7 +77,7 @@ existence theorem must work for **every** possible witness. A freely
 chosen assumption is unavailable. Local assumptions come from declared
 premises or a rule such as implication introduction.
 
-The [independent big-step semantics](../Svr/Logic/BlockSemantics.lean)
+The [independent big-step semantics](../Svr/Logic/Symbolic/Semantics.lean)
 gives each block possible outcomes of fallthrough, return or failure.
 `Safe` excludes failure and requires the appropriate continuation for every
 outcome. `total` proves there is an outcome, including when there is no
@@ -98,7 +98,7 @@ a separate [correspondence theorem](../Alaya/Language/Surface/Function.lean).
 ## Contracts and local replacement
 
 `import Svr.Logic` provides the symbolic block model and the
-[executable semantics](../Svr/Logic/Semantics.lean). The proof language
+[executable semantics](../Svr/Logic/Symbolic/Interpretation.lean). The proof language
 uses [general logical rules](../Alaya/Logic.lean) independently of SVR.
 
 A [relational contract](../Svr/Spec/Contract.lean) has precondition
@@ -106,12 +106,12 @@ A [relational contract](../Svr/Spec/Contract.lean) has precondition
 `∀ x, pre x → ∃ y, post x y`. A relation that constrains only normal
 returns also needs a separate totality proof to justify a logical call.
 A call requires `pre x ∧ ∀ y, post x y → K y`. The
-[call and local contract rules](../Svr/Logic/WP.lean) establish
+[call and local contract rules](../Svr/Logic/Symbolic/WP.lean) establish
 that obligation from the two-continuation model above.
 
-A [logical return](../Svr/Logic/LogicalReturn.lean) can introduce
+A [logical return](../Svr/Logic/Symbolic/Return.lean) can introduce
 a concrete value by `ret` or use `conclude Q` at an existential goal.
-For a checked provider, [implementation](../Svr/Logic/Composition.lean)
+For a checked provider, [implementation](../Svr/Logic/Symbolic/Composition.lean)
 equates calling through the contract with proving the precondition
 and binding the implementation at its postcondition. `byExistence`
 specializes this result to an abstract existential proof. Neither
@@ -126,7 +126,7 @@ example (A : Type) (r s : A → Prop) (h : ∃ a, r a)
   (wp_bindAt ..).mpr ⟨(conclude_post r).mpr h, step⟩
 ```
 
-[Sequence](../Svr/Logic/Sequence.lean) gives the substitution law
+[Sequence](../Svr/Logic/Symbolic/Sequence.lean) gives the substitution law
 for a plain bind. Binding at a declared postcondition additionally hides
 private choices from the continuation. `replace_under` permits a new
 provider at the same postcondition under every valuation of the visible
@@ -138,7 +138,7 @@ to select a branch index. The plan theorem assumes a fixed validity
 predicate and sound refinements. A concrete front end is responsible
 for assigning the right task to each position.
 
-[Recursion](../Svr/Logic/Recursion.lean) admits recursive calls
+[Recursion](../Svr/Logic/Symbolic/Recursion.lean) admits recursive calls
 only at strictly smaller keys. Its induction motive quantifies over the
 remaining arguments. [Tests](../tests/lean/SvrTest/Program.lean) change an
 accumulator at each call, reject a self-call, check a context with an

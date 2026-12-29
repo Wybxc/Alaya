@@ -1,4 +1,4 @@
-import Svr.Logic.Semantics
+import Svr.Logic.Symbolic.Interpretation
 import BorrowTest.Borrow.Advance
 
 /-! State in a logical block is a description. The permission to act

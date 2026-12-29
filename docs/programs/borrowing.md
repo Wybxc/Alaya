@@ -53,9 +53,9 @@ the other field on a tie. Both satisfy this contract. The driver's
 other homogeneous owners too. The [integration tests](../../tests/regression/verification.py)
 also use a three-field owner that changes before returning the third field.
 
-The spatial [`.view` theorem](../../Svr/Logic/View.lean) has the order
+The spatial [`.view` theorem](../../Svr/Logic/MutRef/View.lean) has the order
 `∃ i, ∀ z`. The returned index is fixed before the client supplies any
-representable write. [Write and release](../../Svr/Logic/Returned.lean)
+representable write. [Write and release](../../Svr/Logic/MutRef/Rules.lean)
 return the new owner, leave every other field unchanged from the callee's
 writeback, and resolve the observation to `z`. A second release and writes
 through a stale generation are excluded.
@@ -95,11 +95,11 @@ and an explicit Lean separate-compilation experiment.
 
 The [call step](../../Svr/Semantics/Call.lean) binds actual places and
 records the destinations for mutable writeback. A returning loan must
-carry one [ready chain](../../Svr/Logic/Protocol.lean) back to the input
+carry one [ready chain](../../Svr/Logic/Borrow/Protocol.lean) back to the input
 owner. The caller narrows its usable view while retaining the larger
-protected footprint. The [execution proof](../../Svr/Logic/Execution.lean)
+protected footprint. The [execution proof](../../Svr/Logic/Borrow/Execution.lean)
 tracks the active permissions alongside the real call stack. Each running
-step carries a [proof at that program point](../../Svr/Logic/Protocol.lean)
+step carries a [proof at that program point](../../Svr/Logic/Borrow/Protocol.lean)
 that its live references agree with the local store and permission graph.
 When an instruction begins, only loans live on that branch can expire.
 Their [observations](../../LifetimeLogic/Realization.lean) read the current
@@ -128,7 +128,7 @@ the result is `b(m)` and the new maximum is `b(b(m))`.
 
 ## Scope
 
-The [heap interpretation](../../Svr/Logic/World.lean) holds one exclusive
+The [heap interpretation](../../Svr/Logic/Program/World.lean) holds one exclusive
 resource for the mutable owner. Internal permissions can distinguish
 disjoint views. The raw fragment permits sealing an exclusive typed
 projection and recovering it once. General pointer arithmetic, shared

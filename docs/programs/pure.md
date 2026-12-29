@@ -406,7 +406,7 @@ also supports linking the exact same compiled client theorem to two providers.
    existence of a permitted result, and `.implements` connects that contract
    to the [interpreter](../../Svr/Semantics/Run.lean) on linked bodies.
 4. `.framed` preserves arbitrary external resources. `.total` uses
-   [Noel adequacy](../../Svr/Logic/Adequacy.lean) to establish progress,
+   [Noel adequacy](../../Svr/Logic/Program/Adequacy.lean) to establish progress,
    termination and the result on a compatible initial heap.
 
 The theorem begins at the decoded graph. Extraction of Rust clauses,

@@ -1,4 +1,4 @@
-import Svr.Logic.BlockSemantics
+import Svr.Logic.Symbolic.Semantics
 import Svr.Spec.Contract
 
 /-! Denotation of finite symbolic programs. Use separate continuations

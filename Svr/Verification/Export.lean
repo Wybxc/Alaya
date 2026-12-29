@@ -1,5 +1,5 @@
 import Svr.Verification.Link
-import Svr.Logic.View
+import Svr.Logic.MutRef.View
 
 namespace Svr.Verification
 open Lean Alaya Svr.Semantics Svr.Link Svr.Logic.Spatial Svr.Spec

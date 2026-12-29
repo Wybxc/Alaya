@@ -1,4 +1,4 @@
-import Svr.Logic.Execution
+import Svr.Logic.Borrow.Execution
 import Svr.Spec.Public
 
 /-! Slots are local to a body. The client quantifies over providers for

@@ -1,6 +1,6 @@
 import CompilerTest.Selection
 import BorrowTest.Borrow.Interface
-import Svr.Logic.View
+import Svr.Logic.MutRef.View
 
 /-! Interpret the resolved trait dictionary on the actual function result.
 The selected field is fixed by the linked CFG before any caller write.
@@ -35,8 +35,8 @@ structure Delivered (image : Image) (p : Pair) (r : Store) (i : Side) : Prop whe
   target : r 0 = index i
   relation : Field p i (selectedField p i)
   release : ∀ z q, (selectedField p i).ends z q →
-    ∀ [_m : Model] (k : LifetimeLogic.Region) (E : CoPset) (F : SpatialProp),
-      Spatial.post (Spatial.port k image (input p)) r ∗ₙ F ⊢ₙ
+    ∀ [_m : Model] (k : Boundary.Allocation) (E : CoPset) (F : SpatialProp),
+      Spatial.post (Boundary.port k image (input p)) r ∗ₙ F ⊢ₙ
         twp Spatial.world E (.write k ⟨index i,i32⟩ z) (fun _ =>
           twp Spatial.world E (.release k ⟨index i,i32⟩) (fun observed =>
             (Connectives.pure (observed 0 = z) ∗ₙ Spatial.returned k [q.1,q.2]) ∗ₙ F))

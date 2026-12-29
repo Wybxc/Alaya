@@ -1,21 +1,22 @@
-import Svr.Logic.Adequacy
+import Svr.Logic.Program.Adequacy
 
 /-! The returned capability names an already selected physical field.
 Writing does not discharge it. Release returns the owner with an observation
 of the value actually stored, which may differ from the entry value. -/
 namespace Svr.Logic.Spatial
+open Svr.Semantics.Boundary
 open Noel Ghost Jingle.Std Connectives MaskedUpdate
 open scoped Noel.Logic
 
 variable [m : Model] {E : CoPset}
 
-abbrev loan (k : Region) (xs : List Int) (v : View) : SpatialProp :=
+abbrev loan (k : Allocation) (xs : List Int) (v : View) : SpatialProp :=
   own k ⟨k.generation, xs, some v⟩
 
-abbrev returned (k : Region) (xs : List Int) : SpatialProp :=
+abbrev returned (k : Allocation) (xs : List Int) : SpatialProp :=
   own k ⟨k.generation, xs, none⟩
 
-theorem write (k : Region) (xs : List Int) (v : View) (z : Int)
+theorem write (k : Allocation) (xs : List Int) (v : View) (z : Int)
     (bound : v.index < xs.length) (fits : v.type.lo ≤ z ∧ z ≤ v.type.hi) :
     loan k xs v ⊢ₙ twp world E (.write k v z) (fun _ => loan k (xs.set v.index z) v) := by
   refine twp_primitive world
@@ -33,7 +34,7 @@ theorem write (k : Region) (xs : List Int) (v : View) (z : Int)
         refine ⟨_, rfl, rfl, ?_⟩
         exact Complete.trans (Heap.store heapName ok ⟨k.generation, xs.set v.index z, some v⟩) basic_to_shift
 
-theorem release (k : Region) (xs : List Int) (v : View) (bound : v.index < xs.length) :
+theorem release (k : Allocation) (xs : List Int) (v : View) (bound : v.index < xs.length) :
     loan k xs v ⊢ₙ twp world E (.release k v)
       (fun r => Connectives.pure (r = readField xs v.index) ∗ₙ returned k xs) := by
   refine twp_primitive world
@@ -55,7 +56,7 @@ theorem release (k : Region) (xs : List Int) (v : View) (bound : v.index < xs.le
           (Complete.trans BI.emp_sep.mpr (BI.sep_mono_left (BI.pure_intro rfl))))
 
 omit m in
-theorem no_double_release {k : Region} {v : View} {h : Memory} {xs : List Int}
+theorem no_double_release {k : Allocation} {v : View} {h : Memory} {xs : List Int}
     (done : h.lookup k.allocation = some ⟨k.generation, xs, none⟩) :
     ¬lang.Reducible (.release k v) h := by
   rintro ⟨_, _, _, step⟩
@@ -63,7 +64,7 @@ theorem no_double_release {k : Region} {v : View} {h : Memory} {xs : List Int}
   | release present => simp [done] at present
 
 omit m in
-theorem stale_write {k : Region} {v : View} {z : Int} {h : Memory} {a : Owner}
+theorem stale_write {k : Allocation} {v : View} {z : Int} {h : Memory} {a : Owner}
     (present : h.lookup k.allocation = some a) (stale : a.generation ≠ k.generation) :
     ¬lang.Reducible (.write k v z) h := by
   rintro ⟨_, _, _, step⟩
@@ -72,7 +73,7 @@ theorem stale_write {k : Region} {v : View} {z : Int} {h : Memory} {a : Owner}
 
 /-- After the field is chosen, every representable write has a legal
 completion. The final observation and owner contents are both exposed. -/
-theorem writeRelease (k : Region) (xs : List Int) (v : View) (bound : v.index < xs.length)
+theorem writeRelease (k : Allocation) (xs : List Int) (v : View) (bound : v.index < xs.length)
     (z : Int) (fits : v.type.lo ≤ z ∧ z ≤ v.type.hi) (F : SpatialProp) :
     loan k xs v ∗ₙ F ⊢ₙ twp world E (.write k v z) (fun _ =>
       twp world E (.release k v) (fun r =>

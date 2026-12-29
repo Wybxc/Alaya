@@ -1,4 +1,4 @@
-import Svr.Logic.WP
+import Svr.Logic.Symbolic.WP
 
 /-! Bind a returned mathematical value. A return that skips the second
 part of a sequence still passes its value to the external continuation. -/

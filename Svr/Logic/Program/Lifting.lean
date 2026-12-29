@@ -1,9 +1,11 @@
-import Svr.Logic.World
+import Svr.Link.Provides
+import Svr.Logic.Program.World
 
 /-! Lift one finite CFG computation. The private steps preserve any physical
 state. Only outer publication and explicit operations on returned views
 use the authoritative heap update law. -/
 namespace Svr.Logic.Spatial
+open Svr.Semantics.Boundary
 open Noel Ghost Jingle.Std Connectives MaskedUpdate
 open scoped Noel.Logic
 open Svr.Link Svr.Spec
@@ -71,15 +73,15 @@ private theorem finish (p : Option Port) (r : Values) :
     refine Complete.trans ?_ (twp_return world r)
     exact Complete.trans BI.emp_sep.mpr (BI.sep_mono_left (BI.pure_intro rfl))
 
-def Pre (key : Region) (image : Svr.Semantics.Image) (api : PublicSpec) (s : Values) : SpatialProp :=
+def Pre (key : Allocation) (image : Svr.Semantics.Image) (api : PublicSpec) (s : Values) : SpatialProp :=
   Connectives.pure (api.contract.pre s) ∗ₙ pre (port key image s)
 
-def Post (key : Region) (image : Svr.Semantics.Image) (api : PublicSpec) (s r : Values) : SpatialProp :=
+def Post (key : Allocation) (image : Svr.Semantics.Image) (api : PublicSpec) (s r : Values) : SpatialProp :=
   Connectives.pure (Execution image s r ∧ api.contract.post s r) ∗ₙ post (port key image s) r
 
 variable {image : Svr.Semantics.Image} {api : PublicSpec}
 
-theorem verified (provider : Provides image api) (key : Region) (s : Values) :
+theorem verified (provider : Provides image api) (key : Allocation) (s : Values) :
     Pre key image api s ⊢ₙ twp world E (start key image s) (Post key image api s) := by
   refine BI.pure_elim (api.contract.pre s)
     (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp) fun input => ?_
@@ -92,7 +94,7 @@ theorem verified (provider : Provides image api) (key : Region) (s : Values) :
   exact BI.sep_mono_left (BI.pure_mono fun eq => eq.symm ▸ And.intro execution ok)
 
 def Framed (image : Svr.Semantics.Image) (api : PublicSpec) : Prop :=
-  ∀ (key : Region) (s : Values) (F : SpatialProp) (E : CoPset),
+  ∀ (key : Allocation) (s : Values) (F : SpatialProp) (E : CoPset),
     Pre key image api s ∗ₙ F ⊢ₙ twp world E (start key image s) (fun r => Post key image api s r ∗ₙ F)
 
 theorem framed (provider : Provides image api) : Framed image api :=
@@ -101,11 +103,11 @@ theorem framed (provider : Provides image api) : Framed image api :=
 /-- For a pure boundary the input and output resources both reduce to emp.
 This includes calls, since the proof uses an execution of the linked code. -/
 theorem pureFrame (provider : Provides image api) (pureABI : image.body.cfg.layout.roots = [])
-    (key : Region) (s : Values) (input : api.contract.pre s) (F : SpatialProp) :
+    (key : Allocation) (s : Values) (input : api.contract.pre s) (F : SpatialProp) :
     F ⊢ₙ twp world E (start key image s)
       (fun r => Connectives.pure (api.contract.post s r) ∗ₙ F) := by
   have h := framed provider key s F E
-  simp only [Pre, Post, port, pureABI, List.isEmpty, ↓reduceIte, pre, post,
+  simp only [Pre, Post, Svr.Semantics.Boundary.port, pureABI, List.isEmpty, ↓reduceIte, pre, post,
     (BI.pure_emp input).to_eq, BI.emp_sep.to_eq, BI.sep_emp.to_eq] at h
   exact Complete.trans h (mono fun _ => BI.sep_mono_left (BI.pure_mono And.right))
 

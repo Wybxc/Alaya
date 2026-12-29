@@ -1,4 +1,4 @@
-import Svr.Logic.Protocol
+import Svr.Logic.Borrow.Protocol
 
 namespace Svr.Logic
 open Svr.Semantics LifetimeLogic

@@ -1,4 +1,4 @@
-import Svr.Logic.Semantics
+import Svr.Logic.Symbolic.Interpretation
 import Alaya.Language.Surface.Closed
 import Transforms.Runtime.SmartProof
 import Transforms.Runtime.Interface

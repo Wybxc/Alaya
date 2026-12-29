@@ -1,4 +1,4 @@
-import Svr.Logic.Sequence
+import Svr.Logic.Symbolic.Sequence
 
 /-! A common interpretation for Rust bodies. A checked WP gives an actual
 return and the protocol transition, even when the continuation is True.

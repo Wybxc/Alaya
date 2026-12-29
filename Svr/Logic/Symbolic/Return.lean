@@ -1,4 +1,4 @@
-import Svr.Logic.WP
+import Svr.Logic.Symbolic.WP
 
 /-! Logical returns in SVR's finite symbolic semantics. A witness may be
 abstract even if the executable language has no closed term of its type. -/

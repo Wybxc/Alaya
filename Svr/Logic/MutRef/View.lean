@@ -1,7 +1,8 @@
-import Svr.Logic.Returned
+import Svr.Logic.MutRef.Rules
 import Svr.Spec.ReturnedView
 
 namespace Svr.Logic.Spatial
+open Svr.Semantics.Boundary
 open Noel Jingle.Std
 open scoped Noel.Logic
 open Svr.Spec Svr.Link
@@ -16,7 +17,7 @@ def HasView (image : Svr.Semantics.Image) (ty : Svr.Rust.Range) (s r : Values) :
       let result := cells.set i z
       result[i]? = some z ∧
       (∀ j, j ≠ i → result[j]? = cells[j]?) ∧
-      ∀ [_m : Model] (k : Region) (E : CoPset) (F : SpatialProp),
+      ∀ [_m : Model] (k : Allocation) (E : CoPset) (F : SpatialProp),
         post (port k image s) r ∗ₙ F ⊢ₙ twp world E (.write k ⟨i,ty⟩ z) (fun _ =>
           twp world E (.release k ⟨i,ty⟩) (fun observed =>
             (Connectives.pure (observed 0 = z) ∗ₙ returned k result) ∗ₙ F))

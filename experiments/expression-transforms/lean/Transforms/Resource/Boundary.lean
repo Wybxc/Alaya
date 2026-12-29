@@ -1,4 +1,4 @@
-import Svr.Logic.Semantics
+import Svr.Logic.Symbolic.Interpretation
 import Transforms.Runtime.Correct
 
 /-! Project runtime theorems into proof programs. Runtime state and

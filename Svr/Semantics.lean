@@ -1,3 +1,4 @@
 import Svr.Semantics.Run
+import Svr.Semantics.Boundary
 
-/-! The executable small-step semantics of indexed Rust control flow. -/
+/-! Executable control flow and the outer call boundary. -/

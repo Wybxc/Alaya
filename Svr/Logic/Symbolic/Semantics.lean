@@ -1,4 +1,4 @@
-import Svr.Logic.Block
+import Svr.Logic.Symbolic.Block
 
 /-!
 An independent big-step semantics for the finite symbolic block language.

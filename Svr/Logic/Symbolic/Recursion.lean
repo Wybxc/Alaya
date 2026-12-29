@@ -1,4 +1,4 @@
-import Svr.Logic.WP
+import Svr.Logic.Symbolic.WP
 
 namespace Svr.Logic
 open Svr.Spec

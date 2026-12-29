@@ -1,4 +1,4 @@
-import Svr.Logic.Composition
+import Svr.Logic.Symbolic.Composition
 import BorrowTest.Resource.Effect
 
 /-! Replacement for verification, including framed state. No equality of

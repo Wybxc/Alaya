@@ -18,7 +18,7 @@ namespace Block
 variable {α : Type}
 
 /-- K is the obligation on fallthrough. R is the postcondition on return.
-See `Svr.Logic.BlockSemantics` for a weakest-precondition theorem for this fragment. -/
+See `Svr.Logic.Symbolic.Semantics` for a weakest-precondition theorem for this fragment. -/
 def obligations : Block α → Prop → (α → Prop) → Prop
   | .skip, K, _ => K
   | .haveFact p, K, _ => p ∧ (p → K)

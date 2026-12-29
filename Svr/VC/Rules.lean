@@ -1,6 +1,6 @@
 import Svr.VC.Inspect
 import Svr.Link.Provides
-import Svr.Logic.WP
+import Svr.Logic.Symbolic.WP
 
 /-! A row is a predicate transformer with references to its immediate
 successors. These propositions have no interpreter. A call universally

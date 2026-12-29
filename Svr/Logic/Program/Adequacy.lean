@@ -1,4 +1,4 @@
-import Svr.Logic.Spatial
+import Svr.Logic.Program.Lifting
 import Noel.Program.Adequacy
 import Alaya.Language.Audit
 
@@ -6,6 +6,7 @@ import Alaya.Language.Audit
 This yields total correctness for any compatible heap, with a concrete
 inhabited initial heap for each input. -/
 namespace Svr.Logic.Spatial
+open Svr.Semantics.Boundary
 open Noel Ghost Jingle.Std Connectives
 open scoped Noel.Logic
 open Svr.Link Svr.Spec
@@ -82,7 +83,7 @@ theorem total (frame : FrameTheorem image api) : Total image api := by
   exact Complete.trans BI.sep_emp.mp
     (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)
 
-theorem Total.fromInitial (t : Total image api) (key : Region) (s : Values)
+theorem Total.fromInitial (t : Total image api) (key : Allocation) (s : Values)
     (input : api.contract.pre s) :
     lang.Total (start key image s) (initial (port key image s))
       (fun r => Execution image s r ∧ api.contract.post s r) :=

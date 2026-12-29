@@ -1,6 +1,6 @@
-import Svr.Logic.Composition
-import Svr.Logic.Recursion
-import Svr.Logic.Semantics
-import Svr.Logic.View
+import Svr.Logic.Symbolic
+import Svr.Logic.Borrow
+import Svr.Logic.Program
+import Svr.Logic.MutRef
 
-/-! Symbolic rules and total spatial correctness for linked Rust control flow. -/
+/-! Symbolic proofs, lifetime authorization, Noel lifting and mutable views. -/

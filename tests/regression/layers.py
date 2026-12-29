@@ -28,6 +28,10 @@ MODULES = {
     "Svr/Rust": ("Svr.Rust",),
     "Svr/Semantics": ("Svr.Rust", "Svr.Semantics"),
     "Svr/Protocol": ("Svr.Protocol", "Svr.Rust", "Svr.Spec", "Alaya"),
+    "Svr/Logic/Symbolic": ("Svr.Logic.Symbolic", "Svr.Spec.Contract"),
+    "Svr/Logic/Borrow": ("Svr.Logic.Borrow", "Svr.Rust", "Svr.Semantics", "Svr.Spec.Facts", "LifetimeLogic"),
+    "Svr/Logic/Program": ("Svr.Logic.Program", "Svr.Semantics", "Svr.Link.Provides", "Noel", "Alaya.Language.Audit"),
+    "Svr/Logic/MutRef": ("Svr.Logic.MutRef", "Svr.Logic.Program", "Svr.Spec.ReturnedView"),
     "Checker": ("Alaya", "Svr"),
 }
 IMPORTS = re.compile(r"^\s*(?:(?:public|meta) )*import\s+(\S+)", re.M)

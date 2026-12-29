@@ -1,4 +1,4 @@
-import Svr.Logic.Semantics
+import Svr.Logic.Symbolic.Interpretation
 import Alaya.Language.Surface.ModuleClosed
 import Svr.DependencyAudit
 import Laws.Transform.Law

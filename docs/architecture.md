@@ -43,7 +43,7 @@ In SVR the corresponding responsibilities live at three boundaries.
 
 * The [compiler adapter](../crates/svr-rustc/src/borrowck.rs) supplies loan
   identities and program points from rustc's region inference. A region
-  index alone grants no resource. [SVR](../Svr/Logic/Protocol.lean)
+  index alone grants no resource. [SVR](../Svr/Logic/Borrow/Protocol.lean)
   translates actual machine events, including the address and width of an
   access, into language-independent operations.
 * [LifetimeLogic](../LifetimeLogic/Protocol.lean) defines legal transitions
@@ -54,7 +54,7 @@ In SVR the corresponding responsibilities live at three boundaries.
   quantifies over all legal completions and needs an actual completion to
   resolve a claim. A returned reference can still be written before release.
 * [LifetimeLogic.Noel](../LifetimeLogic/Noel.lean) offers a generic exclusive
-  state per allocation with framing. The [SVR heap interpretation](../Svr/Logic/World.lean)
+  state per allocation with framing. The [SVR heap interpretation](../Svr/Logic/Program/World.lean)
   uses Noel's heap and program logic directly for execution, writeback and
   [returned views](programs/borrowing.md). It keeps the owner locked until release.
 
@@ -63,6 +63,27 @@ permission protocol. General borrowing of arbitrary assertions, the pinned
 borrow rules and a correspondence theorem with RefinedRust are outside
 these results. Such rules would need a separate interpretation of the
 lender's obligation and proofs that access, reborrowing and release preserve it.
+
+## How is the logic organized?
+
+The division between [Radium](https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev/-/tree/16087d8b56d59b745c459b4b2583a366f667af9c/theories/refinedrust/radium)
+and [Rust typing](https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev/-/tree/16087d8b56d59b745c459b4b2583a366f667af9c/theories/refinedrust/rust_typing)
+inspired the separation of the machine, its logic and rules for individual
+Rust types. SVR uses Noel and Lean for these layers.
+
+| Module | Responsibility |
+| --- | --- |
+| [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Outer calls publish owner fields. A returned reference permits a subsequent write and a release operation. The relation is parameterized by heap lookup and update. |
+| [Logic.Program.Language](../Svr/Logic/Program/Language.lean) | Instantiate the transition system with a finite map and prove the value laws required by Noel. |
+| [Logic.Program.World](../Svr/Logic/Program/World.lean) | Interpret memory as an authoritative heap with exclusive ownership fragments. |
+| [Logic.Program.Lifting](../Svr/Logic/Program/Lifting.lean) and [Adequacy](../Svr/Logic/Program/Adequacy.lean) | Derive weakest preconditions, framing and total execution with a compatible initial heap. |
+| [Logic.Borrow](../Svr/Logic/Borrow.lean) | Interpret program events using LifetimeLogic and relate the permission stack to actual execution. |
+| [Logic.MutRef](../Svr/Logic/MutRef.lean) | Derive write and release rules for the selected field of a returned mutable reference. |
+| [Logic.Symbolic](../Svr/Logic/Symbolic.lean) | Compose logical commands and discharge the assertions used by the VC rules. |
+
+Both a plain function and a function with mutable arguments use the same
+machine and the same framing theorem. For a plain interface the boundary
+owns no heap cells. The proof of `pureFrame` specializes the general rule.
 
 ## Follow a Rust body
 
@@ -122,9 +143,9 @@ checker replays the resulting certificate in the selected environment.
 
 ## What does a VC mean?
 
-A [`Block`](../Svr/Logic/Block.lean) describes logical commands. A
+A [`Block`](../Svr/Logic/Symbolic/Block.lean) describes logical commands. A
 [`Contract`](../Svr/Spec/Contract.lean) relates legal inputs to permissible
-outputs. The [weakest precondition](../Svr/Logic/WP.lean) `wp body K` states
+outputs. The [weakest precondition](../Svr/Logic/Symbolic/WP.lean) `wp body K` states
 what suffices to return with `K`. For a call the condition is
 `pre x ∧ ∀ y, post x y → K y`. A client must handle every choice the provider
 can make under the public relation.
@@ -181,11 +202,11 @@ for the separate tests, experiments and benchmarks.
 
 For each accepted graph, `.cfg` quantifies over providers that satisfy
 its slots. The linked `.framed` theorem preserves an arbitrary external
-resource frame in [Noel](../Svr/Logic/Spatial.lean). For a pure interface
+resource frame in [Noel](../Svr/Logic/Program/Lifting.lean). For a pure interface
 `pureFrame` exposes just the mathematical postcondition and the original
 frame. For mutable arguments the physical heap owns the entire allocation.
-A [returned view](../Svr/Logic/View.lean) fixes the selected index before
-the client's write. The [adequacy proof](../Svr/Logic/Adequacy.lean)
+A [returned view](../Svr/Logic/MutRef/View.lean) fixes the selected index before
+the client's write. The [adequacy proof](../Svr/Logic/Program/Adequacy.lean)
 constructs an initial world and derives `.total` from `.framed`.
 
 The theorem starts at the normalized, finite CFG. Correct extraction from

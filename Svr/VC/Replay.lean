@@ -1,4 +1,4 @@
-import Svr.Logic.Protocol
+import Svr.Logic.Borrow.Protocol
 
 /-! A site includes the complete reference and permission state. Joins can
 share a site only when these agree, including initialization. -/

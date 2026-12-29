@@ -1,5 +1,5 @@
-import Svr.Logic.Sequence
-import Svr.Logic.LogicalReturn
+import Svr.Logic.Symbolic.Sequence
+import Svr.Logic.Symbolic.Return
 
 /-! Packaging a pure block at a declared continuation. The continuation may
 only rely on the interface. All internal obligations remain mandatory. -/
