@@ -1,6 +1,7 @@
 import AlayaTest
 import SvrTest.Obligations
 import SvrTest.Program
+import SvrTest.ProofMode
 import LifetimeLogicTest
 import SvrTest.Semantics
 import SvrTest.Recursion

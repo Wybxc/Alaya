@@ -1,12 +1,12 @@
 import Svr.Semantics.Boundary
-import Noel.Program.Language
+import Noel.Program.Context
 
 /-! Instantiate the executable boundary for Noel. This defines only the
 transition system and its value laws. The interpretation comes later. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
 
-def lang : Noel.Language where
+abbrev lang : Noel.Language where
   Expr := Expr
   Val := Output
   State := Svr.Semantics.Radium.Heap
@@ -37,5 +37,9 @@ instance sequencing : lang.HasSeq where
       | move h => cases h
       | resume => exact ⟨rfl,rfl,rfl⟩
   }
+
+instance seqFrame {e : Expr} {k : Output → Expr} :
+    Noel.Language.EvalFrame lang (.seq e k) e (fun x => .seq x k) k :=
+  Noel.Language.EvalFrame.seq (L := lang)
 
 end Svr.Logic.Spatial

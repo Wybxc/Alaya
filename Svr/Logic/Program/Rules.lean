@@ -32,8 +32,7 @@ theorem instruction {e : Expr} {R : SpatialProp} (G : Svr.Semantics.Radium.Heap 
       fs = [] ∧ (world.state env ∗ₙ R ⊢ₙ shift E E (world.state env' ∗ₙ twp world E t Q))) :
     R ⊢ₙ twp world E e Q := by
   refine Complete.trans ?_ (twp_unfold world E e Q).mpr
-  change lang.toVal e = none at nonvalue
-  simp only [stepWP,nonvalue]
+  simp only [stepWP,lang,nonvalue]
   refine BI.forall_intro fun env => BI.wand_intro (Complete.trans BI.sep_symm ?_)
   refine Complete.trans (BI.and_intro Complete.refl (guard env))
     (BI.imp_elim (BI.pure_imp_intro fun hs => ?_))
