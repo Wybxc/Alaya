@@ -91,7 +91,7 @@ a fresh slot for this binder, reifies the free indices separately, runs
 The initializer may mention the chosen slot in its original environment.
 
 ```sh
-lake build
+lake build svr-check
 cargo build --locked -p expression-search
 lake env python3 validation/scripts/compose.py
 lake env python3 validation/scripts/compose.py --replay-only

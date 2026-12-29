@@ -1,6 +1,14 @@
 # Rust examples
 
-Run the complete set from the repository root.
+Run `cargo alaya` in a package directory such as [pure/](pure) to check
+its default targets. From the repository root, select a package with
+`-p` and include its additional targets with `--all-targets`.
+
+```sh
+cargo alaya -p pure --all-targets --deny-unverified
+```
+
+To check the complete set across both workspaces, run the repository suite.
 
 ```sh
 cargo alaya verify examples
@@ -12,6 +20,12 @@ uses `cargo alaya check --all-targets --deny-unverified --locked` with all
 features, then checks configurable packages with their defaults. Each
 selected target must contain at least one verified Rust body or checked
 theorem. Adding a Cargo example requires no change to the verifier.
+
+The [public plugin](../crates/cargo-alaya) checks ordinary programs with
+the standard checker. A project can select a mathematical interpretation
+in its manifest. For example, [laws](laws/Cargo.toml) uses the repository's
+[proof profiles](../validation/README.md#which-checker-runs), while
+[search-tree](search-tree/Cargo.toml) supplies [its own](search-tree/TreeOrder.lean).
 
 The same command runs the [guide tests](../validation/tests/guides.py)
 in a fresh Cargo workspace with the standard proof profile and `--no-search`.

@@ -1,9 +1,17 @@
 # SVR validation suite
 
-The [root SVR package](../lakefile.toml) connects Alaya proofs to Rust programs. One application
-is a proof tool that uses theorems about its own implementation. The program
-runs in ordinary Rust. An independent Lean process checks the source link,
-execution results, required mathematical claims and permissions.
+This directory holds the repository's integration checks and project-specific
+models. To verify a Rust example directly, run
+`cargo alaya -p pure --all-targets --deny-unverified` from the repository root.
+The [example runner](scripts/examples.py) uses the same check across Cargo
+workspaces. An ordinary external Rust project can use the
+[public plugin](../crates/cargo-alaya) without this suite.
+
+The [local Cargo alias](../.cargo/config.toml) selects a [driver](driver) that
+adds `verify`, `extract` and extra inspection data. Some examples also use
+project-specific [mathematical profiles](lean/Validation/Checker/Proofs.lean)
+to interpret their Rust proof modules. The profiles supply definitions and
+laws. Cargo discovers the targets and functions.
 
 The [architecture guide](../docs/architecture.md) describes the proof language, lifetime logic and Rust compiler driver. The [module map](../docs/programs/migration.md) and [repository layout](../docs/programs/repositories.md)
 explain how the three libraries fit together.
@@ -22,6 +30,29 @@ explain how the three libraries fit together.
   independent Lean targets. The [Rust sources](../examples) are the
   starting point for editing a proof.
 
+## Which checker runs?
+
+The [Cargo plugin](../crates/cargo-alaya/src/library.rs) reads
+`package.metadata.alaya.logic`. An ordinary Rust package uses the
+[standard checker](../Checker/Language.lean), `alaya-proof`. The
+[laws manifest](../examples/laws/Cargo.toml) selects `svr-proof` and
+a profile for each proof module. Both executables call the same
+[SVR entry point](../Svr/Verify.lean).
+
+| Profile | Meaning supplied by the project |
+| --- | --- |
+| `expressions` | [Expressions](lean/Validation/Math/ExpressionModel.lean), evaluation and structural induction |
+| `zero`, `simplify`, `substitution` | Restricted sets of rules for [smart addition](lean/Validation/Runtime/Smart.lean), [simplification](lean/Validation/Runtime/Law.lean) and [substitution](lean/Validation/Transform/Law.lean) |
+| `trees` | [Binary trees](lean/Validation/Tree/Registry.lean), fold, mirror and induction |
+| `stlc` | [Simply typed lambda terms](lean/Validation/Stlc/Profile.lean) and typing rules |
+| `limits` | [Public bounds and exact maximum contracts](lean/Validation/Limits/Public.lean) |
+
+Three additional executables support focused tests. [`alaya-check`](lean/Validation/Checker/Main.lean)
+replays a proof proposal for a claim, [`svr-check`](lean/Validation/Checker/Replay.lean)
+checks execution evidence for the recursive visitors, and
+[`svr-link`](lean/Validation/Checker/Links.lean) checks provider and client
+artifacts in the limits experiment.
+
 ## Start here
 
 Install Elan and rustup. The suite uses the root [Lean version](../lean-toolchain)
@@ -39,8 +70,9 @@ cargo alaya verify links
 ```
 
 The [acceptance guide](../docs/programs/acceptance.md) explains the independent
-CI groups and optional comparisons. A plain `lake build`
-installs the implementation and linking theorems from the reviewed inputs.
+CI groups and optional comparisons. The default `lake build` builds the tool
+libraries and standard checker. Run `lake build LimitLink` to check the
+linking theorem against the reviewed inputs.
 
 | Question | Author input | Independent target |
 | --- | --- | --- |
