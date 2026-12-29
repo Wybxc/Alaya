@@ -1,25 +1,37 @@
 //! Executable syntax. A terminator occupies the position after the last
 //! statement in its block. Proof scripts and region facts live in annotations.
-use crate::extraction::DefinitionId;
+use crate::{
+    extraction::DefinitionId,
+    types::{RustType, Signature},
+};
 use serde::{Deserialize, Serialize};
 
 pub type Point = [usize; 2];
 
-/// Reference local, first input slot, number of cells.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Root(pub usize, pub usize, pub usize);
-
-alaya_ir::tagged! {
-    pub enum Indirect {
-        "deref" => Deref(local: usize, offset: usize),
-    }
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Projection {
+    Deref,
+    Field(usize),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Place {
-    Slot(usize),
-    Indirect(Indirect),
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    pub local: usize,
+    pub projection: Vec<Projection>,
+}
+
+impl Place {
+    pub fn field(&self, index: usize) -> Self {
+        let mut result = self.clone();
+        result.projection.push(Projection::Field(index));
+        result
+    }
+
+    pub fn is_indirect(&self) -> bool {
+        self.projection.first() == Some(&Projection::Deref)
+    }
 }
 
 alaya_ir::tagged! {
@@ -27,8 +39,8 @@ alaya_ir::tagged! {
     /// because its result depends on the width and the overflow mode.
     pub enum Operand {
         "int" => Int(value: String),
-        "slot" => Slot(index: usize),
-        "deref" => Deref(local: usize, offset: usize),
+        "read" => Read(place: Place),
+        "unit" => Unit,
         "eq" => Eq(a: Box<Operand>, b: Box<Operand>),
         "ne" => Ne(a: Box<Operand>, b: Box<Operand>),
         "lt" => Lt(a: Box<Operand>, b: Box<Operand>),
@@ -48,14 +60,6 @@ alaya_ir::tagged! {
     }
 }
 
-alaya_ir::tagged! {
-    /// Stack storage for a flattened value or a reference register.
-    pub enum Local {
-        "slots" => Slots(base: usize, width: usize),
-        "pointer" => Pointer(holder: usize),
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Arithmetic {
@@ -66,14 +70,14 @@ pub enum Arithmetic {
 
 alaya_ir::tagged! {
     pub enum Statement {
-        "live" => StorageLive(local: Local),
-        "dead" => StorageDead(local: Local),
+        "live" => StorageLive(local: usize),
+        "dead" => StorageDead(local: usize),
         "nop" => Nop,
         "assign" => Assign(destination: Place, values: Vec<Operand>),
         "arithmetic" => Arithmetic(destination: Place, op: Arithmetic, lhs: Operand, rhs: Operand, with_overflow: bool),
         "raw" => Raw(local: usize, from: Place),
         "recover" => Recover(source: usize, destination: usize),
-        "borrow" => Borrow(local: usize, from: Place, width: usize),
+        "borrow" => Borrow(local: usize, from: Place),
         "transfer" => Transfer(source: usize, destination: usize),
         "marker" => Marker,
     }
@@ -81,7 +85,7 @@ alaya_ir::tagged! {
 
 alaya_ir::tagged! {
     pub enum LoanArgument {
-        "mut" => Mutable(local: usize, width: usize),
+        "mut" => Mutable(local: usize),
     }
 }
 
@@ -94,7 +98,7 @@ alaya_ir::tagged! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Argument {
-    Scalar(Operand),
+    Value(Operand),
     Loan(LoanArgument),
 }
 
@@ -132,8 +136,8 @@ pub struct Block<Callee> {
 #[serde(deny_unknown_fields)]
 pub struct Body<Callee> {
     pub blocks: Vec<Block<Callee>>,
-    pub roots: Vec<Root>,
-    pub returns_ref: bool,
+    pub signature: Signature,
+    pub locals: Vec<RustType>,
 }
 
 pub type ExtractedBody = Body<DefinitionId>;
@@ -172,8 +176,8 @@ impl<Callee> Body<Callee> {
         }
         Ok(Body {
             blocks,
-            roots: self.roots,
-            returns_ref: self.returns_ref,
+            signature: self.signature,
+            locals: self.locals,
         })
     }
 }

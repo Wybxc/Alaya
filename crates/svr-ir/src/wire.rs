@@ -8,7 +8,7 @@ use crate::{
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: &str = "svr/program/5";
+pub const FORMAT: &str = "svr/program/6";
 
 #[derive(Debug, Serialize)]
 #[serde(transparent)]
@@ -62,10 +62,7 @@ impl LinkedProgram {
 
 impl PublicInterface {
     fn matches(&self, f: &LinkedProcedure, inferred: bool) -> bool {
-        self.inputs == f.inputs
-            && self.outputs == f.outputs
-            && self.roots == f.body.roots
-            && self.returns_ref == f.body.returns_ref
+        self.signature == f.body.signature
             && self.contract.requires == f.contract.requires
             && ((inferred && f.contract.requires.is_empty() && f.contract.ensures.is_empty())
                 || self.contract.ensures == f.contract.ensures)
@@ -122,7 +119,6 @@ impl<'a> VerificationInput<'a> {
                     .iter()
                     .filter(|(name, _)| f.annotations.using.iter().any(|a| a.0 == *name));
                 if saved.proof.is_empty()
-                    || source.locals != f.locals
                     || source.body != f.body
                     || source.loans != f.annotations.loans
                     || source.proofs != f.annotations.proofs

@@ -42,7 +42,7 @@ fn equals(a: Clause, b: Clause) -> Check<Clause> {
 fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Clause> {
     fn fields(shape: &Shape, booleans: &mut Vec<bool>) {
         match shape {
-            Shape::Tuple(xs) => xs.iter().for_each(|s| fields(s, booleans)),
+            Shape::Tuple(xs) | Shape::Struct(_, xs) => xs.iter().for_each(|s| fields(s, booleans)),
             _ => booleans.push(*shape == Shape::Bool),
         }
     }

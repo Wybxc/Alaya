@@ -44,10 +44,10 @@ private def proveApplication (use : LogicalApplication) (imports : Imports) (s :
   let values := use.args.toArray.map (fun e => mkApp2 (mkConst ``Scalar.eval) s (toExpr e))
   return mkAppN (mkConst rule.theoremName) values
 
-/-- Build a closed pair of terms of types `Store → Prop` and `∀ s, facts s`.
+/-- Build a closed pair of terms of types `Values → Prop` and `∀ s, facts s`.
 No proposition, proof tactic or Lean declaration name comes from the caller. -/
 def factsFor (imports : Imports) (uses : List LogicalApplication) : MetaM (Lean.Expr × Lean.Expr) :=
-  Meta.withLocalDeclD `s (mkConst ``Store) fun s => do
+  Meta.withLocalDeclD `s (mkConst ``Values) fun s => do
     let mut proof := mkConst ``True.intro
     for use in uses.reverse do
       proof ← Meta.mkAppM ``And.intro #[← proveApplication use imports s, proof]

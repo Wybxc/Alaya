@@ -119,14 +119,14 @@ impl Guarantee {
         };
         match clause.footprint.as_str() {
             "value"
-                if !body.returns_ref
-                    && body.roots.is_empty()
+                if !body.signature.result.is_reference()
+                    && !body.signature.parameters.iter().any(|p| p.is_reference())
                     && args.iter().all(|a| matches!(a, Shape::Int { .. }))
                     && clause.inputs.iter().copied().eq(0..args.len()) =>
             {
                 Ok(claim(args.len()))
             }
-            "fieldOf" if body.returns_ref => {
+            "fieldOf" if body.signature.result.is_reference() => {
                 let [Shape::Tuple(fields)] = args else {
                     return Err("field_of expects a mutable tuple".into());
                 };

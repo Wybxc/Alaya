@@ -6,7 +6,6 @@ use crate::{
     contract::PublicInterface,
     extraction::DefinitionId,
     linking::Library,
-    types::Range,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -53,7 +52,6 @@ alaya_ir::tagged! {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientSource {
-    pub locals: Vec<Range>,
     pub body: LinkedBody,
     pub loans: Vec<Loan>,
     pub proofs: Vec<ProofSite>,

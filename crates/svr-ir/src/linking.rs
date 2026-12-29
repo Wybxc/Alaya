@@ -5,7 +5,6 @@ use crate::{
     cfg::{Body, ImportSlot},
     contract::{Contract, Predicate, PredicateSource},
     extraction::DefinitionId,
-    types::Range,
 };
 use alaya_ir::{archive::Archive, program::Law, source::Associated};
 use serde::{Deserialize, Serialize};
@@ -15,9 +14,6 @@ use std::collections::BTreeSet;
 #[serde(deny_unknown_fields)]
 pub struct Procedure<Callee, Reference, Application> {
     pub name: String,
-    pub inputs: Vec<Range>,
-    pub outputs: Vec<Range>,
-    pub locals: Vec<Range>,
     pub body: Body<Callee>,
     #[serde(flatten)]
     pub contract: Contract<Reference>,
@@ -67,9 +63,6 @@ impl ExtractedProcedure {
             imports,
             function: Procedure {
                 name: self.name,
-                inputs: self.inputs,
-                outputs: self.outputs,
-                locals: self.locals,
                 body,
                 contract,
                 annotations: Annotations {

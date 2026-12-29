@@ -85,12 +85,12 @@ fn local<'a>(site: &'a Marker, e: &Expr) -> Check<(Address, &'a Shape, bool)> {
                 .bindings
                 .get(&name.to_string())
                 .ok_or_else(|| format!("unknown or out-of-scope binding `{name}`"))?;
-            Ok((*place, ty, matches!(place, Address::Deref(..))))
+            Ok((place.clone(), ty, place.is_indirect()))
         }
         Expr::Field(f) if let syn::Member::Unnamed(index) = &f.member => {
             let (a, shape, _) = local(site, &f.base)?;
-            let (off, field) = shape.field(index.index as usize)?;
-            Ok((a.project(off), field, false))
+            let (_, field) = shape.field(index.index as usize)?;
+            Ok((a.field(index.index as usize), field, false))
         }
         Expr::Paren(p) => local(site, &p.expr),
         Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => {
@@ -194,11 +194,7 @@ fn term(site: &Marker, e: &Expr) -> Check<(Sort, ProofTerm)> {
                 Shape::Bool => Bool,
                 _ => return Err("expected an integer or boolean proof operand".into()),
             };
-            let value = match a {
-                Address::Slot(i) => ProofTerm::Slot(i),
-                Address::Deref(local, offset) => ProofTerm::Deref(local, offset),
-            };
-            (kind, value)
+            (kind, ProofTerm::Read(a))
         }
     })
 }

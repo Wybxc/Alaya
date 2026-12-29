@@ -90,7 +90,7 @@ private def proposition (entries : Bindings) (s : Lean.Expr) : Clause → MetaM 
   | .equiv p q => do return mkApp2 (mkConst ``Iff) (← p.proposition entries s) (← q.proposition entries s)
 
 def conjunction (entries : Bindings) (clauses : List Clause) : MetaM Lean.Expr :=
-  Meta.withLocalDeclD `s (mkConst ``Store) fun s => do
+  Meta.withLocalDeclD `s (mkConst ``Values) fun s => do
     let mut p := mkConst ``True
     for c in clauses.reverse do
       p := mkAnd (← c.proposition entries s) p

@@ -16,18 +16,33 @@ fn id(local: u64) -> DefinitionId {
     DefinitionId::new(0x1234, local)
 }
 
+fn place(local: usize) -> Value {
+    json!({"local":local,"projection":[]})
+}
+
+fn indirect(local: usize) -> Value {
+    json!({"local":local,"projection":["deref",{"field":0}]})
+}
+
+fn unit() -> Value {
+    json!({"kind":["tuple",[]],"layout":{"size":0,"align":1}})
+}
+
+fn abi() -> Value {
+    json!({"parameters":[],"result":unit()})
+}
+
 #[test]
 fn locations_round_trip_but_calls_cannot_cross_phases() {
     let mut value = json!({
         "blocks": [
             {"statements": [
-                ["borrow", 2, ["deref", 1, 0], 1],
+                ["borrow", 2, indirect(1)],
                 ["marker"]],
-             "terminator": ["call", id(1), [["mut", 2, 1]], ["ref", 3], 1]},
+             "terminator": ["call", id(1), [["mut", 2]], ["ref", 3], 1]},
             {"statements": [], "terminator": ["return"]}
         ],
-        "roots": [[1, 0, 1]],
-        "returns_ref": true
+        "signature":abi(), "locals":[]
     });
     let body: ExtractedBody = from_value(value.clone()).unwrap();
     assert_eq!(to_value(&body).unwrap(), value);
@@ -80,15 +95,42 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
 fn arithmetic_preserves_the_mir_overflow_mode() {
     for op in ["add", "sub", "mul"] {
         for flag in [true, false] {
-            let stmt = json!(["arithmetic", 2, op, ["slot", 0], ["int", "1"], flag]);
+            let stmt = json!([
+                "arithmetic",
+                place(2),
+                op,
+                ["read", place(1)],
+                ["int", "1"],
+                flag
+            ]);
             let parsed = from_value::<Statement>(stmt.clone()).unwrap();
             assert_eq!(to_value(parsed).unwrap(), stmt);
         }
     }
     for bad in [
-        json!(["arithmetic", 2, "eq", ["slot", 0], ["int", "1"], true]),
-        json!(["arithmetic", 2, "add", ["slot", 0], ["int", "1"], 0]),
-        json!(["arithmetic", 2, "mul", ["slot", 0], ["int", "1"]]),
+        json!([
+            "arithmetic",
+            place(2),
+            "eq",
+            ["read", place(1)],
+            ["int", "1"],
+            true
+        ]),
+        json!([
+            "arithmetic",
+            place(2),
+            "add",
+            ["read", place(1)],
+            ["int", "1"],
+            0
+        ]),
+        json!([
+            "arithmetic",
+            place(2),
+            "mul",
+            ["read", place(1)],
+            ["int", "1"]
+        ]),
     ] {
         assert!(from_value::<Statement>(bad).is_err());
     }
@@ -96,10 +138,7 @@ fn arithmetic_preserves_the_mir_overflow_mode() {
 
 #[test]
 fn annotations_and_predicates_are_not_executable() {
-    for stmt in [
-        json!(["live", ["slots", 2, 1]]),
-        json!(["dead", ["pointer", 4]]),
-    ] {
+    for stmt in [json!(["live", 2]), json!(["dead", 4])] {
         assert_eq!(
             to_value(from_value::<Statement>(stmt.clone()).unwrap()).unwrap(),
             stmt
@@ -111,13 +150,13 @@ fn annotations_and_predicates_are_not_executable() {
     ] {
         assert!(from_value::<Statement>(bad).is_err());
     }
-    let sum = json!(["add", ["deref", 2, 0], ["int", "1"]]);
+    let sum = json!(["add", ["read", indirect(2)], ["int", "1"]]);
     assert!(from_value::<ProofTerm>(sum.clone()).is_ok());
     assert!(from_value::<Operand>(sum.clone()).is_err());
-    assert!(from_value::<Statement>(json!(["assign", 3, [sum]])).is_err());
+    assert!(from_value::<Statement>(json!(["assign", place(3), [sum]])).is_err());
     let marker = json!(["marker", 1, [0, ["deref", 2, 0]]]);
     assert!(from_value::<Statement>(marker).is_err());
-    let proof = json!(["proof", [1, 2], [0, ["deref", 2, 0]], [[null, "auto"]]]);
+    let proof = json!(["proof", [1, 2], [place(0), indirect(2)], [[null, "auto"]]]);
     assert!(from_value::<ProofSite>(proof.clone()).is_ok());
     assert!(from_value::<Statement>(proof).is_err());
     let pred = json!(["predicate", {"item":{"identity":id(7),"path":"m::test"}}, [["slot",0]]]);
@@ -126,7 +165,7 @@ fn annotations_and_predicates_are_not_executable() {
     assert!(from_value::<Clause>(clause.clone()).is_err());
     assert!(from_value::<Operand>(clause).is_err());
     assert!(from_value::<Operand>(pred).is_err());
-    let indirect = json!(["deref", 2, 0]);
+    let indirect = json!(["read", indirect(2)]);
     assert!(from_value::<Operand>(indirect.clone()).is_ok());
     assert!(from_value::<Clause>(indirect.clone()).is_err());
     assert!(from_value::<Scalar>(indirect).is_err());
@@ -151,13 +190,13 @@ fn procedure(name: &str, owner: &str, calls: &[u64]) -> ExtractedProcedure {
     let mut blocks: Vec<_> = calls
         .iter()
         .enumerate()
-        .map(|(i, n)| json!({"statements": [], "terminator": ["call", id(*n), [], 0, i+1]}))
+        .map(|(i, n)| json!({"statements": [], "terminator": ["call", id(*n), [], place(0), i+1]}))
         .collect();
     blocks.push(json!({"statements": [], "terminator": ["return"]}));
     from_value(json!({
-        "name":name, "inputs":[], "outputs":[], "locals":[],
+        "name":name,
         "requires":[], "ensures":[], "using":[[owner,"law",[],null]], "proofs":[],
-        "loans":[], "body":{"blocks":blocks,"roots":[],"returns_ref":false}
+        "loans":[], "body":{"blocks":blocks,"signature":abi(),"locals":[]}
     }))
     .unwrap()
 }
@@ -259,7 +298,7 @@ fn graphs_are_closed_and_first_use_determines_slots() {
 }
 
 fn signature() -> Value {
-    json!({"inputs": [], "outputs": [], "roots": [], "returns_ref": false,
+    json!({"signature":abi(),
            "requires": [], "ensures": []})
 }
 
@@ -275,7 +314,7 @@ fn pair() -> (LinkedProgram, VerificationReceipt) {
         ],
         "proofs":{"c":{
             "key":{
-                "source":{"locals":[],"body":c.function.body,"loans":[],"proofs":[]},
+                "source":{"body":c.function.body,"loans":[],"proofs":[]},
                 "signature":{"contract":signature(),"using":c.function.annotations.using,
                              "libraries":[library("logic")],"slots":[signature()]}
             },
@@ -297,8 +336,8 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
         |r| r.evidence[1].identity = id(9),
         |r| r.evidence[1].imports[0] = id(9),
         |r| r.evidence[1].slots.clear(),
-        |r| r.evidence[1].slots[0].returns_ref = true,
-        |r| r.evidence[1].public.returns_ref = true,
+        |r| r.evidence[1].slots[0].signature.result.layout.align = 2,
+        |r| r.evidence[1].public.signature.result.layout.align = 2,
         |r| r.evidence[1].plan.clear(),
         |r| r.reused.push("c".into()),
         |r| r.reused[0] = "p".into(),

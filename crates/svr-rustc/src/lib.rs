@@ -3,6 +3,7 @@
 #![feature(rustc_private)]
 #![forbid(unsafe_code)]
 
+extern crate rustc_abi;
 extern crate rustc_ast;
 extern crate rustc_borrowck;
 extern crate rustc_driver;

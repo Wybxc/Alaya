@@ -34,8 +34,7 @@ alaya_ir::tagged! {
     /// Arithmetic in a proof uses unbounded integers.
     pub enum ProofTerm {
         "int" => Int(value: String),
-        "slot" => Slot(index: usize),
-        "deref" => Deref(local: usize, offset: usize),
+        "read" => Read(place: Place),
         "add" => Add(a: Box<ProofTerm>, b: Box<ProofTerm>),
         "sub" => Sub(a: Box<ProofTerm>, b: Box<ProofTerm>),
         "mul" => Mul(a: Box<ProofTerm>, b: Box<ProofTerm>),

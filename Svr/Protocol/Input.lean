@@ -17,12 +17,47 @@ private def number (j : Json) : Except String Int := do
   let some n := (← j.getStr?).toInt? | throw "expected decimal integer"
   return n
 
-private def bounds (j : Json) : Except String Range := do
-  let [l, h] ← arr j | throw "expected scalar range"
-  let lo ← number l
-  let hi ← number h
-  unless lo ≤ hi do throw "empty scalar range"
-  return ⟨lo, hi⟩
+private def integer : String → Except String Integer
+  | "u8" => .ok .u8
+  | "u16" => .ok .u16
+  | "u32" => .ok .u32
+  | "u64" => .ok .u64
+  | "u128" => .ok .u128
+  | "usize" => .ok .usize
+  | "i8" => .ok .i8
+  | "i16" => .ok .i16
+  | "i32" => .ok .i32
+  | "i64" => .ok .i64
+  | "i128" => .ok .i128
+  | "isize" => .ok .isize
+  | _ => .error "invalid Rust integer type"
+
+private def rustType : Nat → Json → Except String RustType
+  | 0, _ => throw "Rust type too deep"
+  | fuel+1, j => do
+    fields j ["layout","kind"]
+    let info ← j.getObjVal? "layout"
+    fields info ["size","align"]
+    let l : Svr.Rust.Layout := ⟨← (← info.getObjVal? "size").getNat?, ← (← info.getObjVal? "align").getNat?⟩
+    let field := fun (f : Json) => do
+      fields f ["offset","ty"]
+      return (← (← f.getObjVal? "offset").getNat?, ← rustType fuel (← f.getObjVal? "ty"))
+    let ty : RustType ← match ← arr (← j.getObjVal? "kind") with
+      | [.str "int", .str name] => pure (.int l (← integer name))
+      | [.str "bool"] => pure (.bool l)
+      | [.str "never"] => pure (.never l)
+      | [.str "enum",.str path,n,.bool s] => pure (.enumeration l path (← n.getNat?) s)
+      | [.str "tuple",fs] => pure (.product l none (← many field fs))
+      | [.str "struct",.str path,fs] => pure (.product l (some path) (← many field fs))
+      | [.str "mut",t] => pure (.pointer l false (← rustType fuel t))
+      | [.str "raw",t] => pure (.pointer l true (← rustType fuel t))
+      | _ => throw "invalid Rust type"
+    unless ty.valid do throw "invalid Rust layout"
+    return ty
+
+private def abi (j : Json) : Except String Svr.Rust.Signature := do
+  fields j ["parameters","result"]
+  return ⟨← many (rustType 128) (← j.getObjVal? "parameters"), ← rustType 128 (← j.getObjVal? "result")⟩
 
 private def testOp : String → Except String TestOp
   | "add" | "sub" | "mul" => .error "arithmetic requires a machine instruction"
@@ -74,10 +109,14 @@ private def point (j : Json) : Except String Point := do
   let [b,i] ← arr j | throw "invalid MIR point"
   return ⟨← b.getNat?, ← i.getNat?⟩
 
+private def projection (j : Json) : Except String Svr.Rust.Projection := do
+  if j == .str "deref" then return .deref
+  fields j ["field"]
+  return .field (← (← j.getObjVal? "field").getNat?)
+
 private def place (j : Json) : Except String Place := do
-  if let .ok k := j.getNat? then return ⟨none, k⟩
-  let [.str "deref", h, offset] ← arr j | throw "invalid MIR place"
-  return ⟨some (← h.getNat?), ← offset.getNat?⟩
+  fields j ["local","projection"]
+  return ⟨← (← j.getObjVal? "local").getNat?, ← many projection (← j.getObjVal? "projection")⟩
 
 private def placed {α : Type} (parseOp : String → Except String α) :
     Nat → Json → Except String (PlaceExpr α)
@@ -85,32 +124,27 @@ private def placed {α : Type} (parseOp : String → Except String α) :
   | fuel+1, j => do
     match ← arr j with
     | [.str "int", n] => return .num (← number n)
-    | [.str "slot", k] => return .read ⟨none, ← k.getNat?⟩
-    | [.str "deref", _, _] => return .read (← place j)
+    | [.str "read", p] => return .read (← place p)
     | [.str key, a, b] => return .bin (← parseOp key) (← placed parseOp fuel a) (← placed parseOp fuel b)
     | _ => throw "invalid MIR operand"
 
-private def operand : Json → Except String Operand := placed testOp 128
+private def operand (j : Json) : Except String Operand := do
+  if let [.str "unit"] ← arr j then return .unit
+  placed testOp 128 j
 private def proofTerm : Json → Except String ProofTerm := placed op 128
 
 private def argument (j : Json) : Except String Argument := do
-  if let [.str "mut", h, w] ← arr j then return .mutable (← h.getNat?) (← w.getNat?)
+  if let [.str "mut", h] ← arr j then return .mutable (← h.getNat?)
   return .value (← operand j)
 
 private def destination (j : Json) : Except String Destination := do
   if let .ok [.str "ref", h] := arr j then return .reference (← h.getNat?)
   return .value (← place j)
 
-private def storage (j : Json) : Except String Local := do
-  match ← arr j with
-  | [.str "slots", base, width] => return .slots (← base.getNat?) (← width.getNat?)
-  | [.str "pointer", holder] => return .pointer (← holder.getNat?)
-  | _ => throw "invalid local storage"
-
 private def statement (j : Json) : Except String Statement := do
   match ← arr j with
-  | [.str "live", p] => return .live (← storage p)
-  | [.str "dead", p] => return .dead (← storage p)
+  | [.str "live", p] => return .live (← p.getNat?)
+  | [.str "dead", p] => return .dead (← p.getNat?)
   | [.str "nop"] => return .nop
   | [.str "marker"] => return .marker
   | [.str "assign", dst, values] => return .assign (← place dst) (← many operand values)
@@ -121,8 +155,7 @@ private def statement (j : Json) : Except String Statement := do
       | "mul" => pure .mul
       | _ => throw "invalid arithmetic operation"
     return .arithmetic (← place dst) op (← operand lhs) (← operand rhs) flag
-  | [.str "borrow", dst, src, w] =>
-    return .borrow (← dst.getNat?) (← place src) (← w.getNat?)
+  | [.str "borrow", dst, src] => return .borrow (← dst.getNat?) (← place src)
   | [.str "raw", dst, src] => return .raw (← dst.getNat?) (← place src)
   | [.str "recover", src, dst] => return .recover (← src.getNat?) (← dst.getNat?)
   | [.str "transfer", src, dst] => return .transfer (← src.getNat?) (← dst.getNat?)
@@ -151,10 +184,6 @@ private def block (j : Json) : Except String BasicBlock := do
   fields j ["statements","terminator"]
   return ⟨← many statement (← j.getObjVal? "statements"), ← terminator (← j.getObjVal? "terminator")⟩
 
-private def root (j : Json) : Except String Root := do
-  let [h, b, w] ← arr j | throw "invalid reference input"
-  return ⟨← h.getNat?, ← b.getNat?, ← w.getNat?⟩
-
 private def loan (j : Json) : Except String Loan := do
   fields j ["id","region","issued","ends","activation"]
   return ⟨← (← j.getObjVal? "id").getNat?, ← (← j.getObjVal? "region").getNat?,
@@ -177,11 +206,10 @@ private def script (j : Json) : Except String ProofSite := do
   let [.str "proof", p, visible, steps] ← arr j | throw "invalid proof at MIR point"
   return ⟨← point p, ← many place visible, ← many step steps⟩
 
-private def graph (inputs outputs locals : List Range) (j : Json) : Except String CFG := do
-  fields j ["blocks","roots","returns_ref"]
-  let layout : Layout := ⟨inputs, outputs, ← many root (← j.getObjVal? "roots"),
-    ← (← j.getObjVal? "returns_ref").getBool?⟩
-  return ⟨layout, locals, ← many block (← j.getObjVal? "blocks")⟩
+private def graph (j : Json) : Except String CFG := do
+  fields j ["blocks","signature","locals"]
+  return ⟨← abi (← j.getObjVal? "signature"), ← many (rustType 128) (← j.getObjVal? "locals"),
+    ← many block (← j.getObjVal? "blocks")⟩
 
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/
@@ -203,7 +231,7 @@ structure Item extends Procedure where
   evidence : Option Certificate
 
 structure Slot where
-  layout : Layout
+  signature : Svr.Rust.Signature
   requires : List Clause
   ensures : List Clause
   description : Json
@@ -231,34 +259,32 @@ private def application (limit : Nat) (j : Json) : Except String LogicalApplicat
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
   return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
 
-private def procedureFields := ["name","inputs","outputs","locals","requires","ensures","using","body","loans","proofs"]
+private def procedureFields := ["name","requires","ensures","using","body","loans","proofs"]
 
 private def procedure (f : Json) : Except String Procedure := do
   let name ← (← f.getObjVal? "name").getStr?
   if name.isEmpty then throw "empty function name"
-  let inputs ← many bounds (← f.getObjVal? "inputs")
-  let outputs ← many bounds (← f.getObjVal? "outputs")
-  let locals ← many bounds (← f.getObjVal? "locals")
+  let body ← f.getObjVal? "body"
+  let cfg ← graph body
+  let inputs := cfg.signature.inputs
+  let outputs := cfg.signature.outputs
   let pre ← many (clause inputs.length 128) (← f.getObjVal? "requires")
   let post ← many (clause (inputs.length + outputs.length) 128) (← f.getObjVal? "ensures")
   let apps ← f.getObjVal? "using"
   let uses ← many (application inputs.length) apps
-  let body ← f.getObjVal? "body"
-  let cfg ← graph inputs outputs locals body
   let loans ← many loan (← f.getObjVal? "loans")
   let scripts ← many script (← f.getObjVal? "proofs")
   let contract := Json.mkObj [
-    ("inputs", ← f.getObjVal? "inputs"), ("outputs", ← f.getObjVal? "outputs"),
-    ("roots", ← body.getObjVal? "roots"), ("returns_ref", ← body.getObjVal? "returns_ref"),
+    ("signature", ← body.getObjVal? "signature"),
     ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
   let source := Json.mkObj [
-    ("locals", ← f.getObjVal? "locals"), ("body", body),
+    ("body", body),
     ("loans", ← f.getObjVal? "loans"), ("proofs", ← f.getObjVal? "proofs")]
   return ⟨name, cfg, loans, scripts, pre, post, uses, contract, apps, source⟩
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/5" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/6" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries
@@ -288,11 +314,8 @@ def decode (data : String) : Except String Bundle := do
 /-- Public interfaces for standalone client proofs use exactly the same
 closed syntax as the slot descriptions in a checked program. -/
 def slot (j : Json) : Except String Slot := do
-  let keys := ["inputs", "outputs", "roots", "returns_ref", "requires", "ensures"]
-  fields j keys
-  let layout : Layout := ⟨← many bounds (← j.getObjVal? "inputs"),
-    ← many bounds (← j.getObjVal? "outputs"), ← many root (← j.getObjVal? "roots"),
-    ← (← j.getObjVal? "returns_ref").getBool?⟩
+  fields j ["signature", "requires", "ensures"]
+  let layout ← abi (← j.getObjVal? "signature")
   let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
   let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
   return ⟨layout, pre, post, j⟩

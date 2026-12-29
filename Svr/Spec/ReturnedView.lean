@@ -7,17 +7,17 @@ contract determines which of these cells the caller may receive. -/
 namespace Svr.Spec
 open Svr.Semantics Svr.Rust
 
-def ReturnedView (l : Layout) (ty : Range) : Prop :=
+def ReturnedView (l : Signature) (ty : ScalarType) : Prop :=
   l.returnsRef = true ∧ l.roots.isEmpty = false ∧ 0 < l.tail.length ∧
-    l.outputs = ⟨0, l.tail.length - 1⟩ :: List.replicate l.tail.length ty ∧ ty.Representable
+    l.outputs = ScalarType.index l.tail.length :: List.replicate l.tail.length ty ∧ ty.Representable
 
-instance (l : Layout) (ty : Range) : Decidable (ReturnedView l ty) := by
+instance (l : Signature) (ty : ScalarType) : Decidable (ReturnedView l ty) := by
   unfold ReturnedView; infer_instance
 
-def ownerCells (l : Layout) (r : Store) : List Int :=
+def ownerCells (l : Signature) (r : Values) : List Int :=
   (List.range l.tail.length).map fun i => r (1 + i)
 
-theorem ReturnedView.chosen {l : Layout} {ty : Range} {r : Store}
+theorem ReturnedView.chosen {l : Signature} {ty : ScalarType} {r : Values}
     (view : ReturnedView l ty) (fitsResult : fits r 0 l.outputs) :
     ∃ i : Nat, i < (ownerCells l r).length ∧ r 0 = i := by
   obtain ⟨_, _, pos, result, _⟩ := view
@@ -30,7 +30,7 @@ theorem ReturnedView.chosen {l : Layout} {ty : Range} {r : Store}
     omega
   · omega
 
-private theorem fits_replicate {r : Store} {base n i : Nat} {ty : Range}
+private theorem fits_replicate {r : Values} {base n i : Nat} {ty : ScalarType}
     (ok : fits r base (List.replicate n ty)) (bound : i < n) :
     ty.lo ≤ r (base + i) ∧ r (base + i) ≤ ty.hi := by
   induction n generalizing base i with
@@ -43,7 +43,7 @@ private theorem fits_replicate {r : Store} {base n i : Nat} {ty : Range}
       rw [show base + i.succ = base + 1 + i by omega]
       exact ih ok.2.2 (Nat.lt_of_succ_lt_succ bound)
 
-theorem ReturnedView.typed {l : Layout} {ty : Range} {r : Store}
+theorem ReturnedView.typed {l : Signature} {ty : ScalarType} {r : Values}
     (view : ReturnedView l ty) (fitsResult : fits r 0 l.outputs) :
     ∀ z ∈ ownerCells l r, ty.word.contains z = true := by
   obtain ⟨_, _, _, result, native⟩ := view

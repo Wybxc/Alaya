@@ -106,7 +106,7 @@ pub(crate) fn collect(
                 *h,
                 &body.args,
                 &body.result,
-                body.function.body.returns_ref,
+                body.function.body.signature.result.is_reference(),
             )
             .map_err(|e| format!("{name}: {e}"))?;
             body.function.contract.requires = c.requires;

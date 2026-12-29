@@ -1,6 +1,6 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
-use super::layout::Shape;
+use super::layout::{Shape, rust_type};
 use crate::{Check, identity};
 
 use rustc_borrowck::consumers::{
@@ -22,14 +22,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use svr_ir::{
     annotation::{Annotations, Loan},
     cfg::{
-        Argument, Arithmetic, Block, Constant, Destination, ExtractedBody as Graph, Indirect,
-        LoanArgument, LoanResult, Local, Operand, Place as LocationRef, Root, Statement,
-        Terminator, number,
+        Argument, Arithmetic, Block, Constant, Destination, ExtractedBody as Graph, LoanArgument,
+        LoanResult, Operand, Place as LocationRef, Projection, Statement, Terminator, number,
     },
     contract::Contract,
     extraction::DefinitionId,
     linking::ExtractedProcedure,
-    types::{Range, bin, scalar},
+    types::{Signature, bin},
 };
 
 pub(crate) struct Body {
@@ -48,41 +47,36 @@ pub(crate) struct Marker {
     pub visible: Vec<LocationRef>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Address {
-    Slot(usize),
-    Deref(usize, usize),
+pub(crate) type Address = LocationRef;
+
+fn address(local: usize, indirect: bool) -> Address {
+    Address {
+        local,
+        projection: if indirect {
+            vec![Projection::Deref]
+        } else {
+            vec![]
+        },
+    }
 }
 
-impl Address {
-    pub fn project(self, n: usize) -> Self {
-        match self {
-            Self::Slot(i) => Self::Slot(i + n),
-            Self::Deref(l, i) => Self::Deref(l, i + n),
+/// Only proof visibility needs scalar leaves. An aggregate copy remains
+/// one MIR operand, including when fields are reordered by rustc.
+fn leaves(place: &Address, ty: &Shape, out: &mut Vec<Address>) {
+    match ty {
+        Shape::Tuple(fs) | Shape::Struct(_, fs) => {
+            for (i, field) in fs.iter().enumerate() {
+                leaves(&place.field(i), field, out);
+            }
         }
-    }
-
-    fn destination(self) -> LocationRef {
-        match self {
-            Self::Slot(i) => LocationRef::Slot(i),
-            Self::Deref(l, i) => LocationRef::Indirect(Indirect::Deref(l, i)),
-        }
-    }
-
-    fn read(self, shape: &Shape) -> Vec<Operand> {
-        match self {
-            Self::Slot(i) => (i..i + shape.width()).map(Operand::Slot).collect(),
-            Self::Deref(local, offset) => (0..shape.width())
-                .map(|n| Operand::Deref(local, offset + n))
-                .collect(),
-        }
+        Shape::Newtype(_, t) => leaves(&place.field(0), t, out),
+        _ => out.push(place.clone()),
     }
 }
 
 struct Frame<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     body: &'a mir::Body<'tcx>,
-    offsets: Vec<usize>,
     shapes: Vec<Shape>,
     reservations: HashSet<Location>,
 }
@@ -103,49 +97,46 @@ impl<'tcx> Frame<'_, 'tcx> {
             if !matches!(projections.next(), Some(ProjectionElem::Deref)) {
                 return Err("a reference must be dereferenced or transferred".into());
             }
-            Address::Deref(local, 0)
+            address(local, true)
         } else {
-            Address::Slot(self.offsets[local])
+            address(local, false)
         };
         for projection in projections {
             let ProjectionElem::Field(field, _) = projection else {
                 return Err("unsupported place projection".into());
             };
-            let (offset, item) = shape.field(field.index())?;
-            address = address.project(offset);
+            let (_, item) = shape.field(field.index())?;
+            address = address.field(field.index());
             shape = item;
         }
         Ok((address, shape))
     }
 
-    fn operand(&self, op: &MirOperand<'tcx>) -> Check<Vec<Operand>> {
+    fn operand(&self, op: &MirOperand<'tcx>) -> Check<Operand> {
         match op {
-            MirOperand::Copy(p) | MirOperand::Move(p) => {
-                let (base, shape) = self.place(*p)?;
-                Ok(base.read(shape))
-            }
+            MirOperand::Copy(p) | MirOperand::Move(p) => Ok(Operand::Read(self.place(*p)?.0)),
             MirOperand::Constant(c) => {
                 let shape = Shape::of(self.tcx, c.const_.ty())?;
                 if shape.width() == 0 {
-                    return Ok(vec![]);
+                    return Ok(Operand::Unit);
                 }
                 if matches!(shape, Shape::Enum(_, 1)) {
-                    return Ok(vec![number(0)]);
+                    return Ok(number(0));
                 }
                 let v = c
                     .const_
                     .try_eval_bits(self.tcx, TypingEnv::fully_monomorphized())
                     .ok_or("expected a scalar constant")?;
-                Ok(vec![Operand::Int(shape.literal(v)?)])
+                Ok(Operand::Int(shape.literal(v)?))
             }
             _ => Err("unsupported MIR operand".into()),
         }
     }
 
     fn rhs(&self, r: &R<'tcx>, dest: &Shape) -> Check<Vec<Operand>> {
-        let one = |op| scalar(self.operand(op)?);
+        let one = |op| self.operand(op);
         let expr = match r {
-            R::Use(op, _) => return self.operand(op),
+            R::Use(op, _) => self.operand(op)?,
             R::UnaryOp(UnOp::Not, op) if *dest == Shape::Bool => {
                 bin(Operand::Eq, one(op)?, number(0))
             }
@@ -166,17 +157,10 @@ impl<'tcx> Frame<'_, 'tcx> {
                 }
             }
             R::Aggregate(kind, ops) => match &**kind {
-                AggregateKind::Tuple => {
-                    let mut xs = Vec::new();
-                    for op in ops {
-                        xs.extend(self.operand(op)?);
-                    }
-                    return Ok(xs);
-                }
-                AggregateKind::Adt(id, ..)
-                    if ops.len() == 1 && matches!(dest, Shape::Newtype(owner,_) if id==owner) =>
+                AggregateKind::Tuple => return ops.iter().map(one).collect(),
+                AggregateKind::Adt(id, ..) if matches!(dest, Shape::Newtype(owner,_) | Shape::Struct(owner,_) if id==owner) =>
                 {
-                    one(ops.iter().next().unwrap())?
+                    return ops.iter().map(one).collect();
                 }
                 AggregateKind::Adt(id, variant, ..)
                     if ops.is_empty() && matches!(dest, Shape::Enum(owner,_) if id==owner) =>
@@ -190,7 +174,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 if !matches!(shape, Shape::Enum(..)) {
                     return Err("expected an enum discriminant".into());
                 }
-                scalar(base.read(shape))?
+                Operand::Read(base)
             }
             _ => return Err(format!("unsupported MIR instruction {r:?}")),
         };
@@ -209,7 +193,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 };
                 let entry = if self.reference(place.local) && place.projection.is_empty() {
                     let i = place.local.index();
-                    (Address::Deref(i, 0), self.shapes[i].clone())
+                    (address(i, true), self.shapes[i].clone())
                 } else if let Ok((a, shape)) = self.place(place) {
                     (a, shape.clone())
                 } else {
@@ -239,7 +223,7 @@ impl<'tcx> Frame<'_, 'tcx> {
             let p = path.place;
             let (start, ty) = if self.reference(p.local) && p.projection.is_empty() {
                 (
-                    Address::Deref(p.local.index(), 0),
+                    address(p.local.index(), true),
                     &self.shapes[p.local.index()],
                 )
             } else if let Ok(place) = self.place(p) {
@@ -247,8 +231,9 @@ impl<'tcx> Frame<'_, 'tcx> {
             } else {
                 continue;
             };
-            for offset in 0..ty.width() {
-                let addr = start.project(offset);
+            let mut fields = Vec::new();
+            leaves(&start, ty, &mut fields);
+            for addr in fields {
                 let depth = p.projection.len();
                 if paths.get(&addr).is_none_or(|&(prior, _)| prior < depth) {
                     paths.insert(addr, (depth, index));
@@ -264,9 +249,10 @@ impl<'tcx> Frame<'_, 'tcx> {
                 statement_index: site.index,
             });
             let mut visible = BTreeSet::new();
-            for &(base, ref ty) in site.bindings.values() {
-                for offset in 0..ty.width() {
-                    let addr = base.project(offset);
+            for (base, ty) in site.bindings.values() {
+                let mut fields = Vec::new();
+                leaves(base, ty, &mut fields);
+                for addr in fields {
                     let &(_, path) = paths
                         .get(&addr)
                         .ok_or("missing move path at proof marker")?;
@@ -275,22 +261,9 @@ impl<'tcx> Frame<'_, 'tcx> {
                     }
                 }
             }
-            site.visible = visible.into_iter().map(Address::destination).collect();
+            site.visible = visible.into_iter().collect();
         }
         Ok(())
-    }
-
-    fn storage(&self, local: mir::Local, instruction: fn(Local) -> Statement) -> Statement {
-        let index = local.index();
-        if self.reference(local) || self.body.local_decls[local].ty.is_raw_ptr() {
-            return instruction(Local::Pointer(index));
-        }
-        let width = self.shapes[index].width();
-        if width == 0 {
-            // The normalized ABI has no addressable slots for a unit value.
-            return Statement::Nop;
-        }
-        instruction(Local::Slots(self.offsets[index], width))
     }
 
     fn statement(
@@ -301,8 +274,8 @@ impl<'tcx> Frame<'_, 'tcx> {
     ) -> Check<Statement> {
         let S::Assign(pair) = &stmt.kind else {
             return match stmt.kind {
-                S::StorageLive(l) => Ok(self.storage(l, Statement::StorageLive)),
-                S::StorageDead(l) => Ok(self.storage(l, Statement::StorageDead)),
+                S::StorageLive(l) => Ok(Statement::StorageLive(l.index())),
+                S::StorageDead(l) => Ok(Statement::StorageDead(l.index())),
                 S::FakeRead(..) | S::AscribeUserType(..) | S::PlaceMention(_) | S::Nop => {
                     Ok(Statement::Nop)
                 }
@@ -335,14 +308,14 @@ impl<'tcx> Frame<'_, 'tcx> {
         // No casts, aliases, arithmetic or loads/stores via raw pointers.
         if let R::RawPtr(mir::RawPtrKind::Mut, source) = r {
             let (from, ty) = self.place(*source)?;
-            if !matches!(from, Address::Deref(..))
+            if !from.is_indirect()
                 || !dest.projection.is_empty()
                 || !self.body.local_decls[dest.local].ty.is_raw_ptr()
                 || ty.width() != 1
             {
                 return Err("unsupported raw projection".into());
             }
-            return Ok(Statement::Raw(dest.local.index(), from.destination()));
+            return Ok(Statement::Raw(dest.local.index(), from));
         }
         if let R::Ref(_, mir::BorrowKind::Mut { .. }, source) = r {
             if self.body.local_decls[source.local].ty.is_raw_ptr() {
@@ -362,11 +335,7 @@ impl<'tcx> Frame<'_, 'tcx> {
             if !dest.projection.is_empty() || !self.reference(dest.local) || ty.width() == 0 {
                 return Err("expected a nonempty loan in a reference local".into());
             }
-            return Ok(Statement::Borrow(
-                dest.local.index(),
-                from.destination(),
-                ty.width(),
-            ));
+            return Ok(Statement::Borrow(dest.local.index(), from));
         }
         if let R::Use(MirOperand::Move(src), _) = r
             && self.reference(src.local)
@@ -383,15 +352,10 @@ impl<'tcx> Frame<'_, 'tcx> {
             if shape.width() != 1 + usize::from(checked) {
                 return Err("arithmetic destination width mismatch".into());
             }
-            Ok(Statement::Arithmetic(base.destination(), op, a, b, checked))
+            Ok(Statement::Arithmetic(base.clone(), op, a, b, checked))
         };
         if let R::UnaryOp(UnOp::Neg, arg) = r {
-            return arithmetic(
-                Arithmetic::Sub,
-                number(0),
-                scalar(self.operand(arg)?)?,
-                false,
-            );
+            return arithmetic(Arithmetic::Sub, number(0), self.operand(arg)?, false);
         }
         if let R::BinaryOp(op, args) = r {
             use BinOp::*;
@@ -404,17 +368,14 @@ impl<'tcx> Frame<'_, 'tcx> {
             if let Some(kind) = kind {
                 return arithmetic(
                     kind,
-                    scalar(self.operand(&args.0)?)?,
-                    scalar(self.operand(&args.1)?)?,
+                    self.operand(&args.0)?,
+                    self.operand(&args.1)?,
                     matches!(op, AddWithOverflow | SubWithOverflow | MulWithOverflow),
                 );
             }
         }
         let values = self.rhs(r, shape)?;
-        if values.len() != shape.width() {
-            return Err("assignment width mismatch".into());
-        }
-        Ok(Statement::Assign(base.destination(), values))
+        Ok(Statement::Assign(base, values))
     }
 
     fn terminator(&self, t: &T<'tcx>, calls: &mut Vec<DefId>) -> Check<Terminator<DefinitionId>> {
@@ -443,13 +404,13 @@ impl<'tcx> Frame<'_, 'tcx> {
             } => {
                 let test = bin(
                     Operand::Eq,
-                    scalar(self.operand(cond)?)?,
+                    self.operand(cond)?,
                     number(u8::from(*expected)),
                 );
                 Terminator::Assert(test, target.index())
             }
             T::SwitchInt { discr, targets } => {
-                let key = scalar(self.operand(discr)?)?;
+                let key = self.operand(discr)?;
                 let shape = Shape::of(self.tcx, discr.ty(self.body, self.tcx))?;
                 let cases = targets
                     .iter()
@@ -477,19 +438,16 @@ impl<'tcx> Frame<'_, 'tcx> {
                         && self.reference(place.local)
                     {
                         let l = place.local.index();
-                        operands.push(Argument::Loan(LoanArgument::Mutable(
-                            l,
-                            self.shapes[l].width(),
-                        )));
+                        operands.push(Argument::Loan(LoanArgument::Mutable(l)));
                     } else {
-                        operands.extend(self.operand(&arg.node)?.into_iter().map(Argument::Scalar));
+                        operands.push(Argument::Value(self.operand(&arg.node)?));
                     }
                 }
                 let dest = if self.reference(destination.local) && destination.projection.is_empty()
                 {
                     Destination::Loan(LoanResult::Reference(destination.local.index()))
                 } else {
-                    Destination::Place(self.place(*destination)?.0.destination())
+                    Destination::Place(self.place(*destination)?.0)
                 };
                 calls.push(callee);
                 Terminator::Call(identity(self.tcx, callee), operands, dest, target.index())
@@ -544,44 +502,35 @@ pub(super) fn capture<'tcx>(
         .collect::<Check<Vec<_>>>()?;
     let args = shapes[1..1 + body.arg_count].to_vec();
     let result = shapes[0].clone();
-    let (mut inputs, mut outputs, mut locals) = (vec![], vec![], vec![]);
-    let mut offsets = vec![0; shapes.len()];
-    let mut roots = vec![];
-    let mut preserved = vec![];
+    let mut owners = Vec::new();
     for l in body.args_iter() {
-        let i = l.index();
-        offsets[i] = inputs.len();
         if body.local_decls[l].ty.is_ref() {
-            if shapes[i].width() == 0 {
+            let shape = &shapes[l.index()];
+            if shape.width() == 0 {
                 return Err("zero-sized reference input".into());
             }
-            roots.push(Root(i, inputs.len(), shapes[i].width()));
-            shapes[i].bounds(&mut preserved);
+            owners.push(shape);
         }
-        shapes[i].bounds(&mut inputs);
     }
-    offsets[0] = inputs.len();
-    let returns_ref = body.return_ty().is_ref();
-    if returns_ref {
-        if roots.len() != 1 || result.width() != 1 || preserved.is_empty() {
+    if body.return_ty().is_ref() {
+        let [root] = owners.as_slice() else {
+            return Err("returning a loan requires one input owner and a scalar projection".into());
+        };
+        if result.width() != 1 {
             return Err("returning a loan requires one input owner and a scalar projection".into());
         }
-        let mut selected = Vec::new();
-        result.bounds(&mut selected);
-        if !preserved.iter().all(|r| r == &selected[0]) {
+        let mut fields = Vec::new();
+        root.leaves(&mut fields);
+        if !fields.iter().all(|r| **r == result) {
             return Err("returning a loan from a heterogeneous product".into());
         }
-        outputs.push(Range("0".into(), (preserved.len() - 1).to_string()));
-    } else {
-        result.bounds(&mut outputs);
     }
-    outputs.extend(preserved);
-    for (l, d) in body.local_decls.iter_enumerated().skip(1 + body.arg_count) {
-        offsets[l.index()] = inputs.len() + outputs.len() + locals.len();
-        if !d.ty.is_ref() && !d.ty.is_raw_ptr() {
-            shapes[l.index()].bounds(&mut locals);
-        }
-    }
+    let mut types = body.local_decls.iter().map(|d| rust_type(tcx, d.ty));
+    let signature = Signature {
+        result: types.next().ok_or("missing result local")??,
+        parameters: types.by_ref().take(body.arg_count).collect::<Check<_>>()?,
+    };
+    let locals = types.collect::<Check<_>>()?;
     let ends = calculate_borrows_out_of_scope_at_location(
         body,
         &facts.region_inference_context,
@@ -617,7 +566,6 @@ pub(super) fn capture<'tcx>(
         tcx,
         body,
         shapes,
-        offsets,
         reservations,
     };
     let mut calls = vec![];
@@ -674,13 +622,10 @@ pub(super) fn capture<'tcx>(
     frame.visible_places(&mut markers)?;
     let function = ExtractedProcedure {
         name: super::label(tcx, id.to_def_id()),
-        inputs,
-        outputs,
-        locals,
         body: Graph {
             blocks,
-            roots,
-            returns_ref,
+            signature,
+            locals,
         },
         contract: Contract {
             requires: vec![],

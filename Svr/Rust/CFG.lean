@@ -1,4 +1,5 @@
 import Svr.Rust.Scalar
+import Svr.Rust.Types
 
 /-! Indexed normal control flow. Borrow and marker sites are identified by position.
 No predicate, proof script, WP or resource logic occurs in executable Rust. -/
@@ -12,12 +13,22 @@ structure Point where
 
 instance : ToString Point := ⟨fun p => s!"bb{p.block}[{p.statement}]"⟩
 
+inductive Projection where
+  | deref
+  | field (index : Nat)
+  deriving DecidableEq, ToExpr, Repr
+
 structure Place where
-  holder : Option Nat
-  offset : Nat
-  deriving ToExpr, BEq
+  «local» : Nat
+  projection : List Projection := []
+  deriving DecidableEq, ToExpr, Repr
+
+def Place.direct (h : Nat) : Place := ⟨h,[]⟩
+def Place.indirect (h : Nat) : Place := ⟨h,[.deref]⟩
+def Place.field (p : Place) (i : Nat) : Place := {p with projection := p.projection ++ [.field i]}
 
 inductive PlaceExpr (α : Type) where
+  | unit
   | num (n : Int)
   | read (place : Place)
   | bin (op : α) (left right : PlaceExpr α)
@@ -27,7 +38,7 @@ abbrev Operand := PlaceExpr TestOp
 
 inductive Argument where
   | value (operand : Operand)
-  | mutable (holder width : Nat)
+  | mutable (holder : Nat)
   deriving ToExpr
 
 inductive Destination where
@@ -35,18 +46,13 @@ inductive Destination where
   | reference (holder : Nat)
   deriving ToExpr
 
-inductive Local where
-  | slots (base width : Nat)
-  | pointer (holder : Nat)
-  deriving DecidableEq, ToExpr, Repr
-
 inductive Statement where
-  | live (place : Local)
-  | dead (place : Local)
+  | live (id : Nat)
+  | dead (id : Nat)
   | nop
   | assign (dest : Place) (values : List Operand)
   | arithmetic (dest : Place) (op : Arithmetic) (lhs rhs : Operand) (withOverflow : Bool)
-  | borrow (holder : Nat) (source : Place) (width : Nat)
+  | borrow (holder : Nat) (source : Place)
   | raw (holder : Nat) (source : Place)
   | recover (src dst : Nat)
   | transfer (src dst : Nat)
@@ -72,34 +78,18 @@ structure BasicBlock where
   terminator : Terminator
   deriving ToExpr
 
-structure Root where
-  holder : Nat
-  base : Nat
-  width : Nat
-  deriving ToExpr, BEq
-
-structure Layout where
-  inputs : List Range
-  outputs : List Range
-  roots : List Root
-  returnsRef : Bool
-  deriving ToExpr, BEq
-
-def Layout.tail (l : Layout) : List Nat :=
-  l.roots.flatMap fun r => (List.range r.width).map (r.base + ·)
-
-def Layout.resultWidth (l : Layout) := l.outputs.length - l.tail.length
-
 structure CFG where
-  layout : Layout
-  locals : List Range
+  signature : Signature
+  locals : List RustType
   blocks : List BasicBlock
   deriving ToExpr
 
+def CFG.declarations (t : CFG) := t.signature.result :: (t.signature.parameters ++ t.locals)
+
 /-- Locals without storage markers remain allocated for the whole call. -/
-def CFG.managed (t : CFG) : List Local :=
+def CFG.managed (t : CFG) : List Nat :=
   (t.blocks.flatMap fun block => block.statements.filterMap fun
-    | .live place | .dead place => some place
+    | .live id | .dead id => some id
     | _ => none).eraseDups
 
 def CFG.pointValid (t : CFG) (p : Point) : Bool :=

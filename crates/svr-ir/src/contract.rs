@@ -1,6 +1,6 @@
 //! Mathematical values and propositions over the input and output slots.
 //! There are no Rust dereferences or proof instructions in a contract.
-use crate::{cfg::Root, extraction::DefinitionId, types::Range};
+use crate::{extraction::DefinitionId, types::Signature};
 use alaya_ir::Definition;
 use serde::{Deserialize, Serialize};
 
@@ -132,10 +132,7 @@ impl<P> Contract<P> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicInterface {
-    pub inputs: Vec<Range>,
-    pub outputs: Vec<Range>,
-    pub roots: Vec<Root>,
-    pub returns_ref: bool,
+    pub signature: Signature,
     #[serde(flatten)]
     pub contract: Contract,
 }

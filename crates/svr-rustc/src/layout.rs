@@ -1,9 +1,96 @@
-//! Flatten products into adjacent scalar slots. Signed constants and
-//! switch labels use the selected target's integer width.
-use crate::Check;
+//! Rust types are read from rustc's layout query. Shape is the separate
+//! view used by mathematical clauses, source bindings and literal checking.
+use crate::{Check, path};
+use rustc_abi::{Endian, Primitive, TagEncoding, Variants};
 use rustc_hir::def_id::DefId;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypingEnv};
-use svr_ir::types::Range;
+use svr_ir::types::{Field, Integer, Layout, RustType, TypeKind};
+
+/// A field's declaration index is independent of its offset in memory.
+pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType> {
+    if tcx.data_layout.endian != Endian::Little || tcx.data_layout.pointer_size().bits() != 64 {
+        return Err("SVR currently requires a little-endian 64-bit target".into());
+    }
+    let env = TypingEnv::fully_monomorphized();
+    let info = tcx
+        .layout_of(env.as_query_input(ty))
+        .map_err(|_| format!("unknown Rust layout {ty}"))?;
+    let layout = Layout {
+        size: info.size.bytes(),
+        align: info.align.bytes(),
+    };
+    let field = |(i, t): (usize, Ty<'tcx>)| -> Check<Field> {
+        let offset = info.fields.offset(i).bytes();
+        let child = rust_type(tcx, t)?;
+        if offset % child.layout.align != 0 || layout.align < child.layout.align {
+            return Err(format!("{ty}: unaligned packed fields are unsupported"));
+        }
+        Ok(Field { offset, ty: child })
+    };
+    let kind = match ty.kind() {
+        ty::Bool => TypeKind::Bool,
+        ty::Never => TypeKind::Never,
+        ty::Int(i) => TypeKind::Int(match i {
+            ty::IntTy::I8 => Integer::I8,
+            ty::IntTy::I16 => Integer::I16,
+            ty::IntTy::I32 => Integer::I32,
+            ty::IntTy::I64 => Integer::I64,
+            ty::IntTy::I128 => Integer::I128,
+            ty::IntTy::Isize => Integer::Isize,
+        }),
+        ty::Uint(i) => TypeKind::Int(match i {
+            ty::UintTy::U8 => Integer::U8,
+            ty::UintTy::U16 => Integer::U16,
+            ty::UintTy::U32 => Integer::U32,
+            ty::UintTy::U64 => Integer::U64,
+            ty::UintTy::U128 => Integer::U128,
+            ty::UintTy::Usize => Integer::Usize,
+        }),
+        ty::Tuple(xs) => TypeKind::Tuple(xs.iter().enumerate().map(field).collect::<Check<_>>()?),
+        ty::Adt(def, args) if def.is_struct() && args.is_empty() && !def.has_dtor(tcx) => {
+            let fs = def
+                .non_enum_variant()
+                .fields
+                .iter()
+                .map(|f| {
+                    tcx.try_normalize_erasing_regions(env, f.ty(tcx, args))
+                        .map_err(|_| format!("{ty}: cannot resolve field type"))
+                })
+                .collect::<Check<Vec<_>>>()?;
+            TypeKind::Struct(
+                path(tcx, def.did()),
+                fs.into_iter()
+                    .enumerate()
+                    .map(field)
+                    .collect::<Check<_>>()?,
+            )
+        }
+        ty::Adt(def, _) if def.is_enum() => {
+            let signed = match &info.variants {
+                Variants::Multiple {
+                    tag,
+                    tag_encoding: TagEncoding::Direct,
+                    tag_field,
+                    ..
+                } if info.fields.offset(tag_field.index()).bytes() == 0
+                    && tag.size(&tcx) == info.size =>
+                {
+                    let Primitive::Int(_, sign) = tag.primitive() else {
+                        return Err(format!("{ty}: expected an integer tag"));
+                    };
+                    sign.is_signed()
+                }
+                Variants::Single { .. } if layout.size == 0 => false,
+                _ => return Err(format!("{ty}: unsupported discriminant representation")),
+            };
+            TypeKind::Enum(path(tcx, def.did()), def.variants().len(), signed)
+        }
+        ty::Ref(_, inner, m) if m.is_mut() => TypeKind::Mutable(Box::new(rust_type(tcx, inner)?)),
+        ty::RawPtr(inner, m) if m.is_mut() => TypeKind::Raw(Box::new(rust_type(tcx, inner)?)),
+        _ => return Err(format!("unsupported Rust type {ty}")),
+    };
+    Ok(RustType { kind, layout })
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Shape {
@@ -12,6 +99,7 @@ pub(crate) enum Shape {
     Enum(DefId, usize),
     Newtype(DefId, Box<Self>),
     Tuple(Vec<Self>),
+    Struct(DefId, Vec<Self>),
 }
 
 impl Shape {
@@ -32,23 +120,27 @@ impl Shape {
             ty::Tuple(xs) => {
                 Self::Tuple(xs.iter().map(|x| Self::of(tcx, x)).collect::<Check<_>>()?)
             }
-            ty::Adt(def, args)
-                if def.is_struct()
-                    && args.is_empty()
-                    && !def.has_dtor(tcx)
-                    && def.non_enum_variant().fields.len() == 1 =>
-            {
-                let only = def.non_enum_variant().fields.iter().next().unwrap();
-                let field = tcx
-                    .try_normalize_erasing_regions(
-                        TypingEnv::fully_monomorphized(),
-                        only.ty(tcx, args),
-                    )
-                    .map_err(|_| format!("{ty}: cannot resolve the field type"))?;
-                if !matches!(field.kind(), ty::Int(_)) {
-                    return Err(format!("{ty}: expected a single signed integer field"));
+            ty::Adt(def, args) if def.is_struct() && args.is_empty() && !def.has_dtor(tcx) => {
+                let fs = def
+                    .non_enum_variant()
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        let field = tcx
+                            .try_normalize_erasing_regions(
+                                TypingEnv::fully_monomorphized(),
+                                f.ty(tcx, args),
+                            )
+                            .map_err(|_| format!("{ty}: cannot resolve field type"))?;
+                        Self::of(tcx, field)
+                    })
+                    .collect::<Check<Vec<_>>>()?;
+                match fs.as_slice() {
+                    [inner @ Self::Int { signed: true, .. }] => {
+                        Self::Newtype(def.did(), Box::new(inner.clone()))
+                    }
+                    _ => Self::Struct(def.did(), fs),
                 }
-                Self::Newtype(def.did(), Box::new(Self::of(tcx, field)?))
             }
             ty::Adt(def, args)
                 if def.is_enum()
@@ -70,7 +162,7 @@ impl Shape {
 
     pub fn width(&self) -> usize {
         match self {
-            Self::Tuple(fields) => fields.iter().map(Self::width).sum(),
+            Self::Tuple(fields) | Self::Struct(_, fields) => fields.iter().map(Self::width).sum(),
             _ => 1,
         }
     }
@@ -81,7 +173,7 @@ impl Shape {
         {
             return Ok((0, inner));
         }
-        let Self::Tuple(fields) = self else {
+        let (Self::Tuple(fields) | Self::Struct(_, fields)) = self else {
             return Err("expected a product field".into());
         };
         let field = fields.get(index).ok_or("invalid tuple field")?;
@@ -89,7 +181,7 @@ impl Shape {
     }
 
     pub fn labels(&self, name: &str, out: &mut Vec<String>) {
-        if let Self::Tuple(fields) = self {
+        if let Self::Tuple(fields) | Self::Struct(_, fields) = self {
             for (i, ty) in fields.iter().enumerate() {
                 ty.labels(&format!("{name}.{i}"), out);
             }
@@ -98,23 +190,10 @@ impl Shape {
         }
     }
 
-    pub fn bounds(&self, ranges: &mut Vec<Range>) {
+    pub fn leaves<'a>(&'a self, out: &mut Vec<&'a Self>) {
         match self {
-            Self::Int { bits, signed: true } => {
-                let n = 1u128 << (bits - 1);
-                ranges.push(Range(format!("-{n}"), (n - 1).to_string()));
-            }
-            Self::Int {
-                bits,
-                signed: false,
-            } => {
-                let high = u128::MAX >> (128 - bits);
-                ranges.push(Range("0".into(), high.to_string()));
-            }
-            Self::Bool => ranges.push(Range("0".into(), "1".into())),
-            Self::Enum(_, n) => ranges.push(Range("0".into(), (n - 1).to_string())),
-            Self::Newtype(_, inner) => inner.bounds(ranges),
-            Self::Tuple(xs) => xs.iter().for_each(|x| x.bounds(ranges)),
+            Self::Tuple(fs) | Self::Struct(_, fs) => fs.iter().for_each(|f| f.leaves(out)),
+            _ => out.push(self),
         }
     }
 
@@ -126,7 +205,7 @@ impl Shape {
             }
             Self::Int { signed: false, .. } | Self::Bool | Self::Enum(..) => Ok(v.to_string()),
             Self::Newtype(_, inner) => inner.literal(v),
-            Self::Tuple(_) => Err("a tuple is not a scalar".into()),
+            Self::Tuple(_) | Self::Struct(..) => Err("expected a scalar literal".into()),
         }
     }
 

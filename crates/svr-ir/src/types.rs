@@ -1,9 +1,72 @@
-//! Products are flattened by the adapter. Decimal strings preserve
-//! signed and unsigned source widths without a JSON number conversion.
+//! Compiler type identity and layout. A contract can restrict a value
+//! without changing its Rust type, field offsets or allocation size.
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Range(pub String, pub String);
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    pub size: u64,
+    pub align: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    pub offset: u64,
+    pub ty: RustType,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Integer {
+    U8,
+    U16,
+    U32,
+    U64,
+    U128,
+    Usize,
+    I8,
+    I16,
+    I32,
+    I64,
+    I128,
+    Isize,
+}
+
+alaya_ir::tagged! {
+    pub enum TypeKind {
+        "int" => Int(name: Integer),
+        "bool" => Bool,
+        "never" => Never,
+        "enum" => Enum(path: String, variants: usize, signed: bool),
+        "tuple" => Tuple(fields: Vec<Field>),
+        "struct" => Struct(path: String, fields: Vec<Field>),
+        "mut" => Mutable(pointee: Box<RustType>),
+        "raw" => Raw(pointee: Box<RustType>),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustType {
+    pub kind: TypeKind,
+    pub layout: Layout,
+}
+
+impl RustType {
+    pub fn is_reference(&self) -> bool {
+        matches!(self.kind, TypeKind::Mutable(_))
+    }
+}
+
+/// Parameter order is the MIR order, starting at local 1. Local 0 is
+/// always the result. The private locals follow the parameters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Signature {
+    pub parameters: Vec<RustType>,
+    pub result: RustType,
+}
 
 pub fn bin<T, R>(op: fn(Box<T>, Box<T>) -> R, a: T, b: T) -> R {
     op(Box::new(a), Box::new(b))

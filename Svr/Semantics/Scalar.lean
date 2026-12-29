@@ -1,13 +1,29 @@
+import Svr.Rust.Types
 import Svr.Rust.Scalar
+import Svr.Semantics.Radium.Layout
 
+/-! A finite sequence of observations for contracts and the external ABI.
+An observation has no allocation identity and cannot serve as a machine state. -/
 namespace Svr.Semantics
 open Svr.Rust
 
-abbrev Store := Nat → Int
+structure Values where
+  data : List Int
+  deriving DecidableEq, Repr, Lean.ToExpr
 
-def fits (s : Store) (base : Nat) : List Range → Prop
-  | [] => True
-  | t :: ts => t.lo ≤ s base ∧ s base ≤ t.hi ∧ fits s (base + 1) ts
+def Values.get (v : Values) (i : Nat) : Int := v.data[i]?.getD 0
+instance : CoeFun Values (fun _ => Nat → Int) := ⟨Values.get⟩
+
+def ofFields (xs : List Int) : Values := ⟨xs⟩
+
+def snapshot (s : Values) (base count : Nat) : List Int :=
+  (List.range' base count).map s.get
+
+theorem snapshot_fields (xs : List Int) : snapshot (ofFields xs) 0 xs.length = xs := by
+  apply List.ext_getElem
+  · simp [snapshot]
+  · intro i _ bound
+    simp [snapshot, ofFields, Values.get, bound]
 
 def bit (p : Prop) [Decidable p] : Int := if p then 1 else 0
 
@@ -22,19 +38,71 @@ def _root_.Svr.Rust.Op.apply (a b : Int) : Op → Int
   | .and => bit (a = 1 ∧ b = 1)
   | .or => bit (a = 1 ∨ b = 1)
 
-def _root_.Svr.Rust.Scalar.eval (s : Store) : Scalar → Int
+def _root_.Svr.Rust.Scalar.eval (s : Values) : Scalar → Int
   | .num v => v
   | .slot i => s i
   | .bin op a b => op.apply (a.eval s) (b.eval s)
 
-/-- Read all operands from the old state before writing any destinations. -/
-def values (s : Store) (es : List Scalar) : Store :=
-  fun i => ((es.map (Scalar.eval s))[i]?).getD 0
+def values (s : Values) (es : List Scalar) : Values :=
+  ofFields (es.map (Scalar.eval s))
 
-def update (s : Store) (base width : Nat) (v : Store) : Store :=
-  fun i => if base ≤ i ∧ i < base + width then v (i - base) else s i
+end Svr.Semantics
 
-instance fitsDec (s : Store) (i : Nat) (rs : List Range) : Decidable (fits s i rs) :=
+namespace Svr.Rust
+open Svr.Semantics.Radium
+
+def Layout.physical (l : Svr.Rust.Layout) : Svr.Semantics.Radium.Layout := ⟨l.size,l.align.log2⟩
+
+namespace ScalarType
+
+/-- The size is supplied by rustc. A single-variant ZST has an implicit
+zero discriminant, represented by one byte only in the external value ABI. -/
+def word (t : ScalarType) : IntType :=
+  let width := match t.layout.size with
+    | 2 => Width.w16
+    | 4 => .w32
+    | 8 => .w64
+    | 16 => .w128
+    | _ => .w8
+  ⟨width,t.signed⟩
+
+def lo (t : ScalarType) : Int :=
+  match t.validity with
+  | .integer => t.word.min
+  | _ => 0
+
+def hi (t : ScalarType) : Int :=
+  match t.validity with
+  | .integer => t.word.max
+  | .boolean => 1
+  | .tag n => (n : Int) - 1
+
+def Representable (t : ScalarType) : Prop :=
+  t.word.min ≤ t.lo ∧ t.lo ≤ t.hi ∧ t.hi ≤ t.word.max ∧
+    (t.layout.size = t.word.width.bytes ∨ (t.layout.size = 0 ∧ t.validity = .tag 1))
+
+instance (t : ScalarType) : Decidable t.Representable := by
+  unfold Representable
+  infer_instance
+
+theorem Representable.encoded {t : ScalarType} {z : Int} (h : t.Representable)
+    (fits : t.lo ≤ z ∧ z ≤ t.hi) : t.word.contains z = true := by
+  simp only [IntType.contains, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨Int.le_trans h.1 fits.1, Int.le_trans fits.2 h.2.2.1⟩
+
+end ScalarType
+end Svr.Rust
+
+namespace Svr.Semantics
+open Svr.Rust
+
+abbrev Representable (types : List ScalarType) := ∀ t ∈ types, t.Representable
+
+def fits (s : Values) (base : Nat) : List ScalarType → Prop
+  | [] => True
+  | t :: ts => t.lo ≤ s base ∧ s base ≤ t.hi ∧ fits s (base + 1) ts
+
+instance fitsDec (s : Values) (i : Nat) (rs : List ScalarType) : Decidable (fits s i rs) :=
   match rs with
   | [] => isTrue trivial
   | t :: ts =>
