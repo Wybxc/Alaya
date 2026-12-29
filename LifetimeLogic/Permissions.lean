@@ -1,3 +1,5 @@
+import Lean.ToExpr
+
 /-! Executable exclusive permissions over finite ranges of storage. The
 client selects the loan identifiers and program points. Expiration is a
 request to return a permission, and can fail if a child is still live. -/
@@ -6,7 +8,7 @@ namespace LifetimeLogic
 structure Span where
   base : Nat
   width : Nat
-  deriving BEq, Repr
+  deriving DecidableEq, Repr, Lean.ToExpr
 
 def Span.overlaps (a b : Span) : Bool :=
   a.base < b.base + b.width && b.base < a.base + a.width
@@ -15,7 +17,7 @@ inductive Token where
   | input (id : Nat)
   | loan (id : Nat)
   | projection (id : Nat)
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Lean.ToExpr
 
 structure Permission where
   token : Token
@@ -24,7 +26,7 @@ structure Permission where
   footprint : Span
   view : Span
   ready : Bool
-  deriving BEq, Repr
+  deriving DecidableEq, Repr, Lean.ToExpr
 
 abbrev Permissions := List Permission
 
@@ -49,7 +51,7 @@ def readable (ps : Permissions) (parent : Option Token) (span : Span) : Bool :=
     | .loan _ => p.ready
     | _ => true
 
-private def resolve (ps : Permissions) (holder : Option Nat) (offset width : Nat)
+def resolve (ps : Permissions) (holder : Option Nat) (offset width : Nat)
     (allowed : Permissions → Option Token → Span → Bool) :
     Except String (Option Token × Span) := do
   let (parent, span) ← match holder with
@@ -107,10 +109,13 @@ def release (ps : Permissions) (id : Nat) : Except String Permissions := do
 
 /-- End events may occur on a path on which some of the loans never
 started. Intersect with live permissions, newest first, at that point. -/
+def ending (ps : Permissions) (ids : List Nat) : List Nat :=
+  ps.filterMap fun p => match p.token with
+    | .loan id => if ids.contains id then some id else none
+    | .input _ | .projection _ => none
+
 def expire (ps : Permissions) (ids : List Nat) : Except String Permissions :=
-  ps.foldlM (fun live p => match p.token with
-    | .loan id => if ids.contains id then release live id else pure live
-    | .input _ | .projection _ => pure live) ps
+  (ending ps ids).foldlM release ps
 
 private theorem release_spec {ps next : Permissions} {id : Nat} (h : release ps id = .ok next) :
     next = ps.filter (·.token != .loan id) ∧ (∀ p ∈ ps, p.parent ≠ some (.loan id)) := by
