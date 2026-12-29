@@ -78,7 +78,7 @@ def checkFile (basis : Language.Basis) (file : String) (reuse : Option Name := n
   let ns ← getCurrNamespace
   let declarations := program.functions.flatMap fun f =>
     let base := checkedName ns f.label
-    [base ++ `source, base ++ `image, base ++ `run]
+    [base ++ `source, base ++ `image, base ++ `run, base ++ `runBytes]
   Command.liftCoreM <| compileDecls declarations.toArray
   IO.println (toJson result.checked).compress
 
