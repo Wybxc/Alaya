@@ -1,4 +1,4 @@
-import Svr.Rust
+import Svr.Spec.PredicateSite
 import Svr.Spec.Assertion
 import Alaya.Language.IR
 
@@ -38,6 +38,7 @@ structure ProofSite where
   visible : List Place
   steps : List (Option ProofTerm × ProofExpression)
   call : Option CallProof := none
+  predicate : Option (PredicateSite Place ProofTerm) := none
   deriving Lean.ToExpr
 
 structure LogicalApplication where

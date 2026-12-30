@@ -1,0 +1,49 @@
+import Svr.VC.Cuts
+
+/-! Introduction rules for the premises at a Rust action. These rules
+use no affinity and cannot perform an actual load or store. In particular
+a write asks for a continuation that takes the *new* points-to occurrence. -/
+namespace Svr.VC.Resource
+open Svr.Rust Noel
+open scoped Noel.Logic
+
+section
+variable {A : Type} [b : BI A] {P Q R : A}
+
+theorem guardIntro (φ : Prop) (ok : φ) (next : P ⊢ₙ Q) : P ⊢ₙ require φ Q :=
+  Complete.trans BI.emp_sep.mpr (BI.sep_mono (Alaya.BI.emptyIntro b φ ok) next)
+
+theorem byCondition (φ : Prop) [Decidable φ] (yes : φ → P ⊢ₙ Q) (no : ¬φ → P ⊢ₙ R) :
+    P ⊢ₙ (if φ then Q else R) := by
+  split
+  · exact yes ‹_›
+  · exact no ‹_›
+
+theorem absurd (h : False) : P ⊢ₙ Q := False.elim h
+
+theorem reading (cell : Int → A) (ty : ScalarType) (next : Int → A) (v : Int)
+    (focus : P ⊢ₙ cell v ∗ₙ R)
+    (after : ty.lo ≤ v ∧ v ≤ ty.hi → cell v ∗ₙ R ⊢ₙ next v) :
+    P ⊢ₙ read cell ty next := by
+  refine Complete.trans focus (Complete.trans ?_ (Alaya.BI.witness b _ v))
+  refine BI.sep_mono_right ?_
+  exact BI.wand_intro (BI.pure_imp_intro fun valid => Complete.trans BI.sep_symm (after valid))
+
+theorem writing (cell : Int → A) (v z : Int)
+    (focus : P ⊢ₙ cell v ∗ₙ R) (after : cell z ∗ₙ R ⊢ₙ Q) :
+    P ⊢ₙ write cell z Q := by
+  refine Complete.trans focus (Complete.trans ?_ (Alaya.BI.witness b _ v))
+  refine BI.sep_mono_right ?_
+  exact BI.wand_intro (Complete.trans BI.sep_symm after)
+
+theorem both {X Y : Type} (F : X × Y → A)
+    (proof : P ⊢ₙ Alaya.BI.existsOf b fun x => Alaya.BI.existsOf b fun y => F (x,y)) :
+    P ⊢ₙ Alaya.BI.existsOf b F :=
+  Complete.trans proof (BI.exists_elim fun x => BI.exists_elim fun y => BI.exists_intro (x,y))
+
+theorem unit (F : Unit → A) (proof : P ⊢ₙ F ()) :
+    P ⊢ₙ Alaya.BI.existsOf b F := Complete.trans proof (BI.exists_intro ())
+
+end
+run_meta Alaya.Language.audit [``reading, ``writing, ``both, ``byCondition]
+end Svr.VC.Resource

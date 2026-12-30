@@ -61,6 +61,7 @@ impl ExtractedProcedure {
                 param,
                 PublicInterface {
                     signature: interface.signature,
+                    predicate: interface.predicate,
                     contract: interface.contract.try_map_predicates(&mut predicate)?,
                 },
             ));
@@ -76,6 +77,9 @@ impl ExtractedProcedure {
         let mut proofs = Vec::with_capacity(self.annotations.proofs.len());
         for site in self.annotations.proofs {
             proofs.push(match site {
+                Site::Assertion(at, visible, assertion, rules) => {
+                    Site::Assertion(at, visible, assertion, rules)
+                }
                 Site::Proof(at, visible, steps) => Site::Proof(at, visible, steps),
                 Site::ApplySpec(at, visible, steps, callee, places, inputs, returned) => {
                     let Some(Terminator::Call(slot, ..)) =

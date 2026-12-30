@@ -29,6 +29,8 @@ pub use alaya_macros::module;
 #[cfg(feature = "syntax")]
 pub use alaya_macros::{goal, logic, proof};
 
+#[cfg(all(feature = "spec", feature = "language"))]
+pub use alaya_macros::spatial;
 #[cfg(feature = "spec")]
 pub mod spec;
 #[cfg(feature = "spec")]

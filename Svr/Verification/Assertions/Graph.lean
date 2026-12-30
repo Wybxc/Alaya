@@ -1,0 +1,103 @@
+import Svr.Verification.Generate
+import Svr.VC.Cuts
+
+/-! Reuse the checked instruction and graph planner. Cuts are identified
+by the projected MIR site, including initialization and permission state.
+All occurrences of an annotated point use the same predicate, even if a
+temporary requires peeling an initial traversal. -/
+namespace Svr.Verification.Assertions
+open Lean Svr.VC Svr.Semantics Svr.Rust
+
+abbrev Annotation := Svr.Spec.PredicateSite Nat Scalar
+
+structure Node where
+  site : Expr
+  need : Expr
+  proof : Expr
+
+structure Graph where
+  code : Source
+  source : Expr
+  rows : Array Row
+  nodes : Array Node
+  entry : Node
+  contract : Annotation
+  headers : Array Nat
+
+private def edgeToCut (source : Expr) (site : Site) : Node :=
+  let target := toExpr site
+  ⟨target,mkApp (mkConst ``Resource.cut) target,mkApp2 (mkConst ``Resource.Proves.cut) source target⟩
+
+private def node (name : Name) (source : Expr) (size : Nat)
+    (rows : Array Row) (cuts : Array Nat) (prior : Array Node) (row : Row) :
+    MetaM Node := do
+  let site := toExpr row.site
+  let info := toExpr row.info
+  let frame := toExpr row.info.after
+  let children := edges row.info.action
+  unless children.length == row.children.length do throwError "invalid successor count"
+  let mut es : List Edge := []
+  let mut ds : List Expr := []
+  let mut proof := mkApp2 (mkConst ``Resource.Successors.nil) source frame
+  for (edge, index) in (children.zip row.children).reverse do
+    let some target := rows[index]? | throwError "missing successor {index}"
+    let child ← if cuts.contains index then
+        pure (edgeToCut source target.site)
+      else
+        let some c := prior[index]? | throwError "missing induction hypothesis {index}"
+        pure c
+    proof := mkAppN (mkConst ``Resource.Successors.cons) #[source,frame,toExpr edge,toExpr es,
+      child.site,child.need,← Meta.mkListLit (mkConst ``Resource.Demand) ds,
+      ← okRefl child.site,child.proof,proof]
+    es := edge :: es
+    ds := child.need :: ds
+  let args ← Meta.mkListLit (mkConst ``Resource.Demand) ds
+  let condition := mkApp3 (mkConst ``Resource.condition) (toExpr size) (toExpr row.info.action) args
+  let need ← defineChecked (name ++ `vc) condition
+  let evidence := mkApp6 (mkConst ``Resource.Proves.row) source site info args (← okRefl info) proof
+  let checked ← proveChecked (name ++ `valid) (mkApp3 (mkConst ``Resource.Proves) source site need) evidence
+  return ⟨site,need,checked⟩
+
+private def atEntry (cfg : CFG) (pc : Point) : Bool :=
+  pc.block == 0 && cfg.blocks.head?.any fun b => (b.statements.take pc.statement).all fun
+    | .nop | .live _ | .dead _ => true
+    | _ => false
+
+def graph (base : Name) (u : Source) : MetaM Graph := do
+  let (rows,loops) ← match Plan.graph u with
+    | .ok r => pure r
+    | .error e => throwError "{e}"
+  let mut entrySpec := none
+  let mut headers := #[]
+  for row in rows, index in [:rows.size] do
+    let pc := row.site.control.pc
+    let some a := row.info.marks.predicate
+      | if u.proofs.any (·.point == pc) then
+          throwError "expected an Alaya predicate checkpoint at {pc}"
+        else
+          continue
+    match a.claim with
+    | .contract .. =>
+      unless entrySpec.isNone && atEntry u.body.cfg pc do
+        throwError "a unique predicate contract must precede executable statements"
+      entrySpec := some a
+    | .invariant .. =>
+      unless loops.any (fun i => rows[i]?.any (·.site.control.pc == pc)) do
+        throwError "invariant at {pc} does not mark a loop header"
+      headers := headers.push index
+    | .checkpoint .. => pure ()
+  let some contract := entrySpec | throwError "missing predicate contract"
+  unless loops.all headers.contains do
+    throwError "a spatial loop needs an invariant and a decreasing natural measure"
+  let source ← defineChecked (base ++ `source) (toExpr u)
+  let mut prior := #[]
+  for row in rows, n in [:rows.size] do
+    let c ← node ((base ++ `row).num n) source u.body.fields.length rows headers prior row
+    prior := prior.push c
+  let some root := prior.back? | throwError "empty plan"
+  let actual := mkApp (mkConst ``VC.entry) (mkApp (mkConst ``Source.body) source)
+  let checked ← proveChecked (base ++ `plan)
+    (mkApp3 (mkConst ``Resource.Proves) source actual root.need) root.proof
+  return ⟨u,source,rows,prior,{root with proof := checked},contract,headers⟩
+
+end Svr.Verification.Assertions

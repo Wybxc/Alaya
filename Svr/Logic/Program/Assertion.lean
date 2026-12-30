@@ -103,11 +103,12 @@ private theorem root {b : Body} {src : Index}
 theorem load {dst : Nat} {src : Index} {v : Int}
     (p : Instruction loans i c ps (.loadIndex dst src e) es qs)
     (valid : 0 ≤ src.index.eval s ∧ src.index.eval s < src.length.eval s)
-    (next : Continues loans i qs e bases
+    (next : src.element.lo ≤ v ∧ v ≤ src.element.hi → Continues loans i qs e bases
       (patch i.body.fields.length s (List.range' dst 1) [v]) P K) :
     Executes loans i c ps bases s
       (cells bases src.slot (src.index.eval s) v ∗ₙ
-        (cells bases src.slot (src.index.eval s) v -∗ₙ P)) K := by
+        (cells bases src.slot (src.index.eval s) v -∗ₙ
+          (Connectives.pure (src.element.lo ≤ v ∧ v ≤ src.element.hi) →ₙ P))) K := by
   intro f h k gs hold roots types start stack E Φ kont
   obtain ⟨used,slot,write,init⟩ := p.checked
   obtain ⟨x,hx,ty⟩ := root (src := src) types slot
@@ -120,14 +121,16 @@ theorem load {dst : Nat} {src : Index} {v : Int}
     rw [← ty]; exact ⟨bound.1,bound.2,trivial⟩
   obtain ⟨t,store,ready,keep,stable⟩ := hold.store write rfl fits init
   change storeFields h ((f.fields.drop dst).take 1) [v] = some t at store
-  obtain ⟨_,more,go⟩ := next
+  have typed : src.element.lo ≤ v ∧ v ≤ src.element.hi := ⟨fits.1,fits.2.1⟩
+  obtain ⟨_,more,go⟩ := next typed
   have step : Step ⟨running i c f k,h⟩ (es ++ e.events) ⟨running i e.target f k,t⟩ :=
     p.actual hold (by simp [Semantics.advance,loc,read,store,running,follow])
   have auth := Authorized.localStep (i := i) (gs := gs) (k := k)
     (t := t) (d := e.target) (p.permit more hold)
   refine authorizedStep step auth (fun _ => Piece.valid_single.mp)
     (Indexed.localChange keep stable) _ ?_
-  refine Complete.trans (BI.sep_mono_right BI.wand_elim_right)
+  refine Complete.trans (BI.sep_mono_right
+    (Complete.trans BI.wand_elim_right (BI.pure_imp_elim typed)))
     (go f t k gs ready roots types E Φ ?_)
   intro r u trace active retained ptr
   exact kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _)) retained ptr

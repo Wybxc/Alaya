@@ -155,6 +155,7 @@ pub(crate) fn operations(
             idx,
             PublicInterface {
                 signature: Signature { parameters, result },
+                predicate: None,
                 contract: svr_ir::contract::Contract { requires, ensures },
             },
         ));

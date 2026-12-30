@@ -243,14 +243,44 @@ private def step (j : Json) : Except String (Option ProofTerm × ProofExpression
     | _, [.str "exact", fact] => return (goal, .exact (← proofTerm fact))
     | _, _ => throw "invalid inline evidence"
 
+private def member (j : Json) : Except String Svr.Spec.Member := do
+  let [.str owner,.str name] ← arr j | throw "invalid proof module member"
+  if name.isEmpty || name.contains "::" || name.contains "." then throw "expected a local member"
+  return ⟨owner,name⟩
+
+private def observation (j : Json) : Except String (Observation Place ProofTerm) := do
+  match ← arr j with
+  | [.str "cells",p] => return .cells (← place p)
+  | [.str "length",p] => return .length (← place p)
+  | [.str "ghost",.str name] => return .ghost name
+  | [.str "value",t] => return .value (← proofTerm t)
+  | [.str "result"] => return .result
+  | _ => throw "invalid observation of a program value"
+
+private def predicateUse (j : Json) : Except String (Use Place ProofTerm) := do
+  let [f,args] ← arr j | throw "invalid predicate application"
+  return ⟨← member f, ← many observation args⟩
+
+private def assertion (j : Json) : Except String (PredicateClaim Place ProofTerm) := do
+  match ← arr j with
+  | [.str "contract",ns,f,g] =>
+    return .contract (← many Json.getStr? ns) (← predicateUse f) (← predicateUse g)
+  | [.str "invariant",ns,f,g] =>
+    return .invariant (← many Json.getStr? ns) (← predicateUse f) (← predicateUse g)
+  | [.str "checkpoint",f] => return .checkpoint (← predicateUse f)
+  | _ => throw "invalid spatial specification"
+
 private def script (j : Json) : Except String ProofSite := do
   match ← arr j with
+  | [.str "assertion", p, visible, value, rules] =>
+    let site := Svr.Spec.PredicateSite.mk (← assertion value) (← many member rules)
+    return ⟨← point p, ← many place visible, [], none, some site⟩
   | [.str "proof", p, visible, steps] =>
-    return ⟨← point p, ← many place visible, ← many step steps, none⟩
+    return ⟨← point p, ← many place visible, ← many step steps, none, none⟩
   | [.str "apply_spec", p, visible, steps, slot, places, inputs, returned] =>
     let call : CallProof := ⟨← slot.getNat?, ← many place places,
       ← many Json.getNat? inputs, ← many Json.getNat? returned⟩
-    return ⟨← point p, ← many place visible, ← many step steps, some call⟩
+    return ⟨← point p, ← many place visible, ← many step steps, some call, none⟩
   | _ => throw "invalid proof at MIR point"
 
 private def graph (j : Json) : Except String CFG := do
@@ -332,8 +362,13 @@ private def procedure (f : Json) : Except String Procedure := do
   let apps ← f.getObjVal? "using"
   let uses ← many (application inputs.length) apps
   let loans ← many loan (← f.getObjVal? "loans")
-  let scripts ← many script (← f.getObjVal? "proofs")
-  let contract := Json.mkObj [
+  let markers ← f.getObjVal? "proofs"
+  let scripts ← many script markers
+  let predicate := (← arr markers).findSome? fun marker => do
+    let [.str "assertion",_,_,claim,_] ← (arr marker).toOption | none
+    guard ((← arr claim |>.toOption).head? == some (.str "contract"))
+    return claim
+  let contract := Json.mkObj <| predicate.toList.map (fun p => ("predicate",p)) ++ [
     ("signature", ← body.getObjVal? "signature"),
     ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
   let source := Json.mkObj [
@@ -362,7 +397,7 @@ private def header (j : Json) (key : String) : Except String (List (String × Js
 
 def Procedure.libraries (f : Procedure) : List String :=
   f.uses.map LogicalApplication.owner ++ f.proofs.flatMap fun p =>
-    p.steps.filterMap fun
+    (p.predicate.map (·.libraries)).getD [] ++ p.steps.filterMap fun
       | (_, .derive owner ..) | (_, .lemma owner ..) => some owner
       | _ => none
 

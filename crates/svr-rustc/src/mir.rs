@@ -201,12 +201,9 @@ impl<'tcx> Frame<'_, 'tcx> {
                 let VarDebugInfoContents::Place(place) = d.value else {
                     continue;
                 };
-                let entry = if self.reference(place.local)
-                    && !self.slice(place.local)
-                    && place.projection.is_empty()
-                {
+                let entry = if self.reference(place.local) && place.projection.is_empty() {
                     let i = place.local.index();
-                    (address(i, true), self.shapes[i].clone())
+                    (address(i, !self.slice(place.local)), self.shapes[i].clone())
                 } else if let Ok((a, shape)) = self.place(place) {
                     (a, shape.clone())
                 } else {
@@ -234,17 +231,16 @@ impl<'tcx> Frame<'_, 'tcx> {
         let mut paths = BTreeMap::new();
         for (index, path) in moves.move_paths.iter_enumerated() {
             let p = path.place;
-            let (start, ty) =
-                if self.reference(p.local) && !self.slice(p.local) && p.projection.is_empty() {
-                    (
-                        address(p.local.index(), true),
-                        &self.shapes[p.local.index()],
-                    )
-                } else if let Ok(place) = self.place(p) {
-                    place
-                } else {
-                    continue;
-                };
+            let (start, ty) = if self.reference(p.local) && p.projection.is_empty() {
+                (
+                    address(p.local.index(), !self.slice(p.local)),
+                    &self.shapes[p.local.index()],
+                )
+            } else if let Ok(place) = self.place(p) {
+                place
+            } else {
+                continue;
+            };
             let mut fields = Vec::new();
             leaves(&start, ty, &mut fields);
             for addr in fields {

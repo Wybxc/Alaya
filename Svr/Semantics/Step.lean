@@ -28,7 +28,7 @@ private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) 
   storage.check x.base x.type.scalars.length
   return x
 
-private def slice (b : Body) (h : Nat) (i : Scalar) : Decode Index := do
+def slice (b : Body) (h : Nat) (i : Scalar) : Decode Index := do
   let abi := b.cfg.signature
   if h == 0 then throw "expected a slice parameter"
   let some ty := abi.parameters[h-1]? | throw "expected a slice parameter"

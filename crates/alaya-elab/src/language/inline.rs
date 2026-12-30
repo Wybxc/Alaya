@@ -1,6 +1,7 @@
 //! Proof blocks embedded at an execution point. The host supplies the
 //! meaning of visible terms and the final goal. No Rust MIR is needed here.
 mod call;
+pub mod predicate;
 mod theorem;
 use crate::math::formula::claim;
 pub use call::Call;

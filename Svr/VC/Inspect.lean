@@ -41,7 +41,7 @@ private def Source.validateBody (t : Source) : Except String Unit := do
     if sig.projections.isEmpty || !sig.projections.all (fun i => owner[i]? == some ty) then
       throw "no compatible returned field"
   for script in t.proofs do
-    if script.steps.isEmpty && script.call.isNone then throw "missing proof script"
+    if script.steps.isEmpty && script.call.isNone && script.predicate.isNone then throw "missing proof script"
   let _ ← replay [] (acquire t.body)
   return ()
 

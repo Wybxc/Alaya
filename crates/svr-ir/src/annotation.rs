@@ -71,7 +71,41 @@ pub enum ProofExpression {
 }
 
 alaya_ir::tagged! {
+    /// Program projections and ghost binders that can be passed to an
+    /// Alaya definition. The assertion language lives in the proof module.
+    pub enum Argument {
+        "cells" => Cells(place: Place),
+        "length" => Length(place: Place),
+        "ghost" => Ghost(name: String),
+        "result" => Result,
+        "value" => Value(term: ProofTerm),
+    }
+}
+
+pub type Member = (String, String);
+pub type Application = (Member, Vec<Argument>);
+
+alaya_ir::tagged! {
+    pub enum Assertion {
+        "contract" => Contract(binders: Vec<String>, pre: Application, post: Application),
+        "invariant" => Invariant(binders: Vec<String>, inv: Application, rank: Application),
+        "checkpoint" => Checkpoint(assertion: Application),
+    }
+}
+
+impl Assertion {
+    pub fn libraries(&self) -> impl Iterator<Item = &String> {
+        let (f, other) = match self {
+            Self::Contract(_, f, g) | Self::Invariant(_, f, g) => (f, Some(g)),
+            Self::Checkpoint(f) => (f, None),
+        };
+        std::iter::once(f).chain(other).map(|((owner, _), _)| owner)
+    }
+}
+
+alaya_ir::tagged! {
     pub enum Site<Callee> {
+        "assertion" => Assertion(site: Point, visible: Vec<Place>, assertion: Assertion, rules: Vec<Member>),
         "proof" => Proof(site: Point, visible: Vec<Place>, steps: Vec<(Option<ProofTerm>, ProofExpression)>),
         "apply_spec" => ApplySpec(site: Point, visible: Vec<Place>,
             steps: Vec<(Option<ProofTerm>, ProofExpression)>, callee: Callee,
@@ -96,15 +130,31 @@ impl<A, C> Annotations<A, C> {
         let local = self
             .proofs
             .iter()
-            .flat_map(|s| match s {
-                Site::Proof(_, _, steps) | Site::ApplySpec(_, _, steps, ..) => steps.iter(),
+            .filter_map(|s| match s {
+                Site::Proof(_, _, steps) | Site::ApplySpec(_, _, steps, ..) => Some(steps),
+                Site::Assertion(..) => None,
             })
+            .flatten()
             .filter_map(|(_, step)| match step {
                 ProofExpression::Explicit(
                     Explicit::Derive(owner, ..) | Explicit::Theorem(owner, ..),
                 ) => Some(owner),
                 _ => None,
             });
-        self.using.iter().map(|a| &a.0).chain(local)
+        let predicates = self
+            .proofs
+            .iter()
+            .filter_map(|site| match site {
+                Site::Assertion(_, _, p, rules) => {
+                    Some(p.libraries().chain(rules.iter().map(|r| &r.0)))
+                }
+                _ => None,
+            })
+            .flatten();
+        self.using
+            .iter()
+            .map(|a| &a.0)
+            .chain(local)
+            .chain(predicates)
     }
 }

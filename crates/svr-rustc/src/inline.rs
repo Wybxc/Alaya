@@ -1,5 +1,6 @@
 //! Bind proofs by the identity of a zero-sized marker, never by proximity
 //! to a line of source. Elaborate only the proof language at that point.
+mod predicate;
 use crate::{
     Check,
     layout::Shape,
@@ -363,6 +364,17 @@ pub(crate) fn bind(
         tcx,
         owner: script.owner,
     };
+    if let Some(annotation) = alaya_elab::language::inline::predicate::annotation(&script.text)
+        .map_err(|e| e.to_string())?
+    {
+        let (assertion, rules) = predicate::bind(site, script, annotation)?;
+        return Ok(Site::Assertion(
+            [marker.block, marker.index],
+            std::mem::take(&mut marker.visible),
+            assertion,
+            rules,
+        ));
+    }
     let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
     if steps.iter().filter(|s| s.spatial_rule().is_some()).count() != script.libraries.len() {
         return Err("spatial theorem must resolve to an Alaya proof module".into());

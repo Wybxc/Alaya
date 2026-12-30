@@ -63,9 +63,22 @@ impl LinkedProgram {
 
 impl PublicInterface {
     fn matches(&self, f: &LinkedProcedure, inferred: bool) -> bool {
-        self.signature == f.body.signature
+        let predicate = f.annotations.proofs.iter().find_map(|p| match p {
+            crate::annotation::Site::Assertion(
+                _,
+                _,
+                a @ crate::annotation::Assertion::Contract(..),
+                _,
+            ) => Some(a),
+            _ => None,
+        });
+        self.predicate.as_ref() == predicate
+            && self.signature == f.body.signature
             && self.contract.requires == f.contract.requires
-            && ((inferred && f.contract.requires.is_empty() && f.contract.ensures.is_empty())
+            && ((inferred
+                && predicate.is_none()
+                && f.contract.requires.is_empty()
+                && f.contract.ensures.is_empty())
                 || self.contract.ensures == f.contract.ensures)
     }
 }

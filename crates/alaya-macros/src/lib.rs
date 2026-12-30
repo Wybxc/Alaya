@@ -193,6 +193,13 @@ pub fn predicate(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::predicate(args, item)
 }
 
+/// Bind ghost arguments for a pair of user-defined Alaya predicates.
+#[cfg(all(feature = "spec", feature = "language"))]
+#[proc_macro_attribute]
+pub fn spatial(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::clause("spatial", args, item)
+}
+
 /// Require a condition on the original arguments of a Rust function.
 #[cfg(feature = "spec")]
 #[proc_macro_attribute]
@@ -264,7 +271,12 @@ pub fn proof(input: TokenStream) -> TokenStream {
     #[cfg(feature = "language")]
     let mut bindings = bindings;
     #[cfg(feature = "language")]
-    if let Ok(steps) = alaya_elab::language::inline::parse(&script) {
+    if let Ok(Some(spec)) = alaya_elab::language::inline::predicate::annotation(&script) {
+        for member in spec.members() {
+            let path = &member.module;
+            bindings.extend(quote! { let _ = &#path::BOOK; });
+        }
+    } else if let Ok(steps) = alaya_elab::language::inline::parse(&script) {
         for step in steps {
             if let Some((owner, _)) = step.spatial_rule()
                 && let Ok(path) = syn::parse_str::<syn::Path>(&owner.replace('.', "::"))

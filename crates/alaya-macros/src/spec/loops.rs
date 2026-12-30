@@ -6,11 +6,11 @@ use quote::{quote, quote_spanned};
 use syn::visit_mut::{self, VisitMut};
 use syn::{Attribute, Block, Error, Expr, Ident, Result, Stmt, parse_quote, spanned::Spanned};
 
-fn annotation(attr: &Attribute) -> Option<&Ident> {
+fn annotation(attr: &Attribute, general: bool) -> Option<&Ident> {
     let path = attr.path();
     let mut parts = path.segments.iter().rev();
     let name = &parts.next()?.ident;
-    if (name == "invariant" || name == "decreases")
+    if (name == "invariant" || name == "decreases" || (general && name == "using"))
         && (path.is_ident(name)
             || (parts.next().is_some_and(|p| p.ident == "alaya") && parts.next().is_none()))
     {
@@ -20,11 +20,11 @@ fn annotation(attr: &Attribute) -> Option<&Ident> {
     }
 }
 
-fn instrument(e: &mut Expr) -> Result<()> {
+fn instrument(e: &mut Expr, general: bool) -> Result<()> {
     let attrs = match e {
         Expr::While(w) => &mut w.attrs,
         Expr::Loop(l) => &mut l.attrs,
-        Expr::ForLoop(f) if f.attrs.iter().any(|a| annotation(a).is_some()) => {
+        Expr::ForLoop(f) if f.attrs.iter().any(|a| annotation(a, general).is_some()) => {
             return Err(Error::new_spanned(
                 f.for_token,
                 "loop specifications currently require `while` or `loop`",
@@ -34,16 +34,41 @@ fn instrument(e: &mut Expr) -> Result<()> {
     };
     let mut steps = Tokens::new();
     let mut location = None;
+    let mut assertion = None;
+    let mut rank = None;
+    let mut rules = Vec::new();
     for a in std::mem::take(attrs) {
-        if let Some(name) = annotation(&a) {
+        if let Some(name) = annotation(&a, general) {
             let args = &a.meta.require_list()?.tokens;
             location.get_or_insert(a.span());
-            steps.extend(quote!(#name!(#args);));
+            if !general {
+                steps.extend(quote!(#name!(#args);));
+            } else if name == "using" {
+                rules.push(args.clone());
+            } else {
+                let slot = if name == "invariant" {
+                    &mut assertion
+                } else {
+                    &mut rank
+                };
+                if slot.replace(args.clone()).is_some() {
+                    return Err(Error::new_spanned(a, "duplicate spatial loop clause"));
+                }
+            }
         } else {
             attrs.push(a);
         }
     }
     let Some(span) = location else { return Ok(()) };
+    if general {
+        let (Some(inv), Some(rank)) = (assertion, rank) else {
+            return Err(Error::new(
+                span,
+                "a spatial loop needs invariant and decreases",
+            ));
+        };
+        steps = quote!(induct!(#inv, #rank #(, #rules)*););
+    }
     let marker: Stmt = syn::parse2(quote_spanned!(span=> ::alaya::proof! { #steps }))?;
     match e {
         Expr::While(w) => {
@@ -62,7 +87,7 @@ fn instrument(e: &mut Expr) -> Result<()> {
     Ok(())
 }
 
-struct Loops(Result<()>);
+struct Loops(Result<()>, bool);
 
 impl VisitMut for Loops {
     fn visit_item_mut(&mut self, _: &mut syn::Item) {} // Nested owners bind their own proof sites.
@@ -72,13 +97,20 @@ impl VisitMut for Loops {
             visit_mut::visit_expr_mut(self, e);
         }
         if self.0.is_ok() {
-            self.0 = instrument(e);
+            self.0 = instrument(e, self.1);
         }
     }
 }
 
 pub(super) fn expand(body: &mut Block) -> Result<()> {
-    let mut pass = Loops(Ok(()));
+    let mut pass = Loops(Ok(()), false);
+    pass.visit_block_mut(body);
+    pass.0
+}
+
+#[cfg(feature = "language")]
+pub(super) fn expand_assertions(body: &mut Block) -> Result<()> {
+    let mut pass = Loops(Ok(()), true);
     pass.visit_block_mut(body);
     pass.0
 }

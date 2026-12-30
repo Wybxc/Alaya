@@ -181,7 +181,57 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
     }))
 }
 
+/// A predicate application has no Rust evaluation. The marker resolves its
+/// module in HIR and binds its operands at the entry of the executable.
+#[cfg(feature = "language")]
+fn predicates(mut f: ItemFn) -> Result<Tokens> {
+    let mut ghosts = None;
+    let mut pre = None;
+    let mut post = None;
+    let mut rules = Vec::new();
+    for attr in std::mem::take(&mut f.attrs) {
+        let slot = if named(&attr, "spatial") {
+            &mut ghosts
+        } else if named(&attr, "requires") {
+            &mut pre
+        } else if named(&attr, "ensures") {
+            &mut post
+        } else if named(&attr, "using") {
+            rules.push(attr.meta.require_list()?.tokens.clone());
+            continue;
+        } else {
+            f.attrs.push(attr);
+            continue;
+        };
+        let args = if named(&attr, "spatial") && matches!(attr.meta, syn::Meta::Path(_)) {
+            Tokens::new()
+        } else {
+            attr.meta.require_list()?.tokens.clone()
+        };
+        if slot.replace(args).is_some() {
+            return Err(Error::new_spanned(attr, "duplicate spatial clause"));
+        }
+    }
+    let (Some(ghosts), Some(pre), Some(post)) = (ghosts, pre, post) else {
+        return Err(Error::new_spanned(
+            f.sig,
+            "a spatial contract needs requires and ensures",
+        ));
+    };
+    let script = quote!(contract!(|#ghosts| #pre, #post #(, #rules)*););
+    alaya_elab::language::inline::predicate::annotation(&script.to_string())?;
+    super::loops::expand_assertions(&mut f.block)?;
+    f.block
+        .stmts
+        .insert(0, parse_quote!(::alaya::proof! { #script }));
+    Ok(quote!(#f))
+}
+
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
+    #[cfg(feature = "language")]
+    if f.attrs.iter().any(|attr| named(attr, "spatial")) {
+        return predicates(f);
+    }
     super::loops::expand(&mut f.block)?;
     let mut operations = vec![];
     for (i, param) in f.sig.inputs.iter_mut().enumerate() {

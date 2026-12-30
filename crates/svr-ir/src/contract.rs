@@ -149,6 +149,8 @@ impl<P> Contract<P> {
 #[serde(deny_unknown_fields)]
 pub struct PublicInterface<P = Predicate> {
     pub signature: Signature,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicate: Option<crate::annotation::Assertion>,
     #[serde(flatten)]
     pub contract: Contract<P>,
 }

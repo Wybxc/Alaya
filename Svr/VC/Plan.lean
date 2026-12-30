@@ -190,7 +190,7 @@ private def propose (body : Body) (rows : Array Row) (k : Nat) : Option LoopHint
   let rank ← header.info.marks.rank <|> inferred.map Prod.fst
   return ⟨bounds,fixed,claims,(inferred.map Prod.snd).getD [],rank,header.info.marks.header⟩
 
-def build (u : Source) : Except String Plan := do
+def graph (u : Source) : Except String (Array Row × List Nat) := do
   u.validate
   -- A temporary may be uninitialized at first entry and initialized on
   -- later visits. Only an identical site can discharge a back edge.
@@ -214,14 +214,21 @@ def build (u : Source) : Except String Plan := do
         headers := index :: headers
       children := children ++ [index]
     rows := rows.push ⟨item.site,item.info,children,rank+1,none⟩
+  for script in u.proofs do
+    unless rows.any (·.site.control.pc == script.point) do
+      throw s!"proof! at {script.point} is unreachable in the normal control-flow graph"
+  return (rows,headers)
+
+def build (u : Source) : Except String Plan := do
+  if u.proofs.any (·.predicate.isSome) then throw "expected a user-defined spatial contract"
+  let (graphRows,headers) ← graph u
+  let mut rows := graphRows
   for index in headers do
     let some row := rows[index]? | throw "missing loop header"
     let some hint := propose u.body rows index |
       throw s!"cyclic MIR at {row.site.control.pc} needs a decreasing variant"
     rows := rows.set! index {row with loop := some hint}
   for script in u.proofs do
-    unless rows.any (·.site.control.pc == script.point) do
-      throw s!"proof! at {script.point} is unreachable in the normal control-flow graph"
     if isHeader script && !rows.any (fun r => r.site.control.pc == script.point && r.loop.isSome) then
       throw s!"loop specification at {script.point} does not mark a loop header"
   return ⟨rows⟩

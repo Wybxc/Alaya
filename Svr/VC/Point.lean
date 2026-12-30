@@ -75,6 +75,7 @@ structure Marks where
   steps : Steps := []
   header : Option Spatial.Checkpoint := none
   rank : Option Scalar := none
+  predicate : Option (Spec.PredicateSite Nat Scalar) := none
   deriving ToExpr
 
 def Step.Fits (b : Body) (c : Control) : Step → Prop
@@ -132,7 +133,7 @@ private def checkCall (b : Body) (script : Svr.Spec.ProofSite) (call : Svr.Spec.
     let _ ← load (.read p)
 
 def isHeader (script : Svr.Spec.ProofSite) : Bool :=
-  script.steps.any fun
+  script.predicate.any (·.header) || script.steps.any fun
     | (_, .invariant _) | (_, .decreases _) => true
     | _ => false
 
@@ -141,6 +142,15 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
   let some .marker := b.cfg.statementAt c.pc | return {}
   let some script := scripts.find? (·.point == c.pc) | throw "missing proof script"
   let load := read b f c script.visible
+  if let some spec := script.predicate then
+    unless script.call.isNone && script.steps.isEmpty do throw "ambiguous proof marker"
+    let project := fun (p : Place) => do
+      unless p.projection.isEmpty && script.visible.contains p do
+        throw "expected a visible mutable slice"
+      let (region,state) ← (Semantics.slice b p.local (.num 0)).run {storage := c.storage}
+      let _ ← replayEvents f (requests [] state.events)
+      return (region.slot,b.cfg.base p.local)
+    return { predicate := some (← spec.resolve project load b.cfg.signature.resultWidth) }
   let address := fun p => do
     let .slot i ← load (.read p) | throw "expected an initialized scalar place"
     return i
