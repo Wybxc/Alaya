@@ -79,13 +79,32 @@ private def derive (imports : Imports) (request : VC.Application) (src dst : Spa
       throwError "{law.id} does not establish the requested spatial entailment"
     Meta.mkLambdaFVars xs proof
 
-def spatialEvidence (imports : Imports) (pc : Point) (steps : VC.Steps) : MetaM Lean.Expr := do
+private def localTheorem (imports : Imports) (owner name : String)
+    (args hypotheses : List Scalar) (goal : Scalar) : MetaM Lean.Expr := do
+  let (law, rule) ← exported imports owner name
+  unless law.params == 0 && law.result.isNone &&
+      law.args.map Prod.snd == [.arr (.con "Nat") (.con "Int")] &&
+      law.requires.length == hypotheses.length do
+    throwError "{law.id} has the wrong local theorem signature"
+  Meta.withLocalDeclD `s (mkConst ``Values) fun s => do
+    let snapshot := mkApp2 (mkConst ``values) s (toExpr args)
+    let applied := mkApp (mkConst rule.theoremName) (mkApp (mkConst ``Values.get) snapshot)
+    let target := mkApp3 (mkConst ``VC.given) s (toExpr goal) (toExpr hypotheses)
+    Meta.check applied
+    unless ← Meta.isDefEq (← Meta.inferType applied) target do
+      throwError "{law.id} does not prove this local claim with the selected premises"
+    Meta.mkLambdaFVars #[s] applied
+
+def markerEvidence (imports : Imports) (pc : Point) (steps : VC.Steps) : MetaM Lean.Expr := do
   let mut proof := mkConst ``True.intro
   for step in steps.reverse do
-    if let .via input goal request := step then
-      let lemmaProof ← try derive imports request input.formula goal
-        catch e => throwError "proof! at {pc}: {e.toMessageData}"
-      proof ← Meta.mkAppM ``And.intro #[lemmaProof,proof]
+    let checked ← try
+      match step with
+      | .via input goal request => derive imports request input.formula goal
+      | .proved goal hs owner name args => localTheorem imports owner name args hs goal
+      | _ => continue
+    catch e => throwError "proof! at {pc}: {e.toMessageData}"
+    proof ← Meta.mkAppM ``And.intro #[checked,proof]
   return proof
 
 end Svr.Verification

@@ -196,7 +196,10 @@ pub(crate) fn proof_crates(
                 .item
                 .strip_suffix("::BOOK")
                 .ok_or("invalid proof module path")?;
-            if !report.dependency && focus.is_none_or(|p| candidate(path, p)) {
+            if book.local.is_empty()
+                && !report.dependency
+                && focus.is_none_or(|p| candidate(path, p))
+            {
                 pending.insert(path.to_owned());
             }
             available.entry(path).or_default().push(report);
@@ -364,7 +367,10 @@ impl Libraries {
                 .inspect_err(|e| session.diagnostic(report, e))
         };
         for (report, src) in selected {
-            if report.dependency || focus.is_some_and(|id| src.path() != id) {
+            if !src.local.is_empty()
+                || report.dependency
+                || focus.is_some_and(|id| src.path() != id)
+            {
                 let (krate, path) = src.path().split_once("::").ok_or("missing module owner")?;
                 let dest = destination(&session.artifacts(), krate, path)?;
                 dependencies.push((report, src, dest));

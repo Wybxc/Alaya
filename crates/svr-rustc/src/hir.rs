@@ -128,6 +128,7 @@ pub(crate) fn sources(tcx: TyCtxt<'_>) -> Check<(Vec<BookSource>, Vec<ExtractedM
         let definitions = definitions.ok_or("missing definition list")?;
         if key.as_str() == "BOOK" {
             books.push(BookSource {
+                local: Default::default(),
                 item,
                 file,
                 text,

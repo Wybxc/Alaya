@@ -76,6 +76,9 @@ impl Source {
     // The verifier names nested requests as .../preN/holeM or .../holeM.
     // Retain its enclosing location when we cannot identify that binding.
     pub fn proof_diagnostic(&self, book: &Book, error: &str) -> String {
+        if !self.local.is_empty() {
+            return self.diagnostic(error);
+        }
         let pinpoint = || {
             let at = position(error)?;
             let detail = error.splitn(3, ':').nth(2)?;
@@ -92,6 +95,21 @@ impl Source {
     }
 
     pub fn diagnostic(&self, error: &str) -> String {
+        if !self.local.is_empty() {
+            let origin = position(error)
+                .and_then(|p| self.local.get(&p.0))
+                .or_else(|| self.local.values().next())
+                .unwrap();
+            let detail = if position(error).is_some() {
+                error.splitn(3, ':').nth(2).unwrap().trim_start()
+            } else {
+                error
+            };
+            return format!(
+                "{}:{}:{}: proof! {detail}",
+                origin.file, origin.line, origin.column
+            );
+        }
         if position(error).is_some() {
             format!("{}:{error}", self.file)
         } else {
@@ -100,6 +118,15 @@ impl Source {
     }
 
     fn span(&self, session: &Session, error: &str) -> Option<Value> {
+        if !self.local.is_empty() {
+            let loc = self.local.values().find(|loc| {
+                error.starts_with(&format!(
+                    "{}:{}:{}: proof! ",
+                    loc.file, loc.line, loc.column
+                ))
+            })?;
+            return span(session, &loc.file, loc.line, loc.column, &loc.text);
+        }
         let site = error.strip_prefix(&self.file)?.strip_prefix(':')?;
         let (line, column) = position(site)?;
         span(

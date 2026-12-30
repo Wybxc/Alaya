@@ -224,6 +224,8 @@ private def step (j : Json) : Except String (Option ProofTerm × ProofExpression
   | .str "hole" => return (goal, .hole)
   | _ =>
     match goal, ← arr how with
+    | some _, [.str "theorem", .str owner, .str law, args, premises] =>
+      return (goal,.lemma owner law (← many proofTerm args) (← many proofTerm premises))
     | none, [.str "spatial", p] => return (none, .spatial (← proofFormula p))
     | none, [.str "derive", .str owner, .str law, args, goal] =>
       return (none,.derive owner law (← many proofFormula args) (← proofFormula goal))
@@ -331,7 +333,7 @@ private def header (j : Json) (key : String) : Except String (List (String × Js
 def Procedure.libraries (f : Procedure) : List String :=
   f.uses.map LogicalApplication.owner ++ f.proofs.flatMap fun p =>
     p.steps.filterMap fun
-      | (_, .derive owner ..) => some owner
+      | (_, .derive owner ..) | (_, .lemma owner ..) => some owner
       | _ => none
 
 private def validate (libs : List (String × Json)) (fs : List Procedure) : Except String Unit := do

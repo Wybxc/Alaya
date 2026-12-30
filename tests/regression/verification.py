@@ -320,11 +320,14 @@ def mutate(root, data):
     cut["proofs"][0][2] = []
     replay(root, d, "moved or out-of-scope place")
     d, cut = item("cut")
-    cut["proofs"][0][3][1][1][1] = "Int.le_refl"
-    replay(root, d, "proof! at bb")
+    cut["proofs"][0][3][1][1][2] = "absent"
+    replay(root, d, "does not export absent")
     d, cut = item("cut")
     cut["proofs"][0][3][1][1][1] = "arbitrary.name"
-    replay(root, d, "unknown or excluded Alaya rule")
+    replay(root, d, "missing proof module")
+    d, cut = item("cut")
+    cut["proofs"][0][3][1][1][4] = [["int", "1"]]
+    replay(root, d, "unknown local theorem premise")
     # Replacing rustc's allocation with a deallocation must stop the first
     # write, independently of the unchanged NLL points and proof markers.
     for name, pointer, error in [("local_state", False, "unallocated local"),
@@ -617,7 +620,7 @@ pub fn spin(){loop {}}
     driver(root, "pub fn f(b:bool){alaya::proof!(b+1==2,{auto()});}",
            "check", reject="expected an integer proof operand")
     driver(root, "pub fn f(x:u8){alaya::proof!(x<=x,{Int::le_refl(7)});}",
-           "check", reject="could not discharge its VC")
+           "check", reject="target mismatch")
     driver(root, "pub fn f(x:&mut u8){let y=&mut *x; alaya::proof!(*x<=255,{auto()}); *y=0;}",
            "check", reject="suspended place")
     driver(root, "pub fn f(x:&mut u8){let y=&mut *x; *y=5; *x=0; alaya::proof!(*y==0,{auto()});}",

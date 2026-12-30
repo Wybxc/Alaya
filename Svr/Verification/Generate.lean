@@ -95,7 +95,7 @@ private def checkedRow (imports : Imports) (base : Name) (source lib : Expr) (si
   let need ← closeDef ctx (base ++ `vc) (mkApp5 (mkConst ``condition) lib (toExpr size) pc info conditions)
   let witness := mkAppN (mkConst ``Proves.row)
     #[source, lib, site, info, conditions, ← okRefl info,
-      ← spatialEvidence imports row.site.control.pc row.info.marks.steps, proof]
+      ← markerEvidence imports row.site.control.pc row.info.marks.steps, proof]
   let type := mkApp4 (mkConst ``Proves) source lib site need
   let checked ← closeProof ctx (base ++ `valid) type witness
   return ⟨site, row.rank, need, checked⟩

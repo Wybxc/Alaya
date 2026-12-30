@@ -298,6 +298,12 @@ specializes that continuation to the linked execution's result.
 
 At `proof! { ... }` the [goal](../Svr/VC/Point.lean) is the remaining
 condition at that statement under the current path assumptions.
+An explicit local proof uses the [module elaborator](../crates/alaya-elab/src/language/inline/theorem.rs).
+It abstracts the referenced places over a snapshot and the named prior
+facts over evidence parameters. A spatial subproof abstracts over
+assertions. SVR resolves each observation and checks the applied theorem
+against the exact judgment before it can discharge a cut. These private
+modules travel with the client proof and have no standalone Cargo export.
 A mathematical assertion of `P` requires `P ∧ (P → rest)`. A spatial
 assertion additionally requires a [checkpoint](../Svr/Logic/Program/Checkpoint.lean)
 with disjoint fields. An explicit rule must establish the output from

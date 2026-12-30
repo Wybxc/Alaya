@@ -27,7 +27,35 @@ structure Application where
   args : List Svr.Spec.SpatialFormula
   deriving ToExpr
 
+/-- The comparison proved in the ordinary mathematical language.
+This conversion is justified by the scalar semantics for the same snapshot. -/
+def relation (s : Values) : Scalar → Prop
+  | .bin .le a b => a.eval s ≤ b.eval s
+  | .bin .lt a b => a.eval s < b.eval s
+  | .bin .eq a b => a.eval s = b.eval s
+  | other => other.eval s = 1
+
+theorem relation_iff (s : Values) (p : Scalar) : relation s p ↔ p.eval s = 1 := by
+  cases p with
+  | bin op a b => cases op <;> simp [relation, Scalar.eval, Op.apply, bit]
+  | _ => rfl
+
+def given (s : Values) (goal : Scalar) : List Scalar → Prop
+  | [] => relation s goal
+  | p :: ps => relation s p → given s goal ps
+
+def premises (s : Values) : List Scalar → Prop
+  | [] => True
+  | p :: ps => p.eval s = 1 ∧ premises s ps
+
+theorem applyGiven {s : Values} {goal : Scalar} {ps : List Scalar}
+    (proof : given s goal ps) (facts : premises s ps) : goal.eval s = 1 := by
+  induction ps with
+  | nil => exact (relation_iff s goal).mp proof
+  | cons p ps ih => exact ih (proof ((relation_iff s p).mpr facts.1)) facts.2
+
 inductive Step where
+  | proved (goal : Scalar) (usingFacts : List Scalar) (owner law : String) (args : List Scalar)
   | math (how : Method) (cut : Option Scalar)
   | spatial (view : Spatial.Checkpoint)
   | via (input : Spatial.Checkpoint) (goal : Svr.Spec.SpatialFormula) (rule : Application)
@@ -39,6 +67,7 @@ abbrev Steps := List Step
 row certificate must carry the particular instantiated entailment. -/
 def Derivable : Steps → Prop
   | [] => True
+  | .proved p hs .. :: more => (∀ s, given s p hs) ∧ Derivable more
   | .via p q _ :: more => Spatial.Checkpoint.Entails p.formula q ∧ Derivable more
   | _ :: more => Derivable more
 
@@ -49,7 +78,7 @@ structure Marks where
   deriving ToExpr
 
 def Step.Fits (b : Body) (c : Control) : Step → Prop
-  | .math .. => True
+  | .math .. | .proved .. => True
   | .spatial p => p.Fits b c
   | .via p q _ => p.Fits b c ∧ q.balanced = true ∧ p.formula.keys.Perm q.keys
 
@@ -150,6 +179,13 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
         if cut.isSome then throw "a spatial assertion cannot establish a scalar binding"
         steps := steps ++ [Step.spatial ⟨← resolve p⟩]
         continue
+      | .lemma owner law args hs => do
+        let some p := cut | throw "an inline theorem must prove a local claim"
+        let facts ← hs.mapM load
+        unless facts.all prior.contains do throw "unknown local theorem premise"
+        steps := steps ++ [Step.proved p facts owner law (← args.mapM load)]
+        prior := p :: prior
+        continue
       | .derive owner law args goal => do
         if cut.isSome then throw "a spatial lemma cannot establish a scalar binding"
         let args ← args.mapM resolve
@@ -179,6 +215,8 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
 return its precise field ownership before the next step runs. -/
 def focus (pc : Point) (s : Values) (rest : Prop) : Steps → Prop
   | [] => rest
+  | .proved p hs .. :: more =>
+    premises s hs ∧ (p.eval s = 1 → focus pc s rest more)
   | .math how none :: more => Goal pc how s (focus pc s rest more)
   | .math how (some cut) :: more =>
     Goal pc how s (Assertion s cut) ∧ (cut.eval s = 1 → focus pc s rest more)
@@ -197,6 +235,8 @@ theorem focus_next {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
   | cons step more ih =>
     have tail : Supported i.body c more := fun a h => ok a (.tail _ h)
     cases step with
+    | proved p hs _ _ _ =>
+      exact ih tail rules.2 (checked.2 (applyGiven (rules.1 s) checked.1))
     | math how cut =>
       cases cut with
       | none => apply ih tail rules; simpa only [focus, Goal] using checked

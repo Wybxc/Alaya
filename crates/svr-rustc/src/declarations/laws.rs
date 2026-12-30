@@ -66,6 +66,7 @@ pub(crate) fn laws(tcx: TyCtxt<'_>, books: &mut Vec<BookSource>) -> Check<()> {
             let id = imp.to_def_id();
             let module = owner(tcx, id, trait_id)?;
             found.push(BookSource {
+                local: Default::default(),
                 item: format!("{module}::BOOK"),
                 module: tcx.item_name(trait_id).to_string(),
                 file: literal(tcx, id, "__ALAYA_FILE")?,

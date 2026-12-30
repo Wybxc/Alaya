@@ -303,10 +303,60 @@ fn spatial_formula(site: &Scope<'_, '_>, f: spatial::Formula<'_>) -> Check<Formu
     })
 }
 
+/// Only source descriptors cross the compiler boundary here. The regular
+/// library pipeline elaborates them in the caller's catalog and checks
+/// the resulting archive in the same session as the executable procedure.
+pub(crate) struct LocalProofs {
+    module: String,
+    owner: String,
+    origins: std::collections::BTreeMap<usize, SourceLocation>,
+    declarations: Vec<String>,
+}
+
+impl LocalProofs {
+    pub fn new(krate: &str, function: DefinitionId) -> Self {
+        let module = format!("inline_{function}");
+        Self {
+            owner: format!("{krate}::{module}"),
+            module,
+            origins: Default::default(),
+            declarations: vec![],
+        }
+    }
+    fn register(
+        &mut self,
+        script: &Script,
+        theorem: &alaya_elab::language::inline::Theorem,
+    ) -> (String, String) {
+        let name = format!("claim_{}", self.declarations.len());
+        // Each generated declaration occupies one line after the header.
+        self.origins
+            .insert(self.declarations.len() + 2, script.location.clone());
+        self.declarations.push(theorem.declaration(&name));
+        (self.owner.clone(), name)
+    }
+    pub fn source(self) -> Option<alaya_elab::source::BookSource> {
+        (!self.declarations.is_empty()).then(|| alaya_elab::source::BookSource {
+            text: format!(
+                "#[alaya::module] pub mod {} {{\n{}\n}}",
+                self.module,
+                self.declarations.join("\n")
+            ),
+            item: format!("{}::BOOK", self.owner),
+            file: self.origins[&2].file.clone(),
+            module: self.module,
+            definitions: vec![],
+            associated: None,
+            local: self.origins,
+        })
+    }
+}
+
 pub(crate) fn bind(
     tcx: TyCtxt<'_>,
     marker: &mut Marker,
     script: &Script,
+    local_proofs: &mut LocalProofs,
 ) -> Check<Site<DefinitionId>> {
     let site = &Scope {
         marker,
@@ -327,6 +377,14 @@ pub(crate) fn bind(
             let view = spatial_formula(site, view)?;
             let proof = match &step.evidence {
                 Evidence::Auto => Explicit::Spatial(view),
+                Evidence::Local(theorem) if theorem.spatial => {
+                    let args = theorem.arguments.iter().map(|arg| {
+                        let f = spatial::assertion(arg).map_err(|e| e.to_string())?;
+                        spatial_formula(site,f)
+                    }).collect::<Check<Vec<_>>>()?;
+                    let (owner,law) = local_proofs.register(script,theorem);
+                    Explicit::Derive(owner, law, args, view)
+                }
                 Evidence::Rule {args,premises,..} if !args.is_empty() && premises.is_empty() => {
                     let owner = libraries.next().ok_or("unresolved proof module")?;
                     let (_,law) = step.spatial_rule().ok_or("expected module::lemma")?;
@@ -384,6 +442,23 @@ pub(crate) fn bind(
                     call.inputs,
                     call.returned,
                 ));
+            }
+            Evidence::Local(theorem) => {
+                if theorem.spatial || goal.is_none() {
+                    return Err("an inline theorem requires a matching local assertion".into());
+                }
+                let args = theorem
+                    .arguments
+                    .iter()
+                    .map(|e| expect(site, e, Sort::Int))
+                    .collect::<Check<_>>()?;
+                let uses = theorem
+                    .premises
+                    .iter()
+                    .map(|&i| fact(i).cloned())
+                    .collect::<Result<_, _>>()?;
+                let (owner, law) = local_proofs.register(script, &theorem);
+                Action::Explicit(Explicit::Theorem(owner, law, args, uses))
             }
             Evidence::Auto => Action::Mode(Mode::Auto),
             Evidence::Hole => Action::Mode(Mode::Hole),

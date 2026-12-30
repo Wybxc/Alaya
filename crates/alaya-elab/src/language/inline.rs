@@ -1,16 +1,19 @@
 //! Proof blocks embedded at an execution point. The host supplies the
 //! meaning of visible terms and the final goal. No Rust MIR is needed here.
 mod call;
+mod theorem;
 use crate::math::formula::claim;
 pub use call::Call;
 use std::collections::BTreeMap;
 use syn::{Expr, ExprCall, Pat, Stmt, Token, Type, parse::ParseStream};
+pub use theorem::Theorem;
 
 /// A reference names an earlier step in the same block. The host gives
 /// meaning to scalar terms, while proof binding and rule syntax stay here.
 #[derive(Debug)]
 pub enum Evidence {
     Auto,
+    Local(Box<Theorem>),
     Hole,
     ApplySpec(Call),
     Invariant(Expr),
@@ -136,14 +139,27 @@ fn evidence(e: &Expr, facts: &BTreeMap<String, usize>) -> syn::Result<Evidence> 
     }
 }
 
+fn elaborate(
+    row: &Syntax,
+    facts: &BTreeMap<String, usize>,
+    prior: &[Step],
+) -> syn::Result<Evidence> {
+    crate::logic::evidence_attributes(&row.evidence)
+        .map_err(|msg| syn::Error::new_spanned(&row.evidence, msg))?;
+    if let Some(local) = theorem::local(row, facts, prior)? {
+        return Ok(Evidence::Local(Box::new(local)));
+    }
+    evidence(&row.evidence, facts)
+}
+
 /// A single cut can use the short form `proof!(P, { ... })`. A block can
 /// establish several facts and ends with evidence for the ambient goal.
 pub fn parse(script: &str) -> syn::Result<Vec<Step>> {
     use syn::parse::Parser;
     if let Ok(step) = assertion.parse_str(script) {
         return Ok(vec![Step {
+            evidence: elaborate(&step, &BTreeMap::new(), &[])?,
             claim: step.claim,
-            evidence: evidence(&step.evidence, &BTreeMap::new())?,
         }]);
     }
     let block: syn::Block = syn::parse_str(&format!("{{{script}}}"))?;
@@ -212,7 +228,7 @@ pub fn parse(script: &str) -> syn::Result<Vec<Step>> {
                 ));
             }
         };
-        let method = evidence(&row.evidence, &facts)?;
+        let method = elaborate(&row, &facts, &steps)?;
         if let Some(id) = row.name
             && facts.insert(id.to_string(), i).is_some()
         {

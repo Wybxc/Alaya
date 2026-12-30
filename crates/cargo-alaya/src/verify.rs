@@ -27,10 +27,14 @@ pub(crate) fn lake(root: &Path) -> Command {
 pub(crate) fn sources(session: &Session, report: &TargetReport) -> Check<Vec<Source>> {
     let mut sources = report.books.clone();
     for src in &mut sources {
-        if let Ok(file) = session.root.join(&src.file).canonicalize()
-            && let Ok(short) = file.strip_prefix(&session.root)
+        for path in
+            std::iter::once(&mut src.file).chain(src.local.values_mut().map(|s| &mut s.file))
         {
-            src.file = short.display().to_string();
+            if let Ok(file) = session.root.join(&*path).canonicalize()
+                && let Ok(short) = file.strip_prefix(&session.root)
+            {
+                *path = short.display().to_string();
+            }
         }
     }
     Ok(sources.into_iter().map(Source).collect())
@@ -86,7 +90,7 @@ pub fn candidate(module: &str, path: &str) -> bool {
 pub fn select(books: &[(&TargetReport, Source)], path: &str) -> Check<String> {
     let candidates = books
         .iter()
-        .filter(|(report, _)| !report.dependency)
+        .filter(|(report, source)| source.local.is_empty() && !report.dependency)
         .collect::<Vec<_>>();
     let exact = candidates.iter().any(|(_, s)| s.path() == path);
     let mut matches = candidates

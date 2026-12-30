@@ -12,6 +12,7 @@ abbrev ProofTerm := PlaceExpr Op
 abbrev ProofFormula := Formula Place ProofTerm
 
 inductive ProofExpression where
+  | lemma (owner law : String) (args premises : List ProofTerm)
   | spatial (view : ProofFormula)
   | derive (owner law : String) (args : List ProofFormula) (goal : ProofFormula)
   | invariant (view : ProofFormula)

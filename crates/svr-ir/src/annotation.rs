@@ -54,6 +54,7 @@ pub fn number(value: impl std::fmt::Display) -> ProofTerm {
 alaya_ir::tagged! {
     pub enum Explicit {
         "spatial" => Spatial(formula: Formula<ProofTerm>),
+        "theorem" => Theorem(owner: String, law: String, args: Vec<ProofTerm>, premises: Vec<ProofTerm>),
         "derive" => Derive(owner: String, law: String, args: Vec<Formula<ProofTerm>>, goal: Formula<ProofTerm>),
         "invariant" => Invariant(formula: Formula<ProofTerm>),
         "decreases" => Decreases(rank: ProofTerm),
@@ -99,7 +100,9 @@ impl<A, C> Annotations<A, C> {
                 Site::Proof(_, _, steps) | Site::ApplySpec(_, _, steps, ..) => steps.iter(),
             })
             .filter_map(|(_, step)| match step {
-                ProofExpression::Explicit(Explicit::Derive(owner, ..)) => Some(owner),
+                ProofExpression::Explicit(
+                    Explicit::Derive(owner, ..) | Explicit::Theorem(owner, ..),
+                ) => Some(owner),
                 _ => None,
             });
         self.using.iter().map(|a| &a.0).chain(local)

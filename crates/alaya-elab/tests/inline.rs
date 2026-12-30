@@ -7,17 +7,15 @@ fn rule_uses_prior_proof_and_local_terms() {
         "let h: proof!(x < 10) = auto(); assert!(x+1 <= 10, Int::next_le_of_lt(x, 10, h)); auto()",
     )
     .unwrap();
-    let Evidence::Rule {
-        name,
-        args,
-        premises,
-    } = &steps[1].evidence
-    else {
-        panic!("expected a rule")
+    let Evidence::Local(t) = &steps[1].evidence else {
+        panic!("expected a local theorem")
     };
-    assert_eq!(name, "Int.next_le_of_lt");
-    assert_eq!(args.len(), 2);
-    assert_eq!(premises, &[Some(0)]);
+    assert!(!t.spatial);
+    assert_eq!(t.arguments.len(), 1);
+    assert_eq!(t.premises, [0]);
+    let declaration = t.declaration("bound");
+    assert!(declaration.contains("Int :: next_le_of_lt"));
+    assert!(declaration.contains("h : proof !"));
     assert!(steps[2].claim.is_none() && matches!(steps[2].evidence, Evidence::Auto));
 }
 

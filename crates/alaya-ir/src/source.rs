@@ -2,6 +2,7 @@
 //! caller has selected a catalog and the actual imported declarations.
 use crate::Definition;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +23,20 @@ pub struct BookSource {
     pub definitions: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub associated: Option<Associated>,
+    /// A local derivation is replayed with the procedure that requested it.
+    /// It cannot be selected or published as a standalone Cargo interface.
+    /// Map generated declaration lines back to the invocations that supplied them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub local: BTreeMap<usize, SourceLocation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceLocation {
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
+    pub text: String,
 }
 
 impl BookSource {

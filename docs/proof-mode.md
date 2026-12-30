@@ -299,6 +299,24 @@ must cover the same fields. Both forms return ownership to the program
 at that point. See [loop attributes](programs/pure.md#loops) for functions
 without a contract.
 
+## Write a proof at a Rust statement
+
+In [a local proof](../examples/proof-mode/examples/inline_proofs.rs)
+the first assertion names an integer bound `room` from the function
+precondition. `Int::next_le_of_lt(room)` supplies that evidence to a
+theorem. The elaborator infers its integer parameters. A block can
+introduce local facts and combine them using the same rules as a proof
+module. `auto()` can use the surrounding path conditions. An explicit
+proof must establish the written claim even when arithmetic alone
+would be enough.
+
+For field assertions `from((p = own(x), q = own(y)), |(a,b)| (b,a))`
+gives names to the input assertions and their occurrences separately.
+The subproof works for arbitrary `p` and `q`. SVR checks the result
+against the field view at the marker, including disjointness, access
+and restoration. A spatial occurrence cannot become a reusable
+mathematical premise.
+
 ## How replay works
 
 * The [Rust elaborator](../crates/alaya-elab/src/language/evidence/parse/spatial.rs)

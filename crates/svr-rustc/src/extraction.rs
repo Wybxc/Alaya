@@ -42,7 +42,7 @@ pub(crate) fn collect(
     manifest_path: PathBuf,
     requested: Option<&BTreeSet<DefinitionId>>,
 ) -> Check<ExtractionReport> {
-    let (books, math) = crate::hir::sources(tcx)?;
+    let (mut books, math) = crate::hir::sources(tcx)?;
     let math_ids: BTreeMap<_, _> = math.iter().map(|d| (d.identity, &d.source.item)).collect();
     let mut bodies = borrowck::take();
     let guarantees = crate::declarations::guarantees(tcx)?;
@@ -136,6 +136,7 @@ pub(crate) fn collect(
                 .apply(&body.args, &body.result, &body.function.body)
                 .map_err(|e| format!("{name}: {e}"))?;
         }
+        let mut inline_proofs = inline::LocalProofs::new(&krate, identity(tcx, def));
         let mut proofs = Vec::new();
         let mut marks = Vec::new();
         for mut site in body.markers {
@@ -149,7 +150,7 @@ pub(crate) fn collect(
                     )
                 })?;
             let point = [site.block, site.index];
-            let proof = inline::bind(tcx, &mut site, &script).map_err(|e| {
+            let proof = inline::bind(tcx, &mut site, &script, &mut inline_proofs).map_err(|e| {
                 let loc = &script.location;
                 format!(
                     "{name} proof! at {}:{}:{}: {e}",
@@ -165,6 +166,7 @@ pub(crate) fn collect(
         if scripts.values().any(|s| s.owner == id) {
             return Err(format!("{name}: proof! has no unique executable MIR point"));
         }
+        books.extend(inline_proofs.source());
         body.function.annotations.proofs = proofs;
         if !marks.is_empty() {
             proof_sites.insert(name.clone(), marks);
