@@ -17,15 +17,11 @@ abbrev Imports := List (String × Language.Archive.Linked)
 modules may have the same final name. Keep the full resolved owner as key. -/
 def checkImports (basis : Language.Basis) (root : Name) (archives : List (String × Json)) :
     MetaM Imports := do
-  let mut imports := []
-  for (owner, archive) in archives, i in [:archives.length] do
+  let requests := archives.zipIdx.map fun ((owner,archive),i) =>
     let id := (owner.splitOn "::").getLast?.getD ""
-    let checked ← try
-      Language.Archive.link basis archive.compress (.num root i) (some id)
-    catch ex =>
-      throwError "in program library {owner}\n{ex.toMessageData}"
-    imports := (owner, checked) :: imports
-  return imports
+    Language.Archive.Request.mk archive.compress (.num root i) id s!"in program library {owner}"
+  let checked ← Language.Archive.linkMany basis requests
+  return ((archives.map Prod.fst).zip checked).reverse
 
 /-- Only a direct export from the rustc-resolved owner supplies a body.
 The kernel checks the interpretation before any application at a program point. -/

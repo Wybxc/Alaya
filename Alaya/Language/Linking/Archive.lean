@@ -10,6 +10,8 @@ open Alaya Alaya.Proof Lean
 /-- The last entry can be a working (non-exported) module. All predecessors
 must be published, in dependency order. There is no field for a Lean name. -/
 structure Entry where
+  /-- Complete module input, including private programs and submitted answers. -/
+  source : String
   imports : List String
   without : List String
   header : Option Interface
@@ -33,6 +35,7 @@ private def entry (j : Json) : Except String Entry := do
   let imports ← Codec.many Json.getStr? (← j.getObjVal? "imports")
   unless imports.Nodup do throw "archive: repeated import"
   return {
+    source := j.compress
     imports, header, book, forwarding
     without := ← Codec.many Json.getStr? (← j.getObjVal? "without")
     definitions := own
@@ -116,17 +119,26 @@ structure Linked extends CheckedModule where
   imported : List SpecFn
   members : List SpecFn
 
-/-- Recompute every import, including unused exports and private helpers,
-before making its public, verifier-generated theorem names available. -/
-def link (basis : Basis) (text : String) (out : Name)
-    (expected : Option String := none) : MetaM Linked := do
+/- A shared dependency can occur in multiple archives of a single request.
+Use the full input prefix in dependency order, never a module name, public
+signature or digest. The table stays private to one basis and environment. -/
+private abbrev Replayed := List (List String × Loaded)
+
+private def linkOne (basis : Basis) (text : String) (out : Name)
+    (expected : Option String) (previous : Replayed) : MetaM (Linked × Replayed) := do
   let (entries, main) ← liftCheck (parse text)
   if let some id := expected then
     unless main.header.isSome && main.book.moduleId == id do
       throwError "archive: expected a published module {id}"
   let mut prior : List Loaded := []
+  let mut stack : List String := []
+  let mut seen := previous
   for e in entries do
     let some h := e.header | throwError "archive: private module as dependency"
+    stack := e.source :: stack
+    if let some loaded := seen.lookup stack then
+      prior := prior ++ [loaded]
+      continue
     let env ← liftCheck (scope basis prior e)
     let imported := Name.num (out ++ `Imported) prior.length
     -- Do not let a dependency's source coordinates be interpreted in
@@ -135,10 +147,40 @@ def link (basis : Basis) (text : String) (out : Name)
       verifyBook (env.input basis e) e.book e.evidence imported
     catch ex =>
       throwError "in imported proof {e.book.moduleId}\n{ex.toMessageData}"
-    prior := prior ++ [⟨h.moduleId, env.closure, e.definitions, checked.exports⟩]
+    let loaded := Loaded.mk h.moduleId env.closure e.definitions checked.exports
+    prior := prior ++ [loaded]
+    seen := (stack,loaded) :: seen
   let env ← liftCheck (rootScope basis prior main)
+  -- A root always installs its own public declarations under the requested name.
   let checked ← verifyBook (env.input basis main) main.book main.evidence out
-  return ⟨checked, env.imported, (main.header.map (·.definitions)).getD []⟩
+  if let some h := main.header then
+    let loaded := Loaded.mk h.moduleId env.closure main.definitions checked.exports
+    seen := (main.source :: stack,loaded) :: seen
+  return (⟨checked, env.imported, (main.header.map (·.definitions)).getD []⟩,seen)
+
+/-- Recompute every import, including unused exports and private helpers,
+before making its public, verifier-generated theorem names available. -/
+def link (basis : Basis) (text : String) (out : Name)
+    (expected : Option String := none) : MetaM Linked := do
+  return (← linkOne basis text out expected []).1
+
+structure Request where
+  text : String
+  out : Name
+  expected : String
+  context : String
+
+/-- Check several published archives together. Only identical dependencies
+already checked in this call can share a proof. -/
+def linkMany (basis : Basis) (requests : List Request) : MetaM (List Linked) := do
+  let mut seen := []
+  let mut result := []
+  for r in requests do
+    let (m,record) ← try linkOne basis r.text r.out (some r.expected) seen
+      catch ex => throwError "{r.context}\n{ex.toMessageData}"
+    seen := record
+    result := m :: result
+  return result.reverse
 
 def verify (basis : Basis) (text : String) (out : Name)
     (expected : Option String := none) : MetaM CheckedModule := do

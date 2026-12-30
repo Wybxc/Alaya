@@ -159,7 +159,9 @@ def main():
         shutil.copyfile(Path(__file__).with_name(source.name), source)
         data = work / "spatial.json"
         data.write_text(json.dumps(book))
-        run("lean", "-R", work, source)
+        provider = dict(archive, modules=archive["modules"][:1])
+        (work / "provider.json").write_text(json.dumps(provider))
+        (work / "valid.json").write_text(json.dumps(archive))
         run(*checker, "--without", "BI.mono", "check", "--no-search", data,
             reject="rule BI.mono is not allowed")
         # Keep both interfaces and all statements unchanged. Substitute the
@@ -169,8 +171,10 @@ def main():
         [expr] = code["ret"][2][2]
         require(expr["lets"][-1][2] == "modus_ponens", expr)
         expr["lets"][-1][3][-1] = expr["lets"][0][0]
-        data.write_text(json.dumps(forged))
-        run(*checker, "check-archive", data, reject="wrong premise")
+        altered = work / "altered.json"
+        altered.write_text(json.dumps(forged))
+        run(*checker, "check-archive", altered, reject="wrong premise")
+        run("lean", "-R", work, source)
         controls(work, checker)
     print("Checked BI, downstream proofs, reborrowing, field restoration and rejected replay.")
 

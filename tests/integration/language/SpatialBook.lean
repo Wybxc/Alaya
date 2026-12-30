@@ -1,4 +1,4 @@
-import Alaya.Language.Checking.Module
+import Alaya.Language.Linking.Archive
 import Alaya.BI.Basis
 import Svr.Logic.MutRef.Field
 import Svr.Logic.Program.Access
@@ -27,8 +27,21 @@ run_meta do
     unless reason == s!"link: direct goal alias {rule.id}" do throwError "{reason}"
 
 run_meta do
-  let _ ← explicitBook {basis := Alaya.BI.profile}
-    (include_str "spatial.json") `SpatialBook.Checked
+  let provider : Archive.Request :=
+    ⟨include_str "provider.json", `SpatialBook.Checked, "resources", "provider"⟩
+  let client : Archive.Request :=
+    ⟨include_str "valid.json", `SpatialBook.User, "client", "client"⟩
+  let altered := {client with text := include_str "altered.json"}
+  let saved ← Lean.saveState
+  let message ← try
+    discard <| Archive.linkMany Alaya.BI.profile [provider,altered]
+    pure ""
+  catch ex => ex.toMessageData.toString
+  saved.restore
+  unless message.contains "wrong premise" do
+    throwError "a different proof with the same public interface must be rechecked: {message}"
+  discard <| Archive.linkMany Alaya.BI.profile [provider,client]
+  Svr.DependencyAudit.check [`SpatialBook.User.move_one] [`SpatialBook.Checked.map_frame] []
 
 section
 variable {A : Type} [b : Noel.BI A] (p q r s : A)
