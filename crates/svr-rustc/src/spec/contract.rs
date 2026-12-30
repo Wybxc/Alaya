@@ -37,6 +37,30 @@ fn equals(a: Clause, b: Clause) -> Check<Clause> {
     )))
 }
 
+/// Inside a spatial formula, scalar tests denote the same bits as at
+/// proof markers. Predicate applications retain their own top-level clause.
+fn assertion_value(clause: Clause) -> Check<Scalar> {
+    use Logical::*;
+    let op = match clause {
+        Clause::Scalar(v) => return Ok(v),
+        Clause::Logical(op) => op,
+    };
+    match op {
+        Not(p) => Ok(bin(
+            Scalar::Eq,
+            assertion_value(*p)?,
+            Scalar::Int("0".into()),
+        )),
+        And(p, q) => Ok(bin(Scalar::And, assertion_value(*p)?, assertion_value(*q)?)),
+        Or(p, q) => Ok(bin(Scalar::Or, assertion_value(*p)?, assertion_value(*q)?)),
+        Iff(p, q) => Ok(bin(Scalar::Eq, assertion_value(*p)?, assertion_value(*q)?)),
+        Predicate(..) => {
+            Err("put a logical predicate in a separate requires or ensures clause".into())
+        }
+        Spatial(_) => Err("an assertion is not a scalar value".into()),
+    }
+}
+
 /// A boolean field can itself be an interpreted proposition. Compare it
 /// logically even inside a product of integers and booleans.
 fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Clause> {
@@ -314,7 +338,7 @@ impl<'tcx> Clauses<'tcx> {
             && let ty::FnDef(id, _) = self.types.expr_ty(callee).kind()
             && let Some(head) = path(self.tcx, id).strip_prefix("alaya::spec::contract::spatial::")
         {
-            let term = |e| scalar(self.expr(e)?)?.into_scalar();
+            let term = |e| assertion_value(scalar(self.expr(e)?)?);
             let addr = |e| {
                 let value = term(e)?;
                 if !matches!(value, Scalar::Slot(_)) {

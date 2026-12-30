@@ -59,6 +59,16 @@ open LifetimeLogic.Borrow
 
 variable {V : Type} (ticket child : A) (P Q U : V → A) (v : V)
 
+theorem prepare (next : V → A) (before : p ⊢ₙ q ∗ₙ r)
+    (after : ∀ x, P x ∗ₙ r ⊢ₙ next x) :
+    p ⊢ₙ Alaya.BI.obligations b q P next :=
+  Checked.prepare V A b p q r P next before after
+
+theorem applyRule (op : (V → A) → A) (next : V → A)
+    (spec : Alaya.BI.satisfies b q P op) (before : p ⊢ₙ q ∗ₙ r)
+    (after : ∀ x, P x ∗ₙ r ⊢ₙ next x) : p ⊢ₙ op next :=
+  Alaya.BI.discharge spec (prepare p q r P next before after)
+
 theorem finish : ticket ∗ₙ during ticket P Q v ⊢ₙ Q v :=
   Checked.finish V A b ticket P Q v
 
@@ -107,7 +117,7 @@ run_meta do
   Svr.DependencyAudit.check [``reborrow] [``Checked.reborrow, ``Alaya.BI.arbitrary]
     [``LifetimeLogic.Borrow.reborrow]
 
-run_meta Alaya.Language.audit [``mapFrame, ``forward, ``close, ``postpone, ``branch, ``keepFact, ``useFact,
+run_meta Alaya.Language.audit [``prepare, ``applyRule, ``mapFrame, ``forward, ``close, ``postpone, ``branch, ``keepFact, ``useFact,
   ``finish, ``release, ``reborrow, ``distribute, ``writeBack, ``lendField, ``Checked.map_frame.accounted, ``Checked.copy_with]
 
 end SpatialBook

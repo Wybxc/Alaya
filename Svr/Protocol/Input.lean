@@ -224,6 +224,8 @@ private def step (j : Json) : Except String (Option ProofTerm × ProofExpression
   | _ =>
     match goal, ← arr how with
     | none, [.str "spatial", p] => return (none, .spatial (← proofFormula p))
+    | none, [.str "derive", .str owner, .str law, args, goal] =>
+      return (none,.derive owner law (← many proofFormula args) (← proofFormula goal))
     | none, [.str "invariant", p] => return (none, .invariant (← proofFormula p))
     | none, [.str "decreases", r] => return (none, .decreases (← proofTerm r))
     | _, [.str "rule", .str name, args, premises] =>
@@ -325,10 +327,16 @@ private def header (j : Json) (key : String) : Except String (List (String × Js
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries
 
+def Procedure.libraries (f : Procedure) : List String :=
+  f.uses.map LogicalApplication.owner ++ f.proofs.flatMap fun p =>
+    p.steps.filterMap fun
+      | (_, .derive owner ..) => some owner
+      | _ => none
+
 private def validate (libs : List (String × Json)) (fs : List Procedure) : Except String Unit := do
   if fs.isEmpty then throw "empty program"
   unless (fs.map Procedure.label).Nodup do throw "duplicate function"
-  let used := (fs.flatMap Procedure.uses).map LogicalApplication.owner
+  let used := fs.flatMap Procedure.libraries
   unless libs.all (fun lib => used.contains lib.1) do throw "unused proof module"
 
 def decode (data : String) : Except String Bundle := do

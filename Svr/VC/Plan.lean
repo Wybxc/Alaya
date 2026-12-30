@@ -68,13 +68,22 @@ private abbrev Build := StateT (Array Pending) (Except String)
 /-- A shared suffix may use only hypotheses in scope at its new
 predecessor. In a nested loop, reaching the inner header from a new
 outer iteration is an entry, not an induction step of the inner loop. -/
-private def visit (u : Source) (heads : List Point) (path : List (Site × Nat))
+private def visit (u : Source) (heads : List (Nat × Nat × Point)) (arriving : Option Point)
+    (path : List (Site × Nat))
     (site : Site) : Nat → Build (Nat × List Nat)
   | 0 => throw "cyclic MIR has no stable permission state"
   | fuel+1 => do
     let pc := site.control.pc
-    if heads.contains pc then
+    -- Preserve the identity of the incoming *edge* while skipping
+    -- setup. A fresh entry to an inner loop must not use its previous
+    -- iteration's induction hypothesis.
+    let arriving := (if pc.statement == 0 then path.head?.bind fun (prev,_) =>
+      heads.findSome? fun (fromBlock,toBlock,head) =>
+        if fromBlock == prev.control.pc.block && toBlock == pc.block then some head else none
+      else none) <|> arriving
+    if arriving == some pc then
       if let some (_,id) := path.find? (·.1 == site) then return (id,[id])
+    let pending := if arriving == some pc then none else arriving
     if let some prior := (← get).find? (fun row =>
         row.site == site && row.needs.all fun id => path.any (·.2 == id)) then
       return (prior.label,prior.needs)
@@ -84,7 +93,7 @@ private def visit (u : Source) (heads : List Point) (path : List (Site × Nat))
     let mut needs := []
     for e in edges info.action do
       let target ← (arrive u.loans info.after e).mapError fun err => s!"{pc}: {err}"
-      let (child,deps) ← visit u heads ((site,label) :: path) target fuel
+      let (child,deps) ← visit u heads pending ((site,label) :: path) target fuel
       needs := (deps ++ needs).eraseDups
       children := children ++ [child]
     needs := needs.erase label
@@ -187,9 +196,9 @@ def build (u : Source) : Except String Plan := do
   -- later visits. Only an identical site can discharge a back edge.
   let limit := (u.body.height + 1) * (u.body.cfg.declarations.length + 1)
   let (_,backEdges) := (cuts u.body.cfg [] 0 (u.body.cfg.blocks.length + 1)).run ([],[]) |>.2
-  let heads := backEdges.map fun (_,b) =>
-    (headerMarker u b (u.body.cfg.blocks.length+1)).getD ⟨b,0⟩
-  let (_,pending) ← (visit u heads [] (entry u.body) limit).run #[]
+  let heads := backEdges.map fun (a,b) =>
+    (a,b,(headerMarker u b (u.body.cfg.blocks.length+1)).getD ⟨b,0⟩)
+  let (_,pending) ← (visit u heads none [] (entry u.body) limit).run #[]
   let mut indices : Array Nat := Array.replicate pending.size 0
   for row in pending, i in [:pending.size] do indices := indices.set! row.label i
   let mut rows : Array Row := #[]

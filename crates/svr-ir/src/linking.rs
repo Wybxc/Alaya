@@ -136,7 +136,7 @@ impl LinkedProgram {
             if used.len() != item.imports.len() {
                 return Err(format!("{}: duplicate or unused import", f.name));
             }
-            needed.extend(f.annotations.using.iter().map(|a| &a.0));
+            needed.extend(f.annotations.libraries());
             available.insert(item.identity);
         }
         for (owner, _) in &libraries {
@@ -180,7 +180,7 @@ impl LinkedProgram {
         self.libraries.retain(|(owner, _)| {
             self.functions
                 .iter()
-                .any(|f| f.function.annotations.using.iter().any(|a| a.0 == *owner))
+                .any(|f| f.function.annotations.libraries().any(|a| a == owner))
         });
         Ok(blocked)
     }

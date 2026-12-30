@@ -202,7 +202,7 @@ pub(crate) fn proof_crates(
             available.entry(path).or_default().push(report);
         }
         for function in report.items() {
-            pending.extend(function.annotations.using.iter().map(|a| a.0.clone()));
+            pending.extend(function.annotations.libraries().cloned());
         }
     }
     let mut missing = BTreeSet::new();

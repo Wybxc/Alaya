@@ -117,7 +117,7 @@ impl<'a> VerificationInput<'a> {
                 let signature = &saved.key.signature;
                 let references = libraries
                     .iter()
-                    .filter(|(name, _)| f.annotations.using.iter().any(|a| a.0 == *name));
+                    .filter(|(name, _)| f.annotations.libraries().any(|a| a == name));
                 if saved.proof.is_empty()
                     || source.body != f.body
                     || source.loans != f.annotations.loans
@@ -165,7 +165,7 @@ impl<'a> CertifiedProgram<'a> {
                 continue;
             }
             let receipt = submission.evidence;
-            used.extend(item.function.annotations.using.iter().map(|a| &a.0));
+            used.extend(item.function.annotations.libraries());
             clients.push(Client {
                 function: &item.function,
                 slots: &receipt.slots,

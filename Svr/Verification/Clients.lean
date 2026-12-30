@@ -62,10 +62,13 @@ def readRelative (file : String) : Command.CommandElabM String := do
   let path := ((System.FilePath.mk (← getFileName)).parent.getD ".") / file
   IO.FS.readFile path
 
-elab "#svr_clients " file:str : command => do
-  let clients ← match Input.decodeClients (← readRelative file.getString) with
+def clientsFile (basis : Language.Basis) (file : String) : Command.CommandElabM Unit := do
+  let clients ← match Input.decodeClients (← readRelative file) with
     | .ok data => pure data
     | .error e => throwError "invalid SVR clients: {e}"
-  Command.liftTermElabM (compileClients Language.Standard.profile clients)
+  Command.liftTermElabM (compileClients basis clients)
+
+elab "#svr_clients " file:str : command =>
+  clientsFile Language.Standard.profile file.getString
 
 end Svr.Verification

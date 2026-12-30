@@ -20,7 +20,7 @@ syn.workspace = true
 [features]
 default = ["language", "spec"]
 syntax = ["dep:alaya-macros", "dep:alaya-elab"]
-language = ["syntax", "alaya-elab/language"]
+language = ["syntax", "alaya-elab/language", "alaya-macros/language"]
 spec = ["syntax", "alaya-macros/spec", "dep:serde"]
 
 [[bin]]

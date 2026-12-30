@@ -8,7 +8,7 @@ use crate::{
 use alaya_elab::{language::inline::Evidence, math::spatial};
 use rustc_ast::LitKind;
 use rustc_hir::{ExprKind, StmtKind, def::DefKind, def_id::LocalDefId};
-use rustc_middle::ty::TyCtxt;
+use rustc_middle::ty::{self, TyCtxt};
 use std::collections::HashMap;
 use svr_ir::{
     annotation::{Explicit, Mode, ProofExpression as Action, ProofTerm, Site, number},
@@ -22,6 +22,7 @@ pub(crate) struct Script {
     pub owner: LocalDefId,
     text: String,
     target: Option<DefinitionId>,
+    libraries: Vec<String>,
     pub location: SourceLocation,
 }
 
@@ -44,26 +45,39 @@ pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
         let owner = tcx.local_parent(marker);
         let mut value = tcx.hir_body_owned_by(id).value;
         let mut target = None;
+        let mut libraries = Vec::new();
         if let ExprKind::Block(block, None) = value.kind {
-            let [stmt] = block.stmts else {
-                return Err("invalid proof target".into());
-            };
-            let StmtKind::Let(binding) = stmt.kind else {
-                return Err("missing proof target".into());
-            };
-            let item = binding.init.ok_or("missing apply_spec function")?;
-            let ExprKind::Path(ref path) = item.kind else {
-                return Err("expected a function path".into());
-            };
-            let callee = tcx
-                .typeck(id)
-                .qpath_res(path, item.hir_id)
-                .opt_def_id()
-                .ok_or("unresolved apply_spec function")?;
-            if !matches!(tcx.def_kind(callee), DefKind::Fn | DefKind::AssocFn) {
-                return Err("apply_spec requires a Rust function".into());
+            let types = tcx.typeck(id);
+            for stmt in block.stmts {
+                let StmtKind::Let(binding) = stmt.kind else {
+                    return Err("missing proof target".into());
+                };
+                let item = binding.init.ok_or("missing proof item")?;
+                if let ExprKind::AddrOf(_, _, entry) = item.kind
+                    && let ExprKind::Path(ref q) = entry.kind
+                    && let Some(book) = types.qpath_res(q, entry.hir_id).opt_def_id()
+                    && tcx.def_kind(book) == DefKind::Const
+                    && tcx.item_name(book).as_str() == "BOOK"
+                    && matches!(types.expr_ty(entry).kind(), ty::Adt(def,_) if
+                        crate::path(tcx,def.did()) == "alaya_elab::language::Source")
+                {
+                    libraries.push(crate::path(tcx, tcx.parent(book)));
+                    continue;
+                }
+                let ExprKind::Path(ref path) = item.kind else {
+                    return Err("expected a proof module or Rust function path".into());
+                };
+                let callee = types
+                    .qpath_res(path, item.hir_id)
+                    .opt_def_id()
+                    .ok_or("unresolved apply_spec function")?;
+                if target.is_some()
+                    || !matches!(tcx.def_kind(callee), DefKind::Fn | DefKind::AssocFn)
+                {
+                    return Err("apply_spec requires a single Rust function".into());
+                }
+                target = Some(crate::identity(tcx, callee));
             }
-            target = Some(crate::identity(tcx, callee));
             value = block.expr.ok_or("missing proof script")?;
         }
         let ExprKind::Lit(lit) = value.kind else {
@@ -89,6 +103,7 @@ pub(crate) fn scripts(tcx: TyCtxt<'_>) -> Check<HashMap<LocalDefId, Script>> {
                     owner,
                     text: text.to_string(),
                     target,
+                    libraries,
                     location: SourceLocation {
                         file,
                         line,
@@ -298,17 +313,31 @@ pub(crate) fn bind(
         owner: script.owner,
     };
     let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
+    if steps.iter().filter(|s| s.spatial_rule().is_some()).count() != script.libraries.len() {
+        return Err("spatial theorem must resolve to an Alaya proof module".into());
+    }
+    let mut libraries = script.libraries.iter();
     let mut facts: Vec<Option<ProofTerm>> = Vec::new();
     let mut checked = Vec::new();
     for step in steps {
         if let Some(e) = &step.claim
             && let Some(view) = spatial::read(e).map_err(|e| e.to_string())?
         {
-            if !matches!(step.evidence, Evidence::Auto) {
-                return Err("a spatial assertion requires a checked spatial proof".into());
-            }
             let view = spatial_formula(site, view)?;
-            checked.push((None, Action::Explicit(Explicit::Spatial(view))));
+            let proof = match &step.evidence {
+                Evidence::Auto => Explicit::Spatial(view),
+                Evidence::Rule {args,premises,..} if !args.is_empty() && premises.is_empty() => {
+                    let owner = libraries.next().ok_or("unresolved proof module")?;
+                    let (_,law) = step.spatial_rule().ok_or("expected module::lemma")?;
+                    let inputs = args.iter().map(|arg| {
+                        let f = spatial::read(arg).map_err(|e|e.to_string())?.unwrap_or(spatial::Formula::Pure(arg));
+                        spatial_formula(site,f)
+                    }).collect::<Check<Vec<_>>>()?;
+                    Explicit::Derive(owner.clone(),law.to_owned(),inputs,view)
+                }
+                _ => return Err("a spatial assertion requires auto() or a proof module lemma applied to assertions".into()),
+            };
+            checked.push((None, Action::Explicit(proof)));
             // Ownership cannot be replayed as a reusable mathematical fact.
             facts.push(None);
             continue;

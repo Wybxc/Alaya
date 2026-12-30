@@ -33,6 +33,8 @@ proofs() (
     cargo build --locked -p alaya -p cargo-alaya
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example inline --release --deny-unverified --locked
     lake env lean tests/differential/programs/Inline.lean
+    cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example transfer --release --deny-unverified --no-search --locked
+    lake env lean tests/differential/programs/Spatial.lean
     tests_env python3 -u -m tests.integration.language.books
     cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --module bounds --no-search --locked
     for suite in controls derivations placement spatial; do

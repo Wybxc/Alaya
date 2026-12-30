@@ -81,13 +81,14 @@ theorem action_sound {lib : Interface} {c es a qs}
 
 theorem Proves.row (u : Source) (lib : Interface) (site : Site) (row : Inspection)
     (ds : List Condition) (check : inspect u site = .ok row)
+    (rules : Derivable row.marks.steps)
     (successors : Successors u lib row.after (edges row.action) ds) :
     Proves u lib site (condition lib u.body.fields.length site.control.pc row ds) := by
   intro i body linked slots s K ok
   have p := inspect_sound check
   refine focus_next (steps := row.marks.steps) (pc := site.control.pc)
     (rest := actionVC lib u.body.fields.length ds s K row.action)
-    (by rw [body]; exact p.supported) ok fun performed => ?_
+    (by rw [body]; exact p.supported) rules ok fun performed => ?_
   refine action_sound linked (body.symm ▸ slots) (p.instruction i body) ?_ (view := row.view) ?_
     (successors i body linked slots) ?_
   · rw [body]; exact p.returned

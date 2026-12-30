@@ -18,6 +18,31 @@ pub mod resources {
         frame(hq, hr)
     }
 
+    pub fn exchange(p: IProp, q: IProp) -> proof!(entails(sep(p, q), sep(q, p))) {
+        let (hp, hq) = intro();
+        frame(hq, hp)
+    }
+
+    /// Save a continuation which can use the postcondition and the frame once.
+    pub fn prepare<X>(
+        g: IProp,
+        pre: IProp,
+        kept: IProp,
+        post: fn(X) -> IProp,
+        next: fn(X) -> IProp,
+        before: proof!(entails(g, sep(pre, kept))),
+        after: fn(x: X) -> proof!(entails(sep(post(x), kept), next(x))),
+    ) -> proof!(entails(g, sep(pre, all_of(|x: X| wand(post(x), next(x)))))) {
+        let whole = intro();
+        let (input, frame) = apply(before, whole);
+        split(input, exact(input), {
+            let x = intro_forall();
+            let returned = intro_wand();
+            let result = apply(after(x), (returned, frame));
+            exact(result)
+        })
+    }
+
     pub fn forward(
         p: IProp,
         q: IProp,

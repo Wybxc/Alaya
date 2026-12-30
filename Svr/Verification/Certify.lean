@@ -70,7 +70,7 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
     let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
     let proof := mkApp6 (mkConst ``reuseCFG) old source lib api.spec same (mkConst (prior ++ `cfg))
     return ← finish api proof .null false
-  let g ← generate base source lib src.body plan
+  let g ← generate imports base source lib src.body plan
   let solution ← prove basis imports f spec g hint
   let discharged ← proveChecked (base ++ `discharged)
     (mkApp2 (mkConst ``Discharged) spec g.root.need) solution.proof

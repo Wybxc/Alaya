@@ -13,6 +13,7 @@ abbrev ProofFormula := Formula Place ProofTerm
 
 inductive ProofExpression where
   | spatial (view : ProofFormula)
+  | derive (owner law : String) (args : List ProofFormula) (goal : ProofFormula)
   | invariant (view : ProofFormula)
   | decreases (rank : ProofTerm)
   | auto

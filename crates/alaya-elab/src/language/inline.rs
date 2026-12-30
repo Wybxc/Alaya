@@ -29,6 +29,18 @@ pub struct Step {
     pub evidence: Evidence,
 }
 
+impl Step {
+    /// A spatial proof names a module by a Rust path. The rule name is
+    /// resolved only among the actual public exports of that module.
+    pub fn spatial_rule(&self) -> Option<(&str, &str)> {
+        let Evidence::Rule { name, .. } = &self.evidence else {
+            return None;
+        };
+        crate::math::spatial::read(self.claim.as_ref()?).ok()??;
+        name.rsplit_once('.')
+    }
+}
+
 struct Syntax {
     name: Option<syn::Ident>,
     claim: Option<Expr>,

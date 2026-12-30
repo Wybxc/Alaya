@@ -53,22 +53,54 @@ theorem establish (fit : p.Fits i.body c) (ok : p.formula.holds s)
   exact Fragment.enter (fun m => (access fit ok ready outer _ _ m).1)
     (next f h k gs F ready room outer)
 
-/-- Recover pure facts from the open BI assertion. The same occurrence
-is needed again to collect the loan, even when a pure fact suffices for
-the subsequent arithmetic proof. -/
-theorem use (fit : p.Fits i.body c)
-    (next : p.formula.holds s → StmtWP loans i c ps s K n) :
+/-- An application of an Alaya lemma must be valid for the actual
+assertions, uniformly in the interpretation of each address. -/
+def Entails (before after : SpatialFormula) : Prop :=
+  ∀ (A : Type) (b : Noel.BI A) (cell : Nat → Int → A) (s : Values),
+    Alaya.BI.entails b (@View.denote A b cell s before) (@View.denote A b cell s after)
+
+theorem Entails.refl (q : SpatialFormula) : Entails q q :=
+  fun _ b _ _ => Alaya.BI.refl b _
+
+private theorem localFacts {A : Type} [BI A] [Jingle.BIAffine A] {G U R : A}
+    (cell : Nat → Int → A) (s : Values) (p : SpatialFormula) :
+    (G ∗ₙ View.denote cell s p ∗ₙ U) ∗ₙ R ⊢ₙ Connectives.pure (p.holds s) :=
+  Complete.trans Jingle.BI.sep_elim_left
+    (Complete.trans Jingle.BI.sep_elim_right (Complete.trans Jingle.BI.sep_elim_left
+      (View.facts cell s p)))
+
+/-- The submitted entailment changes the assertion available to the
+continuation. Its footprint has to be restored even for an affine BI. -/
+private theorem localRule {A : Type} [b : BI A] [Jingle.BIAffine A] {G U R goal : A}
+    (cell : Nat → Int → A) (s : Values) {src dst : SpatialFormula}
+    (left : src.balanced = true) (right : dst.balanced = true) (same : src.keys.Perm dst.keys)
+    (proof : Entails src dst)
+    (next : src.holds s → dst.holds s → (G ∗ₙ View.denote cell s src ∗ₙ U) ∗ₙ R ⊢ₙ goal) :
+    (G ∗ₙ View.denote cell s src ∗ₙ U) ∗ₙ R ⊢ₙ goal := by
+  refine BI.pure_elim _ (localFacts cell s src) fun entry => ?_
+  refine Alaya.BI.localCut (r := R) (BI.sep_mono_left (BI.sep_mono_right
+    (BI.sep_mono_left (proof A b cell s)))) ?_
+  refine BI.pure_elim _ (localFacts cell s dst) fun fact => ?_
+  rw [View.realize _ _ right fact, ← View.perm _ _ same, ← View.realize _ _ left entry]
+  exact next entry fact
+
+theorem applyRule {dst : SpatialFormula} (fit : p.Fits i.body c)
+    (balanced : dst.balanced = true) (same : p.formula.keys.Perm dst.keys)
+    (proof : Entails p.formula dst)
+    (next : dst.holds s → StmtWP loans i c ps s K n) :
     StmtWP loans i c ps s K n (p.input s) := by
   intro f h k gs F ready room outer
   constructor
   intro m E Q R cont
-  refine Alaya.BI.localCut (r := R) Complete.refl ?_
-  refine BI.pure_elim (p.formula.holds s) ?_ fun fact => ?_
-  · exact Complete.trans Jingle.BI.sep_elim_left
-      (Complete.trans Jingle.BI.sep_elim_right (Complete.trans Jingle.BI.sep_elim_left
-        (View.facts (View.atSlot (f.fields[·]?)) s p.formula)))
-  · exact (Fragment.enter (fun m => (access fit fact ready outer _ _ m).2)
-      (next fact f h k gs F ready room outer)).run E Q R cont
+  refine localRule (View.atSlot (f.fields[·]?)) s fit.1 balanced same proof fun entry fact => ?_
+  exact (Fragment.enter (fun m => (access fit entry ready outer _ _ m).2)
+    (next fact f h k gs F ready room outer)).run E Q R cont
+
+/-- Automatic assertions and explicit lemma applications share the cut. -/
+theorem use (fit : p.Fits i.body c)
+    (next : p.formula.holds s → StmtWP loans i c ps s K n) :
+    StmtWP loans i c ps s K n (p.input s) :=
+  p.applyRule fit fit.1 (.refl _) (.refl _) next
 
 end Checkpoint
 end Svr.Logic.Spatial

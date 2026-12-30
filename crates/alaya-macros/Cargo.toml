@@ -17,4 +17,5 @@ alaya-elab = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [features]
+language = ["alaya-elab/language"]
 spec = ["dep:alaya-elab", "dep:serde_json", "syn/visit-mut"]

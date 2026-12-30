@@ -1,4 +1,4 @@
-import Svr.Spec.Annotation
+import Svr.VC.Point
 import Svr.Semantics.Scalar
 import Alaya.Language.Linking.Archive
 
@@ -27,13 +27,19 @@ def checkImports (basis : Language.Basis) (root : Name) (archives : List (String
     imports := (owner, checked) :: imports
   return imports
 
+private def exported (imports : Imports) (owner name : String) :
+    MetaM (Language.Law × Proof.Rule) := do
+  let some (_, m) := imports.find? (·.1 == owner)
+    | throwError "missing proof module {owner}"
+  let id := (owner.splitOn "::").getLast?.getD "" ++ "::" ++ name
+  let [entry] := m.exports.filter (·.1.id == id)
+    | throwError "{owner} does not export {name}"
+  return entry
+
 private def proveApplication (use : LogicalApplication) (imports : Imports) (s : Lean.Expr) :
     MetaM Lean.Expr := do
-  let some (_, m) := imports.find? (·.1 == use.owner)
-    | throwError "missing proof module {use.owner}"
-  let id := (use.owner.splitOn "::").getLast?.getD "" ++ "::" ++ use.theoremId
-  let [(law, rule)] := m.exports.filter (·.1.id == id)
-    | throwError "{use.owner} does not export {use.theoremId}"
+  let (law,rule) ← exported imports use.owner use.theoremId
+  let id := law.id
   if let some expected := use.expected then
     unless expected.id == use.theoremId && expected.accepts law do
       throwError "{id} does not match the selected trait implementation"
@@ -53,5 +59,33 @@ def factsFor (imports : Imports) (uses : List LogicalApplication) : MetaM (Lean.
       proof ← Meta.mkAppM ``And.intro #[← proveApplication use imports s, proof]
     let facts ← Meta.inferType proof
     return (← Meta.mkLambdaFVars #[s] facts, ← Meta.mkLambdaFVars #[s] proof)
+
+/-- A BI proof exported by Alaya is instantiated with the same cell map
+as the local assertion. Its conclusion has to be definitionally equal to
+the requested entailment for *all* models and observations. -/
+private def derive (imports : Imports) (request : VC.Application) (src dst : SpatialFormula) :
+    MetaM Lean.Expr := do
+  let (law,rule) ← exported imports request.owner request.law
+  let target := mkApp2 (mkConst ``Svr.Logic.Spatial.Checkpoint.Entails) (toExpr src) (toExpr dst)
+  Meta.forallBoundedTelescope target (some 4) (whnfType := true) fun xs conclusion => do
+    let #[carrier,bi,cell,s] := xs | throwError "invalid spatial judgment"
+    let arguments := request.args.toArray.map fun p =>
+      mkApp5 (mkConst ``Svr.Logic.Spatial.View.denote) carrier bi cell s (toExpr p)
+    let proof := mkAppN (mkConst rule.theoremName) (#[carrier,bi] ++ arguments)
+    try
+      Meta.check proof
+      unless ← Meta.isDefEq (← Meta.inferType proof) conclusion do failure
+    catch _ =>
+      throwError "{law.id} does not establish the requested spatial entailment"
+    Meta.mkLambdaFVars xs proof
+
+def spatialEvidence (imports : Imports) (pc : Point) (steps : VC.Steps) : MetaM Lean.Expr := do
+  let mut proof := mkConst ``True.intro
+  for step in steps.reverse do
+    if let .via input goal request := step then
+      let lemmaProof ← try derive imports request input.formula goal
+        catch e => throwError "proof! at {pc}: {e.toMessageData}"
+      proof ← Meta.mkAppM ``And.intro #[lemmaProof,proof]
+  return proof
 
 end Svr.Verification

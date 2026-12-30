@@ -1,4 +1,5 @@
 import Svr.VC.Plan
+import Svr.Verification.Evidence
 import Svr.VC.Soundness
 
 /-! Reify a candidate plan as kernel-checkable constructors. A successful
@@ -65,7 +66,7 @@ private def closeProof (ctx : Headers) (name : Name) (type value : Expr) : MetaM
   let checked ← proveChecked name (← Meta.mkForallFVars args type) (← Meta.mkLambdaFVars args value)
   return mkAppN checked args
 
-private def checkedRow (base : Name) (source lib : Expr) (size : Nat) (ctx : Headers)
+private def checkedRow (imports : Imports) (base : Name) (source lib : Expr) (size : Nat) (ctx : Headers)
     (prior : Array Certificate) (row : Row) :
     MetaM Certificate := do
   let site := toExpr row.site
@@ -93,7 +94,8 @@ private def checkedRow (base : Name) (source lib : Expr) (size : Nat) (ctx : Hea
   let pc := toExpr row.site.control.pc
   let need ← closeDef ctx (base ++ `vc) (mkApp5 (mkConst ``condition) lib (toExpr size) pc info conditions)
   let witness := mkAppN (mkConst ``Proves.row)
-    #[source, lib, site, info, conditions, ← okRefl info, proof]
+    #[source, lib, site, info, conditions, ← okRefl info,
+      ← spatialEvidence imports row.site.control.pc row.info.marks.steps, proof]
   let type := mkApp4 (mkConst ``Proves) source lib site need
   let checked ← closeProof ctx (base ++ `valid) type witness
   return ⟨site, row.rank, need, checked⟩
@@ -138,7 +140,7 @@ private def layoutFacts (base : Name) (b : Body) : MetaM (Array Name) := do
 
 /-- Row declarations are shared by all predecessors. No dependency points
 at an implementation. The only external parameter is the public interface. -/
-def generate (base : Name) (source lib : Expr) (body : Body) (plan : Plan) : MetaM Generated := do
+def generate (imports : Imports) (base : Name) (source lib : Expr) (body : Body) (plan : Plan) : MetaM Generated := do
   let headers := plan.rows.toList.zipIdx.filterMap fun (r,i) =>
     if r.loop.isSome then some (i,r.site) else none
   withHeaders source lib #[] (fun ctx => do
@@ -146,7 +148,7 @@ def generate (base : Name) (source lib : Expr) (body : Body) (plan : Plan) : Met
     let mut equations := #[]
     for row in plan.rows, n in [:plan.rows.size] do
       let name := (base ++ `row).num n
-      let c ← checkedRow name source lib body.fields.length ctx prior row
+      let c ← checkedRow imports name source lib body.fields.length ctx prior row
       equations := equations.push c.need.getAppFn.constName!
       if let some hint := row.loop then
         let loop ← closeHeader name source lib ctx n hint c

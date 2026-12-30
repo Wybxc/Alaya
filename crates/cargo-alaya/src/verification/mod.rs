@@ -80,8 +80,7 @@ impl<'a> Program<'a> {
         };
         let mut imports = BTreeMap::new();
         for f in &body.functions {
-            for application in &f.function.annotations.using {
-                let owner = application.0.as_str();
+            for owner in f.function.annotations.libraries() {
                 let (krate, path) = owner.split_once("::").ok_or("missing module owner")?;
                 imports.insert(
                     owner.to_owned(),

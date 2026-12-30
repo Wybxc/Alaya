@@ -234,8 +234,8 @@ pub fn decreases(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn proof(input: TokenStream) -> TokenStream {
     let script = input.to_string();
-    // Only the function item in apply_spec is resolved by rustc. This
-    // constant never calls it, borrows a place, or evaluates a proof operand.
+    // Resolve item identities without evaluating any proof operand.
+    // A spatial lemma may live in a renamed module in a dependency.
     let tokens = Tokens::from(input);
     let target = syn::parse2::<syn::Block>(quote!({#tokens}))
         .ok()
@@ -257,10 +257,27 @@ pub fn proof(input: TokenStream) -> TokenStream {
                 {
                     return None;
                 }
-                Some(quote! {{ let _ = #path; #script }})
+                Some(quote! { let _ = #path; })
             })
         });
-    let captured = target.unwrap_or_else(|| quote!(#script));
+    let bindings = target.unwrap_or_default();
+    #[cfg(feature = "language")]
+    let mut bindings = bindings;
+    #[cfg(feature = "language")]
+    if let Ok(steps) = alaya_elab::language::inline::parse(&script) {
+        for step in steps {
+            if let Some((owner, _)) = step.spatial_rule()
+                && let Ok(path) = syn::parse_str::<syn::Path>(&owner.replace('.', "::"))
+            {
+                bindings.extend(quote! { let _ = &#path::BOOK; });
+            }
+        }
+    }
+    let captured = if bindings.is_empty() {
+        quote!(#script)
+    } else {
+        quote!({ #bindings #script })
+    };
     quote! {{
         const __ALAYA_PROOF: () = {
             const __ALAYA_SCRIPT: &str = #captured;

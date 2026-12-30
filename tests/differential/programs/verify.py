@@ -643,6 +643,48 @@ pub fn stalls(mut n: u8) -> u8 {
     print("Verified loop invariants and termination in debug and release", flush=True)
 
 
+def annotated_loops(root, out, check):
+    source = Path(__file__).with_name("annotated_loops.rs").read_text()
+    options = ["build", "--lib", "--deny-unverified", "--no-search"]
+    path = out / "alaya/contracts/downstream/lib.json"
+    for profile in [[], ["--release"]]:
+        check(source, *options, *profile)
+        saved = path.read_bytes()
+        rows = {f["name"].split("::")[-1]: f for f in json.loads(saved)["functions"]}
+        for name, count in [("drain", 1), ("move_units", 2), ("finish", 1), ("nested", 2)]:
+            invs = [a for p in rows[name]["proofs"] for _, a in p[3] if a[0] == "invariant"]
+            require(len(invs) == count, (name, invs))
+
+    # No loop iterations are needed to falsify this first invariant. The
+    # second holds at entry but fails immediately after the first write.
+    for body, reason in [
+        ("""#[alaya::requires(*n == 0)] pub fn zero(n: &mut u8) {
+            #[alaya::invariant(points_to(*n, 1))] while *n > 0 { *n -= 1; }
+        }""", "contract verification failed for downstream::zero"),
+        ("""#[alaya::requires(*n == 2)] pub fn changed(n: &mut u8) {
+            #[alaya::invariant(points_to(*n, 2))] while *n > 0 { *n -= 1; }
+        }""", "contract verification failed for downstream::changed"),
+        ("""#[alaya::ensures(*n == 0)] pub fn stuck(n: &mut u8) {
+            #[alaya::invariant(own(*n))] #[alaya::decreases(1)] while *n > 0 { *n -= 1; }
+        }""", "contract verification failed for downstream::stuck"),
+        ("pub fn dup(x: u8) { alaya::proof!(sep(own(x), own(x)), auto()); }",
+         "overlap on the same field"),
+        ("pub fn lie(x: u8) { alaya::proof!(points_to(x, 9), auto()); }",
+         "contract verification failed for downstream::lie"),
+        ("pub fn no_loop(x: u8) { alaya::proof!{invariant!(own(x));} }",
+         "does not mark a loop header"),
+        ("#[alaya::requires(own(x))] pub fn value(x:u8) {}", "nonempty borrowed fields"),
+        ("#[alaya::ensures(own(result))] pub fn result() -> u8 {0}", "returned owner fields"),
+        ("#[alaya::requires(either(own(*a),own(*b)))] pub fn change(a:&mut u8,b:&mut u8) {}",
+         "same footprint"),
+        ("#[alaya::requires(own(*a))] #[alaya::requires(own(*a))] pub fn alias(a:&mut u8) {}",
+         "overlap on the same field"),
+    ]:
+        check(body, *options, "--release", reject=reason)
+    require(path.read_bytes() == saved, "an invalid assertion replaced the last checked program")
+    print("Checked loop attributes, spatial cuts, disjointness and zero-trip entry", flush=True)
+
+
 def exercise(root, out, env):
     source = root / "src/lib.rs"
 
@@ -712,6 +754,7 @@ pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
 
     call_proofs(root, out, check)
     loops(root, out, check)
+    annotated_loops(root, out, check)
     base = (root / "Cargo.toml").read_text()
     for scenario in (workspace_calls, call_provider, model_projection, use_proofs, predicates, associated_laws):
         (root / "Cargo.toml").write_text(base)

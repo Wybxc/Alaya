@@ -54,6 +54,7 @@ pub fn number(value: impl std::fmt::Display) -> ProofTerm {
 alaya_ir::tagged! {
     pub enum Explicit {
         "spatial" => Spatial(formula: Formula<ProofTerm>),
+        "derive" => Derive(owner: String, law: String, args: Vec<Formula<ProofTerm>>, goal: Formula<ProofTerm>),
         "invariant" => Invariant(formula: Formula<ProofTerm>),
         "decreases" => Decreases(rank: ProofTerm),
         "exact" => Exact(fact: ProofTerm),
@@ -85,4 +86,22 @@ pub struct Annotations<A = Law, Callee = ImportSlot> {
     pub using: Vec<LogicalApplication<A>>,
     pub proofs: Vec<Site<Callee>>,
     pub loans: Vec<Loan>,
+}
+
+impl<A, C> Annotations<A, C> {
+    /// Include all referenced archives in linking, separate compilation
+    /// and cache keys, even when a client uses only an inline BI theorem.
+    pub fn libraries(&self) -> impl Iterator<Item = &String> {
+        let local = self
+            .proofs
+            .iter()
+            .flat_map(|s| match s {
+                Site::Proof(_, _, steps) | Site::ApplySpec(_, _, steps, ..) => steps.iter(),
+            })
+            .filter_map(|(_, step)| match step {
+                ProofExpression::Explicit(Explicit::Derive(owner, ..)) => Some(owner),
+                _ => None,
+            });
+        self.using.iter().map(|a| &a.0).chain(local)
+    }
 }

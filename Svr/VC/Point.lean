@@ -21,12 +21,26 @@ matched. In particular simplification must not erase both sides of a
 reflexive comparison before applying the requested rule. -/
 @[irreducible] def Assertion (s : Values) (test : Scalar) : Prop := test.eval s = 1
 
+structure Application where
+  owner : String
+  law : String
+  args : List Svr.Spec.SpatialFormula
+  deriving ToExpr
+
 inductive Step where
   | math (how : Method) (cut : Option Scalar)
   | spatial (view : Spatial.Checkpoint)
+  | via (input : Spatial.Checkpoint) (goal : Svr.Spec.SpatialFormula) (rule : Application)
   deriving ToExpr
 
 abbrev Steps := List Step
+
+/-- Well-formed markers alone grant no permission to apply a lemma. The
+row certificate must carry the particular instantiated entailment. -/
+def Derivable : Steps → Prop
+  | [] => True
+  | .via p q _ :: more => Spatial.Checkpoint.Entails p.formula q ∧ Derivable more
+  | _ :: more => Derivable more
 
 structure Marks where
   steps : Steps := []
@@ -37,6 +51,7 @@ structure Marks where
 def Step.Fits (b : Body) (c : Control) : Step → Prop
   | .math .. => True
   | .spatial p => p.Fits b c
+  | .via p q _ => p.Fits b c ∧ q.balanced = true ∧ p.formula.keys.Perm q.keys
 
 instance (b c a) : Decidable (Step.Fits b c a) := by
   cases a <;> unfold Step.Fits <;> infer_instance
@@ -60,20 +75,30 @@ private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visib
   return expr
 
 /-- A proof block may prepare only the terminator of its own block.
-No edge is followed. Only temporary storage, zero-width assignments and
-reborrows for argument preparation may intervene. -/
+No edge is followed. Scalar arguments may be copied into fresh call
+temporaries. Writes to a pre-existing binding cannot intervene. -/
 private def checkCall (b : Body) (script : Svr.Spec.ProofSite) (call : Svr.Spec.CallProof)
     (load : Svr.Spec.ProofTerm → Except String Scalar) : Except String Unit := do
   let some block := b.cfg.blocks[script.point.block]? | throw "missing call block"
-  let .call slot .. := block.terminator | throw "apply_spec requires a call in the same block"
+  let .call slot args .. := block.terminator | throw "apply_spec requires a call in the same block"
   unless slot == call.slot do throw "apply_spec selected a different callee"
   let locals := call.places.map Place.local
+  let mut fresh := []
   for s in block.statements.drop (script.point.statement + 1) do
     let safe := match s with
       | .nop | .assign _ [.unit] => true
       | .live i | .dead i | .borrow i _ => !locals.contains i
+      | .assign dest _ => dest.projection.isEmpty && fresh.contains dest.local &&
+        args.any fun
+          | .value (.read p) => p == dest
+          | _ => false
       | _ => false
     unless safe do throw "apply_spec crosses an intervening statement"
+    match s with
+    | .live j => fresh := j :: fresh
+    | .dead j => fresh := fresh.erase j
+    | .assign dest _ => fresh := fresh.erase dest.local
+    | _ => pure ()
   for p in call.places do
     let _ ← load (.read p)
 
@@ -125,6 +150,17 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
         if cut.isSome then throw "a spatial assertion cannot establish a scalar binding"
         steps := steps ++ [Step.spatial ⟨← resolve p⟩]
         continue
+      | .derive owner law args goal => do
+        if cut.isSome then throw "a spatial lemma cannot establish a scalar binding"
+        let args ← args.mapM resolve
+        let first :: more := args.reverse | throw "expected a spatial premise"
+        let input := more.foldl (fun p q => .sep q p) first
+        input.check
+        let target ← resolve goal
+        unless input.keys.Perm target.keys do
+          throw "a local entailment must return exactly its input footprint"
+        steps := steps ++ [Step.via ⟨input⟩ target ⟨owner,law,args⟩]
+        continue
       | .auto => pure .auto
       | .hole => pure .hole
       | .rule name args premises => do
@@ -148,11 +184,13 @@ def focus (pc : Point) (s : Values) (rest : Prop) : Steps → Prop
     Goal pc how s (Assertion s cut) ∧ (cut.eval s = 1 → focus pc s rest more)
   | .spatial p :: more =>
     p.formula.holds s ∧ (p.formula.holds s → focus pc s rest more)
+  | .via p q _ :: more =>
+    p.formula.holds s ∧ (q.holds s → focus pc s rest more)
 
 theorem focus_next {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
     {i : Image} {c : Control} {loans : Svr.Spec.Schedule} {ps : LifetimeLogic.Permissions}
     {K : Values → Prop} (ok : Supported i.body c steps)
-    (checked : focus pc s rest steps) (next : rest → StmtWP loans i c ps s K) :
+    (rules : Derivable steps) (checked : focus pc s rest steps) (next : rest → StmtWP loans i c ps s K) :
     StmtWP loans i c ps s K := by
   induction steps with
   | nil => exact next checked
@@ -161,12 +199,16 @@ theorem focus_next {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
     cases step with
     | math how cut =>
       cases cut with
-      | none => apply ih tail; simpa only [focus, Goal] using checked
+      | none => apply ih tail rules; simpa only [focus, Goal] using checked
       | some cut =>
         simp only [focus, Goal, Assertion] at checked
-        exact ih tail (checked.2 checked.1)
+        exact ih tail rules (checked.2 checked.1)
     | spatial p =>
       have fit : p.Fits i.body c := ok _ (.head _)
-      exact p.establish fit checked.1 (p.use fit fun h => ih tail (checked.2 h))
+      exact p.establish fit checked.1 (p.use fit fun h => ih tail rules (checked.2 h))
+    | via p q a =>
+      have fit : Step.Fits i.body c (.via p q a) := ok _ (.head _)
+      exact p.establish fit.1 checked.1 (p.applyRule fit.1 fit.2.1 fit.2.2 rules.1 fun h =>
+        ih tail rules.2 (checked.2 h))
 
 end Svr.VC
