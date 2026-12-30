@@ -31,28 +31,6 @@ private def arrive (t : Task) (ctx : Context) (h : Header) (fuel : Option Expr)
     let post := mkApp4 (mkConst ``Alaya.BI.existsOf) ctx.carrier ty ctx.bi body
     return guardFor ctx (← stable t ctx h s) post
 
-/-- A barrier for elaboration, transparent to the Rust semantics.
-The prover constructs an actual cut through `claim` at this point. -/
-@[irreducible] def checkpoint {A : Type} (_index : Nat) (_claim next : A) : A := next
-
-theorem through {A : Type} (b : Noel.BI A) (i : Nat) (p q r : A)
-    (first : Alaya.BI.entails b p q) (second : Alaya.BI.entails b q r) :
-    Alaya.BI.entails b p (checkpoint i q r) := by
-  unfold checkpoint
-  letI := b
-  exact Alaya.BI.localCut (Alaya.BI.trans b _ _ _ first (Alaya.BI.whole b q))
-    (Alaya.BI.trans b _ _ _ (Alaya.BI.removeRight b q) second)
-
-theorem throughFrame {A : Type} (b : Noel.BI A) (i : Nat) (p x q r k : A)
-    (split : Alaya.BI.entails b p (Alaya.BI.sep b x r))
-    (establish : Alaya.BI.entails b x q)
-    (next : Alaya.BI.entails b (Alaya.BI.sep b q r) k) :
-    Alaya.BI.entails b p (checkpoint i q k) := by
-  unfold checkpoint
-  letI := b
-  exact Alaya.BI.localCut
-    (Alaya.BI.trans b _ _ _ split (Alaya.BI.mono b _ _ _ _ establish (Alaya.BI.refl b r))) next
-
 /-- Keep the author's steps attached to the row until all of them have
 been checked. The demand records each claim in the concrete snapshot. -/
 @[irreducible] def localClaims {A : Type} (b : Noel.BI A)
@@ -127,10 +105,6 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let z := math s value
         pure (guard (inside dst i) (guard (valid z dst.element) (mkApp5 (mkConst ``Resource.write)
           ctx.carrier ctx.bi (callee dst i) z (← next s))))
-    if let some a := row.info.marks.predicate then
-      if let .checkpoint f := a.claim then
-        let claim ← assertion t ctx s f
-        return mkApp4 (mkConst ``checkpoint) ctx.carrier (mkNatLit index) claim goal
     if !row.info.marks.steps.isEmpty then
       let vs := (List.range t.graph.code.body.fields.length).map s
       let state := mkApp (mkConst ``ofFields) (← Meta.mkListLit (mkConst ``Int) vs)

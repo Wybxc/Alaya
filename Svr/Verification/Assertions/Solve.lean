@@ -21,10 +21,6 @@ private def pairTarget (c : Context) (x y f : Expr) : MetaM Expr :=
     let inner := c.quantified ``Alaya.BI.existsOf y #[← Meta.mkLambdaFVars #[b] (mkApp f pair)]
     return c.quantified ``Alaya.BI.existsOf x #[← Meta.mkLambdaFVars #[a] inner]
 
-private def ruleArgs (app : Application) (claim : Expr) : Array Expr :=
-  let args := claim.getAppArgs
-  args.extract (args.size - app.args.length) args.size
-
 private def selected (c : Context) (p : Expr) (r : Rule) :
     MetaM (Option (Expr × Expr)) := do
   let some h ← r.discharge | return none
@@ -65,25 +61,6 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     if let some (out,h) ← selected c before r then
       let next ← derive env c (rules.filter (·.id != r.id)) out q
       return ⟨c.trans before out q h next.proof,r.id :: next.used⟩
-  if q.isAppOfArity ``checkpoint 4 then
-    let .body t := env | throwError "a checkpoint requires an actual program point"
-    let args := q.getAppArgs
-    let some i := args[1]!.nat? | throwError "invalid checkpoint"
-    let some a := t.graph.rows[i]?.bind (·.info.marks.predicate) | throwError "missing checkpoint"
-    let .checkpoint f := a.claim | throwError "wrong kind of checkpoint"
-    let (claim,tail) := (args[2]!,args[3]!)
-    let uses ← instantiate t c (ruleArgs f claim) a.rules
-    let input := (uses.head?.map (·.input)).getD claim
-    if !(← Meta.isDefEq before input) then
-      if let some part ← c.select before input then
-        let h ← (← derive env c uses input claim).check uses
-        let next ← step (c.sep claim part.frame) tail
-        let proof := c.law ``throughFrame
-          #[args[1]!,before,input,claim,part.frame,tail,part.proof,h,next.proof]
-        return {next with proof}
-    let h ← (← derive env c uses before claim).check uses
-    let next ← step claim tail
-    return {next with proof := c.law ``through #[args[1]!,before,claim,tail,h,next.proof]}
   let p := expose before
   if !q.isAppOf ``localClaims then
     if let some proof ← c.align p q then return ⟨proof,[]⟩
@@ -114,7 +91,9 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     return {next with proof := c.trans p (c.sep fact r) q split proof}
   if q.isAppOfArity ``localClaims 6 then
     let .body t := env | throwError "a local proof requires an actual program point"
-    return ← inlineAt t c p q (step p q.appArg!)
+    return ← inlineAt t c p q
+      (fun rs a b => do (← derive env c rs a b).check rs)
+      (fun after => step after q.appArg!)
   if q.isAppOfArity ``Resource.invoke 6 || q.isAppOfArity ``Resource.pending 7 then
     let a := q.getAppArgs
     let (slot,views,args,k) := (a[2]!,a[3]!,a[4]!,a[5]!)

@@ -57,6 +57,7 @@ theorem applyGiven {s : Values} {goal : Scalar} {ps : List Scalar}
 inductive Step where
   | proved (goal : Scalar) (usingFacts : List Scalar) (owner law : String) (args : List Scalar)
   | math (how : Method) (cut : Option Scalar)
+  | checkpoint (claim : Spec.Use Nat Scalar) (rules : List Spec.Member)
   | spatial (view : Spatial.Checkpoint)
   | via (input : Spatial.Checkpoint) (goal : Svr.Spec.SpatialFormula) (rule : Application)
   deriving ToExpr
@@ -79,7 +80,7 @@ structure Marks where
   deriving ToExpr
 
 def Step.Fits (b : Body) (c : Control) : Step → Prop
-  | .math .. | .proved .. => True
+  | .math .. | .proved .. | .checkpoint .. => True
   | .spatial p => p.Fits b c
   | .via p q _ => p.Fits b c ∧ q.balanced = true ∧ p.formula.keys.Perm q.keys
 
@@ -137,19 +138,21 @@ def isHeader (script : Svr.Spec.ProofSite) : Bool :=
     | (_, .invariant _) | (_, .decreases _) => true
     | _ => false
 
+private def projectSlice (b : Body) (f : LifetimeLogic.Permissions) (c : Control)
+    (visible : Place → Bool) (p : Place) : Except String (Nat × Nat) := do
+  unless p.projection.isEmpty && visible p do
+    throw "expected a visible mutable slice"
+  let (region,state) ← (Semantics.slice b c.registers p.local (.num 0)).run {storage := c.storage}
+  let _ ← replayEvents f (requests [] state.events)
+  let .slot i := region.length | throw "invalid slice length"
+  return (region.slot,i)
+
 /-- Contracts at the definition and declarations in client interfaces
 use identical rules for projecting cells, lengths and scalar values. -/
 def observePredicate (b : Body) (f : LifetimeLogic.Permissions) (c : Control)
     (visible : Place → Bool) (spec : Spec.PredicateSite Place Spec.ProofTerm) :
     Except String (Spec.PredicateSite Nat Scalar) := do
-  let project := fun (p : Place) => do
-    unless p.projection.isEmpty && visible p do
-      throw "expected a visible mutable slice"
-    let (region,state) ← (Semantics.slice b c.registers p.local (.num 0)).run {storage := c.storage}
-    let _ ← replayEvents f (requests [] state.events)
-    let .slot i := region.length | throw "invalid slice length"
-    return (region.slot,i)
-  spec.resolve project (read b f c visible) b.cfg.signature.resultWidth
+  spec.resolve (projectSlice b f c visible) (read b f c visible) b.cfg.signature.resultWidth
 
 def publicPredicate (sg : Svr.Rust.Signature) (claim : Spec.PredicateClaim Place Spec.ProofTerm) :
     Except String (Spec.PredicateSite Nat Scalar) :=
@@ -199,6 +202,11 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
     let cut ← goal.mapM load
     let how : Method ← match method with
       | .invariant _ | .decreases _ => throw "unexpected loop specification"
+      | .checkpoint claim rules => do
+        if cut.isSome then throw "a checkpoint cannot establish a scalar binding"
+        let project := projectSlice b f c script.visible.contains
+        steps := steps ++ [.checkpoint (← claim.resolve project load false) rules]
+        continue
       | .spatial p => do
         if cut.isSome then throw "a spatial assertion cannot establish a scalar binding"
         steps := steps ++ [Step.spatial ⟨← resolve p⟩]
@@ -244,6 +252,8 @@ def focus (pc : Point) (s : Values) (rest : Prop) : Steps → Prop
   | .math how none :: more => Goal pc how s (focus pc s rest more)
   | .math how (some cut) :: more =>
     Goal pc how s (Assertion s cut) ∧ (cut.eval s = 1 → focus pc s rest more)
+  -- A field VC can never discharge an arbitrary predicate.
+  | .checkpoint .. :: _ => False
   | .spatial p :: more =>
     p.formula.holds s ∧ (p.formula.holds s → focus pc s rest more)
   | .via p q _ :: more =>
@@ -267,6 +277,7 @@ theorem focus_next {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
       | some cut =>
         simp only [focus, Goal, Assertion] at checked
         exact ih tail rules (checked.2 checked.1)
+    | checkpoint _ _ => exact False.elim checked
     | spatial p =>
       have fit : p.Fits i.body c := ok _ (.head _)
       exact p.establish fit checked.1 (p.use fit fun h => ih tail rules (checked.2 h))

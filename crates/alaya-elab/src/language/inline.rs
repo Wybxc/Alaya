@@ -17,6 +17,7 @@ pub enum Evidence {
     Local(Box<Theorem>),
     Hole,
     ApplySpec(Call),
+    Checkpoint(Box<predicate::Checkpoint>),
     Invariant(Expr),
     Decreases(Expr),
     Exact(usize),
@@ -170,7 +171,9 @@ pub fn parse(script: &str) -> syn::Result<Vec<Step>> {
         if let Stmt::Macro(s) = stmt
             && s.attrs.is_empty()
         {
-            let evidence = if s.mac.path.is_ident("invariant") {
+            let evidence = if s.mac.path.is_ident("checkpoint") {
+                Some(Evidence::Checkpoint(Box::new(s.mac.parse_body()?)))
+            } else if s.mac.path.is_ident("invariant") {
                 Some(Evidence::Invariant(
                     s.mac.parse_body_with(crate::math::formula::proposition)?,
                 ))

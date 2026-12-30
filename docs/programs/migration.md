@@ -23,11 +23,20 @@ checked length. A scalar proof alone cannot discharge an element access.
 Earlier versions nested the loan schedule in `body`. The replay key now has named `source`
 and `signature` fields. Changing a loan endpoint or a proof invalidates
 the old candidate even if every executable instruction stays the same.
-Version 7 keeps `["borrow", holder, source]` and `["marker"]`. It adds
+Version 7 retained `["borrow", holder, source]` and `["marker"]` and added
 [spatial formulas](../../crates/svr-ir/src/contract.rs) to public clauses
 and proof sites. The proof table records loop invariants, measures and
 local rule applications. A client that uses a BI lemma also depends on
 its proof library.
+
+In version 8, an exported predicate application names its module,
+definition and observations. A function or loop owns its optional ghost
+binders. A `checkpoint!` is an ordered step in a local proof, so it
+shares a marker and its visible places with mathematical claims. It
+imports the predicate body and each explicitly named rule. Each proof
+module used in the program or in a slot must accompany the client when
+it is checked independently.
+
 A place includes a local and projections. The type determines the width.
 Preserve the [compiler layouts](../../crates/svr-rustc/src/layout.rs),
 including native field offsets, alignments and enum representations.

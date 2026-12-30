@@ -13,6 +13,7 @@ abbrev ProofFormula := Formula Place ProofTerm
 
 inductive ProofExpression where
   | lemma (owner law : String) (args premises : List ProofTerm)
+  | checkpoint (claim : Use Place ProofTerm) (rules : List Member)
   | spatial (view : ProofFormula)
   | derive (owner law : String) (args : List ProofFormula) (goal : ProofFormula)
   | invariant (view : ProofFormula)

@@ -113,3 +113,23 @@ fn calls_reject_ambiguous_or_stale_handles() {
         assert!(err.contains(diagnostic), "{script}: {err}");
     }
 }
+
+#[test]
+fn checkpoints_keep_prior_facts_in_scope() {
+    let source = "let h: proof!(x < 7) = auto();
+        checkpoint!(owned::part(cells(s), i, x), owned::take);
+        assert!(x + 1 <= 7, Int::next_le_of_lt(h));
+        checkpoint!(owned::part(cells(s), i, x));";
+    let steps = parse(source).unwrap();
+    let Evidence::Checkpoint(c) = &steps[1].evidence else {
+        panic!("missing checkpoint")
+    };
+    assert_eq!(c.members().count(), 2);
+    let Evidence::Local(proof) = &steps[2].evidence else {
+        panic!("missing cut")
+    };
+    assert_eq!(proof.premises, [0]);
+    assert!(matches!(steps[3].evidence, Evidence::Checkpoint(_)));
+    assert!(parse("checkpoint!(|g| owned::part(s, i, g));").is_err());
+    assert!(parse("checkpoint!(owned::part(s, i, v), take);").is_err());
+}

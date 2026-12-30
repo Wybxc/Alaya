@@ -220,7 +220,9 @@ def graph (u : Source) : Except String (Array Row × List Nat) := do
   return (rows,headers)
 
 def build (u : Source) : Except String Plan := do
-  if u.proofs.any (·.predicate.isSome) then throw "expected a user-defined spatial contract"
+  if u.proofs.any (fun p => p.predicate.isSome || p.steps.any (fun s =>
+      match s.2 with | .checkpoint .. => true | _ => false)) then
+    throw "expected a user-defined spatial contract"
   let (graphRows,headers) ← graph u
   let mut rows := graphRows
   for index in headers do

@@ -43,21 +43,21 @@ structure Library where
   rules : List (Svr.Spec.Member × Name)
 
 def declarations (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
-    (sites : List Annotation) :
+    (sites : List Annotation) (steps : List VC.Step := []) :
     MetaM Library := do
   let mut functions := []
   let mut rules := []
-  for a in sites do
-    let uses := match a.claim with
-      | .contract _ f h | .invariant _ f h => [f,h]
-      | .checkpoint f => [f]
+  let localUses := steps.filterMap fun
+    | .checkpoint f rs => some ([f],rs)
+    | _ => none
+  for (uses,names) in sites.map (fun a => (a.applications,a.rules)) ++ localUses do
     for f in uses do
       if functions.any (fun entry : Svr.Spec.Member × Expr => entry.1 == f.fn) then continue
       let term ← exportedDefinition basis imports f.fn.owner f.fn.name
         ((base ++ `meaning).num functions.length)
       functions := (f.fn,term) :: functions
-    unless a.rules.Nodup do throwError "duplicate rule in spatial assertion"
-    for rule in a.rules do
+    unless names.Nodup do throwError "duplicate rule in spatial assertion"
+    for rule in names do
       if rules.any (fun entry : Svr.Spec.Member × Name => entry.1 == rule) then continue
       let (_,checked) ← exported imports rule.owner rule.name
       rules := (rule,checked.theoremName) :: rules
@@ -66,6 +66,7 @@ def declarations (basis : Alaya.Language.Basis) (imports : Imports) (base : Name
 def library (basis : Alaya.Language.Basis) (imports : Imports) (base : Name) (g : Graph) :
     MetaM Library :=
   declarations basis imports base (g.rows.toList.filterMap (·.info.marks.predicate))
+    (g.rows.toList.flatMap (·.info.marks.steps))
 
 def Library.function (lib : Library) (id : Svr.Spec.Member) : MetaM Expr := do
   let some fn := lib.functions.lookup id | throwError "missing exported definition {id.owner}::{id.name}"

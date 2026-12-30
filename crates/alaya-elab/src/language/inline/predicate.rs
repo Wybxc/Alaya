@@ -53,7 +53,6 @@ impl Application {
 pub enum Kind {
     Contract(Application),
     Invariant(Application),
-    Checkpoint,
 }
 
 #[derive(Debug)]
@@ -67,11 +66,10 @@ pub struct Annotation {
 impl Annotation {
     pub fn members(&self) -> impl Iterator<Item = &Member> {
         let second = match &self.kind {
-            Kind::Contract(f) | Kind::Invariant(f) => Some(&f.member),
-            Kind::Checkpoint => None,
+            Kind::Contract(f) | Kind::Invariant(f) => &f.member,
         };
         std::iter::once(&self.assertion.member)
-            .chain(second)
+            .chain(std::iter::once(second))
             .chain(&self.rules)
     }
 
@@ -79,8 +77,7 @@ impl Annotation {
         let mut binders = Vec::new();
         let e = match input.parse::<Expr>()? {
             Expr::Closure(c)
-                if name != "checkpoint"
-                    && c.attrs.is_empty()
+                if c.attrs.is_empty()
                     && c.lifetimes.is_none()
                     && c.constness.is_none()
                     && c.movability.is_none()
@@ -108,31 +105,55 @@ impl Annotation {
             e => e,
         };
         let assertion = Application::new(e)?;
-        let kind = if name == "checkpoint" {
-            Kind::Checkpoint
+        input.parse::<Token![,]>()?;
+        let next = Application::new(input.parse()?)?;
+        let kind = if name == "contract" {
+            Kind::Contract(next)
         } else {
-            input.parse::<Token![,]>()?;
-            let next = Application::new(input.parse()?)?;
-            if name == "contract" {
-                Kind::Contract(next)
-            } else {
-                Kind::Invariant(next)
-            }
+            Kind::Invariant(next)
         };
-        let mut rules = Vec::new();
-        while !input.is_empty() {
-            input.parse::<Token![,]>()?;
-            if input.is_empty() {
-                break;
-            }
-            let member = Member::new(Path::parse_mod_style(input)?)?;
-            rules.push(member);
-        }
+        let rules = rules(input)?;
         Ok(Self {
             binders,
             assertion,
             kind,
             rules,
+        })
+    }
+}
+
+fn rules(input: ParseStream<'_>) -> Result<Vec<Member>> {
+    let mut rules = Vec::new();
+    while !input.is_empty() {
+        input.parse::<Token![,]>()?;
+        if input.is_empty() {
+            break;
+        }
+        let member = Member::new(Path::parse_mod_style(input)?)?;
+        rules.push(member);
+    }
+    Ok(rules)
+}
+
+/// Local assertions are ordered proof steps. They do not introduce
+/// ghost parameters or change the program snapshot.
+#[derive(Debug)]
+pub struct Checkpoint {
+    pub assertion: Application,
+    pub rules: Vec<Member>,
+}
+
+impl Checkpoint {
+    pub fn members(&self) -> impl Iterator<Item = &Member> {
+        std::iter::once(&self.assertion.member).chain(&self.rules)
+    }
+}
+
+impl syn::parse::Parse for Checkpoint {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        Ok(Self {
+            assertion: Application::new(input.parse()?)?,
+            rules: rules(input)?,
         })
     }
 }
@@ -148,7 +169,7 @@ pub fn annotation(script: &str) -> Result<Option<Annotation>> {
         return Ok(None);
     };
     let name = id.to_string();
-    if !matches!(name.as_str(), "contract" | "induct" | "checkpoint") {
+    if !matches!(name.as_str(), "contract" | "induct") {
         return Ok(None);
     }
     if !stmt.attrs.is_empty() {

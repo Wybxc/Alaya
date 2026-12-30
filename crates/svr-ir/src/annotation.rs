@@ -56,6 +56,7 @@ alaya_ir::tagged! {
         "spatial" => Spatial(formula: Formula<ProofTerm>),
         "theorem" => Theorem(owner: String, law: String, args: Vec<ProofTerm>, premises: Vec<ProofTerm>),
         "derive" => Derive(owner: String, law: String, args: Vec<Formula<ProofTerm>>, goal: Formula<ProofTerm>),
+        "checkpoint" => Checkpoint(assertion: Application, rules: Vec<Member>),
         "invariant" => Invariant(formula: Formula<ProofTerm>),
         "decreases" => Decreases(rank: ProofTerm),
         "exact" => Exact(fact: ProofTerm),
@@ -89,17 +90,15 @@ alaya_ir::tagged! {
     pub enum Assertion {
         "contract" => Contract(binders: Vec<String>, pre: Application, post: Application),
         "invariant" => Invariant(binders: Vec<String>, inv: Application, rank: Application),
-        "checkpoint" => Checkpoint(assertion: Application),
     }
 }
 
 impl Assertion {
     pub fn libraries(&self) -> impl Iterator<Item = &String> {
         let (f, other) = match self {
-            Self::Contract(_, f, g) | Self::Invariant(_, f, g) => (f, Some(g)),
-            Self::Checkpoint(f) => (f, None),
+            Self::Contract(_, f, g) | Self::Invariant(_, f, g) => (f, g),
         };
-        std::iter::once(f).chain(other).map(|((owner, _), _)| owner)
+        [f, other].into_iter().map(|((owner, _), _)| owner)
     }
 }
 
@@ -135,11 +134,17 @@ impl<A, C> Annotations<A, C> {
                 Site::Assertion(..) => None,
             })
             .flatten()
-            .filter_map(|(_, step)| match step {
-                ProofExpression::Explicit(
-                    Explicit::Derive(owner, ..) | Explicit::Theorem(owner, ..),
-                ) => Some(owner),
-                _ => None,
+            .flat_map(|(_, step)| {
+                let (owner, rules): (Option<&String>, &[Member]) = match step {
+                    ProofExpression::Explicit(
+                        Explicit::Derive(owner, ..) | Explicit::Theorem(owner, ..),
+                    ) => (Some(owner), &[]),
+                    ProofExpression::Explicit(Explicit::Checkpoint(((owner, _), _), rules)) => {
+                        (Some(owner), rules)
+                    }
+                    _ => (None, &[]),
+                };
+                owner.into_iter().chain(rules.iter().map(|r| &r.0))
             });
         let predicates = self
             .proofs

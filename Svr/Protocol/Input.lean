@@ -223,26 +223,6 @@ private def loan (j : Json) : Except String Loan := do
 private def proofFormula : Json → Except String ProofFormula :=
   formula (fun | .read p => .ok p | _ => throw "a resource must name a visible place") proofTerm 128
 
-private def step (j : Json) : Except String (Option ProofTerm × ProofExpression) := do
-  let [p, how] ← arr j | throw "invalid proof step"
-  let goal ← opt proofTerm p
-  match how with
-  | .str "auto" => return (goal, .auto)
-  | .str "hole" => return (goal, .hole)
-  | _ =>
-    match goal, ← arr how with
-    | some _, [.str "theorem", .str owner, .str law, args, premises] =>
-      return (goal,.lemma owner law (← many proofTerm args) (← many proofTerm premises))
-    | none, [.str "spatial", p] => return (none, .spatial (← proofFormula p))
-    | none, [.str "derive", .str owner, .str law, args, goal] =>
-      return (none,.derive owner law (← many proofFormula args) (← proofFormula goal))
-    | none, [.str "invariant", p] => return (none, .invariant (← proofFormula p))
-    | none, [.str "decreases", r] => return (none, .decreases (← proofTerm r))
-    | _, [.str "rule", .str name, args, premises] =>
-      return (goal, .rule name (← many proofTerm args) (← many (opt proofTerm) premises))
-    | _, [.str "exact", fact] => return (goal, .exact (← proofTerm fact))
-    | _, _ => throw "invalid inline evidence"
-
 private def member (j : Json) : Except String Svr.Spec.Member := do
   let [.str owner,.str name] ← arr j | throw "invalid proof module member"
   if name.isEmpty || name.contains "::" || name.contains "." then throw "expected a local member"
@@ -261,13 +241,34 @@ private def predicateUse (j : Json) : Except String (Use Place ProofTerm) := do
   let [f,args] ← arr j | throw "invalid predicate application"
   return ⟨← member f, ← many observation args⟩
 
+private def step (j : Json) : Except String (Option ProofTerm × ProofExpression) := do
+  let [p, how] ← arr j | throw "invalid proof step"
+  let goal ← opt proofTerm p
+  match how with
+  | .str "auto" => return (goal, .auto)
+  | .str "hole" => return (goal, .hole)
+  | _ =>
+    match goal, ← arr how with
+    | some _, [.str "theorem", .str owner, .str law, args, premises] =>
+      return (goal,.lemma owner law (← many proofTerm args) (← many proofTerm premises))
+    | none, [.str "checkpoint", f, rules] =>
+      return (none, .checkpoint (← predicateUse f) (← many member rules))
+    | none, [.str "spatial", p] => return (none, .spatial (← proofFormula p))
+    | none, [.str "derive", .str owner, .str law, args, goal] =>
+      return (none,.derive owner law (← many proofFormula args) (← proofFormula goal))
+    | none, [.str "invariant", p] => return (none, .invariant (← proofFormula p))
+    | none, [.str "decreases", r] => return (none, .decreases (← proofTerm r))
+    | _, [.str "rule", .str name, args, premises] =>
+      return (goal, .rule name (← many proofTerm args) (← many (opt proofTerm) premises))
+    | _, [.str "exact", fact] => return (goal, .exact (← proofTerm fact))
+    | _, _ => throw "invalid inline evidence"
+
 private def assertion (j : Json) : Except String (PredicateClaim Place ProofTerm) := do
   match ← arr j with
   | [.str "contract",ns,f,g] =>
     return .contract (← many Json.getStr? ns) (← predicateUse f) (← predicateUse g)
   | [.str "invariant",ns,f,g] =>
     return .invariant (← many Json.getStr? ns) (← predicateUse f) (← predicateUse g)
-  | [.str "checkpoint",f] => return .checkpoint (← predicateUse f)
   | _ => throw "invalid spatial specification"
 
 private def script (j : Json) : Except String ProofSite := do
@@ -406,9 +407,10 @@ private def header (j : Json) (key : String) : Except String (List (String × Js
 
 def Procedure.libraries (f : Procedure) : List String :=
   f.operations.flatMap (fun op => op.2.libraries) ++ f.uses.map LogicalApplication.owner ++ f.proofs.flatMap fun p =>
-    (p.predicate.map (·.libraries)).getD [] ++ p.steps.filterMap fun
-      | (_, .derive owner ..) | (_, .lemma owner ..) => some owner
-      | _ => none
+    (p.predicate.map (·.libraries)).getD [] ++ p.steps.flatMap fun
+      | (_, .derive owner ..) | (_, .lemma owner ..) => [owner]
+      | (_, .checkpoint claim rules) => claim.fn.owner :: rules.map Svr.Spec.Member.owner
+      | _ => []
 
 private def validate (libs : List (String × Json)) (fs : List Procedure) (extra : List String := []) : Except String Unit := do
   if fs.isEmpty then throw "empty program"

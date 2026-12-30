@@ -1,7 +1,7 @@
 //! Bind an application to identities, including across renamed imports.
 //! Only scalar observations, slice roots and names cross this boundary.
 use super::{Check, Scope, Script, Sort, expect, local};
-use alaya_elab::language::inline::predicate::{Annotation, Application, Kind};
+use alaya_elab::language::inline::predicate::{self, Annotation, Application, Kind};
 use svr_ir::annotation::{Argument, Assertion, Member};
 use syn::Expr;
 
@@ -39,6 +39,43 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
     Ok(Argument::Value(expect(site, e, Sort::Int)?))
 }
 
+type Libraries<'a> = std::slice::Iter<'a, String>;
+
+fn application(
+    site: &Scope<'_, '_>,
+    modules: &mut Libraries<'_>,
+    f: Application,
+) -> Check<svr_ir::annotation::Application> {
+    let args = f
+        .arguments
+        .iter()
+        .map(|e| argument(site, e))
+        .collect::<Check<_>>()?;
+    let owner = modules.next().ok_or("missing predicate owner")?;
+    Ok(((owner.clone(), f.member.name.to_string()), args))
+}
+
+fn rules(modules: &mut Libraries<'_>, names: Vec<predicate::Member>) -> Check<Vec<Member>> {
+    names
+        .into_iter()
+        .map(|r| {
+            let owner = modules.next().ok_or("missing rule owner")?;
+            Ok((owner.clone(), r.name.to_string()))
+        })
+        .collect()
+}
+
+pub(super) fn checkpoint(
+    site: &Scope<'_, '_>,
+    modules: &mut Libraries<'_>,
+    cut: predicate::Checkpoint,
+) -> Check<svr_ir::annotation::Explicit> {
+    Ok(svr_ir::annotation::Explicit::Checkpoint(
+        application(site, modules, cut.assertion)?,
+        rules(modules, cut.rules)?,
+    ))
+}
+
 pub(super) fn bind(
     site: &Scope<'_, '_>,
     script: &Script,
@@ -53,24 +90,14 @@ pub(super) fn bind(
         }
     }
     let mut modules = script.libraries.iter();
-    let mut bind = |f: Application| -> Check<svr_ir::annotation::Application> {
-        let args = f
-            .arguments
-            .iter()
-            .map(|e| argument(site, e))
-            .collect::<Check<_>>()?;
-        let owner = modules.next().ok_or("missing predicate owner")?;
-        Ok(((owner.clone(), f.member.name.to_string()), args))
-    };
-    let assertion = bind(p.assertion)?;
+    let assertion = application(site, &mut modules, p.assertion)?;
     let value = match p.kind {
-        Kind::Contract(post) => Assertion::Contract(p.binders, assertion, bind(post)?),
-        Kind::Invariant(rank) => Assertion::Invariant(p.binders, assertion, bind(rank)?),
-        Kind::Checkpoint => Assertion::Checkpoint(assertion),
+        Kind::Contract(post) => {
+            Assertion::Contract(p.binders, assertion, application(site, &mut modules, post)?)
+        }
+        Kind::Invariant(rank) => {
+            Assertion::Invariant(p.binders, assertion, application(site, &mut modules, rank)?)
+        }
     };
-    let rules = modules
-        .zip(p.rules)
-        .map(|(m, r)| (m.clone(), r.name.to_string()))
-        .collect();
-    Ok((value, rules))
+    Ok((value, rules(&mut modules, p.rules)?))
 }

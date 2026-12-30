@@ -398,7 +398,14 @@ pub(crate) fn bind(
         ));
     }
     let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
-    if steps.iter().filter(|s| s.spatial_rule().is_some()).count() != script.libraries.len() {
+    let used = steps
+        .iter()
+        .map(|s| match &s.evidence {
+            Evidence::Checkpoint(cut) => cut.members().count(),
+            _ => usize::from(s.spatial_rule().is_some()),
+        })
+        .sum::<usize>();
+    if used != script.libraries.len() {
         return Err("spatial theorem must resolve to an Alaya proof module".into());
     }
     let mut libraries = script.libraries.iter();
@@ -447,6 +454,9 @@ pub(crate) fn bind(
                 .ok_or("unknown local proof")
         };
         let by = match step.evidence {
+            Evidence::Checkpoint(cut) => {
+                Action::Explicit(predicate::checkpoint(site, &mut libraries, *cut)?)
+            }
             Evidence::Invariant(p) => {
                 let f = spatial::assertion(&p).map_err(|e| e.to_string())?;
                 Action::Explicit(Explicit::Invariant(spatial_formula(site, f)?))

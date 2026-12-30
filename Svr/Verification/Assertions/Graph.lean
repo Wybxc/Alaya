@@ -77,14 +77,14 @@ private def atEntry (cfg : CFG) (pc : Point) : Bool :=
 /-- A pure proof in a spatial derivation uses the same Alaya theorem
 and exact scalar observations as a proof in a field derivation. Field
 views cannot be interpreted as arbitrary cells in a predicate contract. -/
-private def mathMarker (base : Name) (imports : Imports) (index : Nat)
+private def localMarker (base : Name) (imports : Imports) (index : Nat)
     (script : Svr.Spec.ProofSite) (marks : Marks) : MetaM Expr := do
   let pc := script.point
   unless script.call.isNone && marks.header.isNone && marks.rank.isNone &&
       !marks.steps.isEmpty do throwError "expected a predicate checkpoint or local proof at {pc}"
   for step in marks.steps do
     match step with
-    | .proved .. | .math .auto _ | .math (.exact _) (some _) => pure ()
+    | .proved .. | .checkpoint .. | .math .auto _ | .math (.exact _) (some _) => pure ()
     | .math .hole _ => throwError "proof! at {pc} has an open VC"
     | .math .. => throwError "give the mathematical proof at {pc} an explicit assertion"
     | _ => throwError "use a predicate checkpoint for spatial claims at {pc}"
@@ -103,7 +103,7 @@ def graph (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : M
     let some a := row.info.marks.predicate
       | do
         if let some script := u.proofs.find? (·.point == pc) then
-          markers := (index,← mathMarker base imports index script row.info.marks) :: markers
+          markers := (index,← localMarker base imports index script row.info.marks) :: markers
         continue
     match a.claim with
     | .contract .. =>
@@ -114,7 +114,6 @@ def graph (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : M
       unless loops.any (fun i => rows[i]?.any (·.site.control.pc == pc)) do
         throwError "invariant at {pc} does not mark a loop header"
       headers := headers.push index
-    | .checkpoint .. => pure ()
   let some contract := entrySpec | throwError "missing predicate contract"
   unless loops.all headers.contains do
     throwError "a spatial loop needs an invariant and a decreasing natural measure"

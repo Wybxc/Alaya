@@ -278,7 +278,12 @@ pub fn proof(input: TokenStream) -> TokenStream {
         }
     } else if let Ok(steps) = alaya_elab::language::inline::parse(&script) {
         for step in steps {
-            if let Some((owner, _)) = step.spatial_rule()
+            if let alaya_elab::language::inline::Evidence::Checkpoint(cut) = &step.evidence {
+                for member in cut.members() {
+                    let path = &member.module;
+                    bindings.extend(quote! { let _ = &#path::BOOK; });
+                }
+            } else if let Some((owner, _)) = step.spatial_rule()
                 && let Ok(path) = syn::parse_str::<syn::Path>(&owner.replace('.', "::"))
             {
                 bindings.extend(quote! { let _ = &#path::BOOK; });

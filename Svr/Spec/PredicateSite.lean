@@ -27,7 +27,6 @@ structure Use (L E : Type) where
 inductive PredicateClaim (L E : Type) where
   | contract (binders : List String) (pre post : Use L E)
   | invariant (binders : List String) (inv measure : Use L E)
-  | checkpoint (assertion : Use L E)
   deriving Lean.ToExpr
 
 structure PredicateSite (L E : Type) where
@@ -39,33 +38,39 @@ def PredicateSite.header {L E} (p : PredicateSite L E) := match p.claim with
   | .invariant .. => true
   | _ => false
 
-def PredicateSite.libraries {L E} (p : PredicateSite L E) : List String :=
-  let more := p.rules.map Member.owner
+def PredicateSite.applications {L E} (p : PredicateSite L E) : List (Use L E) :=
   match p.claim with
-  | .contract _ f g | .invariant _ f g => f.fn.owner :: g.fn.owner :: more
-  | .checkpoint f => f.fn.owner :: more
+  | .contract _ f g | .invariant _ f g => [f,g]
 
-/-- Check every projection, including those in a postcondition, in the
-scope of its marker. Only the output can refer to the returned value. -/
+def PredicateSite.libraries {L E} (p : PredicateSite L E) : List String :=
+  p.applications.map (·.fn.owner) ++ p.rules.map Member.owner
+
+/-- A local checkpoint and a contract use the same projections. Only
+a postcondition with a scalar return may mention the result. -/
+def Use.resolve (app : Use Place (PlaceExpr Op))
+    (slice : Place → Except String (Nat × Nat))
+    (load : PlaceExpr Op → Except String Scalar) (allowResult : Bool) :
+    Except String (Use Nat Scalar) := do
+  let args ← app.args.mapM fun a => do
+    match a with
+    | .cells i => return Observation.cells (← slice i).1
+    | .length i => return .length (← slice i).2
+    | .ghost name => return .ghost name
+    | .value t => return .value (← load t)
+    | .result =>
+      unless allowResult do throw "result requires a scalar postcondition"
+      return .result
+  return ⟨app.fn,args⟩
+
 def PredicateSite.resolve (p : PredicateSite Place (PlaceExpr Op))
     (slice : Place → Except String (Nat × Nat))
     (load : PlaceExpr Op → Except String Scalar) (resultWidth : Nat) :
     Except String (PredicateSite Nat Scalar) := do
-  let resolve (post : Bool) (app : Use Place (PlaceExpr Op)) : Except String (Use Nat Scalar) := do
-    let args ← app.args.mapM fun a => do
-      match a with
-      | .cells i => return Observation.cells (← slice i).1
-      | .length i => return .length (← slice i).2
-      | .ghost name => return .ghost name
-      | .value t => return .value (← load t)
-      | .result =>
-        unless post && resultWidth == 1 do throw "result requires a scalar postcondition"
-        return .result
-    return ⟨app.fn,args⟩
   let claim : PredicateClaim Nat Scalar ← match p.claim with
-    | .contract names f g => do pure (.contract names (← resolve false f) (← resolve true g))
-    | .invariant names f g => do pure (.invariant names (← resolve false f) (← resolve false g))
-    | .checkpoint f => do pure (.checkpoint (← resolve false f))
+    | .contract names f g => do
+        pure (.contract names (← f.resolve slice load false) (← g.resolve slice load (resultWidth == 1)))
+    | .invariant names f g => do
+        pure (.invariant names (← f.resolve slice load false) (← g.resolve slice load false))
   return ⟨claim,p.rules⟩
 
 end Svr.Spec

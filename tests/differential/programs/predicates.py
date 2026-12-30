@@ -46,7 +46,9 @@ pub fn exchange(items: &mut [u32], x: usize, y: usize) -> u32 {
 MIXED = EXCHANGE.replace("    items[x] = second;", """
     alaya::proof! {
         let read: proof!(first < 4294967296) = auto();
+        checkpoint!(pair::placed(cells(items), x, a), pair::exact);
         assert!(first < 4294967296, read);
+        checkpoint!(pair::placed(cells(items), y, b));
         assert!(first + 1 <= 4294967296, Int::next_le_of_lt(read));
         assert!((second + 0) + 0 == second, {
             let last = Int::add_zero(second);
@@ -108,6 +110,10 @@ profile = "bi"
     [function] = data["functions"]
     require(function["name"] == "independent::exchange", function["name"])
     require(len(function["proofs"]) == 3, function["proofs"])
+    mixed = function["proofs"][1]
+    require(mixed[0] == "proof", mixed)
+    kinds = [step[1][0] if isinstance(step[1], list) else step[1] for step in mixed[3]]
+    require(kinds == ["auto", "checkpoint", "exact", "checkpoint", "theorem", "theorem"], kinds)
     [book] = [i for i, (owner, _) in enumerate(data["libraries"]) if owner == "independent::pair"]
     file = work / "exchange.json"
     file.write_text(artifact_text)
@@ -130,6 +136,9 @@ profile = "bi"
         verify(EXCHANGE.replace(before, after), "contract verification failed for independent::exchange")
 
     for before, after, error in [
+        ("cells(items), x, a), pair::exact", "cells(items), x, b), pair::exact", "proof! at"),
+        ("cells(items), y, b));", "cells(items), y, a));", "proof! at"),
+        ("cells(items), y, b));", "cells(items), y, result));", "result requires a scalar postcondition"),
         ("Int::next_le_of_lt(read)", "Int::le_refl(first)", "target mismatch"),
         ("let last = Int::add_zero(second)", "let last = Int::add_zero(first)", "unknown value first"),
         ("4294967296", "4294967295", "unproved local assertion"),
