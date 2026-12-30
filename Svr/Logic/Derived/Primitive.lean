@@ -59,6 +59,14 @@ def Checked (b : Body) (c : Control) : Action → Prop
   | .assign base ts rhs e =>
     (∀ i ∈ (exactFields rhs).flatMap reads, i ∈ c.storage.initialized) ∧
     Writes b base ts ∧ ts.length = (exactFields rhs).length ∧ InitializedAfter c base ts.length e
+  | .loadIndex base src e =>
+    (∀ i ∈ reads src.index ++ reads src.length, i ∈ c.storage.initialized) ∧
+    b.cfg.signature.slices[src.slot]? = some src.element ∧
+    Writes b base [src.element] ∧ InitializedAfter c base 1 e
+  | .storeIndex dst v e =>
+    (∀ i ∈ reads dst.index ++ reads dst.length, i ∈ c.storage.initialized) ∧
+    b.cfg.signature.slices[dst.slot]? = some dst.element ∧
+    (∀ i ∈ reads v, i ∈ c.storage.initialized) ∧ Same c e
   | .call slot args d =>
     match b.imports[slot]? with
     | some sg => CallFits b c sg args d

@@ -90,19 +90,30 @@ theorem Instruction.actual (p : Instruction loans i c ps a es qs)
   have ptr := hold.placed.checkPointers (c := c) hold.ready p.covers.2.2 es
   simp [Step,step,running,ptr,p.fetched,Except.toOption,carry_eq,move]
 
-theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values}
-    (move : ∀ f h k, Holds i.body f h c s →
+/-- A local transition keeps all non-frame bytes and all allocation
+metadata. Both the scalar and spatial rules use this physical fact. -/
+def Moves (i : Image) (c : Control) (s : Values) (es : Events) (a : Action)
+    (e : Edge) (z : Values) : Prop :=
+  ∀ f h k, Holds i.body f h c s →
       ∃ t, advance i f h k es a c (f.pointers i.body c) f.fields (f.pointers i.body) = follow es i f t k e ∧
-        Holds i.body f t e.target z ∧ Keeps h t f.fields ∧ t.active = h.active)
+        Holds i.body f t e.target z ∧ Keeps h t f.fields ∧ t.active = h.active
+
+theorem Instruction.permit (p : Instruction loans i c ps a es qs)
+    {rs : Permissions} (more : Permits qs (requests loans e.events) rs)
+    {f h} (hold : Holds i.body f h c s) :
+    AtPoint loans i.body c h f ps (es ++ e.events) rs := by
+  refine p.covers.atPoint ?_ hold
+  rw [auditStep_append]
+  exact p.permits.append more
+
+theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values}
+    (move : Moves i c s es a e z)
     (after : Follows loans i qs e z K n) : StmtWP loans i c ps s K n := by
   intro f h k gs F hold budget external
   obtain ⟨rs,more,next⟩ := after
   obtain ⟨t,action,ready,frame,stable⟩ := move f h k hold
-  have combined : Permits ps (auditStep loans c.pc (es ++ e.events)) rs := by
-    rw [auditStep_append]
-    exact p.permits.append more
   have protectedFrame := external.step frame stable
-  refine Triple.step (p.actual hold action) (.localStep (p.covers.atPoint combined hold))
+  refine Triple.step (p.actual hold action) (.localStep (p.permit more hold))
     protectedFrame.intact ((next f t k gs F ready (budget.restore stable) protectedFrame).mono ?_)
   rintro _ _ ⟨r,eq,same,out,ptr,post⟩
   exact ⟨r,eq,same,out.before frame stable,ptr,post⟩
@@ -122,30 +133,42 @@ theorem Instruction.jump (p : Instruction loans i c ps (.jump e) es qs)
     (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
   p.localStep (fun _ h _ hold => ⟨h,rfl,hold.same p.checked,Keeps.refl _ _,rfl⟩) after
 
-theorem Instruction.clear {base width} (p : Instruction loans i c ps (.clear base width e) es qs)
-    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n := by
-  refine p.localStep ?_ after
+theorem Instruction.moveClear {base width} (p : Instruction loans i c ps (.clear base width e) es qs)
+    : Moves i c s es (.clear base width e) e s := by
   intro f h k hold
   obtain ⟨t,write,rest⟩ := hold.clear p.checked
   exact ⟨t,by simp [advance,write],rest⟩
 
-theorem Instruction.assign {base ts rhs} (p : Instruction loans i c ps (.assign base ts rhs e) es qs)
+theorem Instruction.clear {base width} (p : Instruction loans i c ps (.clear base width e) es qs)
+    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
+  p.localStep (p.moveClear) after
+
+theorem Instruction.moveAssign {base ts rhs} (p : Instruction loans i c ps (.assign base ts rhs e) es qs)
     (ok : fits (values s (exactFields rhs)) 0 ts)
-    (after : Follows loans i qs e
-      (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) K n) :
-    StmtWP loans i c ps s K n := by
-  refine p.localStep ?_ after
+    : Moves i c s es (.assign base ts rhs e) e (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) := by
   intro f h k hold
   obtain ⟨t,write,rest⟩ := hold.assign p.checked ok
   obtain ⟨r,eval,store⟩ := Option.bind_eq_some_iff.mp write
   exact ⟨t,by simp [advance,eval,store], rest⟩
 
-theorem Instruction.guard {test} (p : Instruction loans i c ps (.guard test e) es qs)
-    (ok : test.eval s = 1) (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n := by
-  refine p.localStep ?_ after
+theorem Instruction.assign {base ts rhs} (p : Instruction loans i c ps (.assign base ts rhs e) es qs)
+    (ok : fits (values s (exactFields rhs)) 0 ts)
+    (after : Follows loans i qs e
+      (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) K n) :
+    StmtWP loans i c ps s K n :=
+  p.localStep (p.moveAssign ok) after
+
+theorem Instruction.moveGuard {test} (p : Instruction loans i c ps (.guard test e) es qs)
+    (ok : test.eval s = 1)
+    : Moves i c s es (.guard test e) e s := by
   intro f h k hold
   have read := Knows.eval hold.known (e := test) (fun i hi => p.checked.1 i hi)
   exact ⟨h,by simp [advance,read,ok,_root_.guard],hold.same p.checked.2,Keeps.refl _ _,rfl⟩
+
+theorem Instruction.guard {test} (p : Instruction loans i c ps (.guard test e) es qs)
+    (ok : test.eval s = 1)
+    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
+  p.localStep (p.moveGuard ok) after
 
 theorem chosen {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
     (choice : Semantics.select key cases other = some e) :
@@ -159,12 +182,16 @@ theorem chosen {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
     · cases choice; simp
     · exact List.mem_cons_of_mem _ (ih choice)
 
-theorem Instruction.switch {test cases other} (p : Instruction loans i c ps (.switch test cases other) es qs)
+theorem Instruction.moveSwitch {test cases other} (p : Instruction loans i c ps (.switch test cases other) es qs)
     (choice : Semantics.select (test.eval s) cases (some other) = some e)
-    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n := by
-  refine p.localStep ?_ after
+    : Moves i c s es (.switch test cases other) e s := by
   intro f h k hold
   have read := Knows.eval hold.known (e := test) (fun i hi => p.checked.1 i hi)
   exact ⟨h,by simp [advance,read,choice],hold.same (p.checked.2 _ (chosen choice)),Keeps.refl _ _,rfl⟩
+
+theorem Instruction.switch {test cases other} (p : Instruction loans i c ps (.switch test cases other) es qs)
+    (choice : Semantics.select (test.eval s) cases (some other) = some e)
+    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
+  p.localStep (p.moveSwitch choice) after
 
 end Svr.Logic

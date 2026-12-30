@@ -1,6 +1,7 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
 mod operations;
+mod slices;
 use super::layout::{Shape, rust_type};
 use crate::{Check, identity};
 use operations::Operations;
@@ -90,6 +91,9 @@ impl<'tcx> Frame<'_, 'tcx> {
     }
 
     fn place(&self, p: Place<'tcx>) -> Check<(Address, &Shape)> {
+        if self.slice(p.local) {
+            return Err("a mutable slice must be indexed".into());
+        }
         if self.body.local_decls[p.local].ty.is_fn_ptr() {
             return Err("operation arguments can only be copied or called".into());
         }
@@ -197,7 +201,10 @@ impl<'tcx> Frame<'_, 'tcx> {
                 let VarDebugInfoContents::Place(place) = d.value else {
                     continue;
                 };
-                let entry = if self.reference(place.local) && place.projection.is_empty() {
+                let entry = if self.reference(place.local)
+                    && !self.slice(place.local)
+                    && place.projection.is_empty()
+                {
                     let i = place.local.index();
                     (address(i, true), self.shapes[i].clone())
                 } else if let Ok((a, shape)) = self.place(place) {
@@ -227,16 +234,17 @@ impl<'tcx> Frame<'_, 'tcx> {
         let mut paths = BTreeMap::new();
         for (index, path) in moves.move_paths.iter_enumerated() {
             let p = path.place;
-            let (start, ty) = if self.reference(p.local) && p.projection.is_empty() {
-                (
-                    address(p.local.index(), true),
-                    &self.shapes[p.local.index()],
-                )
-            } else if let Ok(place) = self.place(p) {
-                place
-            } else {
-                continue;
-            };
+            let (start, ty) =
+                if self.reference(p.local) && !self.slice(p.local) && p.projection.is_empty() {
+                    (
+                        address(p.local.index(), true),
+                        &self.shapes[p.local.index()],
+                    )
+                } else if let Ok(place) = self.place(p) {
+                    place
+                } else {
+                    continue;
+                };
             let mut fields = Vec::new();
             leaves(&start, ty, &mut fields);
             for addr in fields {
@@ -289,6 +297,9 @@ impl<'tcx> Frame<'_, 'tcx> {
             };
         };
         let (dest, r) = &**pair;
+        if let Some(stmt) = self.slice_assignment(*dest, r)? {
+            return Ok(stmt);
+        }
         if self.body.local_decls[dest.local].ty.is_fn_ptr() {
             // This copy or coercion was checked by Operations::check.
             // Its only runtime effect is reflected at each call target.
@@ -499,7 +510,11 @@ pub(super) fn capture<'tcx>(
         .local_decls
         .iter_enumerated()
         .map(|(local, l)| {
-            if let ty::RawPtr(inner, m) = l.ty.kind()
+            if slices::metadata_slot(l.ty) && local.index() > body.arg_count
+                || slices::parameter(l.ty) && (1..=body.arg_count).contains(&local.index())
+            {
+                Shape::of(tcx, tcx.types.usize)
+            } else if let ty::RawPtr(inner, m) = l.ty.kind()
                 && m.is_mut()
                 && local.index() > body.arg_count
             {
@@ -513,7 +528,7 @@ pub(super) fn capture<'tcx>(
     let result = shapes[0].clone();
     let mut owners = 0;
     for l in body.args_iter() {
-        if body.local_decls[l].ty.is_ref() {
+        if body.local_decls[l].ty.is_ref() && !slices::parameter(body.local_decls[l].ty) {
             if shapes[l.index()].width() == 0 {
                 return Err("zero-sized reference input".into());
             }
@@ -523,7 +538,14 @@ pub(super) fn capture<'tcx>(
     if body.return_ty().is_ref() && (owners != 1 || result.width() != 1) {
         return Err("returning a loan requires one input owner and a scalar projection".into());
     }
-    let mut types = body.local_decls.iter().map(|d| rust_type(tcx, d.ty));
+    let mut types = body.local_decls.iter_enumerated().map(|(local, d)| {
+        let t = if slices::metadata_slot(d.ty) && local.index() > body.arg_count {
+            tcx.types.usize
+        } else {
+            d.ty
+        };
+        rust_type(tcx, t)
+    });
     let signature = Signature {
         result: types.next().ok_or("missing result local")??,
         parameters: types.by_ref().take(body.arg_count).collect::<Check<_>>()?,

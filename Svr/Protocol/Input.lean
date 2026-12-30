@@ -47,6 +47,9 @@ private def rustType : Nat → Json → Except String RustType
       | [.str "bool"] => pure (.bool l)
       | [.str "never"] => pure (.never l)
       | [.str "operation"] => pure (.operation l)
+      | [.str "slice", el] => do
+        let .int element k ← rustType fuel el | throw "expected an integer slice element"
+        pure (.slice l element k)
       | [.str "enum",.str path,n,.bool s] => pure (.enumeration l path (← n.getNat?) s)
       | [.str "tuple",fs] => pure (.product l none (← many field fs))
       | [.str "struct",.str path,fs] => pure (.product l (some path) (← many field fs))
@@ -172,6 +175,9 @@ private def statement (j : Json) : Except String Statement := do
   | [.str "nop"] => return .nop
   | [.str "marker"] => return .marker
   | [.str "assign", dst, values] => return .assign (← place dst) (← many operand values)
+  | [.str "slice_len", dst, h] => return .sliceLen (← place dst) (← h.getNat?)
+  | [.str "load_index", dst, h, i] => return .loadIndex (← place dst) (← h.getNat?) (← operand i)
+  | [.str "store_index", h, i, v] => return .storeIndex (← h.getNat?) (← operand i) (← operand v)
   | [.str "arithmetic", dst, .str key, lhs, rhs, .bool flag] =>
     let op : Arithmetic ← match key with
       | "add" => pure .add
@@ -349,7 +355,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/7" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/8" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

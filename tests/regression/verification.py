@@ -267,7 +267,7 @@ def mutate(root, data):
 
     result = {"local": 0, "projection": []}
     old, _ = item("one")
-    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4", "svr/program/5", "svr/program/6"):
+    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4", "svr/program/5", "svr/program/6", "svr/program/7"):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
@@ -558,7 +558,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/7", data["format"])
+    require(data["format"] == "svr/program/8", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

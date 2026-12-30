@@ -3,7 +3,7 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/7`. The full program retains the original control flow,
+`svr/program/8`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Regenerate old artifacts from Rust before replay.
 Each procedure carries a `loans` table next to `proofs`. The `live` and
@@ -12,6 +12,13 @@ determine the affected fields. The instruction
 `["arithmetic", destination, op, lhs, rhs, with_overflow]` writes one machine
 word and optionally a boolean overflow flag. Supported operators are
 `add`, `sub` and `mul`.
+
+Version 8 records the element type and pointer layout of exclusive integer
+slices. The argument list carries the scalar lengths. After the fixed lent
+fields, each call supplies the data addresses in slice parameter order.
+`slice_len`, `load_index` and `store_index` retain the original holder.
+Indexing uses the target element size, provenance, current heap and a
+checked length. A scalar proof alone cannot discharge an element access.
 
 Earlier versions nested the loan schedule in `body`. The replay key now has named `source`
 and `signature` fields. Changing a loan endpoint or a proof invalidates

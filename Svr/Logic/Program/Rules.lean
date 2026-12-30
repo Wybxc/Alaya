@@ -64,15 +64,21 @@ theorem current (h t : Svr.Semantics.Radium.Heap) (F : Footprint) :
     world.state t ∗ₙ Memory.owns resources (executing h F) ⊢ₙ Connectives.pure (t = h) :=
   Complete.trans (Memory.lookup t _) (BI.pure_mono Piece.valid_single.mp)
 
-theorem compute {c d : Machine} {es} {F : Footprint} (step : Step c es d)
-    (safe : Intact F d.heap) (R : SpatialProp)
-    (next : Memory.owns resources (executing d.heap F) ∗ₙ R ⊢ₙ twp world E (.active d.config) Q) :
-    Memory.owns resources (executing c.heap F) ∗ₙ R ⊢ₙ twp world E (.active c.config) Q := by
+/-- The physical successor determines the update. A proof may own an
+extra piece (for instance one mutable cell) for just this instruction. -/
+theorem computeOwned {c d : Machine} {es} {p q : Piece} (step : Step c es d)
+    (pin : ∀ h, Piece.Valid h p → h = c.heap)
+    (change : world.state c.heap ∗ₙ Memory.owns resources p ⊢ₙ
+      BasicUpdate.upd (world.state d.heap ∗ₙ Memory.owns resources q))
+    (R : SpatialProp)
+    (next : Memory.owns resources q ∗ₙ R ⊢ₙ twp world E (.active d.config) Q) :
+    Memory.owns resources p ∗ₙ R ⊢ₙ twp world E (.active c.config) Q := by
   obtain ⟨c,h⟩ := c
   refine instruction (· = h) rfl ?_ ?_ ?_
   · intro t
     exact Complete.trans (BI.sep_mono_right
-      (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)) (current h t F)
+      (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)) (Complete.trans
+        (Memory.lookup t _) (BI.pure_mono (pin t)))
   · rintro _ rfl
     exact ⟨_,_,_,Physical.compute step⟩
   · rintro _ rfl t env' fs move
@@ -80,16 +86,41 @@ theorem compute {c d : Machine} {es} {F : Footprint} (step : Step c es d)
     | compute transition =>
       obtain rfl := (Svr.Semantics.deterministic step transition).2
       refine ⟨rfl,Complete.trans BI.sep_assoc.mpr ?_⟩
-      refine Complete.trans (BI.sep_mono_left (enterStep ?_ safe))
+      refine Complete.trans (BI.sep_mono_left change)
         (Complete.trans BasicUpdate.frame_right (Complete.trans (basic_to_shift (E := E)) ?_))
-      · intro c admitted ok
-        have allow := Piece.single_allows.mp admitted
-        cases c with
-        | authority => exact False.elim ok
-        | stack => exact False.elim allow
-        | asset a => exact ⟨a,rfl,fun _ => allow⟩
-      · exact MaskedUpdate.mono (Complete.trans BI.sep_assoc.mp (BI.sep_mono_right next))
+      exact MaskedUpdate.mono (Complete.trans BI.sep_assoc.mp (BI.sep_mono_right next))
     | finish => contradiction
+
+theorem compute {c d : Machine} {es} {F : Footprint} (step : Step c es d)
+    (safe : Intact F d.heap) (R : SpatialProp)
+    (next : Memory.owns resources (executing d.heap F) ∗ₙ R ⊢ₙ twp world E (.active d.config) Q) :
+    Memory.owns resources (executing c.heap F) ∗ₙ R ⊢ₙ twp world E (.active c.config) Q := by
+  refine computeOwned step (fun _ => Piece.valid_single.mp) (enterStep ?_ safe) R next
+  intro c admitted ok
+  have allow := Piece.single_allows.mp admitted
+  cases c with
+  | authority => exact False.elim ok
+  | stack => exact False.elim allow
+  | asset a => exact ⟨a,rfl,fun _ => allow⟩
+
+/-- Heap ownership and the independent stack of lifetime accounts are
+threaded through the same actual MIR step. -/
+theorem authorizedStep {c d : Machine} {gs hs : Accounts} {es} {p q : Piece}
+    (step : Step c es d) (allowed : Authorized c gs es d hs)
+    (pin : ∀ h, Piece.Valid h p → h = c.heap)
+    (change : Changes ((Piece.auth c.heap).join p) ((Piece.auth d.heap).join q))
+    (R : SpatialProp)
+    (next : (Memory.owns resources q ∗ₙ ownedAccounts resources hs) ∗ₙ R ⊢ₙ
+      twp world E (.active d.config) Q) :
+    (Memory.owns resources p ∗ₙ ownedAccounts resources gs) ∗ₙ R ⊢ₙ
+      twp world E (.active c.config) Q := by
+  have update : Memory.owns resources p ∗ₙ ownedAccounts resources gs ⊢ₙ
+      BasicUpdate.upd (Memory.owns resources p ∗ₙ ownedAccounts resources hs) :=
+    Complete.trans BI.sep_symm (Complete.trans (BI.sep_mono_left allowed.update)
+      (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm)))
+  refine before (Complete.trans (BI.sep_mono_left update) BasicUpdate.frame_right) ?_
+  refine Complete.trans BI.sep_assoc.mp (computeOwned step pin (Memory.update change) _ ?_)
+  exact Complete.trans BI.sep_assoc.mpr next
 
 end
 

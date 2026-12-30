@@ -51,6 +51,9 @@ inductive Statement where
   | dead (id : Nat)
   | nop
   | assign (dest : Place) (values : List Operand)
+  | sliceLen (dest : Place) (holder : Nat)
+  | loadIndex (dest : Place) (holder : Nat) (index : Operand)
+  | storeIndex (holder : Nat) (index value : Operand)
   | arithmetic (dest : Place) (op : Arithmetic) (lhs rhs : Operand) (withOverflow : Bool)
   | borrow (holder : Nat) (source : Place)
   | raw (holder : Nat) (source : Place)

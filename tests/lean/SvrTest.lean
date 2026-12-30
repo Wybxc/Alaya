@@ -4,6 +4,7 @@ import SvrTest.Program
 import SvrTest.ProofMode
 import LifetimeLogicTest
 import SvrTest.Semantics
+import SvrTest.Index
 import SvrTest.Recursion
 import SvrTest.Schedule
 import SvrTest.Storage

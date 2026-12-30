@@ -46,9 +46,10 @@ theorem take_prefix {α : Type} (xs ys : List α) (n : Nat) :
     (xs ++ ys).take (xs.length + n) = xs ++ ys.take n := by
   simp [List.take_append,List.take_of_length_le (Nat.le_add_right xs.length n)]
 
-theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
+theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
     (args : Supplies b.cfg.signature h loans s) (valid : fits s 0 b.cfg.signature.inputs) :
-    ∃ f t, enterFrame b h loans s = some (f,t) ∧ Entered b s h loans f t := by
+    ∃ f t, enterFrame b h (loans ++ bases) s = some (f,t) ∧
+      f.bases = bases ∧ Entered b s h loans f t := by
   let sg := b.cfg.signature
   obtain ⟨locals,t,fresh,r⟩ := reserve ok.1 space
   have vtypes : (locals.take sg.valueTypes.length).map Field.type = sg.valueTypes := by
@@ -87,7 +88,7 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
     have known := knows_prefix (by rw [len,List.length_append]; omega) read
     rw [len,loanlen] at known
     exact known
-  let f : Frame := ⟨h.blocks.length,loans ++ locals⟩
+  let f : Frame := ⟨h.blocks.length,loans ++ locals,bases⟩
   have pre : f.fields.take sg.ownedTypes.length = loans := by
     change (loans ++ locals).take _ = loans
     rw [← loanlen,List.take_left]
@@ -98,7 +99,7 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
     · exact d x l
     · exact Above.apart r.above prior x m
   have unchanged : Keeps h u [] := fun a _ => old a (Above.apart r.above a.bound)
-  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg],
+  refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg,← loanlen],rfl,
     ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,rfl,unchanged,exterior,?_⟩⟩
   · change (loans ++ locals).map Field.type = _
     rw [List.map_append,args.types,r.types]
@@ -111,6 +112,12 @@ theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
   · exact (Radium.Heap.close_congr (shape_active shape) _).trans r.restore
   · intro final preserve region bytes a dis
     exact preserve a.bound (unchanged a (by simp)) (exterior a.bound dis)
+
+theorem enter (ok : WellFormed b) (space : Room h (objectCost b.cfg.objects))
+    (args : Supplies b.cfg.signature h loans s) (valid : fits s 0 b.cfg.signature.inputs) :
+    ∃ f t, enterFrame b h loans s = some (f,t) ∧ Entered b s h loans f t := by
+  obtain ⟨f,t,entry,_,ready⟩ := enterWith [] ok space args valid
+  exact ⟨f,t,by simpa using entry,ready⟩
 
 theorem prepare {image : Image} {n : Nat} (ok : WellFormed image.body)
     (enough : Room .empty (objectCost image.body.cfg.signature.owners + n))

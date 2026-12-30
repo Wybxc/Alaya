@@ -32,7 +32,8 @@ def requireThen (p : Prop) (s : Values) (ds : List Condition) (K : Values → Pr
 def actionVC (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
     (K : Values → Prop) : Action → Prop
   | .ret xs => K (values s xs)
-  | .fault => False
+  -- Scalar facts alone cannot supply an indexed ownership assertion.
+  | .fault | .loadIndex .. | .storeIndex .. => False
   | .jump _ | .clear .. => first ds s K
   | .assign base ts rhs _ =>
     let r := values s (exactFields rhs)

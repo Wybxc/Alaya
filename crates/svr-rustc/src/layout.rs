@@ -98,7 +98,10 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
             };
             TypeKind::Enum(path(tcx, def.did()), def.variants().len(), signed)
         }
-        ty::Ref(_, inner, m) if m.is_mut() => TypeKind::Mutable(Box::new(rust_type(tcx, inner)?)),
+        ty::Ref(_, inner, m) if m.is_mut() => match inner.kind() {
+            ty::Slice(t) if t.is_integral() => TypeKind::Slice(Box::new(rust_type(tcx, t)?)),
+            _ => TypeKind::Mutable(Box::new(rust_type(tcx, inner)?)),
+        },
         ty::RawPtr(inner, m) if m.is_mut() => TypeKind::Raw(Box::new(rust_type(tcx, inner)?)),
         _ => return Err(format!("unsupported Rust type {ty}")),
     };

@@ -28,6 +28,16 @@ private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) 
   storage.check x.base x.type.scalars.length
   return x
 
+private def slice (b : Body) (h : Nat) (i : Scalar) : Decode Index := do
+  let abi := b.cfg.signature
+  if h == 0 then throw "expected a slice parameter"
+  let some ty := abi.parameters[h-1]? | throw "expected a slice parameter"
+  let some el := ty.element? | throw "expected a slice parameter"
+  let base := b.cfg.base h
+  (← get).storage.check base 1
+  emit (.access .read ⟨none,base⟩ base 1)
+  return ⟨((abi.parameters.take (h-1)).filterMap RustType.element?).length, el, .slot base, i⟩
+
 private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Decode Action := do
   let pc : Point := ⟨p.block,p.statement + 1⟩
   match s with
@@ -40,6 +50,20 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let types := dst.type.scalars
     unless xs.length == types.length do throw "incompatible assignment width"
     return .assign dst.base types (.fields xs) (← nextEdge pc refs)
+  | .sliceLen dest h =>
+    let src ← slice b h (.num 0)
+    let dst ← locate b refs .write dest
+    unless dst.type == .int ⟨8,8⟩ .usize do throw "expected a usize length"
+    return .assign dst.base dst.type.scalars (.fields [src.length]) (← nextEdge pc refs)
+  | .loadIndex dest h index =>
+    let src ← slice b h (← operand b refs index)
+    let dst ← locate b refs .write dest
+    unless dst.type.scalars == [src.element] do throw "wrong element type in indexed load"
+    return .loadIndex dst.base src (← nextEdge pc refs)
+  | .storeIndex h index value =>
+    let v ← operand b refs value
+    let dst ← slice b h (← operand b refs index)
+    return .storeIndex dst v (← nextEdge pc refs)
   | .arithmetic dest op lhs rhs flag =>
     let a ← operand b refs lhs
     let b' ← operand b refs rhs
@@ -100,6 +124,14 @@ def follow (es : Events) (i : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (
 
 def chooseFields (xs : Fields) (indices : List Nat) : Option Fields := indices.mapM (xs[·]?)
 
+def Index.resolve (src : Index) (f : Frame) (h : Radium.Heap) (xs : Fields) : Option Field := do
+  let root ← f.bases[src.slot]?
+  guard (root.type = src.element)
+  let i ← evaluate h xs src.index
+  let len ← evaluate h xs src.length
+  guard (0 ≤ i ∧ i < len)
+  return elementAt root i
+
 def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Events)
     (a : Action) (c : Control) (regs : Registers) (addresses : Fields) (next : Control → Registers) :
     Transition :=
@@ -115,6 +147,16 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
   | .assign base types rhs e => do
     let r ← rhs.eval h addresses types
     let t ← storeFields h ((addresses.drop base).take types.length) r.data
+    follow es image f t k e next
+  | .loadIndex base src e => do
+    let field ← src.resolve f h addresses
+    let v ← field.load h
+    let t ← storeFields h ((addresses.drop base).take 1) [v]
+    follow es image f t k e next
+  | .storeIndex dst value e => do
+    let field ← dst.resolve f h addresses
+    let v ← evaluate h addresses value
+    let t ← field.store h v
     follow es image f t k e next
   | .guard p e => do
     guard ((← evaluate h addresses p) = 1)

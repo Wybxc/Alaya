@@ -150,12 +150,26 @@ structure Output where
   pointer : Option Radium.Value := none
   deriving DecidableEq, Repr
 
+/-- Indexing reads the length of the parameter and selects the data
+address passed at this invocation, preserving its allocation identity. -/
+structure Index where
+  slot : Nat
+  element : ScalarType
+  length : Scalar
+  index : Scalar
+  deriving ToExpr
+
+def elementAt (root : Field) (i : Int) : Field :=
+  {root with loc := root.loc.offset root.type.layout.physical i}
+
 inductive Action where
   | ret (result : List Scalar)
   | fault
   | jump (edge : Edge)
   | clear (base width : Nat) (edge : Edge)
   | assign (base : Nat) (types : List ScalarType) (rhs : Rvalue) (edge : Edge)
+  | loadIndex (base : Nat) (src : Index) (edge : Edge)
+  | storeIndex (dst : Index) (value : Scalar) (edge : Edge)
   | guard (test : Scalar) (edge : Edge)
   | switch (test : Scalar) (cases : List (Int × Edge)) (other : Edge)
   | call (slot : Nat) (args : List Scalar) (delivery : Delivery)
@@ -164,6 +178,7 @@ inductive Action where
 structure Frame where
   first : Nat
   fields : Fields
+  bases : Fields := []
 
 /-- References in this fragment can be moved and projected but their own
 addresses cannot be taken. Registers hold pointer fragments, including the
@@ -279,7 +294,8 @@ def enterFrame (b : Body) (h : Radium.Heap) (loans : Fields) (s : Values) :
   let abi := b.cfg.signature
   let actual := abi.byValue.map s.get
   let mem ← storeFields t (locals.take abi.valueTypes.length) actual
-  return (⟨h.blocks.length,loans ++ locals⟩,mem)
+  let count := abi.ownedTypes.length
+  return (⟨h.blocks.length,loans.take count ++ locals,loans.drop count⟩,mem)
 
 def start (image : Image) (h : Radium.Heap) (loans : Fields) (s : Values) (k : Stack := []) :
     Option Machine := do

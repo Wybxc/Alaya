@@ -54,6 +54,9 @@ inductive RustType where
   /-- An operation is represented by its typed slot in the image. Its code
   address has no scalar observation and cannot be inspected or returned. -/
   | operation (layout : Layout)
+  /-- Exclusive dynamic parameters carry a data address separately from
+  the length in the fixed-size frame. Only the latter is a scalar. -/
+  | slice (layout element : Layout) (kind : Integer)
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
   | pointer (layout : Layout) (raw : Bool) (pointee : RustType)
@@ -67,6 +70,7 @@ mutual
   def same : RustType → RustType → Bool
     | .int a i, .int b j => a == b && i == j
     | .bool a, .bool b | .never a, .never b | .operation a, .operation b => a == b
+    | .slice a x i, .slice b y j => a == b && x == y && i == j
     | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
     | .pointer a r x, .pointer b s y => a == b && r == s && same x y
     | .product a p xs, .product b q ys => a == b && p == q && sameFields xs ys
@@ -105,7 +109,7 @@ instance : LawfulBEq RustType where
   rfl := (same_iff _ _).mpr rfl
 
 def layout : RustType → Layout
-  | .int l _ | .bool l | .never l | .operation l | .enumeration l .. | .product l .. | .pointer l .. => l
+  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .enumeration l .. | .product l .. | .pointer l .. => l
 
 def pointee? : RustType → Option RustType
   | .pointer _ _ t => some t
@@ -130,6 +134,7 @@ structure Leaf where
 
 mutual
   def leaves : RustType → List Leaf
+    | .slice .. => [⟨8,⟨⟨8,8⟩,false,.integer⟩⟩]
     | .product _ _ fields => leavesOf fields
     | t => (t.scalar?.map (Leaf.mk 0)).toList
 
@@ -175,6 +180,7 @@ mutual
     | .int l k => l.valid && l.size == k.bytes
     | .bool l => l.valid && l.size == 1
     | .operation l => l == ⟨8,8⟩
+    | .slice l el k => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
     | .never l => l.valid && l.size == 0
     | .enumeration l name n _ => l.valid && !name.isEmpty && 0 < n &&
         ((n == 1 && l.size == 0) || [1,2,4,8,16].contains l.size)
@@ -193,7 +199,7 @@ mutual
   observations. Physical addresses can also hold pointer-valued fields. -/
   def observable : RustType → Bool
     | .product _ _ fs => observableFields fs
-    | .pointer .. | .never .. | .operation .. => false
+    | .pointer .. | .never .. | .operation .. | .slice .. => false
     | _ => true
 
   def observableFields : List (Nat × RustType) → Bool
@@ -207,8 +213,12 @@ def localType : RustType → Bool
   | .pointer _ _ t => t.observable
   | t => t.observable
 
+def element? : RustType → Option ScalarType
+  | .slice _ el k => some ⟨el,k.signed,.integer⟩
+  | _ => none
+
 def parameter : RustType → Bool
-  | .operation _ => true
+  | .operation _ | .slice .. => true
   | .pointer _ false t => t.observable
   | t => t.observable
 
@@ -230,8 +240,10 @@ namespace Signature
 def observable (l : Signature) : Bool :=
   l.parameters.all RustType.parameter && (match l.result with
     | .never _ => true
-    | .operation _ => false
+    | .operation _ | .slice .. => false
     | t => t.parameter)
+
+def slices (l : Signature) := l.parameters.filterMap RustType.element?
 
 def inputs (l : Signature) := l.parameters.flatMap (·.target.scalars)
 

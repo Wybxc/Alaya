@@ -53,7 +53,7 @@ theorem action_sound {lib : Interface} {c es a qs}
     (ready : Alternatives loans i qs (edges a) ds)
     (h : actionVC lib i.body.fields.length ds s K a) : StmtWP loans i c ps s K := by
   cases a with
-  | fault => exact False.elim h
+  | fault | loadIndex | storeIndex => exact False.elim h
   | ret xs => exact p.ret exit h
   | jump e => exact p.jump (direct ready h)
   | clear base width e => exact p.clear (direct ready h)
