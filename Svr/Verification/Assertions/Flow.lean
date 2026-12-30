@@ -53,6 +53,13 @@ theorem throughFrame {A : Type} (b : Noel.BI A) (i : Nat) (p x q r k : A)
   exact Alaya.BI.localCut
     (Alaya.BI.trans b _ _ _ split (Alaya.BI.mono b _ _ _ _ establish (Alaya.BI.refl b r))) next
 
+/-- Keep the author's steps attached to the row until all of them have
+been checked. The demand records each claim in the concrete snapshot. -/
+@[irreducible] def localClaims {A : Type} (b : Noel.BI A)
+    (_row : Nat) (s : Values) (steps : Steps) (next : A) : A :=
+  letI := b
+  Resource.atPoint s next steps
+
 private def writeFields (s : Scope) (start : Nat) (vs : List Expr) : Scope :=
   fun i => if start ≤ i then vs[i-start]?.getD (s i) else s i
 
@@ -124,6 +131,10 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
       if let .checkpoint f := a.claim then
         let claim ← assertion t ctx s f
         return mkApp4 (mkConst ``checkpoint) ctx.carrier (mkNatLit index) claim goal
+    if !row.info.marks.steps.isEmpty then
+      let vs := (List.range t.graph.code.body.fields.length).map s
+      let state := mkApp (mkConst ``ofFields) (← Meta.mkListLit (mkConst ``Int) vs)
+      return ctx.law ``localClaims #[mkNatLit index,state,toExpr row.info.marks.steps,goal]
     return goal
 
 end Svr.Verification.Assertions

@@ -41,6 +41,20 @@ pub fn exchange(items: &mut [u32], x: usize, y: usize) -> u32 {
 }
 """
 
+# The two scalar results come from distinct indexed reads. The u32 bound
+# must come from the real load, and the explicit rule uses the first cut.
+MIXED = EXCHANGE.replace("    items[x] = second;", """
+    alaya::proof! {
+        let read: proof!(first < 4294967296) = auto();
+        assert!(first < 4294967296, read);
+        assert!(first + 1 <= 4294967296, Int::next_le_of_lt(read));
+        assert!((second + 0) + 0 == second, {
+            let last = Int::add_zero(second);
+            Eq::trans(Int::add_zero(second + 0), last)
+        });
+    }
+    items[x] = second;""")
+
 CHECK_EXCHANGE = """
 import Svr.Verification.Check
 import Svr.DependencyAudit
@@ -51,9 +65,11 @@ set_option maxRecDepth 24000
 set_option maxHeartbeats 100000000
 run_cmd Svr.Verification.checkFile Alaya.BI.profile "exchange.json"
 run_meta do
-  let book := Lean.Name.num `HeldAside.AlayaProof 0
+  let book := Lean.Name.num `HeldAside.AlayaProof BOOK_NUMBER
   Svr.DependencyAudit.check [``checked.«independent::exchange».spatial]
     [book ++ `exact, ``Svr.Verification.Assertions.throughFrame, ``Alaya.BI.localCut,
+     ``Svr.Verification.Assertions.mathematicalCut, ``Svr.VC.applyGiven,
+     ``Alaya.Language.Standard.nextBound, ``Alaya.Proof.Catalog.intAddZero,
      ``Alaya.BI.prepare, ``Alaya.BI.resume, ``Svr.Logic.Spatial.Executes.store] []
   Alaya.Language.audit [``checked.«independent::exchange».spatial]
 end HeldAside
@@ -85,16 +101,18 @@ profile = "bi"
             proc.returncode == 0 if reject is None else
             proc.returncode == 101 and reject in output), (reject, output[-1600:]))
 
-    verify(EXCHANGE)
+    verify(MIXED)
     artifact = work / "target/alaya/contracts/independent/lib.json"
-    data = json.loads(artifact.read_text())
+    artifact_text = artifact.read_text()
+    data = json.loads(artifact_text)
     [function] = data["functions"]
     require(function["name"] == "independent::exchange", function["name"])
-    require(len(function["proofs"]) == 2, function["proofs"])
+    require(len(function["proofs"]) == 3, function["proofs"])
+    [book] = [i for i, (owner, _) in enumerate(data["libraries"]) if owner == "independent::pair"]
     file = work / "exchange.json"
-    file.write_text(artifact.read_text())
+    file.write_text(artifact_text)
     check = work / "Exchange.lean"
-    check.write_text(CHECK_EXCHANGE)
+    check.write_text(CHECK_EXCHANGE.replace("BOOK_NUMBER", str(book)))
     run("lean", "-R", work, check)
 
     for before, after in [
@@ -110,6 +128,26 @@ profile = "bi"
     ]:
         require(EXCHANGE.count(before) == 1, before)
         verify(EXCHANGE.replace(before, after), "contract verification failed for independent::exchange")
+
+    for before, after, error in [
+        ("Int::next_le_of_lt(read)", "Int::le_refl(first)", "target mismatch"),
+        ("let last = Int::add_zero(second)", "let last = Int::add_zero(first)", "unknown value first"),
+        ("4294967296", "4294967295", "unproved local assertion"),
+        ("proof!(first < 4294967296) = auto()", "proof!(first < 4294967296) = _", "open VC"),
+    ]:
+        require(before in MIXED, before)
+        verify(MIXED.replace(before, after), error)
+
+    # The same function is safe without the local claims. A different
+    # observation cannot instantiate even a reflexive mathematical lemma.
+    altered = json.loads(artifact_text)
+    steps = altered["functions"][0]["proofs"][1][3]
+    first, second = (step[1][3][0] for step in steps if isinstance(step[1], list)
+                     and step[1][0] == "theorem")
+    require(first != second, steps)
+    steps[-1][1][3][0] = first
+    file.write_text(json.dumps(altered))
+    run(CHECK, "--profile", "bi", "check-program", file, reject="does not prove this local claim")
 
     # A bad explicit rule must fail even though no rule is necessary.
     verify(EXCHANGE.replace(", pair::exact", ""))

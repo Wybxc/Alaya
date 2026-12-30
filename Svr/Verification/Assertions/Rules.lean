@@ -6,6 +6,16 @@ parameter order. Only its mathematical premises are left to the solver. -/
 namespace Svr.Verification.Assertions
 open Lean Svr.Rust Svr.Semantics
 
+structure Answer where
+  proof : Expr
+  used : List Svr.Spec.Member := []
+  deriving Inhabited
+
+def abstractOver (name : Name) (ty : Expr) (k : Expr → MetaM Answer) : MetaM Answer :=
+  Meta.withLocalDeclD name ty fun x => do
+    let ans ← k x
+    return {ans with proof := ← Meta.mkLambdaFVars #[x] ans.proof}
+
 private theorem le_iff (x y : Int) : Int.le x y ↔ x ≤ y := Iff.rfl
 private theorem lt_iff (x y : Int) : Int.lt x y ↔ x < y := Iff.rfl
 

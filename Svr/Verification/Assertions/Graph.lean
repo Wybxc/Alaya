@@ -29,6 +29,7 @@ structure Graph where
   rows : Array Row
   contract : Annotation
   headers : Array Nat
+  markers : List (Nat × Expr)
 
 private def edgeToCut (source : Expr) (site : Site) : Node :=
   let target := toExpr site
@@ -61,7 +62,8 @@ private def node (name : Name) (source : Expr) (size : Nat)
   let body := mkApp (mkConst ``Source.body) (mkApp (mkConst ``Resource.OpenSource.toSource) source)
   let sig := mkApp (mkConst ``CFG.signature) (mkApp (mkConst ``Body.cfg) body)
   let lib := mkApp (mkConst ``Resource.OpenSource.slots) source
-  let condition := mkApp5 (mkConst ``Resource.condition) lib sig (toExpr size) (toExpr row.info.action) args
+  let condition := mkApp6 (mkConst ``Resource.condition) lib sig (toExpr size)
+    (toExpr row.info.action) args (toExpr row.info.marks.steps)
   let need ← defineChecked (name ++ `vc) condition
   let evidence := mkApp6 (mkConst ``Resource.Proves.row) source site info args (← okRefl info) proof
   let checked ← proveChecked (name ++ `valid) (mkApp3 (mkConst ``Resource.Proves) source site need) evidence
@@ -72,19 +74,37 @@ private def atEntry (cfg : CFG) (pc : Point) : Bool :=
     | .nop | .live _ | .dead _ => true
     | _ => false
 
-def graph (base : Name) (u : Source) (slots : List Slot) : MetaM Graph := do
+/-- A pure proof in a spatial derivation uses the same Alaya theorem
+and exact scalar observations as a proof in a field derivation. Field
+views cannot be interpreted as arbitrary cells in a predicate contract. -/
+private def mathMarker (base : Name) (imports : Imports) (index : Nat)
+    (script : Svr.Spec.ProofSite) (marks : Marks) : MetaM Expr := do
+  let pc := script.point
+  unless script.call.isNone && marks.header.isNone && marks.rank.isNone &&
+      !marks.steps.isEmpty do throwError "expected a predicate checkpoint or local proof at {pc}"
+  for step in marks.steps do
+    match step with
+    | .proved .. | .math .auto _ | .math (.exact _) (some _) => pure ()
+    | .math .hole _ => throwError "proof! at {pc} has an open VC"
+    | .math .. => throwError "give the mathematical proof at {pc} an explicit assertion"
+    | _ => throwError "use a predicate checkpoint for spatial claims at {pc}"
+  let evidence ← markerEvidence imports pc marks.steps
+  proveChecked ((base ++ `marker).num index) (mkApp (mkConst ``VC.Derivable) (toExpr marks.steps)) evidence
+
+def graph (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : MetaM Graph := do
   let (rows,loops) ← match Plan.graph u with
     | .ok r => pure r
     | .error e => throwError "{e}"
   let mut entrySpec := none
   let mut headers := #[]
+  let mut markers := []
   for row in rows, index in [:rows.size] do
     let pc := row.site.control.pc
     let some a := row.info.marks.predicate
-      | if u.proofs.any (·.point == pc) then
-          throwError "expected an Alaya predicate checkpoint at {pc}"
-        else
-          continue
+      | do
+        if let some script := u.proofs.find? (·.point == pc) then
+          markers := (index,← mathMarker base imports index script row.info.marks) :: markers
+        continue
     match a.claim with
     | .contract .. =>
       unless entrySpec.isNone && atEntry u.body.cfg pc do
@@ -104,7 +124,7 @@ def graph (base : Name) (u : Source) (slots : List Slot) : MetaM Graph := do
     (← Meta.mkListLit (mkConst ``Resource.Procedure) (slots.map Slot.term))
   let source ← defineChecked (base ++ `client)
     (mkApp3 (mkConst ``Resource.OpenSource.mk) code lib (← Meta.mkEqRefl (toExpr u.body.imports)))
-  return ⟨u,source,body,slots,lib,rows,contract,headers⟩
+  return ⟨u,source,body,slots,lib,rows,contract,headers,markers⟩
 
 structure Reified where
   nodes : Array Node

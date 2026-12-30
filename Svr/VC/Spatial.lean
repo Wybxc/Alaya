@@ -22,6 +22,28 @@ def read (cell : Int → A) (ty : ScalarType) (next : Int → A) :=
 def write (cell : Int → A) (z : Int) (next : A) :=
   Alaya.BI.existsOf b fun v => cell v ∗ₙ (cell z -∗ₙ next)
 
+/-- A local mathematical claim has to hold at this instruction's actual
+snapshot. Peeling the resulting pure facts leaves the action unchanged. -/
+def atPoint (s : Values) (next : A) : Steps → A
+  | [] => next
+  | .proved p .. :: more | .math _ (some p) :: more =>
+    require (p.eval s = 1) (atPoint s next more)
+  | _ :: more => atPoint s next more
+
+theorem atPoint_next (s : Values) (next : A) (steps : Steps) :
+    atPoint s next steps ⊢ₙ next := by
+  induction steps with
+  | nil => exact Alaya.BI.refl b _
+  | cons step tail ih =>
+    have skip (p : Scalar) : require (p.eval s = 1) (atPoint s next tail) ⊢ₙ next :=
+      Alaya.BI.emptyElim b _ _ _ (fun _ => ih)
+    cases step with
+    | math _ cut => cases cut with
+      | none => exact ih
+      | some p => exact skip p
+    | proved p _ _ _ _ => exact skip p
+    | _ => exact ih
+
 def first : List (Values → A) → Values → A
   | [] => fun _ => Connectives.pure False
   | k :: _ => k
@@ -66,10 +88,11 @@ def action (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat) (cel
 
 end
 
-def condition (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat) (a : Action) (ds : List Demand) : Demand :=
+def condition (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat)
+    (a : Action) (ds : List Demand) (steps : Steps) : Demand :=
   fun A b cell K back s =>
     letI := b
-    action slots sig size cell K (ds.map (fun d => d A b cell K back)) s a
+    atPoint s (action slots sig size cell K (ds.map (fun d => d A b cell K back)) s a) steps
 
 def cut (site : Site) : Demand := fun _ _ _ _ back => back site
 
@@ -213,14 +236,14 @@ end
 theorem Proves.row (u : OpenSource) (site : Site) (row : Inspection) (ds : List Demand)
     (check : inspect u.toSource site = .ok row)
     (successors : Successors u row.after (edges row.action) ds) :
-    Proves u site (condition u.slots u.body.cfg.signature u.body.fields.length row.action ds) := by
+    Proves u site (condition u.slots u.body.cfg.signature u.body.fields.length row.action ds row.marks.steps) := by
   intro i code bound m xs K back ih s
   have p := inspect_sound check
   have run := sound (s := s) bound (by rw [code]; exact u.typed) (p.instruction i code) (by rw [code]; exact p.returned)
     (paths successors code bound ih)
   unfold condition
   rw [← code]
-  exact run
+  exact Executes.strengthen (atPoint_next s _ row.marks.steps) run
 
 run_meta Alaya.Language.audit [``Proves.row, ``sound]
 

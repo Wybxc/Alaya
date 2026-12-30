@@ -1,4 +1,5 @@
 import Svr.Verification.Assertions.Apply
+import Svr.Verification.Assertions.Inline
 
 /-! Composition of Alaya entailments with the premises of physical steps.
 All changes to a cell below are under the corresponding checked read or
@@ -8,21 +9,11 @@ namespace Svr.Verification.Assertions
 open Lean Svr.Rust Svr.Semantics Svr.VC
 open Alaya.BI (expose)
 
-structure Answer where
-  proof : Expr
-  used : List Svr.Spec.Member := []
-  deriving Inhabited
-
 private def Answer.check (a : Answer) (rules : List Rule) : MetaM Expr := do
   for r in rules do
     unless a.used.contains r.id do
       throwError "explicit rule {r.id.owner}::{r.id.name} did not establish a reachable obligation"
   return a.proof
-
-private def abstractOver (name : Name) (ty : Expr) (k : Expr → MetaM Answer) : MetaM Answer :=
-  Meta.withLocalDeclD name ty fun x => do
-    let ans ← k x
-    return {ans with proof := ← Meta.mkLambdaFVars #[x] ans.proof}
 
 private def pairTarget (c : Context) (x y f : Expr) : MetaM Expr :=
   Meta.withLocalDeclD `left x fun a => Meta.withLocalDeclD `right y fun b => do
@@ -94,7 +85,8 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     let next ← step claim tail
     return {next with proof := c.law ``through #[args[1]!,before,claim,tail,h,next.proof]}
   let p := expose before
-  if let some proof ← c.align p q then return ⟨proof,[]⟩
+  if !q.isAppOf ``localClaims then
+    if let some proof ← c.align p q then return ⟨proof,[]⟩
   if q.isAppOfArity ``Alaya.BI.existsOf 4 then
     let ty := q.getAppArgs[1]!
     let f := q.appArg!
@@ -120,6 +112,9 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     let next ← abstractOver `learned φ (fun _ => step r q)
     let proof := c.law ``Alaya.BI.emptyElim #[φ,r,q,next.proof]
     return {next with proof := c.trans p (c.sep fact r) q split proof}
+  if q.isAppOfArity ``localClaims 6 then
+    let .body t := env | throwError "a local proof requires an actual program point"
+    return ← inlineAt t c p q (step p q.appArg!)
   if q.isAppOfArity ``Resource.invoke 6 || q.isAppOfArity ``Resource.pending 7 then
     let a := q.getAppArgs
     let (slot,views,args,k) := (a[2]!,a[3]!,a[4]!,a[5]!)

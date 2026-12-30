@@ -122,7 +122,7 @@ def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
   unless f.requires.isEmpty && f.ensures.isEmpty && f.uses.isEmpty do
     throwError "put all assertions and rules in the spatial specification"
   let src : Source := ⟨⟨f.cfg,slots.map Slot.signature⟩,f.loans,f.proofs⟩
-  let g ← graph base src slots
+  let g ← graph base imports src slots
   let t ← bind g (← library basis imports base g)
   let (api,slot) ← declareSpec base t.lib t.sig t.pre t.post t.vars
   let checked ← withBindings t.vars fun vars => do
