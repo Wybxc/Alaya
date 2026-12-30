@@ -74,7 +74,12 @@ impl Names {
         Ok(Tree::Leaf(name, p.clone()))
     }
 
-    fn parts(&mut self, b: &Builder<'_, '_, '_>, fields: &[&Pat], p: &Term) -> Result<Tree> {
+    pub(super) fn parts(
+        &mut self,
+        b: &Builder<'_, '_, '_>,
+        fields: &[&Pat],
+        p: &Term,
+    ) -> Result<Tree> {
         if fields.len() == 1 {
             return self.bind(b, fields[0], p);
         }

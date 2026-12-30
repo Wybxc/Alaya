@@ -6,7 +6,7 @@ use crate::logic::{plain, unannotated_pat};
 use syn::{Expr, Pat, Stmt};
 
 impl Logic {
-    fn quantified<'a>(&self, id: &str, t: &'a Term) -> Option<(&'a Ty, &'a Term)> {
+    pub(super) fn quantified<'a>(&self, id: &str, t: &'a Term) -> Option<(&'a Ty, &'a Term)> {
         let ([carrier, domain], model, f) = t.binary_args(id).ok()? else {
             return None;
         };
@@ -143,29 +143,29 @@ impl Builder<'_, '_, '_> {
         Ok(self.then(proof, Proof::checked(q, goal.clone(), n)))
     }
 
+    /// Existential elimination scopes the rest of the proof over a fresh
+    /// mathematical variable. Only the assertions under it enter the tree.
     pub(super) fn unpack(
         &mut self,
         names: Names,
-        tree: Tree,
+        source: &Term,
+        others: Option<Tree>,
         goal: &Term,
         pat: &Pat,
-        h: &Expr,
         rest: &[Stmt],
     ) -> Result<Proof> {
         unannotated_pat(pat)?;
         let Pat::Tuple(pair) = pat else {
             return Err(error(pat, "bind the witness and its spatial hypothesis"));
         };
-        if pair.elems.len() != 2 {
+        if pair.elems.len() < 2 {
             return Err(error(pat, "bind the witness and its spatial hypothesis"));
         }
-        let selected = names.select(&tree, &[h])?;
-        let source = selected.term(&self.logic);
+        let fields = pair.elems.iter().skip(1).collect::<Vec<_>>();
         let (ty, f) = self
             .logic
-            .quantified("BI.some_of", &source)
-            .ok_or_else(|| error(h, "unpack requires a some_of hypothesis"))?;
-        let (start, others) = self.take(tree, &selected)?;
+            .quantified("BI.some_of", source)
+            .ok_or_else(|| error(pat, "unpack requires a some_of hypothesis"))?;
         let inner = self.scoped(
             &pair.elems[0],
             Parameter::Arbitrary(ty.clone()),
@@ -173,7 +173,7 @@ impl Builder<'_, '_, '_> {
             |b| {
                 let p = f.shift(1)?.app(Term::Var(0)).normal()?;
                 let mut locals = names.clone();
-                let new = locals.bind(b, &pair.elems[1], &p)?;
+                let new = locals.parts(b, &fields, &p)?;
                 let tree = match &others {
                     None => new,
                     Some(r) => Tree::pair(new, r.under_binder()?),
@@ -181,17 +181,16 @@ impl Builder<'_, '_, '_> {
                 b.script(locals, tree, &goal.shift(1)?, rest)
             },
         )?;
-        let n = if let Some(r) = others {
-            self.instance(
-                "unpack_with",
-                Some(ty),
-                &[f, &r.term(&self.logic), goal],
-                vec![inner],
-            )
+        let (from, n) = if let Some(r) = others {
+            let frame = r.term(&self.logic);
+            let node = self.instance("unpack_with", Some(ty), &[f, &frame, goal], vec![inner]);
+            (self.logic.sep(source, &frame), node)
         } else {
-            self.instance("unpack", Some(ty), &[f, goal], vec![inner])
+            (
+                source.clone(),
+                self.instance("unpack", Some(ty), &[f, goal], vec![inner]),
+            )
         };
-        let step = Proof::checked(start.to.clone(), goal.clone(), n);
-        Ok(self.then(start, step))
+        Ok(Proof::checked(from, goal.clone(), n))
     }
 }

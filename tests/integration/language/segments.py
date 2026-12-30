@@ -29,6 +29,20 @@ pub mod inventory {
         }
     }
 
+    #[logic]
+    pub fn agrees<A>(x:A, y:A) -> Prop { x == y }
+
+    // The same definition operations also apply to mathematical evidence
+    // inside a spatial closure. Only the occurrence is consumed.
+    pub fn retag<A>(f:fn(A)->IProp, x:A, y:A, id:proof!(agrees(x,y)))
+        -> proof!(entails(f(x),f(y))) {
+        |held| {
+            let eq = unfold(id);
+            let next = rewrite(eq,held);
+            next
+        }
+    }
+
     pub fn projection<A,B>(v:A, tail:List<A>, f:fn(A)->B)
         -> proof!(project(cons(v,tail),f) == cons(f(v),project(tail,f))) {
         Eq::compute()
@@ -66,12 +80,15 @@ MUTATIONS = [
     ("apply(ih, rest, right)", "apply(ih, rest, rest)", "selected twice"),
     ("(fold(witness(next, (first, prefix))), suffix)", "(fold(witness(next, (first, prefix))), prefix)", "already consumed"),
     ("(fold(empty_by(Eq::refl(x))), suffix)", "(fold(empty_by(Eq::refl(x))), ())", "exact mismatch"),
+    ("let (next, first, rest)", "let (first, first, rest)", "duplicate spatial binding"),
+    ("let (next, first, rest)", "let (next, rest, first)", "expected sep(segment(cell, next, y, tail)"),
+    ("let (next, first, rest)", "let (next, first, rest, extra)", "expected sep, found segment"),
     ("empty(x == y)", "pure(x == y)", "unaccounted spatial inputs"),
     ("witness(next, (first, suffix))", "witness(x, (first, suffix))", "exact mismatch"),
     ("rewrite(same, right)", "rewrite(Eq::refl(y), right)", "equality does not rewrite"),
     ("let same = learn(end);", "let next = Eq::refl(next); let same = learn(end);", "unknown value next"),
     ("let suffix = apply(ih, rest, right);", "let suffix = apply(ih, rest, right); let bad = apply(ih, rest, right);", "already consumed"),
-    ("let (m, (prefix, suffix)) = unpack(parts);", "let (m, (prefix, suffix)) = unpack(parts); let dup = destruct(prefix);", "already consumed"),
+    ("let (m, prefix, suffix) = apply(cut_at(cell, next, z, tail, ys), rest);", "let (m, prefix, suffix) = apply(cut_at(cell, next, z, tail, ys), rest); let dup = destruct(prefix);", "already consumed"),
 ]
 
 
@@ -82,8 +99,9 @@ def project(cwd, *target):
               if e["reason"] == "alaya-artifact" and "interfaces" in Path(e["filename"]).parts]
     [unit] = json.loads(file.read_text())["modules"]
     require(unit["evidence"] is None, "unexpected search evidence")
-    [predicate] = unit["interface"]["definitions"]
-    require(predicate["id"].startswith(unit["program"]["module"] + "."), predicate)
+    definitions = unit["interface"]["definitions"]
+    require(definitions and all(d["id"].startswith(unit["program"]["module"] + ".")
+                                for d in definitions), definitions)
     return unit
 
 
@@ -103,7 +121,7 @@ profile = "bi"
 """)
     source.write_text(INVENTORY)
     inventory = project(work, "--lib")
-    require(len(inventory["program"]["programs"]) == 2, "missing ordinary or spatial theorem")
+    require(len(inventory["program"]["programs"]) == 3, "missing ordinary or spatial theorem")
     consumer = work / "client"
     (consumer / "src").mkdir(parents=True)
     (consumer / "Cargo.toml").write_text(f"""

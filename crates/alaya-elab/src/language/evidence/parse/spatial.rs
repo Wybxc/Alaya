@@ -119,10 +119,6 @@ impl Builder<'_, '_, '_> {
                     let proof = self.learn(names, tree, goal, pat, h, rest)?;
                     return Ok(self.then(chain, proof));
                 }
-                ("unpack", [h]) => {
-                    let proof = self.unpack(names, tree, goal, pat, h, rest)?;
-                    return Ok(self.then(chain, proof));
-                }
                 ("specialize", [h, value]) => {
                     let take = names.select(&tree, &[h])?;
                     let step = self.specialize(take.term(&self.logic), value)?;
@@ -155,7 +151,7 @@ impl Builder<'_, '_, '_> {
                     chain = self.then(chain, step);
                     continue;
                 }
-                ("destruct", [x]) => {
+                ("destruct" | "unpack", [x]) => {
                     let take = names.select(&tree, &[x])?;
                     let step = Proof::identity(&take.term(&self.logic));
                     (take, step)
@@ -252,17 +248,27 @@ impl Builder<'_, '_, '_> {
                     ),
                 ));
             }
-            let new = names.bind(self, pat, &step.to)?;
+            let output = step.to.clone();
             let (reorder, others) = self.take(tree, &take)?;
             chain = self.then(chain, reorder);
-            if let Some(tail) = others {
-                let lifted = self.mono(step, Proof::identity(&tail.term(&self.logic)));
-                chain = self.then(chain, lifted);
-                tree = Tree::pair(new, tail);
+            let lifted = if let Some(tail) = &others {
+                self.mono(step, Proof::identity(&tail.term(&self.logic)))
             } else {
-                chain = self.then(chain, step);
-                tree = new;
+                step
+            };
+            chain = self.then(chain, lifted);
+            if op == "unpack"
+                || (matches!(pat, Pat::Tuple(_))
+                    && self.logic.quantified("BI.some_of", &output).is_some())
+            {
+                let proof = self.unpack(names, &output, others, goal, pat, rest)?;
+                return Ok(self.then(chain, proof));
             }
+            let new = names.bind(self, pat, &output)?;
+            tree = match others {
+                Some(tail) => Tree::pair(new, tail),
+                None => new,
+            };
         }
         Err(format!(
             "missing final proof. {}",

@@ -29,8 +29,7 @@ pub mod segments {
                 rewrite(List::nil_append(ys), rewrite(same, right))
             },
             Cons(item, tail) => |(left, right)| {
-                let opened = unfold(left);
-                let (next, (first, rest)) = unpack(opened);
+                let (next, first, rest) = unfold(left);
                 let ih = join_segments(cell, next, y, z, tail, ys);
                 let suffix = apply(ih, rest, right);
                 rewrite(
@@ -60,10 +59,8 @@ pub mod segments {
             },
             Cons(item, tail) => |whole| {
                 let known = rewrite(List::cons_append(item, tail, ys), whole);
-                let opened = unfold(known);
-                let (next, (first, rest)) = unpack(opened);
-                let parts = apply(cut_at(cell, next, z, tail, ys), rest);
-                let (m, (prefix, suffix)) = unpack(parts);
+                let (next, first, rest) = unfold(known);
+                let (m, prefix, suffix) = apply(cut_at(cell, next, z, tail, ys), rest);
                 witness(m, (fold(witness(next, (first, prefix))), suffix))
             },
         }
@@ -87,8 +84,7 @@ pub mod segments {
         ))
     )) {
         |whole| {
-            let parts = apply(cut_at(cell, x, z, xs, ys), whole);
-            let (m, (prefix, suffix)) = unpack(parts);
+            let (m, prefix, suffix) = apply(cut_at(cell, x, z, xs, ys), whole);
             witness(
                 m,
                 (suffix, {
