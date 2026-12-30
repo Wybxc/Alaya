@@ -220,7 +220,9 @@ pub(crate) fn collect(
         if let Some(site) = capture(tcx, def, names) {
             sites.insert(name.clone(), site);
         }
-        obligations.push(obligation(Status::Pending));
+        let mut item = obligation(Status::Pending);
+        item.contract |= body.function.annotations.predicate_contract().is_some();
+        obligations.push(item);
         functions.push(ExtractedFunction {
             identity: identity(tcx, def),
             function: body.function,

@@ -123,6 +123,15 @@ pub struct Annotations<A = Law, Callee = ImportSlot> {
 }
 
 impl<A, C> Annotations<A, C> {
+    /// The function contract is attached to its entry marker. Invariants
+    /// and local proof steps do not change the published specification.
+    pub fn predicate_contract(&self) -> Option<&Assertion> {
+        self.proofs.iter().find_map(|site| match site {
+            Site::Assertion(_, _, assertion @ Assertion::Contract(..), _) => Some(assertion),
+            _ => None,
+        })
+    }
+
     /// Include all referenced archives in linking, separate compilation
     /// and cache keys, even when a client uses only an inline BI theorem.
     pub fn libraries(&self) -> impl Iterator<Item = &String> {

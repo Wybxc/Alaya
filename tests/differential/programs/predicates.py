@@ -99,6 +99,8 @@ profile = "bi"
         proc = subprocess.run(cmd, cwd=work, env=rust_env(), capture_output=True,
                               text=True, timeout=360)
         output = proc.stdout + proc.stderr
+        if reject is None:
+            require("Verified contract of independent::exchange" in proc.stderr, output[-1200:])
         require("panic" not in output.lower() and (
             proc.returncode == 0 if reject is None else
             proc.returncode == 101 and reject in output), (reject, output[-1600:]))
