@@ -381,8 +381,13 @@ impl<'a> Parser<'_, 'a> {
             }
             match e {
                 Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
+                // Keep ordinary proof blocks as independently replaceable subproofs.
+                // Only introductions and definition conversions need the outer goal.
                 Expr::Block(b)
                     if let Some(inner) = crate::logic::single_expression(b)
+                        && (matches!(inner, Expr::Closure(_))
+                            || matches!(inner, Expr::Call(c) if matches!(&*c.func,
+                                Expr::Path(p) if p.path.is_ident("fold") || p.path.is_ident("unfold"))))
                         && crate::logic::unannotated(inner).is_ok() =>
                 {
                     return self.check(f, inner, preferred, expected);

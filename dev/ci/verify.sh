@@ -120,6 +120,8 @@ extended() (
     cargo build --locked -p alaya -p cargo-alaya
     python3 -u -m tests.differential.programs.verify --differential
     tests_env python3 -u -m tests.integration.language.language
+    lake build Svr.DependencyAudit
+    tests_env python3 -u -m tests.differential.programs.roundtrip
 )
 
 case "$1" in
