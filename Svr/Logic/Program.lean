@@ -4,6 +4,7 @@ import Svr.Logic.Program.Rules
 import Svr.Logic.Program.Spec
 import Svr.Logic.Program.Access
 import Svr.Logic.Program.Function
+import Svr.Logic.Program.Checkpoint
 import Svr.Logic.Program.Call
 import Svr.Logic.Program.Recursion
 import Svr.Logic.Program.Provides

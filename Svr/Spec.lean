@@ -1,4 +1,5 @@
 import Svr.Spec.Contract
+import Svr.Spec.Assertion
 import Svr.Spec.Annotation
 import Svr.Spec.Sites
 import Svr.Spec.Facts

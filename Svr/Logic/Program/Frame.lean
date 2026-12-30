@@ -168,6 +168,33 @@ private theorem selectKnown {b f h c s} (atSite : Holds b f h c s) (ids : List N
     · cases val; exact atX
     · exact all j _ val
 
+/-- Resolve physical ownership only for disjoint initialized cells.
+A zero-width projection supplies no exclusive byte claim. -/
+def AvailableAt (b : Body) (c : Control) (ids : List Nat) : Prop :=
+  ids.Nodup ∧ ∀ i ∈ ids, i ∈ c.storage.initialized ∧
+    (b.fields[i]?.any (fun t => t.layout.size > 0)) = true
+
+instance (b c ids) : Decidable (AvailableAt b c ids) := by
+  unfold AvailableAt
+  infer_instance
+
+theorem project {b c f h s F ids} (ready : Holds b f h c s) (external : Framed F h f)
+    (plan : AvailableAt b c ids) :
+    ∃ xs, Selects f.fields ids xs ∧ Exposable F h (.fields xs (ids.map s.get)) := by
+  have known : ids ⊆ c.storage.initialized := fun _ hi => (plan.2 _ hi).1
+  obtain ⟨xs,sel⟩ := selectKnown ready ids known
+  have positive : ∀ x ∈ xs, 0 < x.type.layout.size := by
+    intro x hx
+    obtain ⟨j,atX⟩ := List.mem_iff_getElem?.mp hx
+    have bound := (List.getElem?_eq_some_iff.mp atX).choose
+    rw [sel.1] at bound
+    have eq := (sel.2 _ _ (List.getElem?_eq_getElem bound)).trans atX
+    have check := (plan.2 _ (List.getElem_mem bound)).2
+    simpa [← ready.types,eq] using check
+  have fields := fieldView (sel.ready ready.ready plan.1) (ready.known.select sel known)
+    positive (F := F) (fun a ha => (external.free a ha).smaller sel.subset)
+  exact ⟨xs,sel,fields⟩
+
 /-- Recover the selected assertions from physical loads and carry them
 outside the provider's execution token until its audited return. -/
 theorem Partition.frame {p : Partition} {b f h c s d} {lent : Fields} {F : Footprint}
@@ -175,18 +202,8 @@ theorem Partition.frame {p : Partition} {b f h c s d} {lent : Fields} {F : Footp
     (external : Framed F h f) (loans : chooseFields f.fields d.loans = some lent)
     (invoke : ∀ G, Intact G h → External G lent → Triple G ⟨cfg,h⟩ gs post) :
     Triple F ⟨cfg,h⟩ gs post := by
-  have known : p.kept ⊆ c.storage.initialized := fun _ hi => (plan.2.2 _ hi).2.1
-  obtain ⟨xs,sel⟩ := selectKnown ready p.kept known
-  have positive : ∀ x ∈ xs, 0 < x.type.layout.size := by
-    intro x hx
-    obtain ⟨j,atX⟩ := List.mem_iff_getElem?.mp hx
-    have bound := (List.getElem?_eq_some_iff.mp atX).choose
-    rw [sel.1] at bound
-    have eq := (sel.2 _ _ (List.getElem?_eq_getElem bound)).trans atX
-    have check := (plan.2.2 _ (List.getElem_mem bound)).2.2
-    simpa [← ready.types,eq] using check
-  have fields := fieldView (sel.ready ready.ready plan.2.1) (ready.known.select sel known)
-    positive (F := F) (fun a ha => (external.free a ha).smaller sel.subset)
+  have valid : AvailableAt b c p.kept := ⟨plan.2.1,fun i hi => (plan.2.2 i hi).2⟩
+  obtain ⟨xs,sel,fields⟩ := project ready external valid
   refine Triple.frame fields (invoke _ (fields.intact external.intact) ?_)
   intro a ha
   rcases ha with hf | mem
