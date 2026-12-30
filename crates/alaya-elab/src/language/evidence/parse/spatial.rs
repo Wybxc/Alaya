@@ -297,7 +297,7 @@ impl Builder<'_, '_, '_> {
         }
         let (op, args) = match e {
             Expr::Path(_) | Expr::Tuple(_) => ("exact".into(), vec![e]),
-            _ => command(e)?,
+            _ => command(e).unwrap_or_default(),
         };
         let wanted = match (op.as_str(), args.as_slice()) {
             ("fold", [body]) | ("rewrite", [_, body]) => {
@@ -392,10 +392,12 @@ impl Builder<'_, '_, '_> {
                 return Ok(self.then(start, step));
             }
             _ => {
-                return Err(error(
-                    e,
-                    format!("expected frame, exact, witness, split or cases. {display}"),
-                ));
+                // A theorem can prove the entire current judgment, including
+                // all remaining occurrences. No structural rule is inserted.
+                let p = tree.term(&self.logic);
+                let target = self.logic.term("BI.entails", &[&p, goal]);
+                let node = self.parser.check(&self.frame, e, None, Some(&target))?;
+                return Ok(Proof::checked(p, goal.clone(), node));
             }
         };
         let (proof, rest) = self.take(tree, &wanted)?;

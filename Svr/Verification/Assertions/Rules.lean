@@ -1,0 +1,68 @@
+import Svr.Verification.Assertions.Flow
+
+/-! Explicit evidence and automatic arithmetic have different roles. An
+exported rule must first have the expected spatial domain, in the given
+parameter order. Only its mathematical premises are left to the solver. -/
+namespace Svr.Verification.Assertions
+open Lean Svr.Rust Svr.Semantics
+
+private theorem le_iff (x y : Int) : Int.le x y ↔ x ≤ y := Iff.rfl
+private theorem lt_iff (x y : Int) : Int.lt x y ↔ x < y := Iff.rfl
+
+/-- An unsuccessful attempt has no effect on the environment, interleaved
+branches or the diagnostic log. The returned expression is always checked. -/
+def arithmetic (p : Expr) : MetaM (Option Expr) := do
+  if p.isConstOf ``True then return some (mkConst ``True.intro)
+  let state ← saveState
+  try
+    let goal ← Meta.mkFreshExprSyntheticOpaqueMVar p
+    let tac ← `(tactic| (try simp [Op.apply, bit, le_iff, lt_iff] at *) <;> omega)
+    let (rest,_) ← Elab.runTactic goal.mvarId! tac
+    let e ← instantiateMVars goal
+    if rest.isEmpty && !e.hasMVar && !e.hasSorry && !(← Core.getMessageLog).hasErrors then
+      return some e
+  catch _ => pure ()
+  state.restore
+  return none
+
+open Alaya.BI (expose)
+
+structure Rule where
+  id : Svr.Spec.Member
+  term : Expr
+  premises : List Expr
+  input : Expr
+  output : Expr
+
+private partial def splitType (ty : Expr) (ps : List Expr) :
+    MetaM (List Expr × Expr × Expr) := do
+  let ty := expose ty
+  if ty.isAppOfArity ``Alaya.BI.entails 4 then
+    return (ps.reverse,ty.appFn!.appArg!,ty.appArg!)
+  if ty.isAppOfArity ``Alaya.Logic.implies 2 then
+    return ← splitType ty.appArg! (ty.appFn!.appArg! :: ps)
+  if let .forallE _ p q _ := ty then
+    unless !q.hasLooseBVars && (← Meta.isProp p) do throwError "expected mathematical premises"
+    return ← splitType q (p :: ps)
+  throwError "expected an entailment, found {ty}"
+
+def instantiate (t : Task) (ctx : Context) (args : Array Expr)
+    (rules : List Svr.Spec.Member) : MetaM (List Rule) :=
+  rules.mapM fun id => do
+    let some name := t.lib.rules.lookup id | throwError "unresolved proof rule {id.name}"
+    let term := ctx.law name args
+    try
+      Meta.check term
+      let (premises,p,q) ← splitType (← Meta.inferType term) []
+      return ⟨id,term,premises,p,q⟩
+    catch ex =>
+      throwError "cannot instantiate {id.owner}::{id.name} at this assertion\n{ex.toMessageData}"
+
+def Rule.discharge (r : Rule) : MetaM (Option Expr) := do
+  let mut proof := r.term
+  for p in r.premises do
+    let some h ← arithmetic p | return none
+    proof := mkApp proof h
+  return some proof
+
+end Svr.Verification.Assertions

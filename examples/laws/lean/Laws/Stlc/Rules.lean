@@ -48,7 +48,6 @@ theorem noVar (i : Nat) (u : Tm) : Step (.var i) u → False := by
   intro h
   cases h
 
-theorem absurdCase (P : Prop) : False → P := False.elim
 
 theorem bodyStep (a : Tp) (t u : Tm) :
     Step (.abs a t) u → ∃ v, Step t v ∧ u = Tm.abs a v := by

@@ -23,7 +23,8 @@ private def entry (j : Json) : Except String Entry := do
   let header ← Codec.opt Interface.parse (← j.getObjVal? "interface")
   let definitions ← Codec.many Protocol.decodeDefinition (← j.getObjVal? "definitions")
   if header.isSome && !definitions.isEmpty then throw "archive: two definition sources"
-  let book ← Codec.book (← j.getObjVal? "program")
+  let own := header.map (·.definitions) |>.getD definitions
+  let book ← Codec.bookWithDefinitions (!own.isEmpty) (← j.getObjVal? "program")
   if let some h := header then h.matchesBook book
   let obligations ← Codec.opt (Codec.many Codec.law) (← j.getObjVal? "implements")
   let forwarding ← match obligations with
@@ -34,7 +35,7 @@ private def entry (j : Json) : Except String Entry := do
   return {
     imports, header, book, forwarding
     without := ← Codec.many Json.getStr? (← j.getObjVal? "without")
-    definitions := header.map (·.definitions) |>.getD definitions
+    definitions := own
     evidence := ← Codec.opt Codec.answers (← j.getObjVal? "evidence") }
 
 private def parse (text : String) : Except String (List Entry × Entry) := do

@@ -114,19 +114,21 @@ def program (j : Json) : Except String Program := do
   let [s, d, b] ← arr j | throw "protocol: expected program"
   return ⟨← site s, ← law d, ← code 2048 b⟩
 
-def book (j : Json) : Except String Book := do
+def bookWithDefinitions (hasDefinitions : Bool) (j : Json) : Except String Book := do
   fields j ["format", "module", "exports", "programs"]
   unless (← j.getObjVal? "format") == .str "alaya/proof/1" do throw "protocol: wrong proof version"
   let name ← (← j.getObjVal? "module").getStr?
   let exports ← many Json.getStr? (← j.getObjVal? "exports")
   let programs ← many program (← j.getObjVal? "programs")
   let ids := programs.map (·.law.id)
-  if name.isEmpty || ids.isEmpty || !ids.Nodup || !exports.Nodup then throw "link: invalid module"
+  if name.isEmpty || (!hasDefinitions && ids.isEmpty) || !ids.Nodup || !exports.Nodup then throw "link: invalid module"
   for id in ids do
     unless id.startsWith (name ++ "::") && !id.contains '/' do throw s!"link: invalid ID {id}"
   for e in exports do
     unless ids.contains e do throw s!"link: missing export {e}"
   return ⟨name, exports, programs⟩
+
+def book := bookWithDefinitions false
 
 def answers (j : Json) : Except String (List Answer) := do
   fields j ["format", "answers"]

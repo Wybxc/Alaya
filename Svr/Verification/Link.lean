@@ -8,8 +8,8 @@ structure Provider where
   image : Expr
   provides : Expr
 
-def definition (f : Instance) (client : Certified) : Expr :=
-  mkApp3 (mkConst ``FunctionDef.mk) (toExpr f.key) client.body (toExpr f.targets)
+def definition (f : Instance) (body : Expr) : Expr :=
+  mkApp3 (mkConst ``FunctionDef.mk) (toExpr f.key) body (toExpr f.targets)
 
 def programName (ns : Name) := ns ++ `svrProgram
 

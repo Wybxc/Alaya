@@ -70,7 +70,6 @@ def rules : List Rule := [
   rule%[library] "Typing.lift" liftEnv,
   rule%[library] "Typing.singleton" singletonEnv,
   rule%[library] "Step.no_var" noVar,
-  rule%[library] "False.elim" absurdCase,
   rule%[library] "Step.body" bodyStep,
   rule%[library] "Step.application" appCases
 ]

@@ -1,5 +1,6 @@
 import Svr.Verification.Export
 import Svr.Verification.Clients
+import Svr.Verification.Assertions.Certify
 
 /-! One entry point for executable functions. The host proposes declarations
 in dependency order. A failure anywhere discards the whole environment. -/
@@ -18,6 +19,14 @@ private def eligibleHint (cache : Option Json) (f : Input.Procedure) (slots : Li
     | _ => false)
   return clientHint data f (slots.map API.description) libraries
 
+private inductive Client where
+  | fields (proof : Certified) (slots : List API)
+  | general (proof : Assertions.Certified)
+
+private def Client.body : Client → Lean.Expr
+  | .fields c _ => c.body
+  | .general c => c.body
+
 private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : Option Name)
     (cache : Option Json) :
     Term.TermElabM VerificationReceipt := do
@@ -30,7 +39,7 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     (bundle.functions.flatMap fun f => f.requires ++ f.ensures ++
       f.operations.flatMap (fun (_,s) => s.requires ++ s.ensures))
   let mut interfaces : List (String × API) := []
-  let mut clients := #[]
+  let mut clients : Array (String × Client) := #[]
   let mut evidence := #[]
   let mut saved := []
   let mut reused := #[]
@@ -39,6 +48,15 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     -- an implementation, a Lean declaration or a solver tactic.
     let base := checkedName ns f.label
     try
+      if f.proofs.any (·.predicate.isSome) then
+        unless f.imports.isEmpty do throwError "missing spatial import contract"
+        let client ← Assertions.certify basis imports base f.toProcedure
+        let record := receipt f client.rows f.contract []
+        unless f.evidence.all (· == record) do
+          throwError "stale or altered CFG plan, public interface or compiler binding"
+        evidence := evidence.push record
+        clients := clients.push (f.identity,.general client)
+        continue
       let params ← f.operations.mapM fun (i,s) => do return (i,← API.ofSlot bindings s)
       let slots ← match Svr.Link.resolve f interfaces params with
         | .ok ps => pure ps
@@ -51,11 +69,11 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
         if client.candidate != .null then
           saved := (f.label, candidate key client.candidate) :: saved
         if client.reused then reused := reused.push f.label
-      let record := receipt f client slots
+      let record := receipt f client.plan.rows client.api.description slots
       unless f.evidence.all (· == record) do
         throwError "stale or altered CFG plan, public interface or compiler binding"
       interfaces := (f.identity,client.api) :: interfaces
-      clients := clients.push (f.identity,client,slots)
+      clients := clients.push (f.identity,.fields client slots)
       evidence := evidence.push record
     catch e =>
       throwError "contract verification failed for {f.label}\n{e.toMessageData}"
@@ -65,13 +83,17 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     | .ok entries => pure entries
     | .error why => throwError "{why}"
   let entries ← instances.mapM fun inst => do
-    let some (_,client,slots) := clients.find? (·.1 == inst.code.identity)
+    let some (_,client) := clients.find? (·.1 == inst.code.identity)
       | throwError "missing certified client"
-    return (inst,client,slots,definition inst client)
-  let program ← defineProgram ns (entries.map (·.2.2.2))
+    return (inst,client,definition inst client.body)
+  let program ← defineProgram ns (entries.map (·.2.2))
   let mut prior : List (String × Provider) := []
-  for (inst,client,slots,entry) in entries do
+  for (inst,item,entry) in entries do
     try
+      let .fields client slots := item
+        | let .general c := item | throwError "missing general contract"
+          Assertions.publish (checkedName ns inst.code.label) program entry c
+          continue
       let base ← if inst.code.operations.isEmpty then
           pure (checkedName ns inst.code.label)
         else do

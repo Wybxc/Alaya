@@ -1,0 +1,132 @@
+import Svr.Verification.Assertions.Graph
+import Alaya.BI.Focus
+
+/-! The type of a ghost is the domain of the corresponding parameter of
+an exported function. Application and type inference finish before any
+attempt at proving the entailment. No names supplied by the Rust source
+select a Lean constant, tactic or unverified definition. -/
+namespace Svr.Verification.Assertions
+open Lean Svr.Rust Svr.Semantics Svr.Logic.Spatial Svr.VC
+
+abbrev Application := Svr.Spec.Use Nat Scalar
+abbrev Bindings := List (String × Expr)
+abbrev Scope := Nat → Expr
+
+structure Context extends Alaya.BI.Mode where
+  cells : Expr
+  seed : Expr
+  ghosts : Bindings
+
+def withContext {α : Type} (ghosts : Bindings) (k : Context → MetaM α) : MetaM α :=
+  Meta.withLocalDeclD `A (mkSort .one) fun a =>
+  Meta.withLocalDecl `b .instImplicit (mkApp (mkConst ``Noel.BI) a) fun b =>
+  Meta.withLocalDeclD `cell (mkApp (mkConst ``Cells) a) fun cells =>
+  Meta.withLocalDeclD `seed (mkConst ``Values) fun seed =>
+    k ⟨⟨a,b⟩,cells,seed,ghosts⟩
+
+def withBindings {α : Type} [Inhabited α] (vars : Bindings) (k : Bindings → MetaM α) : MetaM α :=
+  Meta.withLocalDeclsD (vars.toArray.map fun (n,t) => (Name.mkSimple n,fun _ => pure t)) fun xs =>
+    k ((vars.map Prod.fst).zip xs.toList)
+
+def vals (s : Expr) : Scope := fun i => mkApp2 (mkConst ``Values.get) s (mkNatLit i)
+
+def Context.input (ctx : Context) (sg : Svr.Rust.Signature) : Scope :=
+  fun i => vals ctx.seed (sg.order[i]?.getD i)
+
+def math (s : Scope) : Scalar → Expr
+  | .slot i => s i
+  | .num v => toExpr v
+  | .bin op a b => mkApp3 (mkConst ``Op.apply) (math s a) (math s b) (toExpr op)
+
+structure Library where
+  functions : List (Svr.Spec.Member × Expr)
+  rules : List (Svr.Spec.Member × Name)
+
+def library (basis : Alaya.Language.Basis) (imports : Imports) (base : Name) (g : Graph) :
+    MetaM Library := do
+  let mut functions := []
+  let mut rules := []
+  for row in g.rows do
+    let some a := row.info.marks.predicate | continue
+    let uses := match a.claim with
+      | .contract _ f h | .invariant _ f h => [f,h]
+      | .checkpoint f => [f]
+    for f in uses do
+      if functions.any (fun entry : Svr.Spec.Member × Expr => entry.1 == f.fn) then continue
+      let term ← exportedDefinition basis imports f.fn.owner f.fn.name
+        ((base ++ `meaning).num functions.length)
+      functions := (f.fn,term) :: functions
+    unless a.rules.Nodup do throwError "duplicate rule at {row.site.control.pc}"
+    for rule in a.rules do
+      if rules.any (fun entry : Svr.Spec.Member × Name => entry.1 == rule) then continue
+      let (_,checked) ← exported imports rule.owner rule.name
+      rules := (rule,checked.theoremName) :: rules
+  return ⟨functions,rules⟩
+
+def Library.function (lib : Library) (id : Svr.Spec.Member) : MetaM Expr := do
+  let some fn := lib.functions.lookup id | throwError "missing exported definition {id.owner}::{id.name}"
+  return fn
+
+/-- Require a fresh name and determine its type without guessing an
+inhabitant. Multiple uses in the same or another assertion are checked
+again by ordinary function application. -/
+def Library.binders (lib : Library) (names : List String) (app : Application) :
+    MetaM Bindings := do
+  unless names.Nodup && names.all (!·.isEmpty) do throwError "expected fresh ghost names"
+  withContext [] fun c => do
+    let f := mkApp2 (← lib.function app.fn) c.carrier c.bi
+    Meta.check f
+    let domains ← Meta.forallBoundedTelescope (← Meta.inferType f) (some app.args.length)
+        (whnfType := true) fun args ret => do
+      unless args.size == app.args.length && (← Meta.isDefEq ret c.carrier) do
+        throwError "wrong arity or result of {app.fn.name}, expected an IProp"
+      args.mapM Meta.inferType
+    names.mapM fun name => do
+      let some i := app.args.findIdx? (fun
+        | .ghost n => n == name
+        | _ => false)
+        | throwError "ghost '{name}' is absent from {app.fn.name}"
+      let some type := domains[i]? | throwError "missing ghost type"
+      if type.hasFVar || type.hasMVar then
+        throwError "ghost '{name}' requires a closed mathematical type"
+      return (name,type)
+
+def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
+    (app : Application) (result : Option Expr := none) : MetaM (Array Expr) := do
+  app.args.toArray.mapM fun arg => do
+    match arg with
+    | .cells i => return mkApp ctx.cells (mkNatLit i)
+    | .length i => return ctx.input sg i
+    | .value t => return math s t
+    | .result =>
+      let some v := result | throwError "result outside a postcondition"
+      return v
+    | .ghost name =>
+      let some v := ctx.ghosts.lookup name | throwError "unbound ghost or Rust local '{name}'"
+      return v
+
+def predicate (lib : Library) (ctx : Context) (app : Application) (args : Array Expr)
+    (rank := false) : MetaM Expr := do
+  let fn ← lib.function app.fn
+  let term := mkAppN (if rank then fn else mkApp2 fn ctx.carrier ctx.bi) args
+  let type := if rank then mkConst ``Nat else ctx.carrier
+  try
+    Meta.check term
+    unless ← Meta.isDefEq (← Meta.inferType term) type do failure
+  catch _ =>
+    throwError "ill-typed application of {app.fn.owner}::{app.fn.name}, expected {type}"
+  return term
+
+def contract (lib : Library) (sg : Svr.Rust.Signature) (pre post : Application)
+    (args : Bindings) : MetaM Expr :=
+  withContext args fun ctx => do
+    let input := ctx.input sg
+    let ps := #[ctx.cells,ctx.seed]
+    let pre ← predicate lib ctx pre (← ctx.arguments sg input pre)
+    let post ← Meta.withLocalDeclD `out (mkConst ``Values) fun out => do
+      let term ← predicate lib ctx post (← ctx.arguments sg input post (some (vals out 0)))
+      Meta.mkLambdaFVars (ps.push out) term
+    let conditions := mkApp3 (mkConst ``Conditions.mk) ctx.carrier (← Meta.mkLambdaFVars ps pre) post
+    Meta.mkLambdaFVars #[ctx.carrier,ctx.bi] conditions
+
+end Svr.Verification.Assertions

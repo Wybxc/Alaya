@@ -119,7 +119,17 @@ theorem strictEnd (a b c : Int) : Int.le a b → Int.lt b c → Int.lt a c :=
 theorem orLeft (P Q : Prop) : P → Or P Q := Or.inl
 theorem orRight (P Q : Prop) : Q → Or P Q := Or.inr
 
+theorem absurdCase (P : Prop) : False → P := False.elim
+
+theorem strictNe (a b : Int) : Int.lt a b → b = a → False :=
+  fun h e => (Int.ne_of_lt h) e.symm
+
+theorem ltSucc (n : Nat) : Nat.lt n (Nat.succ n) := Nat.lt_succ_self n
+
 def coreRules : List Rule := [
+  rule%[library] "False.elim" absurdCase,
+  rule%[library] "Int.ne_of_lt" strictNe,
+  rule%[library] "Nat.lt_succ_self" ltSucc,
   rule%[library] "proof.cut" Alaya.Logic.cut,
   rule%[library] "proof.obtain" Alaya.Logic.any_witness,
   rule%[library] "proof.if" Alaya.Logic.conditional,
