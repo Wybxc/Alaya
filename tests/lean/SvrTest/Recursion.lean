@@ -22,7 +22,8 @@ private def minus := Rvalue.arithmetic .sub (.slot 0) (.num 1) false
 private def zeroCase := Action.assign 1 [scalar] (.fields [.num 0]) (edge 1 1 true)
 private def branch := Action.switch (.slot 0) [(0,edge 1 0)] (edge 2 0)
 private def dec := Action.assign 0 [scalar] minus (edge 2 1)
-private def call := Action.call 0 [.slot 0] ⟨[],1,[scalar],.direct (edge 3 0 true)⟩
+private def call := Action.call 0 [.slot 0]
+  {loans := [], dest := 1, result := [scalar], resume := .direct (edge 3 0 true)}
 private def pred (s : Values) :=
   patch 2 s [0] (values s (exactFields minus)).data
 
@@ -93,7 +94,7 @@ theorem countdown_call : ∀ x, byteRange x → Invoke self x zero (budget x) :=
   have room : budget y ≤ 4 * (x 0).toNat := by unfold budget; omega
   have recCall := ih y lower bound
   have push := ins (i := self) (c := pc 2 1) (a := call) rfl
-  refine push.call (callee := self) (view := none) rfl room rfl trivial (recCall.mono ?_)
+  refine push.call (callee := self) (view := none) rfl rfl room rfl trivial (recCall.mono ?_)
   rintro r rfl
   refine ⟨⟨by decide,by decide,trivial⟩,rfl,edge 3 0 true,rfl,[],.nil _,?_⟩
   have pop := ins (i := self) (c := pc 3 0 true) (a := .ret [.slot 1]) rfl

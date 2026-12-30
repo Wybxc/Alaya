@@ -41,6 +41,8 @@ example {b : Body} {c : Control} (steps : Steps) (ok : Supported b c steps)
   | cons step more ih =>
     have tail : Supported b c more := fun a mem => ok a (.tail _ mem)
     cases step with
+    | proved _ _ _ _ _ => exact ih tail rules.2 (h.2 (applyGiven (rules.1 s) h.1))
+    | checkpoint _ _ => exact h
     | math how cut =>
       cases cut with
       | none => exact ih tail rules (by simpa only [focus, Goal] using h)
@@ -60,7 +62,7 @@ example : ¬actionVC [] 1 [accept] s (fun _ => True)
   exact (by decide : ¬(8 : Int) ≤ 7) h.1.2.1
 example : ¬ actionVC [] 1 [] s (fun _ => True) .fault := id
 example : ¬ actionVC [] 1 [] s (fun _ => True) (.jump e) := id
-example : ¬ actionVC [] 1 [accept] s (fun _ => True) (.call 0 [] ⟨[],0,[],.direct e⟩) := id
+example : ¬ actionVC [] 1 [accept] s (fun _ => True) (.call 0 [] {loans := [], dest := 0, result := [], resume := .direct e}) := id
 
 -- A failing untaken arm is harmless. A missing default cannot discharge an unmatched key.
 example : actionVC [] 1 [accept, reject] s (fun _ => True) (.switch (.num 3) [(3,e)] e) :=
