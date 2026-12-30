@@ -27,8 +27,6 @@ structure Graph where
   slots : List Slot
   lib : Expr
   rows : Array Row
-  nodes : Array Node
-  entry : Node
   contract : Annotation
   headers : Array Nat
 
@@ -106,14 +104,21 @@ def graph (base : Name) (u : Source) (slots : List Slot) : MetaM Graph := do
     (← Meta.mkListLit (mkConst ``Resource.Procedure) (slots.map Slot.term))
   let source ← defineChecked (base ++ `client)
     (mkApp3 (mkConst ``Resource.OpenSource.mk) code lib (← Meta.mkEqRefl (toExpr u.body.imports)))
+  return ⟨u,source,body,slots,lib,rows,contract,headers⟩
+
+structure Reified where
+  nodes : Array Node
+  entry : Node
+
+def Graph.reify (g : Graph) (base : Name) : MetaM Reified := do
   let mut prior := #[]
-  for row in rows, n in [:rows.size] do
-    let c ← node ((base ++ `row).num n) source u.body.fields.length rows headers prior row
+  for row in g.rows, n in [:g.rows.size] do
+    let c ← node ((base ++ `row).num n) g.source g.code.body.fields.length g.rows g.headers prior row
     prior := prior.push c
   let some root := prior.back? | throwError "empty plan"
-  let actual := mkApp (mkConst ``VC.entry) body
+  let actual := mkApp (mkConst ``VC.entry) g.body
   let checked ← proveChecked (base ++ `plan)
-    (mkApp3 (mkConst ``Resource.Proves) source actual root.need) root.proof
-  return ⟨u,source,body,slots,lib,rows,prior,{root with proof := checked},contract,headers⟩
+    (mkApp3 (mkConst ``Resource.Proves) g.source actual root.need) root.proof
+  return ⟨prior,{root with proof := checked}⟩
 
 end Svr.Verification.Assertions

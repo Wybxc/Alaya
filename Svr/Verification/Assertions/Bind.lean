@@ -67,8 +67,8 @@ def assertion (t : Task) (ctx : Context) (s : Scope) (p : Application) : MetaM E
 def measure (t : Task) (ctx : Context) (s : Scope) (p : Application) : MetaM Expr := do
   predicate t.lib ctx p (← ctx.arguments t.sig s p) true
 
-def cut (t : Task) (ctx : Context) (h : Header) : MetaM Expr := do
-  let some node := t.graph.nodes[h.index]? | throwError "missing loop proof"
+def cut (t : Task) (graph : Reified) (ctx : Context) (h : Header) : MetaM Expr := do
+  let some node := graph.nodes[h.index]? | throwError "missing loop proof"
   Meta.withLocalDeclD `s (mkConst ``Values) fun s => do
     let ty := ghostType h.vars
     let fixed ← Meta.mkLambdaFVars #[s] (← stable t ctx h (vals s))
@@ -79,13 +79,13 @@ def cut (t : Task) (ctx : Context) (h : Header) : MetaM Expr := do
       return mkAppN (mkConst ``Resource.Cut.mk)
         #[t.graph.source,ctx.carrier,node.site,ty,fixed,inv,rank,node.need,node.proof]
 
-def derivation (t : Task) (args : Bindings) : MetaM Expr :=
+def derivation (t : Task) (graph : Reified) (args : Bindings) : MetaM Expr :=
   withContext args fun ctx => do
-    let cuts ← t.headers.mapM (cut t ctx)
+    let cuts ← t.headers.mapM (cut t graph ctx)
     let ty := mkApp2 (mkConst ``Resource.Cut) t.graph.source ctx.carrier
     let binders := #[ctx.carrier,ctx.bi,ctx.cells,ctx.seed]
     let f ← Meta.mkLambdaFVars binders (← Meta.mkListLit ty cuts.toList)
-    let root := t.graph.entry
+    let root := graph.entry
     return mkApp4 (mkConst ``Resource.Derivation.mk) t.graph.source root.need root.proof f
 
 end Svr.Verification.Assertions

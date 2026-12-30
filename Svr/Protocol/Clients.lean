@@ -6,7 +6,9 @@ namespace Svr.Protocol
 open Lean
 
 def signature (f : Input.Procedure) (slots : List Json) (libs : List (String × Json)) : Json :=
-  let refs := libs.filter fun entry => f.libraries.contains entry.1
+  let used := f.libraries ++ slots.flatMap fun j =>
+    ((Input.slot j).toOption.map Input.Slot.libraries).getD []
+  let refs := libs.filter fun entry => used.contains entry.1
   Json.mkObj [("contract", f.contract), ("using", f.applications),
     ("libraries", toJson refs), ("slots", toJson slots)]
 

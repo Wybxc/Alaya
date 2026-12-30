@@ -44,13 +44,6 @@ run_meta do
      ``Conditions.Checked.tracedSpec, ``Alaya.Proof.Catalog.listInduction] []
   Alaya.Language.audit [``reverse]
 
-private def finish : Nat → Machine → Option (Output × Radium.Heap)
-  | 0, _ => none
-  | fuel+1, m => do
-    if let .returning r [] := m.config then return (r,m.heap)
-    let (_,next) ← step m
-    finish fuel next
-
 private def execute (head : Int) (links : List Int) : Option (Int × List Int) := do
   let cell := RustType.int ⟨8,8⟩ .usize
   let fields := (List.range (links.length+2)).map fun i => (8*i,cell)
@@ -58,9 +51,9 @@ private def execute (head : Int) (links : List Int) : Option (Int × List Int) :
   let (xs,h) ← reserveObjects .empty [buffer]
   let t ← storeFields h xs (77 :: links ++ [88])
   let root ← xs[1]?
-  let m ← start checked.«reverse::reverse».image t [root] (ofFields [links.length,head])
-  let (r,u) ← finish 400 m
-  return (r.observation 0,← loadFields u xs)
+  let (.returned r,u) := checked.«reverse::reverse».image.runIn 400 t [root] (ofFields [links.length,head])
+    | none
+  return (r 0,← loadFields u xs)
 
 #guard execute 0 [60,7] == some (0,[77,60,7,88])
 #guard execute 1 [60,0] == some (1,[77,60,0,88])

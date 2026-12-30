@@ -39,6 +39,7 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     (bundle.functions.flatMap fun f => f.requires ++ f.ensures ++
       f.operations.flatMap (fun (_,s) => s.requires ++ s.ensures))
   let mut interfaces : List (String × API) := []
+  let mut general : List (String × Assertions.Slot) := []
   let mut clients : Array (String × Client) := #[]
   let mut evidence := #[]
   let mut saved := []
@@ -49,13 +50,16 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     let base := checkedName ns f.label
     try
       if f.proofs.any (·.predicate.isSome) then
-        let slots ← f.imports.mapM fun target => do
-          let .direct id := target | throwError "expected a direct spatial contract"
-          let some (_, .general p) := clients.find? (·.1 == id)
-            | throwError "missing spatial import contract for {id}"
-          return p.slot
-        let client ← Assertions.certify basis imports base f.toProcedure slots
-        let record := receipt f client.rows f.contract (slots.map Assertions.Slot.description)
+        let params ← f.operations.mapM fun (i,s) => do
+          return (i,← Assertions.publicSlot basis imports ((base ++ `operation).num i) s)
+        let slots ← match Svr.Link.resolve f general params with
+          | .ok ps => pure ps
+          | .error err => throwError "missing spatial import contract\n{err}"
+        let descriptions := slots.map Assertions.Slot.description
+        let existing ← reuseFor compiled f.toProcedure descriptions bundle.libraries
+        let client ← Assertions.certify basis imports base f.toProcedure slots existing
+        general := (f.identity,client.slot) :: general
+        let record := receipt f client.rows f.contract descriptions
         unless f.evidence.all (· == record) do
           throwError "stale or altered CFG plan, public interface or compiler binding"
         evidence := evidence.push record
@@ -65,7 +69,7 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
       let slots ← match Svr.Link.resolve f interfaces params with
         | .ok ps => pure ps
         | .error err => throwError "{err}"
-      let existing ← reuseFor compiled f.toProcedure slots bundle.libraries
+      let existing ← reuseFor compiled f.toProcedure (slots.map API.description) bundle.libraries
       let hint := eligibleHint cache f.toProcedure slots bundle.libraries
       let client ← certifyClient basis imports bindings base f.toProcedure slots existing
         (hint.map Prod.snd)

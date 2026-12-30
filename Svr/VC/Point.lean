@@ -97,11 +97,11 @@ private def places : Svr.Spec.ProofTerm → List Place
   | .read p => [p]
   | .bin _ a b => places a ++ places b
 
-private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visible : List Place) (op : Svr.Spec.ProofTerm) :
+private def read (b : Body) (f : LifetimeLogic.Permissions) (c : Control) (visible : Place → Bool) (op : Svr.Spec.ProofTerm) :
     Except String Scalar := do
   let (expr, state) ← (readExpr id b c.refs op).run {storage := c.storage}
   let _ ← replayEvents f (requests [] state.events)
-  unless (places op).all visible.contains do throw "moved or out-of-scope place in proof!"
+  unless (places op).all visible do throw "moved or out-of-scope place in proof!"
   return expr
 
 /-- A proof block may prepare only the terminator of its own block.
@@ -137,21 +137,34 @@ def isHeader (script : Svr.Spec.ProofSite) : Bool :=
     | (_, .invariant _) | (_, .decreases _) => true
     | _ => false
 
+/-- Contracts at the definition and declarations in client interfaces
+use identical rules for projecting cells, lengths and scalar values. -/
+def observePredicate (b : Body) (f : LifetimeLogic.Permissions) (c : Control)
+    (visible : Place → Bool) (spec : Spec.PredicateSite Place Spec.ProofTerm) :
+    Except String (Spec.PredicateSite Nat Scalar) := do
+  let project := fun (p : Place) => do
+    unless p.projection.isEmpty && visible p do
+      throw "expected a visible mutable slice"
+    let (region,state) ← (Semantics.slice b c.registers p.local (.num 0)).run {storage := c.storage}
+    let _ ← replayEvents f (requests [] state.events)
+    let .slot i := region.length | throw "invalid slice length"
+    return (region.slot,i)
+  spec.resolve project (read b f c visible) b.cfg.signature.resultWidth
+
+def publicPredicate (sg : Svr.Rust.Signature) (claim : Spec.PredicateClaim Place Spec.ProofTerm) :
+    Except String (Spec.PredicateSite Nat Scalar) :=
+  let b : Body := ⟨⟨sg,[],[]⟩,[]⟩
+  observePredicate b (roots b) b.entry (fun p => p.local > 0 && p.local ≤ sg.parameters.length)
+    ⟨claim,[]⟩
+
 def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permissions)
     (c : Control) : Except String Marks := do
   let some .marker := b.cfg.statementAt c.pc | return {}
   let some script := scripts.find? (·.point == c.pc) | throw "missing proof script"
-  let load := read b f c script.visible
+  let load := read b f c script.visible.contains
   if let some spec := script.predicate then
     unless script.call.isNone && script.steps.isEmpty do throw "ambiguous proof marker"
-    let project := fun (p : Place) => do
-      unless p.projection.isEmpty && script.visible.contains p do
-        throw "expected a visible mutable slice"
-      let (region,state) ← (Semantics.slice b c.registers p.local (.num 0)).run {storage := c.storage}
-      let _ ← replayEvents f (requests [] state.events)
-      let .slot i := region.length | throw "invalid slice length"
-      return (region.slot,i)
-    return { predicate := some (← spec.resolve project load b.cfg.signature.resultWidth) }
+    return { predicate := some (← observePredicate b f c script.visible.contains spec) }
   let address := fun p => do
     let .slot i ← load (.read p) | throw "expected an initialized scalar place"
     return i

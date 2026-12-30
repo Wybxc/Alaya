@@ -44,6 +44,7 @@ proofs() (
     tests_env lean tests/differential/programs/Predicates.lean
     tests_env lean tests/differential/programs/BadPredicates.lean
     tests_env python3 -u -m tests.differential.programs.predicates
+    tests_env python3 -u -m tests.differential.programs.spatial_calls
     tests_env python3 -u -m tests.integration.language.books
     cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --module bounds --no-search --locked
     for suite in controls derivations placement spatial segments inline; do

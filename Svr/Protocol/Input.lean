@@ -294,15 +294,24 @@ structure Slot where
   requires : List Clause
   ensures : List Clause
   description : Json
+  predicate : Option (PredicateClaim Place ProofTerm)
+
+def Slot.libraries (s : Slot) : List String :=
+  s.predicate.toList.flatMap fun p => (PredicateSite.mk p []).libraries
 
 /-- Public interfaces for standalone client proofs use exactly the same
 closed syntax as the slot descriptions in a checked program. -/
 def slot (j : Json) : Except String Slot := do
-  fields j ["signature", "requires", "ensures"]
+  let claim := (j.getObjVal? "predicate").toOption
+  fields j (["signature", "requires", "ensures"] ++ if claim.isSome then ["predicate"] else [])
   let layout ← abi (← j.getObjVal? "signature")
   let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
   let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
-  return ⟨layout, pre, post, j⟩
+  let predicate ← claim.mapM assertion
+  if let some c := predicate then
+    let .contract .. := c | throw "a public slot requires a function contract"
+    unless pre.isEmpty && post.isEmpty do throw "ambiguous public assertion"
+  return ⟨layout, pre, post, j, predicate⟩
 
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/
@@ -396,15 +405,15 @@ private def header (j : Json) (key : String) : Except String (List (String × Js
   return libraries
 
 def Procedure.libraries (f : Procedure) : List String :=
-  f.uses.map LogicalApplication.owner ++ f.proofs.flatMap fun p =>
+  f.operations.flatMap (fun op => op.2.libraries) ++ f.uses.map LogicalApplication.owner ++ f.proofs.flatMap fun p =>
     (p.predicate.map (·.libraries)).getD [] ++ p.steps.filterMap fun
       | (_, .derive owner ..) | (_, .lemma owner ..) => some owner
       | _ => none
 
-private def validate (libs : List (String × Json)) (fs : List Procedure) : Except String Unit := do
+private def validate (libs : List (String × Json)) (fs : List Procedure) (extra : List String := []) : Except String Unit := do
   if fs.isEmpty then throw "empty program"
   unless (fs.map Procedure.label).Nodup do throw "duplicate function"
-  let used := fs.flatMap Procedure.libraries
+  let used := fs.flatMap Procedure.libraries ++ extra
   unless libs.all (fun lib => used.contains lib.1) do throw "unused proof module"
 
 def decode (data : String) : Except String Bundle := do
@@ -429,7 +438,7 @@ def decodeClients (data : String) : Except String Clients := do
   let clients ← (← arr (← j.getObjVal? "clients")).mapM fun f => do
     fields f ("slots" :: procedureFields f)
     return Client.mk (← procedure f) (← many slot (← f.getObjVal? "slots"))
-  validate libraries (clients.map Client.code)
+  validate libraries (clients.map Client.code) (clients.flatMap fun c => c.slots.flatMap Slot.libraries)
   return ⟨libraries, clients⟩
 
 end Input

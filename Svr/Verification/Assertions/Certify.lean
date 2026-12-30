@@ -51,36 +51,78 @@ structure Certified where
   slot : Slot
   lib : Expr
 
+private def declareSpec (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
+    (pre post : Application) (vars : Bindings) : MetaM (Expr × Expr) := do
+  let api ← withBindings vars fun args => do
+    let xs := (args.map Prod.snd).toArray
+    let spec ← contract lib sg pre post args
+    defineChecked (base ++ `spec) (← Meta.mkLambdaFVars xs spec)
+  let ty := ghostType vars
+  let family ← Meta.withLocalDeclD `index ty fun w =>
+    Meta.mkLambdaFVars #[w] (mkAppN api ((project w vars).map Prod.snd).toArray)
+  let slot ← defineChecked (base ++ `interface)
+    (mkApp3 (mkConst ``Resource.Procedure.mk) (toExpr sg) ty family)
+  return (api,slot)
+
+/-- Reconstruct precisely the meaning available to a client without a
+provider body, including the ABI projection and the ghost telescope. -/
+def publicSlot (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
+    (s : Input.Slot) : MetaM Slot := do
+  let some claim := s.predicate | throwError "expected a spatial import contract"
+  let site ← match publicPredicate s.signature claim with
+    | .ok site => pure site
+    | .error msg => throwError "invalid spatial interface
+{msg}"
+  let .contract names pre post := site.claim | throwError "expected a function contract"
+  let lib ← declarations basis imports base [site]
+  let vars ← lib.binders names pre
+  let (_,slot) ← declareSpec base lib s.signature pre post vars
+  return ⟨s.signature,slot,s.description⟩
+
+theorem reuseCFG (old current : Source) (slots : List Resource.Procedure) (api : Resource.Contract)
+    (same : old = current) (proof : Resource.Correct old.body slots api) :
+    Resource.Correct current.body slots api :=
+  same ▸ proof
+
+private def establish (base : Name) (t : Task) (vars : Bindings) (instanceSpec : Expr) :
+    MetaM Expr := do
+  let g := t.graph
+  let xs := (vars.map Prod.snd).toArray
+  let graph ← g.reify base
+  let plan ← defineChecked (base ++ `derivation) (← Meta.mkLambdaFVars xs (← derivation t graph vars))
+  let p := mkAppN plan xs
+  let obligations := mkApp3 (mkConst ``Resource.Obligations) g.source p instanceSpec
+  let evidence ← solution t vars
+  let deriv ← proveChecked (base ++ `discharged) (← Meta.mkForallFVars xs obligations)
+    (← Meta.mkLambdaFVars xs evidence)
+  return mkAppN (mkConst ``Resource.certify)
+    #[g.source,p,instanceSpec,← okRefl (toExpr ()),← okRefl (toExpr (roots g.code.body)),mkAppN deriv xs]
+
 def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
-    (f : Input.Procedure) (slots : List Slot := []) : MetaM Certified := do
-  unless f.requires.isEmpty && f.ensures.isEmpty && f.uses.isEmpty && f.operations.isEmpty do
+    (f : Input.Procedure) (slots : List Slot := [])
+    (reuse : Option (Name × Input.Slot) := none) : MetaM Certified := do
+  unless f.requires.isEmpty && f.ensures.isEmpty && f.uses.isEmpty do
     throwError "put all assertions and rules in the spatial specification"
   let src : Source := ⟨⟨f.cfg,slots.map Slot.signature⟩,f.loans,f.proofs⟩
   let g ← graph base src slots
   let t ← bind g (← library basis imports base g)
-  let (api,checked) ← withBindings t.vars fun vars => do
+  let (api,slot) ← declareSpec base t.lib t.sig t.pre t.post t.vars
+  let checked ← withBindings t.vars fun vars => do
     let xs := (vars.map Prod.snd).toArray
-    let spec ← contract t.lib t.sig t.pre t.post vars
-    let api ← defineChecked (base ++ `spec) (← Meta.mkLambdaFVars xs spec)
-    let plan ← defineChecked (base ++ `derivation) (← Meta.mkLambdaFVars xs (← derivation t vars))
-    let p := mkAppN plan xs
     let instanceSpec := mkAppN api xs
-    let obligations := mkApp3 (mkConst ``Resource.Obligations) g.source p instanceSpec
-    let evidence ← solution t vars
-    let deriv ← proveChecked (base ++ `discharged) (← Meta.mkForallFVars xs obligations)
-      (← Meta.mkLambdaFVars xs evidence)
-    let cert := mkAppN (mkConst ``Resource.certify)
-      #[g.source,p,instanceSpec,← okRefl (toExpr ()),← okRefl (toExpr (roots src.body)),mkAppN deriv xs]
-    let checked ← proveChecked (base ++ `cfg)
+    let cert ← match reuse with
+      | none => establish base t vars instanceSpec
+      | some (prior,expected) => do
+        unless f.contract == expected.description do throwError "changed client postcondition"
+        let old := mkConst (prior ++ `source)
+        let source := mkConst (base ++ `source)
+        let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
+        pure (mkApp6 (mkConst ``reuseCFG) old source g.lib instanceSpec same
+          (mkAppN (mkConst (prior ++ `cfg)) xs))
+    proveChecked (base ++ `cfg)
       (← Meta.mkForallFVars xs (mkApp3 (mkConst ``Resource.Correct) g.body g.lib instanceSpec))
       (← Meta.mkLambdaFVars xs cert)
-    Alaya.Language.audit [checked.constName!]
-    return (api,checked)
-  let ty := ghostType t.vars
-  let family ← Meta.withLocalDeclD `index ty fun w =>
-    Meta.mkLambdaFVars #[w] (mkAppN api ((project w t.vars).map Prod.snd).toArray)
-  let slot ← defineChecked (base ++ `interface)
-    (mkApp3 (mkConst ``Resource.Procedure.mk) (toExpr t.sig) ty family)
+  Alaya.Language.audit [checked.constName!]
   return ⟨g.body,t.vars,api,checked,g.rows,⟨t.sig,slot,f.contract⟩,g.lib⟩
 
 def Realizes (i : Image) (api : Resource.Contract) : Prop :=

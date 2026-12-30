@@ -8,16 +8,27 @@ inductive Result where
   | returned (output : Values)
   deriving DecidableEq, Repr
 
-def run (fuel : Nat) (m : Machine) : Result :=
+/-- The observable result and the actual final heap, including changes
+to dynamic resources outside all activation records. -/
+def runHeap (fuel : Nat) (m : Machine) : Result × Radium.Heap :=
   match m.config with
-  | .returning r [] => .returned r.observation
+  | .returning r [] => (.returned r.observation,m.heap)
   | _ =>
     match fuel with
-    | 0 => .timeout
+    | 0 => (.timeout,m.heap)
     | n + 1 =>
       match step m with
-      | none => .fault
-      | some (_, d) => run n d
+      | none => (.fault,m.heap)
+      | some (_, d) => runHeap n d
+
+def run (fuel : Nat) (m : Machine) : Result := (runHeap fuel m).1
+
+/-- Execute from explicit addresses. The calling convention places fixed
+owners first, followed by the data pointers of slice parameters. -/
+def Image.runIn (image : Image) (fuel : Nat) (heap : Radium.Heap) (lent : Fields) (s : Values) :=
+  match start image heap lent s with
+  | some m => runHeap fuel m
+  | none => (Result.fault,heap)
 
 structure Owners where
   fields : Fields
@@ -57,19 +68,22 @@ theorem Path.progress {c t : Machine} (p : Path c t) (ne : c ≠ t) :
     refine ⟨⟨_, _, h⟩, fun es d actual => ?_⟩
     exact (deterministic h actual).2 ▸ tail
 
-theorem run_step {c d : Machine} {es : Events} (h : Step c es d) (n : Nat) :
-    run (n+1) c = run n d := by
+theorem runHeap_step {c d : Machine} {es : Events} (h : Step c es d) (n : Nat) :
+    runHeap (n+1) c = runHeap n d := by
   unfold Step at h
   obtain ⟨cfg,t⟩ := c
   cases cfg with
-  | running => simp only [run, h]
+  | running => simp only [runHeap, h]
   | returning r stack =>
     cases stack with
     | nil => contradiction
-    | cons => simp only [run, h]
+    | cons => simp only [runHeap, h]
 
-theorem Path.returns {c : Machine} {r : Output} {h : Radium.Heap} (p : Path c ⟨.returning r [],h⟩) :
-    ∃ bound, ∀ fuel ≥ bound, run fuel c = .returned r.observation := by
+theorem run_step {c d : Machine} {es : Events} (h : Step c es d) (n : Nat) :
+    run (n+1) c = run n d := congrArg Prod.fst (runHeap_step h n)
+
+theorem Path.returnsHeap {c : Machine} {r : Output} {h : Radium.Heap} (p : Path c ⟨.returning r [],h⟩) :
+    ∃ bound, ∀ fuel ≥ bound, runHeap fuel c = (.returned r.observation,h) := by
   generalize he : Machine.mk (.returning r []) h = t at p
   induction p with
   | refl => cases he; exact ⟨0, fun n _ => by cases n <;> rfl⟩
@@ -79,7 +93,12 @@ theorem Path.returns {c : Machine} {r : Output} {h : Radium.Heap} (p : Path c �
     intro m hm
     cases m with
     | zero => omega
-    | succ m => exact (run_step h m).trans (hn m (by omega))
+    | succ m => exact (runHeap_step h m).trans (hn m (by omega))
+
+theorem Path.returns {c : Machine} {r : Output} {h : Radium.Heap} (p : Path c ⟨.returning r [],h⟩) :
+    ∃ bound, ∀ fuel ≥ bound, run fuel c = .returned r.observation := by
+  obtain ⟨n,ok⟩ := p.returnsHeap
+  exact ⟨n,fun m le => congrArg Prod.fst (ok m le)⟩
 
 def Runs (image : Image) (input output : Values) : Prop :=
   ∃ m h ptr, image.launch input = some m ∧ Path m ⟨.returning ⟨output,ptr⟩ [],h⟩

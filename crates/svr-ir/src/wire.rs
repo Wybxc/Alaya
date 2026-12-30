@@ -188,6 +188,11 @@ impl<'a> CertifiedProgram<'a> {
             }
             let receipt = submission.evidence;
             used.extend(item.function.annotations.libraries());
+            for slot in &receipt.slots {
+                if let Some(predicate) = &slot.predicate {
+                    used.extend(predicate.libraries());
+                }
+            }
             clients.push(Client {
                 function: &item.function,
                 slots: &receipt.slots,

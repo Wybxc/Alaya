@@ -1,4 +1,5 @@
 import Svr.Verification.Certify
+import Svr.Verification.Assertions.Certify
 
 /-! Separate compilation of clients. The manifest selects an existing proof
 and enforces an exact match of the declared contract and all public slots.
@@ -29,10 +30,18 @@ def compileClients (basis : Language.Basis) (data : Input.Clients) : Term.TermEl
   for c in data.clients do
     let f := c.code
     if let .error err := Svr.Link.checkSlots f c.slots.length then throwError "{err}"
-    let slots ← c.slots.mapM fun s => do return ← API.ofSlot bindings s
-    let proof ← certifyClient basis imports bindings (checkedName ns f.label) f slots
-    manifest := manifest.push (manifestEntry f.label (signature f (slots.map API.description) data.libraries)
-      proof.api.description)
+    let base := checkedName ns f.label
+    let result ← if f.proofs.any (·.predicate.isSome) then do
+        let slots ← c.slots.zipIdx.mapM fun (s,i) =>
+          Assertions.publicSlot basis imports ((base ++ `slot).num i) s
+        let proof ← Assertions.certify basis imports base f slots
+        pure proof.slot.description
+      else do
+        let slots ← c.slots.mapM fun s => do return ← API.ofSlot bindings s
+        let proof ← certifyClient basis imports bindings base f slots
+        pure proof.api.description
+    let inputs := signature f (c.slots.map Input.Slot.description) data.libraries
+    manifest := manifest.push (manifestEntry f.label inputs result)
   discard <| defineChecked (ns ++ `clientManifest) (toExpr (Json.arr manifest).compress)
 
 structure Compiled where
@@ -51,10 +60,10 @@ def compiledClients (ns : Name) (bundle : Input.Bundle) : MetaM (List Compiled) 
     unless bundle.functions.any (·.label == entry.label) do throwError "missing compiled client {entry.label}"
     return ⟨checkedName ns entry.label, entry.label, entry.inputs, entry.result⟩
 
-def reuseFor (clients : List Compiled) (f : Input.Procedure) (slots : List API)
+def reuseFor (clients : List Compiled) (f : Input.Procedure) (slots : List Json)
     (libraries : List (String × Json)) : MetaM (Option (Name × Input.Slot)) := do
   let some c := clients.find? (·.label == f.label) | return none
-  unless signature f (slots.map API.description) libraries == c.inputs do
+  unless signature f slots libraries == c.inputs do
     throwError "compiled client contract, proof imports or public slots changed"
   return some (c.base, c.result)
 
