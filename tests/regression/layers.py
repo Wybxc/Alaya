@@ -65,7 +65,7 @@ MODULES = {
     "Svr/Logic/Program/View": ("Svr.Logic.Program.Frame", "Svr.Spec.Assertion"),
     "Svr/Logic/Program/Context": ("Svr.Logic.Program.Rules", "Alaya.BI.Logic"),
     "Svr/Logic/Program/Call": ("Svr.Logic.Program.Frame",),
-    "Alaya/BI": ("Alaya.BI", "Alaya.Language.Basis", "Alaya.Calculus", "Noel.Core.BI"),
+    "Alaya/BI": ("Alaya.BI", "Alaya.Language.Basis", "Noel.Core.BI"),
     "Svr/Logic/Program/Spec": ("Svr.Logic.Program.Rules", "Alaya.BI.Logic"),
     "Svr/Logic/Program/Recursion": ("Svr.Logic.Program.Call", "Svr.Logic.Program.Spec"),
     "Svr/Logic/Program/Provides": ("Svr.Logic.Program.Call",),

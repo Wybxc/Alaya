@@ -1,7 +1,6 @@
-import Alaya.Calculus
 import Noel.Core.BI.Base
 
-/-! BI as an instance of the contextual calculus. A law is parametric
+/-! The laws below use Noel BI directly. Each law is parametric
 in the carrier and operations, with no program or memory model fixed. -/
 namespace Alaya.BI
 section
@@ -15,28 +14,20 @@ def emp (b : Noel.BI A) := @Jingle.Connectives.emp A b.toConnectives
 def pureFact (b : Noel.BI A) (φ : Prop) := @Jingle.Connectives.pure A b.toConnectives φ
 def either (b : Noel.BI A) (p q : A) := @Jingle.Connectives.or A b.toConnectives p q
 
-def calculus (b : Noel.BI A) : Calculus A := by
-  letI := b
-  exact {
-    derives := entails b
-    unit := emp b
-    join := sep b
-    hyp := fun _ => Noel.Complete.refl
-    cut := Noel.Complete.trans
-    pair := Noel.BI.sep_mono }
-
 variable (b : Noel.BI A)
 
-theorem refl (p : A) : entails b p p := (calculus b).hyp p
+theorem refl (p : A) : entails b p p := by
+  letI := b
+  exact Noel.Complete.refl
 
-theorem trans (p q r : A) : entails b p q → entails b q r → entails b p r :=
-  (calculus b).cut
+theorem trans (p q r : A) : entails b p q → entails b q r → entails b p r := by
+  letI := b
+  exact Noel.Complete.trans
 
 theorem mono (p q r s : A) : entails b p q → entails b r s →
     entails b (sep b p r) (sep b q s) := by
-  intro left right
-  let c := calculus b
-  exact c.bind (x := p) (y := r) (p := q) (c.hyp _) left (c.pair (c.hyp q) right)
+  letI := b
+  exact Noel.BI.sep_mono
 
 theorem swap (p q : A) : entails b (sep b p q) (sep b q p) := by
   letI := b

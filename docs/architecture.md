@@ -26,6 +26,9 @@ The execution machine imports Rust syntax and the Lean libraries it needs
 for data and computation. It can run a faulty program independently of a
 proof search or a permission check. Alaya's [logical rules](../Alaya/Logic.lean)
 work independently of executable blocks, Rust types and the borrow checker.
+Mathematical cut uses implication elimination. [BI laws](../Alaya/BI/Logic.lean)
+use Noel's entailment, separating conjunction and wand rules directly.
+Sharing syntax and proof evidence leaves structural rules with each logic.
 
 ## How does LifetimeLogic relate to RefinedRust?
 
