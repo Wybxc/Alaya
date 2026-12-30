@@ -20,6 +20,19 @@ alaya_ir::tagged! {
     }
 }
 
+alaya_ir::tagged! {
+    /// The same assertion tree occurs at public boundaries and MIR markers.
+    /// An address operand must be a single resolved slot or a visible place.
+    pub enum Formula<T> {
+        "emp" => Emp,
+        "pure" => Pure(proposition: T),
+        "own" => Own(place: T),
+        "points_to" => PointsTo(place: T, value: T),
+        "sep" => Sep(left: Box<Formula<T>>, right: Box<Formula<T>>),
+        "either" => Either(left: Box<Formula<T>>, right: Box<Formula<T>>),
+    }
+}
+
 /// A local or external factory is always selected by its rustc identity.
 /// A trait can supply its own mathematical definitions directly.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +61,7 @@ pub enum Clause<P = Predicate> {
 
 alaya_ir::tagged! {
     pub enum Logical<P> {
+        "spatial" => Spatial(formula: Formula<Scalar>),
         "predicate" => Predicate(source: P, args: Vec<Scalar>),
         "not" => Not(term: Box<Clause<P>>),
         "and" => And(a: Box<Clause<P>>, b: Box<Clause<P>>),
@@ -69,7 +83,7 @@ impl<P> Clause<P> {
     pub fn visit_predicates(&self, visit: &mut impl FnMut(&P)) {
         use Logical::*;
         match self {
-            Self::Scalar(_) => (),
+            Self::Scalar(_) | Self::Logical(Spatial(_)) => (),
             Self::Logical(Predicate(source, _)) => visit(source),
             Self::Logical(Not(a)) => a.visit_predicates(visit),
             Self::Logical(And(a, b) | Or(a, b) | Iff(a, b)) => {
@@ -92,6 +106,7 @@ impl<P> Clause<P> {
         };
         let mut sub = |c: Box<Self>| c.try_map_predicates(bind).map(Box::new);
         Ok(Clause::Logical(match logic {
+            Spatial(view) => Spatial(view),
             Predicate(p, args) => Predicate(bind(p, args.len())?, args),
             Not(a) => Not(sub(a)?),
             And(a, b) => And(sub(a)?, sub(b)?),

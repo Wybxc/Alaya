@@ -85,11 +85,14 @@ theorem Proves.row (u : Source) (lib : Interface) (site : Site) (row : Inspectio
     Proves u lib site (condition lib u.body.fields.length site.control.pc row ds) := by
   intro i body linked slots s K ok
   have p := inspect_sound check
+  refine focus_next (steps := row.marks.steps) (pc := site.control.pc)
+    (rest := actionVC lib u.body.fields.length ds s K row.action)
+    (by rw [body]; exact p.supported) ok fun performed => ?_
   refine action_sound linked (body.symm ▸ slots) (p.instruction i body) ?_ (view := row.view) ?_
     (successors i body linked slots) ?_
   · rw [body]; exact p.returned
   · rw [body]; exact p.valid
-  · rw [body]; exact focus_next ok
+  · rw [body]; exact performed
 
 theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condition}
     (checked : u.validate = .ok ()) (abi : u.body.cfg.signature = api.signature)

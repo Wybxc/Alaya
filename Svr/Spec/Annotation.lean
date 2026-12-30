@@ -1,4 +1,5 @@
 import Svr.Rust
+import Svr.Spec.Assertion
 import Alaya.Language.IR
 
 /-! Hints are indexed by program points. The machine does not depend on this table. -/
@@ -8,7 +9,12 @@ open Svr.Rust Alaya
 /-- Proofs may use mathematical arithmetic on the places available at a marker. -/
 abbrev ProofTerm := PlaceExpr Op
 
+abbrev ProofFormula := Formula Place ProofTerm
+
 inductive ProofExpression where
+  | spatial (view : ProofFormula)
+  | invariant (view : ProofFormula)
+  | decreases (rank : ProofTerm)
   | auto
   | hole
   | exact (fact : ProofTerm)

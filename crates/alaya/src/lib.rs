@@ -32,4 +32,4 @@ pub use alaya_macros::{goal, logic, proof};
 #[cfg(feature = "spec")]
 pub mod spec;
 #[cfg(feature = "spec")]
-pub use alaya_macros::{ensures, model, predicate, requires, using};
+pub use alaya_macros::{decreases, ensures, invariant, model, predicate, requires, using};

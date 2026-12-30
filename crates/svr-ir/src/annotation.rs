@@ -2,7 +2,7 @@
 //! read an operand only after the verifier checks its visibility and access.
 use crate::{
     cfg::{ImportSlot, Place, Point},
-    contract::Scalar,
+    contract::{Formula, Scalar},
 };
 use alaya_ir::program::Law;
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,9 @@ pub fn number(value: impl std::fmt::Display) -> ProofTerm {
 
 alaya_ir::tagged! {
     pub enum Explicit {
+        "spatial" => Spatial(formula: Formula<ProofTerm>),
+        "invariant" => Invariant(formula: Formula<ProofTerm>),
+        "decreases" => Decreases(rank: ProofTerm),
         "exact" => Exact(fact: ProofTerm),
         "rule" => Rule(name: String, args: Vec<ProofTerm>, premises: Vec<Option<ProofTerm>>),
     }

@@ -1,4 +1,4 @@
-import Svr.Semantics.Scalar
+import Svr.Spec.Assertion
 import Alaya.Language.Basis
 
 /-! Contract predicates use the same interpretation as mathematical proofs.
@@ -30,6 +30,7 @@ def Represents {S : TypeSig} {M : TypeInterp S} (lib : Library M)
     else False
 
 inductive Clause where
+  | spatial (view : SpatialFormula)
   | scalar (test : Scalar)
   | predicate (source : Predicate) (args : List Scalar)
   | neg (p : Clause)
@@ -40,7 +41,7 @@ inductive Clause where
 namespace Clause
 
 private def definitions : Clause → List Predicate
-  | .scalar _ => []
+  | .scalar _ | .spatial _ => []
   | .predicate d _ => [d]
   | .neg p => p.definitions
   | .both p q | .either p q | .equiv p q => p.definitions ++ q.definitions
@@ -78,6 +79,7 @@ private def operand (s : Lean.Expr) (e : Scalar) : Lean.Expr :=
   mkApp2 (mkConst ``Scalar.eval) s (toExpr e)
 
 private def proposition (entries : Bindings) (s : Lean.Expr) : Clause → MetaM Lean.Expr
+  | .spatial _ => throwError "spatial clauses must be outermost; combine them with sep or either"
   | .scalar e => Meta.mkEq (operand s e) (toExpr (1 : Int))
   | .predicate p args => do
     let d := p.definition

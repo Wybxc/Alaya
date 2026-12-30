@@ -95,7 +95,8 @@ private theorem handoff [Model] (xs : Svr.Semantics.Fields)
     (r : Output) :
     (typedSpec contract inc.cost).post (args xs 0) r ⊢ₙ
     (typedSpec contract inc.cost).pre (args xs 1) := by
-  simp only [typedSpec, args]
+  simp only [typedSpec, args, show contract.before = none from rfl,
+    show contract.after = none from rfl,View.declared]
   iintro ⟨%ok, Hspace, Hheap⟩
   have delivered : outputs contract (Svr.Semantics.ofFields [1]) =
       inputs contract (args xs 1) := rfl

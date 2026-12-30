@@ -30,10 +30,33 @@ def solve (term : Term) (goal : Lean.Expr) : Term.TermElabM Lean.Expr := do
   if proof.hasMVar || proof.hasSorry then throwError "a verification condition is not proved"
   return proof
 
-def specification (bindings : Clause.Bindings) (f : Input.Procedure) (post : List Clause) :
+private def clauses (bindings : Clause.Bindings) (cs : List Clause) :
+    MetaM (Lean.Expr × Svr.Spec.Declaration) := do
+  let mut plain := []
+  let mut view := none
+  for c in cs.reverse do
+    match c with
+    | .spatial p => view := some (match view with | none => p | some q => .sep p q)
+    | _ => plain := c :: plain
+  if let some p := view then
+    if let .error err := p.check then throwError "{err}"
+  return (← Clause.conjunction bindings plain,view)
+
+/-- Providers and separately compiled clients have the same contract
+interpreter. The kernel checks that each footprint fits the public ABI. -/
+def specification (bindings : Clause.Bindings) (sg : Svr.Rust.Signature) (pre post : List Clause) :
     MetaM Lean.Expr := do
-  return mkApp3 (mkConst ``PublicSpec.clauses) (toExpr f.cfg.signature)
-    (← Clause.conjunction bindings f.requires) (← Clause.conjunction bindings post)
+  let (requires,before) ← clauses bindings pre
+  let (ensures,after) ← clauses bindings post
+  let spec := mkApp3 (mkConst ``PublicSpec.clauses) (toExpr sg) requires ensures
+  if before.isNone && after.isNone then return spec
+  unless Svr.Spec.Declaration.Fits sg.ownedTypes sg.tail before do
+    throwError "spatial preconditions must select distinct, nonempty borrowed fields"
+  unless Svr.Spec.Declaration.Fits sg.ownedTypes (finalSlots sg) after do
+    throwError "spatial postconditions must select distinct, nonempty returned owner fields"
+  let complete := mkApp3 (mkConst ``PublicSpec.withViews) spec (toExpr before) (toExpr after)
+  let .forallE _ legal .. ← Meta.inferType complete | throwError "invalid footprint proof type"
+  return mkApp complete (← Meta.mkDecideProof legal)
 
 structure Solution where
   proof : Lean.Expr
@@ -64,11 +87,12 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
   let term ← `(by
     unfold Assisted
     intro s facts h
-    simp [$[$defs:ident],*, condition, focus, actionVC, requireThen, Svr.VC.first, casesVC, resumeVC,
-      Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses, allowedResult,
+    simp [$[$defs:ident],*, condition, focus, Svr.Spec.Formula.holds, actionVC, requireThen, Svr.VC.first, casesVC, resumeVC,
+      Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses, PublicSpec.withViews,
+      allowedResult,
       exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, resumed, get_patch,
       get_snapshot, get_gather, read_drop, read_take, read_list, data_list,
-      cycleCondition, LoopHint.invariant, LoopHint.bounded, LoopHint.stable, LoopHint.holds, LoopHint.reached, LoopHint.variant,
+      cycleCondition, Svr.VC.Invariant.facts, LoopHint.invariant, LoopHint.bounded, LoopHint.stable, LoopHint.holds, LoopHint.reached, LoopHint.variant,
       List.range'_succ, List.idxOf_cons, values, Contract.call] at facts h ⊢
     <;> (repeat' first | apply And.intro | intro) <;> svr_discharge [$ids:str,*] [$names:ident,*])
   let (facts, evidence) ← factsFor imports f.uses

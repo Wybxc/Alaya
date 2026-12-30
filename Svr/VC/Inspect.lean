@@ -98,7 +98,7 @@ structure Inspection where
   action : Action
   events : Events
   after : Permissions
-  steps : Steps
+  marks : Marks
   view : Option Spatial.Partition := none
   deriving Lean.ToExpr
 
@@ -193,7 +193,8 @@ def inspect (u : Source) (site : Site) : Except String Inspection := do
   unless Checked u.body site.control row.action do
     throw "invalid field access, storage transition or call signature"
   let view ← partition u site.control row.action
-  unless validView u.body site.control row.action view do
+  unless validView u.body site.control row.action view ∧
+      Supported u.body site.control row.marks.steps do
     throw "expected initialized, disjoint, positive-width frame fields"
   return {row with view}
 
@@ -202,6 +203,7 @@ structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
     row.action row.events row.after
   returned : exitOK u.body row.after row.action
   valid : validView u.body site.control row.action row.view
+  supported : Supported u.body site.control row.marks.steps
 
 theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
     (ok : inspect u site = .ok row) : Matches u site row := by
@@ -212,11 +214,12 @@ theorem inspect_sound {u : Source} {site : Site} {row : Inspection}
     · cases selected : partition u site.control info.action with
       | error => simp [inspect,found,check,selected,Bind.bind,Except.bind] at ok
       | ok view =>
-        by_cases valid : validView u.body site.control info.action view
+        by_cases valid : validView u.body site.control info.action view ∧
+            Supported u.body site.control info.marks.steps
         · simp [inspect,found,check,selected,valid,Bind.bind,Except.bind,Pure.pure,Except.pure] at ok
           subst row
           have a := point_sound found
-          refine ⟨?_,a.returned,valid⟩
+          refine ⟨?_,a.returned,valid.1,valid.2⟩
           intro i body
           exact ⟨by rw [body]; exact a.covers, by rw [body]; exact a.fetched,
             a.permitted, by rw [body]; exact check⟩

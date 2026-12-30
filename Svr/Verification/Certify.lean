@@ -13,8 +13,7 @@ structure API where
   description : Json
 
 def API.ofSlot (bindings : Clause.Bindings) (slot : Input.Slot) : MetaM API := do
-  let spec := mkApp3 (mkConst ``PublicSpec.clauses) (toExpr slot.signature)
-    (← Clause.conjunction bindings slot.requires) (← Clause.conjunction bindings slot.ensures)
+  let spec ← specification bindings slot.signature slot.requires slot.ensures
   return ⟨spec, slot.signature, slot.ensures, slot.description⟩
 
 structure Certified where
@@ -56,7 +55,7 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
       Infer.infer (slots.map fun a => (a.signature, a.equations))
         f.cfg.signature plan
     else f.ensures
-  let spec ← specification bindings f post
+  let spec ← specification bindings f.cfg.signature f.requires post
   let slots ← defineChecked (base ++ `slots) lib
   let claimed := fun api => mkApp3 (mkConst ``CFGCorrect) body slots api
   let finish := fun (api : API) (proof : Lean.Expr) (data : Json) (reused : Bool) => do

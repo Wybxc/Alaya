@@ -27,10 +27,10 @@ private def pred (s : Values) :=
   patch 2 s [0] (values s (exactFields minus)).data
 
 private def events (i : Image) (c : Control) :=
-  ((inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩).toOption.getD ⟨.fault,[],[],[],none⟩).events
+  ((inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩).toOption.getD ⟨.fault,[],[],{},none⟩).events
 
 private theorem ins {i : Image} {c : Control} {a : Action}
-    (ok : inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩ = .ok ⟨a,events i c,[],[],none⟩) :
+    (ok : inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩ = .ok ⟨a,events i c,[],{},none⟩) :
     Instruction [] i c [] a (events i c) [] :=
   (inspect_sound ok).instruction i rfl
 
@@ -99,7 +99,11 @@ theorem countdown_call : ∀ x, byteRange x → Invoke self x zero (budget x) :=
   have pop := ins (i := self) (c := pc 3 0 true) (a := .ret [.slot 1]) rfl
   exact pop.ret (by decide) rfl
 
-private def api : PublicSpec := ⟨signature,fun _ => True,fun _ => zero⟩
+private def api : PublicSpec := {
+  signature, requires := fun _ => True, ensures := fun _ => zero
+  before := none
+  after := none
+  beforeFits := trivial, afterFits := trivial}
 
 private theorem implements_zero {i : Image} {n : Nat} {s : Values}
     (p : Invoke i s zero n) : Invoke i s (api.contract.post s) n := by

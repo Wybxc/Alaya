@@ -47,7 +47,7 @@ def actionVC (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
 
 def condition (lib : Interface) (size : Nat) (pc : Point) (i : Inspection)
     (ds : List Condition) : Condition :=
-  fun s K => focus pc s (actionVC lib size ds s K i.action) i.steps
+  fun s K => focus pc s (actionVC lib size ds s K i.action) i.marks.steps
 
 /-- Clients are parametric in the linked implementations. Each proof
 is an entailment into the statement judgment, independent of the plan generator. -/

@@ -5,13 +5,14 @@ use crate::{
     layout::Shape,
     mir::{Address, Marker},
 };
-use alaya_elab::language::inline::Evidence;
+use alaya_elab::{language::inline::Evidence, math::spatial};
 use rustc_ast::LitKind;
 use rustc_hir::{ExprKind, StmtKind, def::DefKind, def_id::LocalDefId};
 use rustc_middle::ty::TyCtxt;
 use std::collections::HashMap;
 use svr_ir::{
     annotation::{Explicit, Mode, ProofExpression as Action, ProofTerm, Site, number},
+    contract::Formula,
     extraction::{DefinitionId, SourceLocation},
     types::bin,
 };
@@ -261,6 +262,31 @@ fn term(site: &Scope<'_, '_>, e: &Expr) -> Check<(Sort, ProofTerm)> {
     })
 }
 
+fn spatial_formula(site: &Scope<'_, '_>, f: spatial::Formula<'_>) -> Check<Formula<ProofTerm>> {
+    use spatial::Formula as F;
+    let place = |e| {
+        let (kind, value) = term(site, e)?;
+        if !matches!(value, ProofTerm::Read(_)) {
+            return Err(String::from(
+                "expected a visible scalar place in a spatial assertion",
+            ));
+        }
+        Ok((kind, value))
+    };
+    let sub = |f| spatial_formula(site, f);
+    Ok(match f {
+        F::Emp => Formula::Emp,
+        F::Pure(p) => Formula::Pure(expect(site, p, Sort::Bool)?),
+        F::Own(x) => Formula::Own(place(x)?.1),
+        F::PointsTo(x, v) => {
+            let (kind, addr) = place(x)?;
+            Formula::PointsTo(addr, expect(site, v, kind)?)
+        }
+        F::Sep(a, b) => bin(Formula::Sep, sub(*a)?, sub(*b)?),
+        F::Either(a, b) => bin(Formula::Either, sub(*a)?, sub(*b)?),
+    })
+}
+
 pub(crate) fn bind(
     tcx: TyCtxt<'_>,
     marker: &mut Marker,
@@ -275,6 +301,18 @@ pub(crate) fn bind(
     let mut facts: Vec<Option<ProofTerm>> = Vec::new();
     let mut checked = Vec::new();
     for step in steps {
+        if let Some(e) = &step.claim
+            && let Some(view) = spatial::read(e).map_err(|e| e.to_string())?
+        {
+            if !matches!(step.evidence, Evidence::Auto) {
+                return Err("a spatial assertion requires a checked spatial proof".into());
+            }
+            let view = spatial_formula(site, view)?;
+            checked.push((None, Action::Explicit(Explicit::Spatial(view))));
+            // Ownership cannot be replayed as a reusable mathematical fact.
+            facts.push(None);
+            continue;
+        }
         let goal = step
             .claim
             .as_ref()
@@ -287,6 +325,15 @@ pub(crate) fn bind(
                 .ok_or("unknown local proof")
         };
         let by = match step.evidence {
+            Evidence::Invariant(p) => {
+                let f = spatial::read(&p)
+                    .map_err(|e| e.to_string())?
+                    .unwrap_or(spatial::Formula::Pure(&p));
+                Action::Explicit(Explicit::Invariant(spatial_formula(site, f)?))
+            }
+            Evidence::Decreases(r) => {
+                Action::Explicit(Explicit::Decreases(expect(site, &r, Sort::Int)?))
+            }
             Evidence::ApplySpec(call) => {
                 let callee = script.target.ok_or("missing resolved apply_spec target")?;
                 let places = call

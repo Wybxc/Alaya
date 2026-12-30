@@ -111,6 +111,34 @@ theorem fields_eq (addr : Nat → Option Field) (s : Values) {ids : List Nat} {x
       rw [List.map_cons,fields_cons,tail,bundle,BI.sep_assoc.to_eq]
       simp only [atSlot,atX]
 
+/-- A public formula groups the argument fields in the requested order.
+Its implicit frame is exactly the complement of that selection. -/
+def declared (xs : Fields) (ids : List Nat) (s : Values) (vs : List Int) :
+    Declaration → SpatialProp
+  | none => fields resources xs vs
+  | some p =>
+    let cell := atSlot (fun i => xs[ids.idxOf i]?)
+    (denote cell s p ∗ₙ bundle cell s (Declaration.rest ids p)) ∗ₙ
+      Memory.owns resources Piece.unit
+
+theorem declared_eq {xs : Fields} {ids : List Nat} {s : Values} {vs : List Int}
+    {view : Declaration} {types : List Svr.Rust.ScalarType} {claim : Prop}
+    (valid : Declaration.Fits types ids view) (len : xs.length = types.length)
+    (ok : Declaration.restrict s claim view) (contents : vs = ids.map s.get) :
+    declared xs ids s vs view = fields resources xs vs := by
+  cases view with
+  | none => rfl
+  | some p =>
+    obtain ⟨balanced,nd,count,footprint,_⟩ := valid
+    let addr := fun i => xs[ids.idxOf i]?
+    have same : ∀ j i : Nat, ids[j]? = some i → addr i = xs[j]? := by
+      intro j i atJ
+      have hi := List.idxOf_lt_length_iff.mpr (List.mem_iff_getElem?.mpr ⟨j,atJ⟩)
+      have atI := (List.getElem?_eq_getElem hi).trans (congrArg some (List.getElem_idxOf hi))
+      exact congrArg (xs[·]?) ((List.Nodup.getElem?_inj hi nd).mp (atI.trans atJ.symm))
+    rw [declared,contents,fields_eq addr s (len.trans count) same,
+      ← perm _ _ footprint,bundle_append,realize _ _ balanced ok.2]
+
 end
 
 end Svr.Logic.Spatial.View

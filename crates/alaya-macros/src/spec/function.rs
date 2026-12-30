@@ -38,8 +38,41 @@ impl VisitMut for GhostCalls {
     }
 }
 
+fn spatial(formula: alaya_elab::math::spatial::Formula<'_>) -> Tokens {
+    use alaya_elab::math::spatial::Formula::*;
+    let root = quote!(::alaya::spec::contract::spatial);
+    let term = |e: &Expr| {
+        let mut value = e.clone();
+        GhostCalls.visit_expr_mut(&mut value);
+        value
+    };
+    match formula {
+        Emp => quote!(#root::emp()),
+        Pure(p) => {
+            let p = term(p);
+            quote!(#root::pure(#p))
+        }
+        Own(p) => quote!(#root::own(#p)),
+        PointsTo(p, v) => {
+            let v = term(v);
+            quote!(#root::points_to(#p, #v))
+        }
+        Sep(p, q) => {
+            let (p, q) = (spatial(*p), spatial(*q));
+            quote!(#root::sep(#p,#q))
+        }
+        Either(p, q) => {
+            let (p, q) = (spatial(*p), spatial(*q));
+            quote!(#root::either(#p,#q))
+        }
+    }
+}
+
 fn clause(attr: &syn::Attribute) -> Result<Expr> {
     let mut e = attr.parse_args_with(predicate)?;
+    if let Some(formula) = alaya_elab::math::spatial::read(&e)? {
+        return syn::parse2(spatial(formula));
+    }
     GhostCalls.visit_expr_mut(&mut e);
     Ok(e)
 }
@@ -72,6 +105,7 @@ fn application(call: ExprCall) -> Result<Tokens> {
 }
 
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
+    super::loops::expand(&mut f.block)?;
     let sig = &f.sig;
     let result: syn::Type = match &sig.output {
         ReturnType::Type(_, ty) => *ty.clone(),

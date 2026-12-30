@@ -13,6 +13,8 @@ pub enum Evidence {
     Auto,
     Hole,
     ApplySpec(Call),
+    Invariant(Expr),
+    Decreases(Expr),
     Exact(usize),
     Rule {
         name: String,
@@ -136,6 +138,26 @@ pub fn parse(script: &str) -> syn::Result<Vec<Step>> {
     let mut steps = Vec::new();
     let mut facts = BTreeMap::new();
     for (i, stmt) in block.stmts.iter().enumerate() {
+        if let Stmt::Macro(s) = stmt
+            && s.attrs.is_empty()
+        {
+            let evidence = if s.mac.path.is_ident("invariant") {
+                Some(Evidence::Invariant(
+                    s.mac.parse_body_with(crate::math::formula::proposition)?,
+                ))
+            } else if s.mac.path.is_ident("decreases") {
+                Some(Evidence::Decreases(s.mac.parse_body()?))
+            } else {
+                None
+            };
+            if let Some(evidence) = evidence {
+                steps.push(Step {
+                    claim: None,
+                    evidence,
+                });
+                continue;
+            }
+        }
         if call::starts(stmt) {
             let call = call::parse(&block.stmts[i..], &facts)?;
             steps.push(Step {

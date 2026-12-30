@@ -1,4 +1,5 @@
 import Svr.Logic.Program.Provides
+import Svr.Logic.Program.View
 import Svr.Logic.Program.Recursion
 
 /-! Derive a typed function specification from a checked source contract.
@@ -47,10 +48,11 @@ uses just a capacity bound and ownership of the lent fields. -/
 def typedSpec (api : PublicSpec) (n : Nat) : FunctionSpec where
   signature := api.signature
   pre a := Connectives.pure (Accepts api a) ∗ₙ
-    space n ∗ₙ Memory.fields resources a.lent (inputs api a)
+    space n ∗ₙ View.declared a.lent api.signature.tail a.input (inputs api a) api.before
   post a r := Connectives.pure (api.contract.post a.input r.observation ∧
       Memory.ReturnsValue api.signature a.lent r) ∗ₙ
-    space n ∗ₙ Memory.fields resources a.lent (outputs api r.observation)
+    space n ∗ₙ View.declared a.lent (finalSlots api.signature)
+      (observations api.signature a.input r.observation) (outputs api r.observation) api.after
 
 private theorem finish {h t : Svr.Semantics.Radium.Heap} {r : Output}
     (room : Room h n) (sig : i.body.cfg.signature = api.signature)
@@ -125,6 +127,36 @@ theorem verified (p : Provides i api) (budget : i.cost ≤ n)
     (bound : ∀ h, G h → Room h n) : Satisfies i (traced i api n G) :=
   ⟨p.signature,fun a _ => tracedAt p.signature (fun ok => (p.invoke a.input ok).weaken budget) bound⟩
 
+private theorem input_fields (ok : Accepts api a) :
+    View.declared a.lent api.signature.tail a.input (inputs api a) api.before =
+      Memory.fields resources a.lent (inputs api a) :=
+  View.declared_eq api.beforeFits (by simpa using congrArg List.length ok.2.1) ok.1.2.2 rfl
+
+omit model in
+private theorem final_values {r : Values} (ok : api.contract.post a.input r) :
+    outputs api r = (finalSlots api.signature).map (observations api.signature a.input r).get := by
+  have size : r.data.length = api.signature.resultWidth + api.signature.ownedTypes.length := by
+    rw [ok.2.1]
+    simp [Svr.Rust.Signature.outputs,Svr.Rust.Signature.resultWidth,
+      Svr.Rust.Signature.ownedTypes,Svr.Rust.Signature.owners,Svr.Semantics.objectTypes,
+      List.flatMap_map]
+  apply List.ext_getElem
+  · simp [outputs,finalSlots,size]
+  intro j left right
+  simp only [outputs,finalSlots,observations,List.getElem_drop,List.getElem_map,
+    List.getElem_range',Nat.one_mul,get_snapshot]
+  rw [ite_eq_right (by omega),show api.signature.inputs.length + api.signature.resultWidth + j -
+    api.signature.inputs.length = api.signature.resultWidth + j by omega]
+  simp only [outputs,List.length_drop] at left
+  simp [Svr.Semantics.ofFields,Svr.Semantics.Values.get,List.getElem?_eq_getElem (show
+    api.signature.resultWidth + j < r.data.length by omega)]
+
+private theorem output_fields {r : Values} (ok : Accepts api a) (post : api.contract.post a.input r) :
+    View.declared a.lent (finalSlots api.signature) (observations api.signature a.input r)
+        (outputs api r) api.after = Memory.fields resources a.lent (outputs api r) :=
+  View.declared_eq api.afterFits (by simpa using congrArg List.length ok.2.1)
+    post.2.2.2 (final_values post)
+
 /-- A recursive call can reserve an amount of stack that depends on
 the input. The same reservation is returned, with the same addresses. -/
 def typedBy (api : PublicSpec) (budget : Values → Nat) : FunctionSpec where
@@ -139,8 +171,16 @@ theorem typedBy_rule {budget : Values → Nat} (sig : i.body.cfg.signature = api
   intro a E
   have call := tracedAt (api := api) (a := a) (E := E)
     (G := (Room · (budget a.input))) sig (run a.input) (fun _ h => h)
-  simp only [typedBy,typedSpec,traced,space,Memory.fields,Memory.owns_join] at call ⊢
-  exact Complete.trans call (mono fun _ => BI.sep_mono_left (BI.pure_mono And.right))
+  simp only [typedBy,typedSpec,traced] at call ⊢
+  refine BI.pure_elim (Accepts api a) Jingle.BI.sep_elim_left fun accepted => ?_
+  rw [input_fields accepted]
+  simp only [space,Memory.fields,Memory.owns_join]
+  refine Complete.trans call (mono fun r => ?_)
+  refine BI.pure_elim (api.contract.post a.input r.observation)
+    (Complete.trans Jingle.BI.sep_elim_left (BI.pure_mono fun h => h.2.1)) fun post => ?_
+  rw [output_fields accepted post]
+  simp only [Memory.fields,Memory.owns_join]
+  exact BI.sep_mono_left (BI.pure_mono And.right)
 
 theorem typed (p : Provides i api) (budget : i.cost ≤ n) :
     Satisfies i (typedSpec api n) :=
@@ -169,14 +209,13 @@ theorem pureFrame (p : Provides i api) (pureABI : api.signature.roots = [])
   have accepts : Accepts api ⟨x,[]⟩ :=
     ⟨input,by simp [Svr.Rust.Signature.ownedTypes,own,Svr.Semantics.objectTypes],by rw [own]; exact .nil⟩
   have call := (typed p (Nat.le_refl _)).call ⟨x,[]⟩ E
-  simp only [typedSpec,(BI.pure_emp accepts).to_eq,BI.emp_sep.to_eq,inputs,
+  simp only [typedSpec] at call
+  rw [input_fields accepts] at call
+  simp only [(BI.pure_emp accepts).to_eq,BI.emp_sep.to_eq,inputs,
     Svr.Rust.Signature.tail,pureABI,List.flatMap_nil,List.map_nil,space,
     Memory.fields,Memory.owns_join,Piece.fields,Piece.join_unit] at call
   refine Complete.trans (BI.sep_mono_left (Complete.trans call (mono ?_))) (twp_frame world F)
   intro r
-  change _ ∗ₙ Memory.owns resources ((capacity i.cost).join _) ⊢ₙ _
-  rw [← Memory.owns_join]
-  exact BI.sep_mono (BI.pure_mono And.left)
-    (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)
+  exact BI.sep_mono (BI.pure_mono And.left) Jingle.BI.sep_elim_left
 
 end Svr.Logic.Spatial

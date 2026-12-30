@@ -214,6 +214,20 @@ pub fn using(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::clause("using", args, item)
 }
 
+/// Attach an assertion to the test of a `while` or the head of a `loop`.
+#[cfg(feature = "spec")]
+#[proc_macro_attribute]
+pub fn invariant(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::loops::attribute("invariant", args, item)
+}
+
+/// Give the mathematical measure that must decrease on each back edge.
+#[cfg(feature = "spec")]
+#[proc_macro_attribute]
+pub fn decreases(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::loops::attribute("decreases", args, item)
+}
+
 /// Attach a verification script to this exact MIR location. The script
 /// is data, so it cannot capture, borrow or evaluate a Rust expression.
 /// The only executable binding is a zero-sized unit.

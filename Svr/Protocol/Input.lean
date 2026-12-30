@@ -91,6 +91,24 @@ private def expression (limit : Nat) : Nat → Json → Except String Scalar
       return .bin (← op key) (← expression limit fuel a) (← expression limit fuel b)
     | _ => throw "invalid scalar expression"
 
+private def formula {P V : Type} (addr : V → Except String P)
+    (term : Json → Except String V) : Nat → Json → Except String (Svr.Spec.Formula P V)
+  | 0, _ => throw "spatial assertion too deep"
+  | fuel+1, j => do
+    let sub := formula addr term fuel
+    match ← arr j with
+    | [.str "emp"] => return .emp
+    | [.str "pure", p] => return .pure (← term p)
+    | [.str "own", x] => return .own (← addr (← term x))
+    | [.str "points_to", x, v] => return .pointsTo (← addr (← term x)) (← term v)
+    | [.str "sep", a, b] => return .sep (← sub a) (← sub b)
+    | [.str "either", a, b] => return .either (← sub a) (← sub b)
+    | _ => throw "invalid spatial assertion"
+
+private def slotOf : Scalar → Except String Nat
+  | .slot i => .ok i
+  | _ => throw "a contract resource must name a borrowed field"
+
 /-- Only clauses may contain ghost calls. Theorem arguments use scalar
 expressions. Executable operands have a separate decoder for places. -/
 private def clause (limit : Nat) : Nat → Json → Except String Clause
@@ -98,6 +116,7 @@ private def clause (limit : Nat) : Nat → Json → Except String Clause
   | fuel+1, j => do
     let sub := clause limit fuel
     match ← arr j with
+    | [.str "spatial", p] => return .spatial (← formula slotOf (expression limit fuel) fuel p)
     | [.str "predicate", defs, args] =>
       let ds ← many Proof.Protocol.decodeDefinition defs
       let some d := ds.getLast? | throw "empty predicate"
@@ -193,6 +212,9 @@ private def loan (j : Json) : Except String Loan := do
     ← point (← j.getObjVal? "issued"), ← opt point (← j.getObjVal? "activation"),
     ← many point (← j.getObjVal? "ends")⟩
 
+private def proofFormula : Json → Except String ProofFormula :=
+  formula (fun | .read p => .ok p | _ => throw "a resource must name a visible place") proofTerm 128
+
 private def step (j : Json) : Except String (Option ProofTerm × ProofExpression) := do
   let [p, how] ← arr j | throw "invalid proof step"
   let goal ← opt proofTerm p
@@ -200,10 +222,14 @@ private def step (j : Json) : Except String (Option ProofTerm × ProofExpression
   | .str "auto" => return (goal, .auto)
   | .str "hole" => return (goal, .hole)
   | _ =>
-    if let [.str "rule", .str name, args, premises] ← arr how then
+    match goal, ← arr how with
+    | none, [.str "spatial", p] => return (none, .spatial (← proofFormula p))
+    | none, [.str "invariant", p] => return (none, .invariant (← proofFormula p))
+    | none, [.str "decreases", r] => return (none, .decreases (← proofTerm r))
+    | _, [.str "rule", .str name, args, premises] =>
       return (goal, .rule name (← many proofTerm args) (← many (opt proofTerm) premises))
-    let [.str "exact", fact] ← arr how | throw "invalid inline evidence"
-    return (goal, .exact (← proofTerm fact))
+    | _, [.str "exact", fact] => return (goal, .exact (← proofTerm fact))
+    | _, _ => throw "invalid inline evidence"
 
 private def script (j : Json) : Except String ProofSite := do
   match ← arr j with
@@ -294,7 +320,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/6" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/7" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

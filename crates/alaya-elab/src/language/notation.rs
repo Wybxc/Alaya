@@ -108,7 +108,15 @@ impl VisitMut for Expand {
             .join("::");
         if matches!(
             id.as_str(),
-            "entails" | "sep" | "wand" | "emp" | "pure" | "either" | "all_of" | "some_of"
+            "entails"
+                | "sep"
+                | "wand"
+                | "emp"
+                | "pure"
+                | "either"
+                | "all_of"
+                | "some_of"
+                | "satisfies"
         ) {
             let symbol = &name.path.segments[0];
             name.path = parse_quote!(BI::#symbol);

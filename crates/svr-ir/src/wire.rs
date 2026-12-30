@@ -8,7 +8,7 @@ use crate::{
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: &str = "svr/program/6";
+pub const FORMAT: &str = "svr/program/7";
 
 #[derive(Debug, Serialize)]
 #[serde(transparent)]

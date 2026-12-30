@@ -1,4 +1,5 @@
 import Svr.VC.Replay
+import Svr.Logic.Program.Checkpoint
 import Svr.Spec.Annotation
 
 /-! Proof scripts and local claims are data for checking, outside the
@@ -20,7 +21,31 @@ matched. In particular simplification must not erase both sides of a
 reflexive comparison before applying the requested rule. -/
 @[irreducible] def Assertion (s : Values) (test : Scalar) : Prop := test.eval s = 1
 
-abbrev Steps := List (Method × Option Scalar)
+inductive Step where
+  | math (how : Method) (cut : Option Scalar)
+  | spatial (view : Spatial.Checkpoint)
+  deriving ToExpr
+
+abbrev Steps := List Step
+
+structure Marks where
+  steps : Steps := []
+  header : Option Spatial.Checkpoint := none
+  rank : Option Scalar := none
+  deriving ToExpr
+
+def Step.Fits (b : Body) (c : Control) : Step → Prop
+  | .math .. => True
+  | .spatial p => p.Fits b c
+
+instance (b c a) : Decidable (Step.Fits b c a) := by
+  cases a <;> unfold Step.Fits <;> infer_instance
+
+def Supported (b : Body) (c : Control) (steps : Steps) := ∀ a ∈ steps, Step.Fits b c a
+
+instance (b c steps) : Decidable (Supported b c steps) := by
+  unfold Supported
+  infer_instance
 
 private def places : Svr.Spec.ProofTerm → List Place
   | .unit | .num _ => []
@@ -52,17 +77,54 @@ private def checkCall (b : Body) (script : Svr.Spec.ProofSite) (call : Svr.Spec.
   for p in call.places do
     let _ ← load (.read p)
 
+def isHeader (script : Svr.Spec.ProofSite) : Bool :=
+  script.steps.any fun
+    | (_, .invariant _) | (_, .decreases _) => true
+    | _ => false
+
 def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permissions)
-    (c : Control) : Except String Steps := do
-  let some .marker := b.cfg.statementAt c.pc | return []
+    (c : Control) : Except String Marks := do
+  let some .marker := b.cfg.statementAt c.pc | return {}
   let some script := scripts.find? (·.point == c.pc) | throw "missing proof script"
   let load := read b f c script.visible
+  let address := fun p => do
+    let .slot i ← load (.read p) | throw "expected an initialized scalar place"
+    return i
+  let resolve := fun (p : Svr.Spec.ProofFormula) => do
+    let view ← p.resolve address load
+    view.check
+    return view
+  if isHeader script then
+    if script.call.isSome then throw "a loop specification cannot prepare a call"
+    let mut rank := none
+    let mut inv := none
+    for step in script.steps do
+      match step with
+      | (none,.invariant p) =>
+        let next ← resolve p
+        inv := some (match inv with
+          | none => next
+          | some prev => .sep prev next)
+      | (none,.decreases r) =>
+        if rank.isSome then throw "duplicate decreases measure"
+        rank := some (← load r)
+      | _ => throw "a loop specification cannot contain local proof steps"
+    -- Also check the assertion at any entry peeled before a stable back edge.
+    let some p := inv | return {rank}
+    p.check
+    let view : Spatial.Checkpoint := ⟨p⟩
+    return {steps := [.spatial view],header := some view,rank}
   if let some call := script.call then checkCall b script call load
   let mut prior : List Scalar := []
   let mut steps := []
   for (goal, method) in script.steps do
     let cut ← goal.mapM load
     let how : Method ← match method with
+      | .invariant _ | .decreases _ => throw "unexpected loop specification"
+      | .spatial p => do
+        if cut.isSome then throw "a spatial assertion cannot establish a scalar binding"
+        steps := steps ++ [Step.spatial ⟨← resolve p⟩]
+        continue
       | .auto => pure .auto
       | .hole => pure .hole
       | .rule name args premises => do
@@ -74,25 +136,37 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
         unless prior.contains claim && cut.all (· == claim) do throw "invalid local proof reference"
         pure (.exact claim)
     if let some claim := cut then prior := claim :: prior
-    steps := steps ++ [(how,cut)]
-  return steps
+    steps := steps ++ [.math how cut]
+  return {steps}
 
-/-- The local claim is protected from simplification until the Alaya
-rule has been selected. Its proof can then be used in the suffix. -/
+/-- Mathematical cuts supply reusable facts. A spatial cut must also
+return its precise field ownership before the next step runs. -/
 def focus (pc : Point) (s : Values) (rest : Prop) : Steps → Prop
   | [] => rest
-  | (how, none) :: more => Goal pc how s (focus pc s rest more)
-  | (how, some cut) :: more =>
+  | .math how none :: more => Goal pc how s (focus pc s rest more)
+  | .math how (some cut) :: more =>
     Goal pc how s (Assertion s cut) ∧ (cut.eval s = 1 → focus pc s rest more)
+  | .spatial p :: more =>
+    p.formula.holds s ∧ (p.formula.holds s → focus pc s rest more)
 
 theorem focus_next {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
-    (checked : focus pc s rest steps) : rest := by
+    {i : Image} {c : Control} {loans : Svr.Spec.Schedule} {ps : LifetimeLogic.Permissions}
+    {K : Values → Prop} (ok : Supported i.body c steps)
+    (checked : focus pc s rest steps) (next : rest → StmtWP loans i c ps s K) :
+    StmtWP loans i c ps s K := by
   induction steps with
-  | nil => exact checked
-  | cons step _ ih =>
-    rcases step with ⟨how,_|cut⟩
-    · apply ih; simpa only [focus, Goal] using checked
-    · simp only [focus, Goal, Assertion] at checked
-      exact ih (checked.2 checked.1)
+  | nil => exact next checked
+  | cons step more ih =>
+    have tail : Supported i.body c more := fun a h => ok a (.tail _ h)
+    cases step with
+    | math how cut =>
+      cases cut with
+      | none => apply ih tail; simpa only [focus, Goal] using checked
+      | some cut =>
+        simp only [focus, Goal, Assertion] at checked
+        exact ih tail (checked.2 checked.1)
+    | spatial p =>
+      have fit : p.Fits i.body c := ok _ (.head _)
+      exact p.establish fit checked.1 (p.use fit fun h => ih tail (checked.2 h))
 
 end Svr.VC

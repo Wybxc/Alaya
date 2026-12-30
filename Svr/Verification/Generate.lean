@@ -105,8 +105,10 @@ private def closeHeader (base : Name) (source lib : Expr) (ctx : Headers) (index
   let proof ← Meta.mkLambdaFVars #[header.back.need,header.back.proof] body.proof
   let inv := mkApp (mkConst ``LoopHint.invariant) (toExpr hint)
   let rank := mkApp (mkConst ``LoopHint.variant) (toExpr hint)
-  let need ← closeDef ctx (base ++ `invariant) (mkApp3 (mkConst ``cycleCondition) inv rank f)
-  let witness := mkAppN (mkConst ``Proves.loop) #[source,lib,body.site,inv,rank,f,proof]
+  let view := toExpr hint.view
+  let fit ← Meta.mkDecideProof (mkApp3 (mkConst ``Invariant.Fits) source body.site view)
+  let need ← closeDef ctx (base ++ `invariant) (mkApp4 (mkConst ``cycleCondition) view inv rank f)
+  let witness := mkAppN (mkConst ``Proves.loop) #[source,lib,body.site,view,fit,inv,rank,f,proof]
   let type := mkApp4 (mkConst ``Proves) source lib body.site need
   let checked ← closeProof ctx (base ++ `induction) type witness
   return {body with need,proof := checked}

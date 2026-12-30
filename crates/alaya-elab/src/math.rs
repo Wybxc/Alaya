@@ -7,6 +7,8 @@ mod local;
 pub use local::LocalDefinitions;
 #[doc(hidden)]
 pub mod formula;
+#[doc(hidden)]
+pub mod spatial;
 pub use emit::quote_definition;
 
 use crate::{Catalog, Constant, Definition, Result, Theorem, Ty};

@@ -112,3 +112,27 @@ impl Method {
         })
     }
 }
+
+/// Typed HIR constructors, used only inside the uncalled contract helper.
+/// No call here can supply evidence of an entailment.
+#[doc(hidden)]
+pub mod spatial {
+    pub fn emp() -> bool {
+        unreachable!()
+    }
+    pub fn pure(_: bool) -> bool {
+        unreachable!()
+    }
+    pub fn own<T>(_: T) -> bool {
+        unreachable!()
+    }
+    pub fn points_to<T>(_: T, _: T) -> bool {
+        unreachable!()
+    }
+    pub fn sep(_: bool, _: bool) -> bool {
+        unreachable!()
+    }
+    pub fn either(_: bool, _: bool) -> bool {
+        unreachable!()
+    }
+}

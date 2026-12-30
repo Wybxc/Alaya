@@ -13,7 +13,7 @@ use rustc_middle::ty::{self, TyCtxt, TypeckResults};
 use std::collections::HashMap;
 use svr_ir::{
     annotation::LogicalApplication as Application,
-    contract::{ExtractedClause as Clause, Logical, Predicate, PredicateSource, Scalar},
+    contract::{ExtractedClause as Clause, Formula, Logical, Predicate, PredicateSource, Scalar},
     types::{bin, scalar},
 };
 
@@ -309,6 +309,37 @@ impl<'tcx> Clauses<'tcx> {
         equals(slot(result), number(index))
     }
 
+    fn clause(&self, e: &'tcx Expr<'tcx>) -> Check<Clause> {
+        if let E::Call(callee, inputs) = e.kind
+            && let ty::FnDef(id, _) = self.types.expr_ty(callee).kind()
+            && let Some(head) = path(self.tcx, id).strip_prefix("alaya::spec::contract::spatial::")
+        {
+            let term = |e| scalar(self.expr(e)?)?.into_scalar();
+            let addr = |e| {
+                let value = term(e)?;
+                if !matches!(value, Scalar::Slot(_)) {
+                    return Err(String::from("expected a field of a borrowed parameter"));
+                }
+                Ok(value)
+            };
+            let view = |e| match self.clause(e)? {
+                Clause::Logical(Logical::Spatial(f)) => Ok(f),
+                _ => Err(String::from("expected a spatial formula")),
+            };
+            let formula = match (head, inputs) {
+                ("emp", []) => Formula::Emp,
+                ("own", [x]) => Formula::Own(addr(x)?),
+                ("points_to", [x, v]) => Formula::PointsTo(addr(x)?, term(v)?),
+                ("pure", [e]) => Formula::Pure(term(e)?),
+                ("sep", [a, b]) => bin(Formula::Sep, view(a)?, view(b)?),
+                ("either", [a, b]) => bin(Formula::Either, view(a)?, view(b)?),
+                _ => return Err("unsupported spatial clause".into()),
+            };
+            return Ok(Clause::Logical(Logical::Spatial(formula)));
+        }
+        scalar(self.expr(e)?)
+    }
+
     fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Clause>> {
         let ty = self.types.expr_ty(e);
         let shape = shape_of(self.tcx, ty)?;
@@ -568,7 +599,7 @@ pub(crate) fn read<'tcx>(
         let E::Array(es) = f.expr.kind else {
             return Err("expected literal clauses".into());
         };
-        es.iter().map(|e| scalar(ctx.expr(e)?)).collect()
+        es.iter().map(|e| ctx.clause(e)).collect()
     };
     let ensures = if returns_ref {
         // Keep declaration-order indices in the public clauses. The typed
@@ -608,6 +639,12 @@ pub(crate) fn select_result(index: usize, clauses: Vec<Vec<Clause>>) -> Check<Ve
         if clauses.iter().all(|other| other[i] == *clause) {
             out.push(clause.clone());
             continue;
+        }
+        if matches!(clause, Clause::Logical(Logical::Spatial(_))) {
+            return Err(
+                "name the owner field directly in a spatial postcondition on a returned loan"
+                    .into(),
+            );
         }
         let selected = clauses
             .iter()

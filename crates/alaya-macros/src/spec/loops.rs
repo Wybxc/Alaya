@@ -1,0 +1,104 @@
+//! Attach the proof to the test, including the false (zero-trip) edge.
+//! An enclosing contract and a direct statement attribute share this pass.
+use proc_macro::TokenStream;
+use proc_macro2::{Span, TokenStream as Tokens};
+use quote::{quote, quote_spanned};
+use syn::visit_mut::{self, VisitMut};
+use syn::{Attribute, Block, Error, Expr, Ident, Result, Stmt, parse_quote, spanned::Spanned};
+
+fn annotation(attr: &Attribute) -> Option<&Ident> {
+    let path = attr.path();
+    let mut parts = path.segments.iter().rev();
+    let name = &parts.next()?.ident;
+    if (name == "invariant" || name == "decreases")
+        && (path.is_ident(name)
+            || (parts.next().is_some_and(|p| p.ident == "alaya") && parts.next().is_none()))
+    {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+fn instrument(e: &mut Expr) -> Result<()> {
+    let attrs = match e {
+        Expr::While(w) => &mut w.attrs,
+        Expr::Loop(l) => &mut l.attrs,
+        Expr::ForLoop(f) if f.attrs.iter().any(|a| annotation(a).is_some()) => {
+            return Err(Error::new_spanned(
+                f.for_token,
+                "loop specifications currently require `while` or `loop`",
+            ));
+        }
+        _ => return Ok(()),
+    };
+    let mut steps = Tokens::new();
+    let mut location = None;
+    for a in std::mem::take(attrs) {
+        if let Some(name) = annotation(&a) {
+            let args = &a.meta.require_list()?.tokens;
+            location.get_or_insert(a.span());
+            steps.extend(quote!(#name!(#args);));
+        } else {
+            attrs.push(a);
+        }
+    }
+    let Some(span) = location else { return Ok(()) };
+    let marker: Stmt = syn::parse2(quote_spanned!(span=> ::alaya::proof! { #steps }))?;
+    match e {
+        Expr::While(w) => {
+            let cond = &w.cond;
+            if matches!(**cond, Expr::Let(_)) {
+                return Err(Error::new_spanned(
+                    cond,
+                    "expected a boolean while condition",
+                ));
+            }
+            w.cond = parse_quote!({ #marker #cond });
+        }
+        Expr::Loop(l) => l.body.stmts.insert(0, marker),
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+struct Loops(Result<()>);
+
+impl VisitMut for Loops {
+    fn visit_item_mut(&mut self, _: &mut syn::Item) {} // Nested owners bind their own proof sites.
+
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        if self.0.is_ok() {
+            visit_mut::visit_expr_mut(self, e);
+        }
+        if self.0.is_ok() {
+            self.0 = instrument(e);
+        }
+    }
+}
+
+pub(super) fn expand(body: &mut Block) -> Result<()> {
+    let mut pass = Loops(Ok(()));
+    pass.visit_block_mut(body);
+    pass.0
+}
+
+pub(crate) fn attribute(kind: &str, args: TokenStream, item: TokenStream) -> TokenStream {
+    let name = Ident::new(kind, Span::call_site());
+    let args = Tokens::from(args);
+    let item = Tokens::from(item);
+    syn::parse2::<Block>(quote!({ #[#name(#args)] #item }))
+        .and_then(|mut block| {
+            if !matches!(
+                block.stmts.as_slice(),
+                [Stmt::Expr(Expr::While(_) | Expr::Loop(_), _)]
+            ) {
+                return Err(Error::new_spanned(block, "expected a `while` or `loop`"));
+            }
+            expand(&mut block)?;
+            let stmts = block.stmts;
+            Ok(quote!(#(#stmts)*))
+        })
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}

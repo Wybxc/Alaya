@@ -1,6 +1,7 @@
 //! Verification-only projections, ownership, and trait specifications.
 
 mod function;
+pub(super) mod loops;
 mod specification;
 
 /// Expand the full set of clauses once, irrespective of their ordering.

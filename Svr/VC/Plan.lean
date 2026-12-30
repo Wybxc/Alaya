@@ -38,6 +38,24 @@ private def cuts (cfg : CFG) (path : List Nat) (pc : Nat) :
     for j in block.terminator.successors do
       cuts cfg (pc :: path) j fuel
 
+/-- Rust may route a back edge through empty blocks and storage setup
+before the first marker. Move the induction point only across that prefix,
+never past a branch, a load, a store or another proof. -/
+private def headerMarker (u : Source) (block : Nat) : Nat → Option Point
+  | 0 => none
+  | fuel+1 => do
+    let b ← u.body.cfg.blocks[block]?
+    for s in b.statements, j in [:b.statements.length] do
+      match s with
+      | .nop | .live _ | .dead _ | .assign _ [.unit] => continue
+      | .marker =>
+        let head : Point := ⟨block,j⟩
+        guard (u.proofs.any fun p => p.point == head && isHeader p)
+        return head
+      | _ => return ← none
+    let .jump next := b.terminator | none
+    headerMarker u next fuel
+
 private structure Pending where
   label : Nat
   site : Site
@@ -50,14 +68,13 @@ private abbrev Build := StateT (Array Pending) (Except String)
 /-- A shared suffix may use only hypotheses in scope at its new
 predecessor. In a nested loop, reaching the inner header from a new
 outer iteration is an entry, not an induction step of the inner loop. -/
-private def visit (u : Source) (cuts : List (Nat × Nat)) (path : List (Site × Nat))
+private def visit (u : Source) (heads : List Point) (path : List (Site × Nat))
     (site : Site) : Nat → Build (Nat × List Nat)
   | 0 => throw "cyclic MIR has no stable permission state"
   | fuel+1 => do
     let pc := site.control.pc
-    if let some (prev,_) := path.head? then
-      if pc.statement == 0 && cuts.contains (prev.control.pc.block,pc.block) then
-        if let some (_,id) := path.find? (·.1 == site) then return (id,[id])
+    if heads.contains pc then
+      if let some (_,id) := path.find? (·.1 == site) then return (id,[id])
     if let some prior := (← get).find? (fun row =>
         row.site == site && row.needs.all fun id => path.any (·.2 == id)) then
       return (prior.label,prior.needs)
@@ -67,7 +84,7 @@ private def visit (u : Source) (cuts : List (Nat × Nat)) (path : List (Site × 
     let mut needs := []
     for e in edges info.action do
       let target ← (arrive u.loans info.after e).mapError fun err => s!"{pc}: {err}"
-      let (child,deps) ← visit u cuts ((site,label) :: path) target fuel
+      let (child,deps) ← visit u heads ((site,label) :: path) target fuel
       needs := (deps ++ needs).eraseDups
       children := children ++ [child]
     needs := needs.erase label
@@ -120,8 +137,9 @@ private def sample (rows : Array Row) (header : Nat) (next : Array (Option Nat))
     let row ← rows[index]?
     let some k ← next[index]? | none
     if unconditional then
-      for (_,goal) in row.info.steps do
-        if let some (expr,_) := goal.bind (subst env) then claims := expr :: claims
+      for step in row.info.marks.steps do
+        if let .math _ (some goal) := step then
+          if let some (expr,_) := subst env goal then claims := expr :: claims
     if row.children.length > 1 then unconditional := false
     if let some test := branchTest env row k then tests := test :: tests
     env := update env row.info.action
@@ -159,8 +177,9 @@ private def propose (body : Body) (rows : Array Row) (k : Nat) : Option LoopHint
     let rank := if n < 0 then Scalar.bin .sub (.slot i) (.num t.lo)
       else .bin .sub (.num t.hi) (.slot i)
     return (rank,limits)
-  let (rank,limits) ← counters.find? (!·.2.isEmpty) <|> counters.head?
-  return ⟨bounds,fixed,claims,limits,rank⟩
+  let inferred := counters.find? (!·.2.isEmpty) <|> counters.head?
+  let rank ← header.info.marks.rank <|> inferred.map Prod.fst
+  return ⟨bounds,fixed,claims,(inferred.map Prod.snd).getD [],rank,header.info.marks.header⟩
 
 def build (u : Source) : Except String Plan := do
   u.validate
@@ -168,7 +187,9 @@ def build (u : Source) : Except String Plan := do
   -- later visits. Only an identical site can discharge a back edge.
   let limit := (u.body.height + 1) * (u.body.cfg.declarations.length + 1)
   let (_,backEdges) := (cuts u.body.cfg [] 0 (u.body.cfg.blocks.length + 1)).run ([],[]) |>.2
-  let (_,pending) ← (visit u backEdges [] (entry u.body) limit).run #[]
+  let heads := backEdges.map fun (_,b) =>
+    (headerMarker u b (u.body.cfg.blocks.length+1)).getD ⟨b,0⟩
+  let (_,pending) ← (visit u heads [] (entry u.body) limit).run #[]
   let mut indices : Array Nat := Array.replicate pending.size 0
   for row in pending, i in [:pending.size] do indices := indices.set! row.label i
   let mut rows : Array Row := #[]
@@ -192,6 +213,8 @@ def build (u : Source) : Except String Plan := do
   for script in u.proofs do
     unless rows.any (·.site.control.pc == script.point) do
       throw s!"proof! at {script.point} is unreachable in the normal control-flow graph"
+    if isHeader script && !rows.any (fun r => r.site.control.pc == script.point && r.loop.isSome) then
+      throw s!"loop specification at {script.point} does not mark a loop header"
   return ⟨rows⟩
 
 end Plan
