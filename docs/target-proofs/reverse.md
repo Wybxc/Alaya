@@ -93,3 +93,41 @@ the affected row without rewriting the proof to name every field.
   assertion and equality still holds, but the measure is constant.
 * Return `head`. Even a one-node input leaves the entire answer in
   `prev`. Checking the back edge alone would miss this error.
+
+## Change the representation
+
+Try the same argument on a slice of links. Write `edge(i,j)` for exclusive
+access to one cell containing the next index. Zero terminates the chain.
+There need be no relation between the order of indices and their
+positions in memory.
+
+```text
+Path(h, [])       = ⟦h = 0⟧
+Path(h, i :: is)  =
+    ⟦h = i ∧ 0 < i < len⟧ ∗ ∃ j. edge(i,j) ∗ Path(j,is)
+
+at the header, choose done and todo with
+    rev(todo) ++ done = rev(xs)
+    Path(prev,done) ∗ Path(head,todo)
+```
+
+At a nonzero head, open `todo = i :: is`. What must the caller know
+before the first load? It needs the bound for `i`, the current edge
+and a way to rebuild the prefix after storing `prev`. One way to state
+the last two requirements together is
+
+```text
+∃ j. edge(i,j) ∗ (edge(i,prev) -∗
+    Path(i, i :: done) ∗ Path(j,is) ∗ ⟦length(is) < length(todo)⟧)
+```
+
+The second edge becomes available after the store. A load alone gives
+back the first edge. A proof of the equation
+`rev(is) ++ (i :: done) = rev(xs)` is useful in either case. It cannot
+supply the second edge.
+
+Try indices `[3,1]` in a larger allocation. Retain a separate assertion
+at index `2`. A client should be able to recover that assertion after
+reversing the chain even if the slice starts at a nonzero offset.
+This variation separates the proof about links from the machinery
+needed for moving and dropping an owning box.

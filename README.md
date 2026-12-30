@@ -20,6 +20,9 @@ function meets its contract.
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Prove a borrow or frame a call | [Resource proof mode](docs/proof-mode.md), [generic proofs](examples/proof-mode/src/lib.rs) and [inline calls](examples/proof-mode/examples/fields.rs) |
 | Specify ownership across a loop | [Spatial assertions](docs/proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement) and a [two-field transfer](examples/proof-mode/examples/transfer.rs) |
+| Combine induction with spatial reasoning | [Joining list segments](examples/proof-mode/examples/segments.rs) and [ordered words and outcome sets](examples/proofs/examples/judgments.rs) |
+| Use a recursive predicate at a loop | [Linked-list reversal](examples/proof-mode/examples/reverse.rs) and the [predicate guide](docs/programs/predicates.md) |
+| Call an abstract operation | [Two counter attempts](examples/proof-mode/examples/operations.rs) and [an indexed exchange](examples/proof-mode/examples/replace.rs) |
 | Explore the proof language design | [Target proof corpus](docs/target-proofs/README.md) and [current support](docs/styles.md#target-proofs-and-current-support) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
 | Verify a Rust function | [A maximum with three postconditions](examples/getting-started/src/lib.rs) and the [contract guide](docs/programs/pure.md) |
@@ -48,6 +51,7 @@ cargo alaya --manifest-path examples/getting-started/Cargo.toml --lib --deny-unv
 cargo alaya --manifest-path examples/getting-started/Cargo.toml --example inline
 cargo alaya --manifest-path examples/borrowing/Cargo.toml --lib --features raw
 cargo alaya --manifest-path examples/proofs/Cargo.toml --lib --no-search
+cargo alaya --manifest-path examples/proof-mode/Cargo.toml --example reverse --no-search --deny-unverified
 cargo alaya --manifest-path examples/laws/Cargo.toml --module addition --no-search
 cargo alaya inspect --manifest-path examples/contracts/Cargo.toml --lib
 ```
@@ -169,8 +173,8 @@ git = "https://github.com/Wybxc/Alaya.git"
 rev = "main"
 ```
 
-Use `import Svr` for program verification or `import LifetimeLogic` for loan reasoning. For proofs, start with `import Alaya`. Use `import Alaya.Core` for the calculus and its
-proofs without the standard libraries, reflection notation or JSON support.
+Use `import Svr` for program verification or `import LifetimeLogic` for loan reasoning. For proofs, start with `import Alaya`. Use `import Alaya.Core` for the typed mathematical terms and their
+semantics without the standard libraries, reflection notation or JSON support.
 
 ## What do you want to do?
 

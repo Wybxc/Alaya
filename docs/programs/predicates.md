@@ -1,0 +1,173 @@
+# Program contracts with user predicates
+
+Suppose a slice contains a linked list. A node holds the index of the
+next node. Index zero terminates the chain. The chain can have any finite
+length, skip entries and visit indices in any order. Reversal should
+preserve every node identity and leave the caller's other cells alone.
+
+Read the [Rust implementation and its proofs](../../examples/proof-mode/examples/reverse.rs)
+together. Check them from the repository root with
+
+```sh
+cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example reverse --no-search --deny-unverified
+```
+
+The example package selects the [BI interpretation](../modules.md#choose-an-interpretation).
+The executable body is ordinary Rust over `&mut [usize]`. Its proof
+module supplies the following mathematical vocabulary.
+
+| Input to the predicate | Interpretation |
+| --- | --- |
+| `at: fn(Int, Int) -> IProp` | An abstract cell assertion. At the program boundary `cells(nodes)` supplies the interpretation of an index and its contents for this particular slice. |
+| `n` and `h` | The slice length and head index, observed as mathematical integers. |
+| `xs: List<Int>` | The ordered list of node indices. It is a ghost parameter with no argument in the Rust ABI. |
+
+## Define a predicate and state a contract
+
+The recursive predicate has two equations. The empty case requires
+`empty(h == 0)`, which means the pure equality **and** the separating
+unit. The nonempty case names the index at the head, proves its bounds
+and hides the next index under an existential. It combines ownership of
+that link with the suffix using separating conjunction. Repeating a node
+would require two exclusive copies of the same cell.
+
+Use `#[logic] pub fn` for a definition that the program or another module
+will mention. Its archive contains a typed body. The Lean linker checks
+the denotation for every instantiation. Private mathematical abbreviations
+are expanded in their defining scope. A recursive definition must make
+each recursive call on the structural tail.
+
+```rust
+#[alaya::spatial(xs)]
+#[requires(chain::list(cells(nodes), nodes.len(), head, xs))]
+#[ensures(chain::backwards(cells(nodes), nodes.len(), result, xs))]
+#[using(chain::start)]
+pub fn reverse(nodes: &mut [usize], mut head: usize) -> usize {
+    let mut prev = 0;
+    #[invariant(|done, todo| chain::split_list(cells(nodes), nodes.len(), prev, head, xs, done, todo))]
+    #[decreases(chain::remaining(todo))]
+    #[using(chain::advance, chain::finish)]
+    while head != 0 {
+        let rest = nodes[head];
+        nodes[head] = prev;
+        prev = head;
+        head = rest;
+    }
+    prev
+}
+```
+
+The outer attribute reads the contract and loop attributes before
+rustc typechecks the function. It introduces `xs` universally. The
+parameter type comes from the corresponding argument of `chain::list`.
+In the postcondition ordinary parameters refer to their **entry**
+observations and `result` to the returned scalar. Inside the loop
+`head` and `prev` refer to their **current** values. The same original
+`xs` remains available throughout.
+
+## Prove a loop
+
+The invariant describes two chains with disjoint resources. It relates
+their sequences by `reverse(todo) ++ done = reverse(xs)`. Arriving at the
+loop requires witnesses for `done` and `todo`. Proving a step starts
+with arbitrary witnesses satisfying the invariant. The rank has type
+`Nat` and must decrease on each return to the header.
+
+* `start` supplies an empty processed chain and the entire pending chain.
+* `advance` learns the model equation, exposes the next link and proves
+  the list equation after moving one node. It gives the verifier the
+  cell for the read and a continuation that requires the cell containing
+  `prev`. A real store must supply that occurrence. The continuation folds
+  the processed chain and supplies a strictly shorter pending list.
+* `finish` uses the zero head to exclude the nonempty case and rewrites
+  the processed sequence to the desired result.
+
+All three are ordinary Alaya theorems. `#[using(...)]` proposes explicit
+rules for the indicated proof. The verifier applies them to the
+mathematical arguments of the assertion and discharges their premises
+where they are used. Every listed rule must contribute. Rules for
+different branches can use the same incoming assertion. The author
+supplies the choice of mathematical model, its algebra and the proof of
+progress. The verifier handles physical layout, access checks, the
+unaffected frame and the loop graph.
+
+The [independent replay](../../tests/differential/programs/Predicates.lean)
+restates the entire contract in Lean. It also runs the compiled image
+on a slice starting inside an allocation. The execution checks illustrate
+the statement. The theorem quantifies over all input sequences and
+compatible heaps.
+
+## Check facts at a statement
+
+Use `alaya::proof! { checkpoint!(module::predicate(args), module::rule); }`
+to establish an assertion at the current point. The rule argument can be
+omitted when the resources already match. When a subresource suffices,
+the remaining resources stay with the continuation. A checkpoint must
+be justified by an entailment. To change a cell, the body must perform
+a write or call a function with an appropriate contract.
+
+The same `proof!` block can interleave checkpoints with `let`,
+`assert!` and explicit mathematical proofs, just as in a
+[field contract](../proof-mode.md#write-a-proof-at-a-rust-statement).
+The [independent exchange test](../../tests/differential/programs/predicates.py)
+names a bound obtained by reading a cell, checks two separate cell
+assertions and reuses the earlier bound with `Int::next_le_of_lt`.
+All steps see the same physical snapshot. Each spatial step passes its
+conclusion and the remaining frame to the next one. A mathematical fact
+can help subsequent automation. Its local name stays in the block.
+
+## Call an abstract operation
+
+[Exchange by replacement](../../examples/proof-mode/examples/replace.rs)
+uses a safe function pointer with a predicate contract on the parameter.
+The contract says which cell it accepts and how its return value is
+related to the old contents. Each call puts the unused cell in the
+caller frame. The three calls proceed as follows.
+
+| Call | Result | Cell at `x` | Cell at `y` |
+| --- | --- | --- | --- |
+| On entry | | `a` | `b` |
+| Replace `x` by zero | `a` | `0` | `b` |
+| Replace `y` by the first result | `b` | `0` | `a` |
+| Replace `x` by the second result | `0` | `b` | `a` |
+
+The client can be checked before any provider exists. Linking requires
+a verified implementation for each slot. The provider in the example
+also guarantees a nonnegative result. A checked refinement uses that
+stronger postcondition to establish the promised one. The
+[linking tests](../../tests/differential/programs/spatial_calls.py)
+replace providers in another package and reject incompatible contracts.
+
+The provider can use different ghost parameters. In the
+[projection test](../../tests/differential/programs/Projection.lean)
+the operation promises to keep a second cell unchanged. Its ghost pair
+contains the two old values in the order `(spare, target)`. The provider
+only requires the old value of `target`. The proof instantiates its
+contract with the second projection and frames the spare cell across
+the call. The test inspects that projection in the final theorem and
+executes the linked image on an independent heap.
+
+During inference a provisional choice of one cell can conflict with
+a later required cell. In that case the matcher tries another assignment.
+It must find a simultaneous assignment for the whole input. An
+`empty(condition)` anywhere in a product needs a proof of the condition.
+It supplies no new cell. A call with only empty facts can leave the
+caller's entire spatial frame intact.
+
+## Current boundary
+
+The general Lean specification accepts assertions on the input and
+return resources. The Rust interface currently specializes it to scalar
+observations and mutable slices of supported integer types. It handles
+indexed access and whole-slice arguments, with ghost types inferred from
+exported definitions. The caller must provide enough spatial information
+to infer each ghost. For operation refinement the index map must depend
+only on the promised ghost parameters and work for all actual inputs.
+Capturing closures, arbitrary allocations such as a
+chain of `Box` values, and combining fixed field loans and indexed cells
+in one imported predicate contract need further execution rules.
+
+For ordinary mutable fields use [field assertions](../proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement).
+For numeric contracts and functions with no written specification see
+[automatic verification](pure.md). All routes keep Rust execution in SVR
+and check mathematical evidence in Alaya.

@@ -23,6 +23,14 @@ checker proves all three products fit in an `i32`. The integer lemma lives
 in `keys`. A program importing just this module has no dependency on
 the larger tree induction certificate in `order`.
 
+Within an existing interpretation, mark a mathematical definition
+`#[logic] pub fn` in the proof module to export it. This works for
+ordinary propositions and for an assertion with an abstract BI
+parameter. The importer receives the checked equation and can use
+it in [a proof](language.md#local-definitions-and-methods) or in a
+[program contract](programs/predicates.md). A private abbreviation
+does not introduce a name for importers.
+
 ## Choose an interpretation
 
 Ordinary proofs use Alaya's standard interpretation without any metadata.

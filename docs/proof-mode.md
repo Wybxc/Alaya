@@ -94,6 +94,7 @@ same convention.
 | `let v = intro_forall();` | Prove `all_of(f)` for a fresh arbitrary value `v`. |
 | `let hv = specialize(h, v);` | Consume `all_of(f)` and obtain `f(v)`. |
 | `let (v, hv) = unpack(h);` | Open `some_of(f)` with a scoped value and an occurrence of `f(v)`. |
+| `let (v, h, k) = unfold(p);` | Bind a witness and the two components of its separating conjunction directly. The same pattern works on the output of `apply`. |
 | `witness(v, proof)` | Establish `some_of(f)` by proving `f(v)`. |
 | `exact(h)` | Close with this occurrence or product of occurrences. |
 | `frame()` or `frame(hq, hr)` | Match the conclusion using all or selected occurrences, reordering and regrouping them as necessary. |
@@ -116,17 +117,21 @@ A `#[logic]` definition may match one list argument with `Nil` and
 `Cons(item, tail)`. Recursive applications must take `tail` at that position.
 The other parameters may change. The definition expands to a typed
 `List.recurse` term. `Eq::compute()` proves one head equation at a known
-constructor. `fold` and `unfold` turn that same equality into an
-entailment. Lean checks the equations, the changes of assertion and the
+constructor. Use `fold` and `unfold` to transport mathematical evidence
+along the equation, or to transport a single occurrence inside a BI
+proof. Lean checks the equations, the changes of assertion and the
 induction theorem separately.
 
 For the empty segment, `empty(x == y)` means `pure(x == y) ∧ emp()`
 using additive conjunction. This authorizes learning `x == y` and
 discharging the empty resource together. Replacing it with `pure(x == y)`
 leaves an occurrence that a general BI need not let us drop. In the
-successor case, `apply(ih, rest, right)` leaves the first cell untouched
-while the recursive theorem joins the tail. The final witness puts the
-same cell back. No read or write takes place in this proof.
+successor case, `let (next, first, rest) = unfold(left);` binds an
+address as a mathematical variable and the two assertions as distinct
+occurrences. The remaining argument `right` stays available in this
+scope. `apply(ih, rest, right)` joins the tail and leaves the first cell
+untouched. The final witness puts that same cell back. The address
+cannot escape its scope. No read or write takes place in this proof.
 
 ## Return a field with its final value
 
@@ -299,6 +304,22 @@ must cover the same fields. Both forms return ownership to the program
 at that point. See [loop attributes](programs/pure.md#loops) for functions
 without a contract.
 
+### Use predicates over dynamically many resources
+
+For a recursive predicate, start with the [predicate guide](programs/predicates.md).
+[Reversal](../examples/proof-mode/examples/reverse.rs) uses a single
+Alaya definition of a chain both at the function boundary and on
+each side of the loop invariant. Each iteration consumes a proof of
+the invariant and produces a continuation across an indexed write.
+The execution rule resumes it with the actual updated cell.
+
+A local `checkpoint!` selects a predicate at the current state. An
+explicit rule has to justify the cut even when the predicate is already
+available. Unselected cells stay with the rest of the computation.
+The [replacement example](../examples/proof-mode/examples/replace.rs)
+also gives a function pointer its own predicate contract. The caller
+checks three uses without knowing which provider will supply the writes.
+
 ## Call an operation twice
 
 In [the operation example](../examples/proof-mode/examples/operations.rs)
@@ -360,6 +381,11 @@ mathematical premise.
   fields and restores them to the execution guard. The [same composition
   rules](../Alaya/BI/Logic.lean) keep the rest of the caller's resources
   available for the continuation.
+* [General predicates](../Svr/Verification/Assertions/Predicates.lean)
+  use the checked interpretation of an exported Alaya definition.
+  [Their loop and call rules](../Svr/VC/Spatial.lean) produce premises
+  in the same BI for an actual CFG row. [Mathematical cuts](../Svr/Verification/Assertions/Inline.lean)
+  use the same local theorem signatures and snapshot checks as fixed fields.
 * Inline proofs travel as [annotations](../crates/svr-ir/src/annotation.rs)
   outside the executable CFG. [Linking](../crates/svr-ir/src/linking.rs)
   compares the Rust definition identity before selecting an import slot.

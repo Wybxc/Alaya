@@ -116,7 +116,15 @@ definitions. Pass any surrounding values explicitly. Fully apply the
 abbreviation at each use. The elaborator checks even unused declarations,
 substitutes arguments without capturing variables, and exports the expanded
 statement. The local name adds no constant or rule to the interface.
-Use a separate `#[alaya::logic]` item when clients need a named definition.
+Inside a proof module, use `#[logic] pub fn` to give the definition
+a public name. Imports retain the typed body, so clients can use
+`unfold(h)` on evidence of the defined proposition and `fold(p)` when
+the goal names it. The same equations are available when the value
+is a [spatial assertion](proof-mode.md#induct-on-data-while-keeping-a-frame).
+A definition can recurse by matching a list and calling itself on its
+tail. An induction proof using the definition checks its own decreasing
+argument separately. A standalone `#[alaya::logic]` item can also provide
+a definition through an explicit `definitions(...)` list.
 
 For a receiver of sort `List<A>`, `xs.append(ys)` selects the catalog
 constant `List.append`. Its first argument must have that sort. The same

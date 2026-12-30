@@ -316,6 +316,10 @@ its loan and receives the final contents alongside the result.
   a stable header, an invariant and a decreasing integer expression.
   Recursive Rust calls, unrestricted pointer operations, shared loans and
   generic bodies remain outside this automated path.
+- For indexed memory, [predicate contracts](predicates.md) add a
+  user-defined spatial assertion to the ABI conditions. They can use a
+  recursively defined invariant and a mathematical natural-valued rank.
+  Calls require a corresponding predicate interface on the provider.
 - Arithmetic includes `+`, `-`, negation and multiplication. Every
   intermediate write must fit its machine range in debug and release
   builds. `x + 1` for an arbitrary `u8` needs a guard or a precondition.

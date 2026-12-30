@@ -18,8 +18,8 @@ compiler inputs or required theorem names.
 | How much justification does an equation need? | [Two accounts of one reversal step](lists.md) | Invoke the theorem on the unchanged input. |
 | Which uses of a name are compatible? | [A wand, a reusable theorem and two branches](resources.md) | Turn alternative proofs into two simultaneous outputs. |
 | Can induction, equality and spatial reasoning stay together? | [Join, split and refocus a list](segments.md) | Return both the prefix and the right to rebuild. |
-| What should the verifier infer from ownership? | [Reverse the original nodes](reverse.md) | Lose a link while keeping the list equation. |
-| How does a caller use a higher-order contract? | [Call an unknown counter operation twice](calls.md) | Assume both calls succeed. |
+| What should the verifier infer from ownership? | [Reverse the original nodes](reverse.md) with boxes or an indexed slice | Lose a link while keeping the list equation. |
+| How does a caller use a higher-order contract? | [Advance a counter or exchange two cells](calls.md) | Assume both calls succeed. |
 | What authorizes recovery of a field? | [Reborrow and return a changed byte](restoration.md) | Close the loan at the old value. |
 | Where must an effect be visible? | [A single winner under concurrency](once.md) | Replace an atomic step by a load and a store. |
 

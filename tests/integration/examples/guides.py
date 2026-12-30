@@ -41,6 +41,8 @@ def sources(root):
     library("scaled", scaled)
     excerpt(within, "examples/search-tree/src/lib.rs")
     excerpt(scale, "examples/search-tree/client/src/lib.rs")
+    [reverse] = rust("docs/programs/predicates.md")
+    excerpt(reverse, "examples/proof-mode/examples/reverse.rs")
 
     ordered, _, _, counter, _, select = rust("docs/programs/models.md")
     library("ordered", ordered, span)

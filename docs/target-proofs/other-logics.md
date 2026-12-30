@@ -76,6 +76,31 @@ establish `exact(n) ⊕ exact(n)` before doubling. The two parts can be
 the same singleton. Interpreting the pair as disjoint ownership would
 reject that valid proof.
 
+## Change the evidence, keep the observation
+
+Suppose either of two licenses allows a classifier to run. In the first
+case the first license justifies the change from `P` to `Q`. In the
+second, the other license justifies it. The incoming word is available
+in both arguments. In neither case may the argument swap the delimiters.
+
+```text
+classify_under_either(word, framed, license)
+    case license of
+        first(a)  => classify the middle of framed by the rule for a
+        second(b) => classify the middle of framed by the rule for b
+```
+
+Check three independent changes. Passing the wrong license in one branch
+must fail. Giving the classifier the whole word instead of the middle must
+also fail. Reusing the same decomposition in both alternatives is valid.
+A global count of variable references cannot distinguish these cases.
+
+For outcomes, now let the two results coincide. A singleton covers itself
+twice. This follows from the definition of union and holds for every set
+of outcomes. To prove an arbitrary claim about both parts, use the original
+set twice as a witness and the original evidence twice for that claim.
+Neither step licenses contraction of an arbitrary spatial occurrence.
+
 ## What survived
 
 The argument still has local names, an application of a proved rule,

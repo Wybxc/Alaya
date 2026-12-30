@@ -30,6 +30,35 @@ Mathematical cut uses implication elimination. [BI laws](../Alaya/BI/Logic.lean)
 use Noel's entailment, separating conjunction and wand rules directly.
 Sharing syntax and proof evidence leaves structural rules with each logic.
 
+### What does a proof variable mean?
+
+An **evidence** variable can name a theorem such as `entails(p, q)`.
+The theorem can be used at more than one application. An **occurrence**
+is one input in a derivation, for example the particular `p` supplied
+to one application. The **judgment** determines which operations justify
+the resulting proof. A tuple can construct a conjunction, introduce an
+existential witness or combine proofs over separate BI inputs.
+
+The [evidence parser](../crates/alaya-elab/src/language/evidence/parse.rs)
+checks an expression against that judgment. Function bodies, nested
+proofs and local theorems have the same [binding rules](../crates/alaya-elab/src/language/functions/binding.rs).
+A closure at an implication introduces a premise. At a BI entailment
+the [spatial elaborator](../crates/alaya-elab/src/language/evidence/parse/spatial.rs)
+names occurrences and proposes a derivation using the BI library. The
+`intro()` binding is shorthand for a closure. An ordinary theorem may
+introduce an entailment in the middle of a proof, and spatial proofs
+can use ordinary local equalities and theorem applications.
+
+[Application](../crates/alaya-elab/src/language/evidence/parse/application.rs)
+infers parameters from the signature, goal and known premises. Type
+inference can inspect a premise without committing to its proof. Every
+explicit operand must still supply evidence. Only a requested hole
+starts a search for evidence. The [independent checker](../Alaya/Proof/Kernel/Validate.lean)
+reconstructs the statement and checks the proof against the submitted
+claim. [Other judgments](../examples/proofs/examples/judgments.rs) can
+use the ordinary library directly. An order-sensitive context and a
+union of possibly overlapping sets require different rules.
+
 ## How does LifetimeLogic relate to RefinedRust?
 
 Both systems have to justify what a borrower may access and what the lender
@@ -117,13 +146,36 @@ the calling convention. The caller must also supply stack capacity. `pureFrame` 
 inputs. The [client proof](../tests/differential/programs/Inline.lean)
 uses a generated mutable contract twice with an arbitrary frame.
 
+A second specialization of `FunctionSpec` is
+[`Conditions.spec`](../Svr/Logic/Program/General.lean). Its entry and
+exit retain the fixed ABI resources and include an additional predicate
+chosen by the user. `Conditions.pre` receives an interpretation of cells
+and the input observations. `Conditions.post` also receives the returned
+observations. A predicate can recursively own as many cells as its
+mathematical argument describes. The proof is parametric in the BI.
+At a physical call, SVR instantiates it with the cell interpretation of
+the actual slice bases. A read or write needs both the index bound
+and the occurrence for that particular cell.
+
+The [general contract frontend](programs/predicates.md) packages
+these predicates as an indexed [`Procedure`](../Svr/VC/Procedure.lean).
+The [typed field view](../Svr/Spec/Public.lean) remains available for
+automatic scalar and fixed-loan proofs. `SpatialFormula` selects portions
+of these fixed fields. User definitions live in Alaya archives and have
+no cases in that syntax. Both interfaces give clients an invocation rule
+on the same Noel machine.
+
 For [operation parameters](proof-mode.md#call-an-operation-twice)
 the compiler [traces copies](../crates/svr-rustc/src/mir/operations.rs)
 to their unique source. A pointer occupies its Rust layout and contributes
 no integer observation. A formal call uses a public slot. An application
 binds parameters to actual rustc identities. The [linker](../Svr/Link/Resolve.lean)
 closes the same CFG over each binding and checks `Refines` for any change
-in contract. A client with no bindings exports `OpenSpatial` for every
+in contract. A [provider index](../Svr/Verification/Assertions/Apply.lean)
+may select or reorder components of the promised ghost parameters.
+The [refinement theorem](../Svr/VC/Procedure.lean) must prove both
+the provider precondition and the continuation for all its possible
+returns. A client with no bindings exports `OpenSpatial` for every
 image satisfying the slots. Only closed images get runners and totality
 proofs for a specific program.
 
@@ -143,7 +195,7 @@ actual result once. A local cut specializes this construction to a
 single result and an unchanged machine. A call additionally needs the
 provider's execution proof and must handle every permitted return.
 
-The [assertion syntax](../crates/alaya-elab/src/math/spatial.rs) is
+The [fixed field syntax](../crates/alaya-elab/src/math/spatial.rs) is
 shared by contracts, loop invariants and local proofs.
 [`Formula.holds`](../Svr/Spec/Assertion.lean) states the mathematical
 conditions on values. [`View.denote`](../Svr/Logic/Program/View.lean)
@@ -158,6 +210,17 @@ example](../examples/proof-mode/examples/transfer.rs) uses such a lemma
 in a loop and in its caller. The [dependency test](../tests/differential/programs/Spatial.lean)
 checks that the linked program actually depends on the spatial rules
 and the separately compiled client proof.
+
+For a recursive predicate, the [same inspected graph](../Svr/Verification/Assertions/Graph.lean)
+yields a [BI demand](../Svr/VC/Spatial.lean) for each row. Reads and
+writes require the selected cell. The [execution proof](../Svr/Logic/Program/Assertion.lean)
+provides the observed or updated cell to the continuation after the
+physical instruction. [Cuts](../Svr/VC/Cuts.lean) quantify over fresh
+witnesses at loop entries and require a smaller natural rank on return.
+A [predicate checkpoint](../Svr/Verification/Assertions/Flow.lean)
+composes entailments at an unchanged state. Local mathematical proofs
+use [the same theorem instantiation](../Svr/Verification/Evidence.lean)
+at the exact observations of either kind of row.
 
 ## How are executable values stored?
 
@@ -338,6 +401,8 @@ a fault and exhaustion of its test budget.
 | Verify an ordinary function | [Pure Rust](../examples/getting-started/src/lib.rs) with optional preconditions and postconditions |
 | Inspect or prove a local VC | [Inline proofs](../examples/getting-started/examples/inline.rs) using `proof!` |
 | Prove a spatial entailment | [Borrow and frame proofs](../examples/proof-mode/src/lib.rs) in a `bi` module |
+| Prove a loop over a dynamic chain | [Reversal with user predicates](programs/predicates.md) |
+| Call a function pointer under a predicate contract | [Three replacements](../examples/proof-mode/examples/replace.rs) |
 | Specify a spatial loop invariant | [A transfer loop](../examples/proof-mode/examples/transfer.rs) using `#[alaya::invariant]` and `#[alaya::decreases]` |
 | Retain an owned field across a call | [Inline call proofs](../examples/proof-mode/examples/fields.rs) using `apply_spec` |
 | Prove mathematical facts | [Proof values](../examples/proofs/src/values.rs) inside `#[alaya::module]` |
@@ -373,8 +438,14 @@ for the separate tests and benchmarks.
 ## What has been proved?
 
 For each accepted graph, `.cfg` quantifies over providers that satisfy
-its slots. Each linked `.spatial` theorem gives a typed function spec.
-For a mutable argument the caller supplies the actual fields. It can keep
+its slots. Each linked `.spatial` theorem gives a `FunctionSpec`.
+For a predicate family the [`.spatial` statement](../Svr/Verification/Assertions/Certify.lean)
+is `Realizes` for every ghost index, memory model and sufficient stack
+reservation. `Conditions.Checked.tracedSpec` also names the execution
+trace and its discharged lifetime accounts. The [independent replay](../tests/differential/programs/Predicates.lean)
+constructs the statement from scratch and checks the resulting dependencies.
+
+On the fixed-field path, for a mutable argument the caller supplies the actual fields. It can keep
 ownership of disjoint regions in the same allocation. A
 [returned view](../Svr/Logic/MutRef/View.lean) identifies the selected
 field before the client's first access. The `.framed` theorem retains
@@ -382,7 +453,7 @@ execution evidence. [Noel adequacy](../Svr/Logic/Program/Adequacy.lean)
 derives `.total` for every compatible initial heap. The standalone runner
 can construct such a heap from input observations.
 
-The [byte entry point](../Svr/Semantics/ABI.lean) `.runBytes` decodes
+On that path the [byte entry point](../Svr/Semantics/ABI.lean) `.runBytes` decodes
 exactly one input layout and invokes the same CFG runner as `.run`.
 [`.implementsBytes`](../Svr/Logic/Program/Implementation.lean) relates valid byte inputs
 to the public contract and proves that the output bytes decode to all

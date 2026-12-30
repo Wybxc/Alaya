@@ -130,3 +130,33 @@ rejects the wrong-position call solely because the field had value `4`
 would confuse the precondition with the client's obligation. This is
 a reason to try a result-dependent local claim before adding a new
 command for selecting fields.
+
+## Check a design against two representations and two logics
+
+* **A name introduced by a pattern.** Opening a nonempty segment binds
+  an arbitrary next address and two assertion occurrences. Reuse the
+  address in several formulas. Returning a cell twice needs a proof
+  of contraction for that assertion. Letting the address escape needs
+  a result which binds it. A rule based on counting variable mentions
+  would miss both distinctions.
+* **A link stored in a slice.** In the [indexed version](reverse.md#change-the-representation)
+  the verifier can infer the address calculation from the program.
+  The author knows why the next index denotes the remaining list. A
+  single rule can expose the current link and promise to rebuild the
+  invariant given the replacement link. Trying the same rule after
+  deleting the store reveals the missing premise.
+* **An abstract replacement.** The [three-call client](calls.md#change-the-operation-and-the-frame)
+  uses the results in later calls. Inferring which index instantiates a
+  contract and proving that the required resources are present are
+  separate questions. Strengthening a provider's promises should
+  preserve the client's proof.
+* **Order and overlap.** A split of a word has a left and a right
+  boundary. A union of sets can use an outcome in both witnesses.
+  Both arguments can use a named rule, alternatives and local proofs.
+  Automatic rearrangement of a product requires an exchange theorem.
+  Disjointness of two witnesses needs a premise in the relevant logic.
+
+Try to explain each failed variation with the same evidence that supports
+the successful one. A change of representation may demand a new access
+rule. A change of logic may demand a new elimination rule. Neither should
+change the meaning of a mathematical equality used in the argument.

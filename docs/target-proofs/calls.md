@@ -105,3 +105,32 @@ interface. The generic caller cannot pick a convenient answer.
 **Try another change.** Use the original `n` as the second call's input
 index. After a first success the available assertion has index `n + 1`.
 Reusing the proof of `Advance` does not restore the old counter.
+
+## Change the operation and the frame
+
+Consider a procedure with two arguments and a result-dependent promise.
+For every old value `a`, replacing the contents of `x` by `v` returns
+the old contents.
+
+```text
+Replace(f) = ∀ x a v. { slot(x,a) } f(x,v) { r. ⟦r = a⟧ ∗ slot(x,v) }
+
+given Replace(f), slot(x,a) ∗ slot(y,b) ∗ R
+let first  = f(x,0)       // first = a, retain slot(y,b) ∗ R
+let second = f(y,first)   // second = b, retain slot(x,0) ∗ R
+let last   = f(x,second)  // last = 0, retain slot(y,a) ∗ R
+return first
+show ⟦result = a⟧ ∗ slot(x,b) ∗ slot(y,a) ∗ R
+```
+
+The argument uses three instances of the same rule. Each instance
+requires a fresh choice of the old value. The second and third calls
+depend on the actual returns of their predecessors. Try changing the
+third argument to `first` when `a ≠ b`.
+
+A provider may promise a stronger result. Ask whether the client can
+use it when the provider hides different auxiliary data. A proof of
+substitution should explain how to choose the provider's auxiliary data
+from the client's precondition and how to reconstruct the client's
+postcondition for **every** permitted return. Requiring the two choices
+of auxiliary data to have the same type would rule out useful providers.
