@@ -57,6 +57,11 @@ dereferences. A proof cannot write program state or create a loan.
 It does not count as a runtime use for Rust's unused-variable lint or
 extend a borrow. The [execution step](../../Svr/Semantics/Step.lean) skips the marker.
 
+A [spatial assertion](../proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement)
+can combine ownership and arithmetic. For example,
+`proof!(sep(own(pair.0), points_to(pair.1, 1)), auto());` requires
+both fields to be available and the second to hold `1`.
+
 For a call that borrows a field, a block can also end in
 [`resources`, `apply_spec` and `frame`](../proof-mode.md#frame-a-rust-call).
 The [field example](../../examples/proof-mode/examples/fields.rs)
@@ -325,19 +330,31 @@ empty selection. A supported body with an unproved VC always fails.
 
 ## Loops
 
-The [downstream loop tests](../../tests/differential/programs/loops.rs)
-include a countdown, increasing counters, a mutable reference and a
-nested loop. In `transfer` the first `proof!` inside `loop` states
-`a + b == n` before testing the exit condition. The verifier can propose
-such an unconditional assertion as a loop invariant. An assertion in
-only one conditional arm need hold only when that arm is taken.
+Attach `#[alaya::invariant(...)]` to a boolean `while` or a `loop`.
+It accepts the [same assertions](../proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement)
+as `requires`, `ensures` and `proof!`. Multiple invariants combine by
+separating conjunction. Use `#[alaya::decreases(expr)]` to choose a
+measure. The verifier interprets the integer expression as a natural
+number, mapping negative values to zero. The current attributes do
+not support `for` or `while let`.
 
-The [induction rule](../../Svr/VC/Loop.lean) requires the initial state
-to satisfy the invariant. Every return to the header must preserve it and
-strictly decrease the proposed natural number. The verifier checks the
-exit against the requested postcondition. The choice of a counter is
-heuristic. An unsupported loop or a failed proof does not establish
-nontermination. The runtime interpreter's fuel is separate from this proof.
+An enclosing `#[alaya::requires(...)]`, `#[alaya::ensures(...)]` or
+`#[alaya::using(...)]` macro reads these attributes when it expands
+the function. It places a proof marker before the `while` test or at
+the top of the `loop` body. Without an enclosing macro, the loop
+attributes expand directly. On the pinned Rust nightly, enable
+`#![feature(stmt_expr_attributes, proc_macro_hygiene)]` in that case.
+The [downstream tests](../../tests/differential/programs/annotated_loops.rs)
+exercise both forms, labeled loops and nested loops.
+
+The [induction rule](../../Svr/VC/Loop.lean) checks the invariant on
+entry even if the body never runs. Every back edge must reestablish
+the assertion and strictly decrease the measure. The verifier checks
+the exit against the requested postcondition. When annotations are
+omitted the [planner](../../Svr/VC/Plan.lean) can propose bounds,
+unconditional header assertions and a counter. See the
+[unannotated loops](../../tests/differential/programs/loops.rs).
+The runtime interpreter's fuel is separate from the termination proof.
 
 ## Replay from Lean
 

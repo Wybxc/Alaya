@@ -10,7 +10,7 @@ with the pinned toolchains, Bash and Python 3.11 or later.
 | `cargo xtask test proofs` | Kernel, release-mode inline VCs, proof modules including BI, source recovery and solver boundary |
 | `cargo xtask test core` | SVR extraction, Rust and Lean integration, source-linked recursive models, borrowing and replay |
 | `cargo xtask test links` | Independent search-tree library, archive integrity, offline Cargo snapshots, public contracts, stale and substituted providers |
-| `cargo xtask test compiler` | Cargo selection and isolated mutations of typed models, call bindings, return operands and visitors |
+| `cargo xtask test compiler` | Cargo selection and isolated mutations of typed models, call bindings and return operands |
 | `cargo xtask regression` | Ordinary Rust bodies, stale artifacts, permission replay, modular calls and rejection cases |
 | `cargo xtask test isolation` | [Dependency boundaries](../tests/regression/layers.py), tool-only cold build, a new downstream project and a client in another workspace |
 | `cargo xtask test comparison` | Alternate SVR presentations and logical witness cases |
@@ -31,6 +31,13 @@ checks that the runner finds each member and rejects an empty library,
 a loop with no exit and a failed assertion even when the other library verifies.
 It also tests the rejection of a Cargo alias pointing at the development
 runner and direct Rust or Lean includes from outside the examples tree.
+[Annotated loops](../tests/differential/programs/annotated_loops.rs) run
+in both debug and release profiles. The controls reject an invalid invariant
+even on a zero-trip loop, a nondecreasing measure and an invalid existential
+witness. The [spatial replay test](../tests/differential/programs/Spatial.lean)
+also reverses the arguments to an imported proof and checks rejection
+before linking the original client to its provider.
+
 The regression group checks that an error in a downstream crate highlights the exact
 `auto` token, even after multibyte source text.
 The [verification controls](../tests/regression/verification.py) start with a

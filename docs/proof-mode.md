@@ -187,18 +187,82 @@ in another module cannot replace the resolved target.
 The ownership part of a block consists of `resources`, one `apply_spec`
 binding and a final `frame`. Named mathematical facts and assertions
 may precede it. It targets the call terminator of the same MIR block.
-Only no-ops, unit assignments and temporary storage or reborrows that
-leave the named locals intact may intervene. An intervening write, a
+Argument preparation can introduce temporary storage, reborrows,
+unit assignments, no-ops and copies into fresh scalar arguments of
+that call. The named locals must stay intact. An intervening write, a
 different target or an incompatible field order fails verification.
 
 This form handles scalar integer and boolean places, including supported
 field projections and dereferences. It requires at least one lent field.
 The names exist only in this script. The continuation receives the actual
 callee postcondition and the restored frame. A later marker starts from
-its own checked program point. Arbitrary user predicates and the full
-module command set are currently available in proof modules. Inline
-scripts have no command to install a custom spatial contract, change a
-lifetime, waive termination or insert an executable call.
+its own checked program point. Use a proof module to define arbitrary
+predicates and reusable rules. An inline proof cannot change a lifetime,
+waive termination or insert an executable call.
+
+## Use one assertion at a contract, a loop and a statement
+
+The [transfer example](../examples/proof-mode/examples/transfer.rs) moves
+`n` units between two fields. The same assertion language describes the
+initial state, the final state and what the loop must preserve. The
+[proof module](../examples/proof-mode/src/lib.rs) proves `exchange` for
+arbitrary assertions. The local proof uses it with the two actual fields.
+
+```rust
+use alaya::proof;
+use proof_mode::resources as laws;
+
+#[alaya::requires(sep(points_to(pair.0, 0), points_to(pair.1, n)))]
+#[alaya::ensures(sep(points_to(pair.0, n), points_to(pair.1, 0)))]
+#[allow(unused_variables)] // `n` is used only in ghost expressions.
+pub fn transfer(pair: &mut (u8, u8), n: u8) {
+    #[alaya::invariant(some_of(|done| sep(
+        points_to(pair.0, done),
+        points_to(pair.1, n - done)
+    )))]
+    #[alaya::decreases(pair.1)]
+    while pair.1 > 0 {
+        proof! {
+            assert!(
+                sep(points_to(pair.0, n - pair.1), own(pair.1)),
+                laws::exchange(own(pair.1), points_to(pair.0, n - pair.1)),
+            );
+        }
+        pair.0 += 1;
+        pair.1 -= 1;
+    }
+}
+```
+
+The first field records how much has moved. At each test, including
+the very first one, its current value supplies `done`. The second field
+must then hold `n - done`. The test fails when that amount reaches zero,
+so the first field must hold `n`. The two assignments change the cells.
+The proof above them only changes the order in which we reason about them.
+
+| Assertion | What must hold |
+| --- | --- |
+| `emp()` | The assertion needs no cells. |
+| `pure(b)` | The scalar condition `b` holds. It claims no cells. |
+| `own(x)` | The current context owns the initialized field `x`. |
+| `points_to(x, v)` | It owns `x` and its current value equals `v`. |
+| `sep(a, b, ...)` | All operands hold on disjoint fields. |
+| `either(a, b)` | At least one alternative holds. Both must name the same set of fields. |
+| `some_of(\|v\| sep(points_to(x, v), rest))` | The witness is the value in `x`. It can occur in mathematical expressions in `rest`. |
+
+A witness can be nested but cannot serve as an address or be read
+through `old`. At a public boundary, the cells must come from borrowed
+fields. SVR keeps unmentioned fields in the frame. At a local assertion
+or a loop, visible initialized scalar locals are also available subject
+to the loan schedule. A by-value parameter such as `n` may appear in
+the arithmetic of a contract. It supplies no public ownership.
+
+For an automatic local check, write `proof!(points_to(pair.1, n - pair.0), auto());`.
+An explicit rule such as `laws::exchange` must establish the requested
+entailment with its arguments in the supplied order. The input and output
+must cover the same fields. Both forms return ownership to the program
+at that point. See [loop attributes](programs/pure.md#loops) for functions
+without a contract.
 
 ## How replay works
 
@@ -213,6 +277,12 @@ lifetime, waive termination or insert an executable call.
   logical inference by ID and theorem name. This lets a library state
   reflexivity itself. Rule permissions and kernel checking still apply.
   An imported alias cannot acquire that status from the proof archive.
+* [Spatial evidence](../Svr/Verification/Evidence.lean) instantiates
+  exported BI proofs at the [meaning of each assertion](../Svr/Logic/Program/View.lean).
+  A [checkpoint](../Svr/Logic/Program/Checkpoint.lean) exposes the requested
+  fields and restores them to the execution guard. The [same composition
+  rules](../Alaya/BI/Logic.lean) keep the rest of the caller's resources
+  available for the continuation.
 * Inline proofs travel as [annotations](../crates/svr-ir/src/annotation.rs)
   outside the executable CFG. [Linking](../crates/svr-ir/src/linking.rs)
   compares the Rust definition identity before selecting an import slot.

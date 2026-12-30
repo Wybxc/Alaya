@@ -85,6 +85,8 @@ Rust types. SVR uses Noel and Lean for these layers.
 | [Program.Language](../Svr/Logic/Program/Language.lean) and [World](../Svr/Logic/Program/World.lean) | Instantiate Noel with the physical heap and combine the memory and lifetime roles. |
 | [Program.Rules](../Svr/Logic/Program/Rules.lean) | Prove open fragments by composing a physical step, authorization, frame preservation and the remaining proof. |
 | [Program.Frame](../Svr/Logic/Program/Frame.lean) | Expose and recover exclusive field ownership while preserving the caller's external frame. |
+| [Program.View](../Svr/Logic/Program/View.lean) | Interpret an assertion in a BI and connect it to the selected fields and their observed values. |
+| [Program.Checkpoint](../Svr/Logic/Program/Checkpoint.lean) | Expose a local assertion at a program point, apply a checked entailment and recover the execution guard. |
 | [Program.Function](../Svr/Logic/Program/Function.lean) and [Call](../Svr/Logic/Program/Call.lean) | Derive statement, invocation and call rules under the actual caller stack. |
 | [Program.Spec](../Svr/Logic/Program/Spec.lean) and [Contract](../Svr/Logic/Program/Contract.lean) | Define arbitrary spatial preconditions and postconditions and derive the standard typed contract. |
 | [Logic.Derived](../Svr/Logic/Derived) | Relate observations and arithmetic side conditions to physical execution. |
@@ -104,18 +106,45 @@ to the arguments and to the arguments together with the returned output.
 `Satisfies` proves the call rule. Frame, consequence and sequence let a
 client keep unrelated ownership and feed one result into the next call
 on the same heap. A [`PublicSpec`](../Svr/Spec/Public.lean) records the
-signature and mathematical clauses exchanged by Cargo. `typedSpec`
-derives its spatial interface with the appropriate borrowed fields and
-stack capacity. `pureFrame` specializes this rule when there are no borrowed
+signature, mathematical clauses and optional spatial assertions before
+and after the call. `typedSpec` interprets the selected fields under
+these assertions and retains the other borrowed fields exactly once.
+`View.declared_eq` relates the two parts to the ownership required by
+the calling convention. The caller must also supply stack capacity. `pureFrame` specializes this rule when there are no borrowed
 inputs. The [client proof](../tests/differential/programs/Inline.lean)
 uses a generated mutable contract twice with an arbitrary frame.
 
-The [proof mode](proof-mode.md) gives Rust authors two entry points.
-In a proof module the `bi` profile elaborates `IProp` and `entails`
-into the existing Alaya type and proof language. Its public lemmas are
-polymorphic in the host BI. At an executable call an inline script names
-the fields lent to a provider and the fields to retain. SVR checks the
-actual partition and resumes the caller's continuation on return.
+### How does a proof module apply to a Rust program?
+
+The [proof mode](proof-mode.md) uses one [BI rule](../Alaya/BI/Logic.lean)
+to account for a frame across a step. Given a precondition `P`, a
+postcondition `Q(x)` and a continuation `K(x)`, `obligations_iff` proves
+
+```text
+G ⊢ P ∗ (∀ x, Q(x) −∗ K(x))
+    iff there exists R with G ⊢ P ∗ R and, for every x, Q(x) ∗ R ⊢ K(x).
+```
+
+`prepare` captures the frame in the continuation. `resume` uses the
+actual result once. A local cut specializes this construction to a
+single result and an unchanged machine. A call additionally needs the
+provider's execution proof and must handle every permitted return.
+
+The [assertion syntax](../crates/alaya-elab/src/math/spatial.rs) is
+shared by contracts, loop invariants and local proofs.
+[`Formula.holds`](../Svr/Spec/Assertion.lean) states the mathematical
+conditions on values. [`View.denote`](../Svr/Logic/Program/View.lean)
+also requires the selected cells. SVR proves the cells are available
+from the public interface or the current machine guard. A scalar
+equation alone cannot justify ownership.
+
+A Rust `bi` module proves entailments polymorphically in the BI.
+[Replay](../Svr/Verification/Evidence.lean) checks an imported lemma
+against the denotations of the requested assertions. The [transfer
+example](../examples/proof-mode/examples/transfer.rs) uses such a lemma
+in a loop and in its caller. The [dependency test](../tests/differential/programs/Spatial.lean)
+checks that the linked program actually depends on the spatial rules
+and the separately compiled client proof.
 
 ## How are executable values stored?
 
@@ -210,8 +239,11 @@ model supports more operations than the compiler and typed automation.
    [Inspection](../Svr/VC/Inspect.lean) reads the original operation and its
    events. [Generation](../Svr/Verification/Generate.lean) constructs a checked
    proof of the row from its successors. Back edges introduce hypotheses
-   discharged by [well-founded induction](../Svr/VC/Loop.lean). The row
-   rank describes the acyclic part of the plan.
+   discharged by [well-founded induction](../Svr/VC/Loop.lean).
+   `Invariant.close` establishes the declared spatial assertion on
+   entry and every back edge. `Invariant.expose` makes it available
+   to the next iteration. The row rank describes the acyclic part
+   of the plan.
 5. The [prover](../Svr/Verification/Prove.lean) discharges the entry obligation
    using public contracts, mathematical lemmas and inline evidence.
    [Certification](../Svr/Verification/Certify.lean) combines the checked plan
@@ -263,7 +295,10 @@ specializes that continuation to the linked execution's result.
 
 At `proof! { ... }` the [goal](../Svr/VC/Point.lean) is the remaining
 condition at that statement under the current path assumptions.
-An assertion of `P` requires `P ∧ (P → rest)`. The verifier checks visibility,
+A mathematical assertion of `P` requires `P ∧ (P → rest)`. A spatial
+assertion additionally requires a [checkpoint](../Svr/Logic/Program/Checkpoint.lean)
+with disjoint fields. An explicit rule must establish the output from
+the input on the same footprint. The verifier checks visibility,
 initialization and loan permissions for each read. The [machine](../Svr/Semantics/Step.lean)
 steps past the marker without reading a proof or changing physical memory.
 An [inline call proof](proof-mode.md#frame-a-rust-call) also selects a
@@ -284,6 +319,7 @@ a fault and exhaustion of its test budget.
 | Verify an ordinary function | [Pure Rust](../examples/getting-started/src/lib.rs) with optional preconditions and postconditions |
 | Inspect or prove a local VC | [Inline proofs](../examples/getting-started/examples/inline.rs) using `proof!` |
 | Prove a spatial entailment | [Borrow and frame proofs](../examples/proof-mode/src/lib.rs) in a `bi` module |
+| Specify a spatial loop invariant | [A transfer loop](../examples/proof-mode/examples/transfer.rs) using `#[alaya::invariant]` and `#[alaya::decreases]` |
 | Retain an owned field across a call | [Inline call proofs](../examples/proof-mode/examples/fields.rs) using `apply_spec` |
 | Prove mathematical facts | [Proof values](../examples/proofs/src/values.rs) inside `#[alaya::module]` |
 | Apply a lemma in executable code | [A client](../examples/search-tree/client/src/lib.rs) with `#[alaya::using(...)]` |

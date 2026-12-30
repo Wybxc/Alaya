@@ -62,12 +62,9 @@ The following sections cover the additional comparisons that
   builds must agree on the [public dispatch](../../tests/differential/compiler/fixtures/dispatch.json)
   and differ in the selected provider. Session-local identifiers stay
   inside rustc.
-* [The visitor projector](../../tests/differential/compiler/driver/src/trees.rs) reads typed HIR and
-  resolves patterns, local bindings, recursive calls, `Box::new` and
-  `Clone::clone`. [The borrowing check](../../tests/differential/compiler/driver/src/borrow.rs) compares
-  client operands and control flow across both providers. Neither
-  depends on rustc's text dump of MIR. The two MIR readers use optimization
-  level zero for MIR. The [Cargo release profile](../../examples/Cargo.toml) keeps
+* [The borrowing check](../../tests/differential/compiler/driver/src/borrow.rs)
+  reads MIR directly and compares client operands and control flow across
+  both providers. The [Cargo release profile](../../examples/Cargo.toml) keeps
   overflow checks enabled for the borrowing client, matching the
   explicit overflow edges in its checked semantics.
 

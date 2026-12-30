@@ -48,10 +48,11 @@ def sources(root):
     library("field", *rust("docs/programs/borrowing.md"))
     excerpt(select, "examples/contracts/src/selectors.rs")
 
-    map_frame, finish, call = rust("docs/proof-mode.md")
+    map_frame, finish, call, transfer = rust("docs/proof-mode.md")
     library("spatial", map_frame, "#[alaya::module] pub mod loans {", finish, "}",
             deps='alaya.workspace = true\n[package.metadata.alaya.logic]\nprofile = "bi"')
     library("framed-call", call)
+    excerpt(transfer, "examples/proof-mode/examples/transfer.rs")
 
     parity, _ = rust("docs/rust.md")
     chain, bounds, local, typing, replace, calculation, use = rust("docs/language.md")

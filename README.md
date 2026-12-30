@@ -19,6 +19,7 @@ function meets its contract.
 | Check a function without a contract | [Ordinary Rust and inline proofs](examples/getting-started/examples/inline.rs) and the [verification guide](docs/programs/pure.md) |
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Prove a borrow or frame a call | [Resource proof mode](docs/proof-mode.md), [generic proofs](examples/proof-mode/src/lib.rs) and [inline calls](examples/proof-mode/examples/fields.rs) |
+| Specify ownership across a loop | [Spatial assertions](docs/proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement) and a [two-field transfer](examples/proof-mode/examples/transfer.rs) |
 | Explore the proof language design | [Target proof corpus](docs/target-proofs/README.md) and [current support](docs/styles.md#target-proofs-and-current-support) |
 | Publish a logic library | [A search tree and its client](examples/search-tree) and the [module guide](docs/modules.md) |
 | Verify a Rust function | [A maximum with three postconditions](examples/getting-started/src/lib.rs) and the [contract guide](docs/programs/pure.md) |

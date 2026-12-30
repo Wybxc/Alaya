@@ -145,11 +145,12 @@ is responsible for assigning the right task at each position.
 
 A [control-flow back edge](../Svr/VC/Loop.lean) may use the header
 hypothesis only with the same postcondition, a preserved invariant and a
-strictly smaller measure. The [planner](../Svr/VC/Plan.lean) samples a
-path to suggest a counter and bounds. The proof checks every reachable
-back edge. The [plan tests](../tests/lean/SvrTest/Plan.lean) reject
+strictly smaller measure. The [planner](../Svr/VC/Plan.lean) can
+suggest a counter and bounds. A [declared spatial invariant](../examples/proof-mode/examples/transfer.rs)
+requires the selected fields on entry and at every reachable back edge.
+A false initial test still needs the entry proof. The [plan tests](../tests/lean/SvrTest/Plan.lean) reject
 missing induction hypotheses and altered edges. The executable checks
-include [nested loops and an explicit invariant](../tests/differential/programs/loops.rs).
+include [nested loops and explicit invariants](../tests/differential/programs/annotated_loops.rs).
 
 The [code table](../Svr/Semantics/Program.lean) also permits recursive
 calls. [Open recursion rules](../Svr/Logic/Program/Recursion.lean) use a

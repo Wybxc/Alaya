@@ -137,7 +137,7 @@ mathematical arguments and body for the same reader at that point.
 A Rust procedure can compute any certificate it likes. To check intermediate
 assertions, scope and each branch of a proof, use a [proof module](language.md).
 It gives the planner a fixed program before any search runs. A custom
-[procedure](../examples/limits/solver) can still
+[procedure](../tests/integration/limits/solver) can still
 discharge a goal via the solver interface.
 
 ## Work directly with the proof context
