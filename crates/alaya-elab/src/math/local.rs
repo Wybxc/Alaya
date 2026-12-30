@@ -74,7 +74,7 @@ impl Profile {
         if matches!(id.as_str(), "forall" | "exists" | "implies") {
             return Err(error(ident, "reserved logical name"));
         }
-        let definition = self.definition_ast(&id, &f.sig, expr)?;
+        let mut definition = self.definition_ast(&id, &f.sig, expr)?;
         self.catalog
             .declare(&definition)
             .map_err(|e| error(ident, e))?;
@@ -89,6 +89,16 @@ impl Profile {
         } else {
             None
         };
+        if let Some(d) = &member {
+            self.catalog.declare(d)?;
+            self.definitions.push(d.clone());
+            // Local references are short aliases for the exported symbol.
+            // Keep that symbol under binders and in clients' proof terms.
+            definition.body = d.call(
+                (0..d.params).map(Ty::Param).collect::<Vec<_>>(),
+                (0..d.args.len()).rev().map(Term::Var),
+            );
+        }
         self.local.members.push(definition);
         Ok(member)
     }

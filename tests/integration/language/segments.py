@@ -64,6 +64,8 @@ MUTATIONS = [
     ("join_segments(cell, next, y, z, tail, ys)", "join_segments(cell, next, y, z, xs, ys)", "expected sep(segment(cell, next, y, xs)"),
     ("join_segments(cell, next, y, z, tail, ys)", "join_segments(cell, x, y, z, tail, ys)", "expected sep(segment(cell, x, y, tail)"),
     ("apply(ih, rest, right)", "apply(ih, rest, rest)", "selected twice"),
+    ("(fold(witness(next, (first, prefix))), suffix)", "(fold(witness(next, (first, prefix))), prefix)", "already consumed"),
+    ("(fold(empty_by(Eq::refl(x))), suffix)", "(fold(empty_by(Eq::refl(x))), ())", "exact mismatch"),
     ("empty(x == y)", "pure(x == y)", "unaccounted spatial inputs"),
     ("witness(next, (first, suffix))", "witness(x, (first, suffix))", "exact mismatch"),
     ("rewrite(same, right)", "rewrite(Eq::refl(y), right)", "equality does not rewrite"),

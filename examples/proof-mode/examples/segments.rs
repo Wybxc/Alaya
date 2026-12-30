@@ -56,7 +56,7 @@ pub mod segments {
         match xs {
             Nil => |whole| {
                 let suffix = rewrite(List::nil_append(ys), whole);
-                witness(x, split((), fold(empty_by(Eq::refl(x))), suffix))
+                witness(x, (fold(empty_by(Eq::refl(x))), suffix))
             },
             Cons(item, tail) => |whole| {
                 let known = rewrite(List::cons_append(item, tail, ys), whole);
@@ -64,14 +64,7 @@ pub mod segments {
                 let (next, (first, rest)) = unpack(opened);
                 let parts = apply(cut_at(cell, next, z, tail, ys), rest);
                 let (m, (prefix, suffix)) = unpack(parts);
-                witness(
-                    m,
-                    split(
-                        (first, prefix),
-                        fold(witness(next, (first, prefix))),
-                        suffix,
-                    ),
-                )
+                witness(m, (fold(witness(next, (first, prefix))), suffix))
             },
         }
     }
@@ -98,7 +91,7 @@ pub mod segments {
             let (m, (prefix, suffix)) = unpack(parts);
             witness(
                 m,
-                split(suffix, suffix, {
+                (suffix, {
                     let ws = intro_forall();
                     let replacement = intro_wand();
                     let rebuilt = apply(join_segments(cell, x, m, z, xs, ws), prefix, replacement);

@@ -79,7 +79,8 @@ pub fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Check<T> {
 }
 
 pub fn write(path: &Path, value: &impl serde::Serialize) -> Check<()> {
-    let mut json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+    // Nested proof terms can be very deep. Avoid quadratic indentation in archives.
+    let mut json = serde_json::to_vec(value).map_err(|e| e.to_string())?;
     json.push(b'\n');
     fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))
 }

@@ -54,17 +54,6 @@ impl InterfaceExt for Interface {
     fn import(&self, profile: &mut Profile) -> Result<Vec<Law>> {
         profile.catalog = checked_catalog(self, profile)?;
         profile.definitions.extend_from_slice(&self.definitions);
-        // The provider elaborated implicit BI notation as transparent
-        // abbreviations. Preserve the same expansion for its clients.
-        profile.local.members.extend(
-            self.definitions
-                .iter()
-                .filter(|d| {
-                    d.transparency == crate::Transparency::Transparent
-                        && matches!(d.args.first(), Some(Ty::Con(id, _)) if id == "BI")
-                })
-                .cloned(),
-        );
         Ok(self.laws.clone())
     }
 }

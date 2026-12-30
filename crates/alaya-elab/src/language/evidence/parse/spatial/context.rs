@@ -3,10 +3,46 @@
 use super::{Builder, Logic, Result, Term, Tree, error, ident};
 use crate::logic::{plain, unannotated_pat};
 use std::collections::BTreeSet;
-use syn::{Expr, Pat};
+use syn::{Expr, Pat, visit::Visit};
 
 #[derive(Clone, Default)]
 pub(super) struct Names(BTreeSet<String>);
+
+/// Syntactic mentions suggest a partition for a tuple of subproofs.
+/// This is a set, not a use count. Alternative branches can mention the
+/// same occurrence. Each subproof still checks its exact inputs.
+pub(super) fn mentioned(tree: &Tree, expression: &Expr) -> Tree {
+    #[derive(Default)]
+    struct Uses(BTreeSet<String>);
+    impl<'ast> Visit<'ast> for Uses {
+        fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+            if let Some(name) = path.path.get_ident() {
+                self.0.insert(name.to_string());
+            }
+        }
+    }
+    fn keep(tree: &Tree, uses: &Uses) -> Option<Tree> {
+        match tree {
+            Tree::Unit => None,
+            Tree::Leaf(name, _) => uses.0.contains(name).then(|| tree.clone()),
+            Tree::Pair(l, r) => match (keep(l, uses), keep(r, uses)) {
+                (Some(l), Some(r)) => Some(Tree::pair(l, r)),
+                (l, r) => l.or(r),
+            },
+        }
+    }
+    let mut uses = Uses::default();
+    uses.visit_expr(expression);
+    keep(tree, &uses).unwrap_or(Tree::Unit)
+}
+
+pub(super) fn is_selection(e: &Expr) -> bool {
+    match e {
+        Expr::Path(_) => true,
+        Expr::Tuple(t) => t.elems.iter().all(is_selection),
+        _ => false,
+    }
+}
 
 impl Names {
     pub fn contains(&self, name: &str) -> bool {
@@ -144,6 +180,19 @@ impl Builder<'_, '_, '_> {
                     "emp()".to_owned()
                 } else {
                     id[3..].to_owned()
+                }
+            }
+            Term::Const(id, _)
+                if args.last().copied() == self.logic.model.shift(depth).ok().as_ref()
+                    && self.frame.values.profile.definitions.iter().any(|d| d.id == *id &&
+                        matches!(d.args.first(), Some(crate::Ty::Con(model, _)) if model == "BI")) =>
+            {
+                args.pop();
+                let name = id.rsplit('.').next().unwrap_or(id);
+                if self.frame.values.profile.abbreviation(name) {
+                    name.to_owned()
+                } else {
+                    id.replace('.', "::")
                 }
             }
             Term::Const(id, _) => id.clone(),

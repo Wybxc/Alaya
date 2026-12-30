@@ -2,18 +2,86 @@
 //! whose constructor equations have ordinary proof constants. Neither the
 //! body of an abbreviation nor a reduction proposed here is trusted.
 use super::{Frame, Head, Parser};
-use crate::{BETA_FUEL, Result, Term};
+use crate::{BETA_FUEL, Definition, Result, Term, Transparency, Ty};
+
+fn application(value: &Term) -> (&Term, Vec<&Term>) {
+    let mut head = value;
+    let mut args = vec![];
+    while let Term::App(g, x) = head {
+        args.push(x.as_ref());
+        head = g;
+    }
+    args.reverse();
+    (head, args)
+}
+
+/// The recursor moves its structural parameter before all other parameters.
+/// Abstract over the remaining arguments in the order emitted by `structural`,
+/// so recursive calls under quantifiers still refer to the public definition.
+fn recursive_call(d: &Definition, types: &[Ty], tail: &Term) -> Result<Term> {
+    let (_, args) = application(&d.body);
+    let [_, _, Term::Var(index), rest @ ..] = args.as_slice() else {
+        return Err("expected a structural parameter".into());
+    };
+    let n = d.args.len();
+    if *index >= n || rest.len() + 1 != n {
+        return Err("invalid structural parameter".into());
+    }
+    let mut values = Vec::with_capacity(n);
+    let mut parameters = vec![];
+    for (i, ty) in d.args.iter().enumerate() {
+        if n - 1 - i == *index {
+            values.push(tail.shift(rest.len())?);
+        } else {
+            if *rest[parameters.len()] != Term::Var(n - 1 - i) {
+                return Err("invalid order of generalized parameters".into());
+            }
+            parameters.push(ty.instantiate(types)?);
+            values.push(Term::Var(rest.len() - parameters.len()));
+        }
+    }
+    let body = d.call(types, values);
+    Ok(parameters
+        .into_iter()
+        .rev()
+        .fold(body, |b, a| Term::lam(a, b)))
+}
 
 impl<'a> Parser<'_, 'a> {
     pub(super) fn compute(&mut self, f: &Frame<'a>, source: &Term) -> Result<(Term, String)> {
         let value = source.normal()?;
-        let mut head = &value;
-        let mut args = vec![];
-        while let Term::App(g, x) = head {
-            args.push(x.as_ref());
-            head = g;
-        }
-        args.reverse();
+        let (Term::Const(id, types), _) = application(&value) else {
+            return Err("expected a structural definition".into());
+        };
+        let Some(d) = f
+            .values
+            .profile
+            .definitions
+            .iter()
+            .find(|d| &d.id == id && d.transparency == Transparency::Transparent)
+        else {
+            return self.recursor(f, &value, None);
+        };
+        let expanded = d.unfold(&value)?.normal()?;
+        let (result, evidence) = if matches!(application(&d.body).0, Term::Const(name, _) if name == "List.recurse")
+        {
+            self.recursor(f, &expanded, Some((d, types)))?
+        } else {
+            let proof = self.emit(f, None, Head::Refl(expanded.clone()), vec![]);
+            (expanded, proof)
+        };
+        let goal = Term::eq(d.result.instantiate(types)?, value, result.clone());
+        let proof = self.emit(f, None, Head::Unfold(d.id.clone(), goal), vec![evidence]);
+        Ok((result, proof))
+    }
+
+    fn recursor(
+        &mut self,
+        f: &Frame<'a>,
+        value: &Term,
+        named: Option<(&Definition, &[Ty])>,
+    ) -> Result<(Term, String)> {
+        let (head, args) = application(value);
         let Term::Const(id, types) = head else {
             return Err("expected a structural definition".into());
         };
@@ -30,7 +98,10 @@ impl<'a> Parser<'_, 'a> {
         } else if let Ok(([element], item, tail)) = subject.binary_args("List.cons")
             && element == a
         {
-            let rec = head.clone().apps(parameters.clone()).app(tail.clone());
+            let rec = match named {
+                Some((d, types)) => recursive_call(d, types, tail)?,
+                None => head.clone().apps(parameters.clone()).app(tail.clone()),
+            };
             parameters.extend([item.clone(), tail.clone()]);
             (
                 "List.recurse_cons",

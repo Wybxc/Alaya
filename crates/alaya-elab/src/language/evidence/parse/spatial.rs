@@ -290,10 +290,40 @@ impl Builder<'_, '_, '_> {
             })
     }
 
+    fn product(
+        &mut self,
+        names: Names,
+        tree: Tree,
+        goal: &Term,
+        fields: &[&Expr],
+        selected: Option<Tree>,
+    ) -> Result<Proof> {
+        let (&first, rest) = fields.split_first().ok_or("empty spatial product")?;
+        if rest.is_empty() {
+            return self.body(names, tree, goal, first);
+        }
+        let (p, q) = self
+            .logic
+            .op("BI.sep", goal)
+            .ok_or_else(|| error(first, "split requires a separating conjunction"))?;
+        let selected = selected.unwrap_or_else(|| context::mentioned(&tree, first));
+        let (start, others) = self.partition(tree, &selected)?;
+        let left = self.body(names.clone(), selected, p, first)?;
+        let right = self.product(names, others, q, rest, None)?;
+        let both = self.mono(left, right);
+        Ok(self.then(start, both))
+    }
+
     fn conclude(&mut self, names: Names, tree: Tree, goal: &Term, e: &Expr) -> Result<Proof> {
         let display = self.display(&tree, goal);
         if matches!(e, Expr::Infer(_)) {
             return Err(error(e, format!("proof hole. {display}")));
+        }
+        if let Expr::Tuple(t) = e
+            && t.elems.len() > 1
+            && !context::is_selection(e)
+        {
+            return self.product(names, tree, goal, &t.elems.iter().collect::<Vec<_>>(), None);
         }
         let (op, args) = match e {
             Expr::Path(_) | Expr::Tuple(_) => ("exact".into(), vec![e]),
@@ -351,16 +381,8 @@ impl Builder<'_, '_, '_> {
             }
             ("witness", [x, proof]) => return self.witness(names, tree, goal, x, proof),
             ("split", [left, l, r]) => {
-                let (p, q) = self
-                    .logic
-                    .op("BI.sep", goal)
-                    .ok_or_else(|| error(e, "split requires a separating conjunction"))?;
                 let selected = names.select(&tree, &[left])?;
-                let (start, others) = self.partition(tree, &selected)?;
-                let lhs = self.body(names.clone(), selected, p, l)?;
-                let rhs = self.body(names, others, q, r)?;
-                let both = self.mono(lhs, rhs);
-                return Ok(self.then(start, both));
+                return self.product(names, tree, goal, &[l, r], Some(selected));
             }
             ("cases", [h, l, r]) => {
                 let choice = names.select(&tree, &[h])?;

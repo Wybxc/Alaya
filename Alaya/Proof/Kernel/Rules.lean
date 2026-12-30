@@ -67,8 +67,26 @@ private def splitApp (args : List Raw) : Raw → Raw × List Raw
   | .app f x => splitApp (x :: args) f
   | t => (t, args)
 
+/-- A definition is closed over mathematical variables. Substitution of
+its polymorphic lambda under a quantifier cannot capture a variable.
+Expand only the one requested name. A recursive call in the result of
+a constructor equation may therefore keep its original name. -/
+private def delta (d : SpecFn) : Raw → Except String Raw
+  | .const name ts => do
+    if name != d.id then return .const name ts
+    unless ts.length == d.typeParams do throw s!"unfold: type arity of {name}"
+    (d.expression.instantiateTypes ts).mapError Wire.diagnostic
+  | .var i => pure (.var i)
+  | .app f x => do return .app (← delta d f) (← delta d x)
+  | .lam t b => do return .lam t (← delta d b)
+
 def expand (id : Alaya.Id) (p : Raw) : Except String Raw := do
   let some d := c.tr.definitions[id]? | throw s!"unfold: unknown definition {id}"
+  if let .ok (_,lhs,_) := equation p then
+    if let (.const name _,_) := splitApp [] lhs then
+      if name == id && d.transparency == .transparent then
+        c.asType .prop p
+        return ← c.normal (← delta d p) 4096
   let (.const name ts, args) := splitApp [] p | throw s!"unfold: expected {id}"
   unless name == id do throw s!"unfold: expected {id}, got {name}"
   unless ts.length == d.typeParams do throw s!"unfold: type arity of {id}"
@@ -215,7 +233,14 @@ def infer : Inference → Except String (Raw × Expr)
     return (← c.normal h.statement fuel, h.proof)
   | .unfold id goal i => do
     let h ← c.same i
-    unless (← c.expand id goal) == h.statement do throw s!"unfold: premise differs from {id}'s body"
+    let target ← c.expand id goal
+    unless target == h.statement do
+      -- Nested calls to the same definition can occur in the arguments
+      -- of an equation. Compare them under the same conversion.
+      let some d := c.tr.definitions[id]? | throw s!"unfold: unknown definition {id}"
+      unless (equation goal).isOk && d.transparency == .transparent &&
+          target == (← c.normal (← delta d h.statement) 4096) do
+        throw s!"unfold: premise differs from {id}'s body"
     return (goal, h.proof)
 
 end AtStep

@@ -112,11 +112,11 @@ pub mod chain {
                 nil::<Int>(),
                 witness(
                     xs,
-                    split(
-                        (),
+                    fold((
                         empty_by(List::append_nil(reverse(xs))),
-                        split((), fold(empty_by(Eq::refl(ofNat(0)))), original),
-                    ),
+                        fold(empty_by(Eq::refl(ofNat(0)))),
+                        original,
+                    )),
                 ),
             )
         }
@@ -137,24 +137,26 @@ pub mod chain {
     )) {
         match todo {
             #[given(shape)]
-            Nil => |(model, (front, rest))| {
+            Nil => |state| {
+                let (model, front, rest) = unfold(state);
                 let pending = rewrite(shape, rest);
                 let end = unfold(pending);
                 let null = learn(end);
                 let known = rewrite(shape, model);
                 let equation = learn(known);
-                rewrite(
+                fold(rewrite(
                     Eq::symm(equation),
                     rewrite(
                         List::reverse_nil::<Int>(),
                         rewrite(List::nil_append(done), front),
                     ),
-                )
+                ))
             },
             #[given(shape)]
-            Cons(i, tail) => |(model, (front, rest))| {
+            Cons(i, tail) => |state| {
+                let (model, front, rest) = unfold(state);
                 let pending = rewrite(shape, rest);
-                let (same, (positive, cells)) = unfold(pending);
+                let (same, positive, cells) = unfold(pending);
                 let pos = learn(positive);
                 False::elim(Int::ne_of_lt(pos, stopped))
             },
@@ -193,18 +195,20 @@ pub mod chain {
     )) {
         match todo {
             #[given(shape)]
-            Nil => |(model, (front, rest))| {
+            Nil => |state| {
+                let (model, front, rest) = unfold(state);
                 let pending = rewrite(shape, rest);
                 let end = unfold(pending);
                 let null = learn(end);
                 False::elim(Int::ne_of_lt(more, null))
             },
             #[given(shape)]
-            Cons(i, tail) => |(model, (front, rest))| {
+            Cons(i, tail) => |state| {
+                let (model, front, rest) = unfold(state);
                 let pending = rewrite(shape, rest);
                 let known = rewrite(shape, model);
                 let equation = learn(known);
-                let (name, (positive, (bound, link))) = unfold(pending);
+                let (name, positive, bound, link) = unfold(pending);
                 let same = learn(name);
                 let pos = learn(positive);
                 let inside = learn(bound);
@@ -214,48 +218,28 @@ pub mod chain {
 
                 witness(
                     next,
-                    split(
-                        (),
-                        empty_by(pos),
-                        split(
-                            (),
-                            empty_by(inside),
-                            split(cell, cell, {
-                                let written = intro_wand();
-                                witness(
-                                    cons(h, done),
-                                    witness(
-                                        tail,
-                                        split(
-                                            (),
-                                            empty_by(shorter),
-                                            split(
-                                                (),
-                                                empty_by(shifted),
-                                                split(
-                                                    (written, front),
-                                                    fold(split(
-                                                        (),
-                                                        empty_by(Eq::refl(h)),
-                                                        split(
-                                                            (),
-                                                            empty_by(pos),
-                                                            split(
-                                                                (),
-                                                                empty_by(inside),
-                                                                witness(prev, (written, front)),
-                                                            ),
-                                                        ),
-                                                    )),
-                                                    suffix,
-                                                ),
-                                            ),
-                                        ),
-                                    ),
-                                )
-                            }),
-                        ),
-                    ),
+                    (empty_by(pos), empty_by(inside), cell, {
+                        let written = intro_wand();
+                        witness(
+                            cons(h, done),
+                            witness(
+                                tail,
+                                (
+                                    empty_by(shorter),
+                                    fold((
+                                        empty_by(shifted),
+                                        fold((
+                                            empty_by(Eq::refl(h)),
+                                            empty_by(pos),
+                                            empty_by(inside),
+                                            witness(prev, (written, front)),
+                                        )),
+                                        suffix,
+                                    )),
+                                ),
+                            ),
+                        )
+                    }),
                 )
             },
         }
