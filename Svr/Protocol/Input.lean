@@ -46,6 +46,7 @@ private def rustType : Nat → Json → Except String RustType
       | [.str "int", .str name] => pure (.int l (← integer name))
       | [.str "bool"] => pure (.bool l)
       | [.str "never"] => pure (.never l)
+      | [.str "operation"] => pure (.operation l)
       | [.str "enum",.str path,n,.bool s] => pure (.enumeration l path (← n.getNat?) s)
       | [.str "tuple",fs] => pure (.product l none (← many field fs))
       | [.str "struct",.str path,fs] => pure (.product l (some path) (← many field fs))
@@ -252,6 +253,21 @@ private def graph (j : Json) : Except String CFG := do
   unless locals.all RustType.localType do throw "unsupported local in scalar observation"
   return ⟨← abi (← j.getObjVal? "signature"),locals,← many block (← j.getObjVal? "blocks")⟩
 
+structure Slot where
+  signature : Svr.Rust.Signature
+  requires : List Clause
+  ensures : List Clause
+  description : Json
+
+/-- Public interfaces for standalone client proofs use exactly the same
+closed syntax as the slot descriptions in a checked program. -/
+def slot (j : Json) : Except String Slot := do
+  fields j ["signature", "requires", "ensures"]
+  let layout ← abi (← j.getObjVal? "signature")
+  let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
+  let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
+  return ⟨layout, pre, post, j⟩
+
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/
 structure Procedure where
@@ -265,17 +281,12 @@ structure Procedure where
   contract : Json
   applications : Json
   source : Json
+  operations : List (Nat × Slot)
 
 structure Item extends Procedure where
   identity : String
-  imports : List String
+  imports : List Callee
   evidence : Option Certificate
-
-structure Slot where
-  signature : Svr.Rust.Signature
-  requires : List Clause
-  ensures : List Clause
-  description : Json
 
 structure Client where
   code : Procedure
@@ -300,7 +311,8 @@ private def application (limit : Nat) (j : Json) : Except String LogicalApplicat
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
   return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
 
-private def procedureFields := ["name","requires","ensures","using","body","loans","proofs"]
+private def procedureFields (j : Json) := ["name","requires","ensures","using","body","loans","proofs"] ++
+  if (j.getObjVal? "operations").isOk then ["operations"] else []
 
 private def procedure (f : Json) : Except String Procedure := do
   let name ← (← f.getObjVal? "name").getStr?
@@ -321,7 +333,19 @@ private def procedure (f : Json) : Except String Procedure := do
   let source := Json.mkObj [
     ("body", body),
     ("loans", ← f.getObjVal? "loans"), ("proofs", ← f.getObjVal? "proofs")]
-  return ⟨name, cfg, loans, scripts, pre, post, uses, contract, apps, source⟩
+  let operations ← match f.getObjVal? "operations" with
+    | .ok entries => do
+      (← arr entries).mapM fun entry => do
+        let [i,s] ← arr entry | throw "invalid operation parameter"
+        let op ← slot s
+        if op.signature.parameters.any (fun t => match t with | .operation _ => true | _ => false) then
+          throw "an operation cannot require another operation"
+        return (← i.getNat?, op)
+    | .error _ => pure []
+  let params := cfg.signature.parameters.zipIdx.filterMap fun (t,i) =>
+    match t with | .operation _ => some i | _ => none
+  unless operations.map Prod.fst == params do throw "operation contracts differ from Rust parameters"
+  return ⟨name, cfg, loans, scripts, pre, post, uses, contract, apps, source, operations⟩
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
@@ -347,10 +371,10 @@ def decode (data : String) : Except String Bundle := do
   let libraries ← header j "functions"
   let mut seen : List Item := []
   for f in ← arr (← j.getObjVal? "functions") do
-    fields f (["identity","imports","evidence"] ++ procedureFields)
+    fields f (["identity","imports","evidence"] ++ procedureFields f)
     let id ← definitionId (← f.getObjVal? "identity")
     if seen.any (·.identity == id) then throw "duplicate rustc definition identity"
-    let imports ← many definitionId (← f.getObjVal? "imports")
+    let imports ← many Callee.decode (← f.getObjVal? "imports")
     unless imports.Nodup do throw "duplicate call slot"
     let evidence ← opt Certificate.decode (← f.getObjVal? "evidence")
     seen := ⟨← procedure f, id, imports, evidence⟩ :: seen
@@ -358,20 +382,11 @@ def decode (data : String) : Except String Bundle := do
   validate libraries (functions.map Item.toProcedure)
   return ⟨libraries, functions⟩
 
-/-- Public interfaces for standalone client proofs use exactly the same
-closed syntax as the slot descriptions in a checked program. -/
-def slot (j : Json) : Except String Slot := do
-  fields j ["signature", "requires", "ensures"]
-  let layout ← abi (← j.getObjVal? "signature")
-  let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
-  let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
-  return ⟨layout, pre, post, j⟩
-
 def decodeClients (data : String) : Except String Clients := do
   let j ← Json.parse data
   let libraries ← header j "clients"
   let clients ← (← arr (← j.getObjVal? "clients")).mapM fun f => do
-    fields f ("slots" :: procedureFields)
+    fields f ("slots" :: procedureFields f)
     return Client.mk (← procedure f) (← many slot (← f.getObjVal? "slots"))
   validate libraries (clients.map Client.code)
   return ⟨libraries, clients⟩

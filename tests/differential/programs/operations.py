@@ -1,0 +1,132 @@
+"""Check a client before its providers exist, then bind across a Cargo edge."""
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+from tests.support.replay import ROOT, require, CHECK, run
+from tests.support.staging import rust_env
+
+CLIENT = """
+#[alaya::requires(n >= 2)]
+#[alaya::ensures(result + 2 == n)]
+pub fn reduce(
+    n: u16,
+    #[requires(x > 0)] #[ensures(result + 1 == x)] step: fn(x:u16)->u16,
+) -> u16 {
+    let call = step;
+    call(step(n))
+}
+
+#[alaya::requires(n >= 2)]
+#[alaya::ensures(result + 2 == n)]
+pub fn combine(
+    #[requires(v > 0)] #[ensures(result + 1 == v)] second: fn(v:u16)->u16,
+    n: u16,
+    #[requires(v > 0)] #[ensures(result + 1 == v)] first: fn(v:u16)->u16,
+) -> u16 {
+    second(first(n))
+}
+"""
+
+SUPPLIER = """
+#[alaya::requires(n > 0)]
+#[alaya::ensures(result == n - 1)]
+pub fn dec(n:u16)->u16 { n-1 }
+
+#[alaya::requires(n > 1)]
+#[alaya::ensures(result == n - 1)]
+pub fn restricted(n:u16)->u16 { n-1 }
+
+#[alaya::ensures(result == n)]
+pub fn keep(n:u16)->u16 { n }
+
+#[alaya::requires(n >= 2)]
+#[alaya::ensures(result == n - 2)]
+pub fn close(n:u16)->u16 { dispatch::reduce(n,dec) }
+
+#[alaya::requires(n >= 2)]
+#[alaya::ensures(result == n - 2)]
+pub fn bind_both(n:u16)->u16 { dispatch::combine(dec,n,dec) }
+"""
+
+
+def downstream(root):
+    def package(name, deps=""):
+        dest = root / name
+        (dest / "src").mkdir(parents=True)
+        (dest / "Cargo.toml").write_text(f"""[package]
+name = "{name}"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+alaya = {{ path = "{ROOT}/crates/alaya" }}
+{deps}
+""")
+        return dest / "src/lib.rs"
+
+    def verify(name, reject=None):
+        cmd = [ROOT / "target/debug/cargo-alaya", "build", "--no-search", "--offline",
+               "--lib", "--deny-unverified", "-p", name]
+        result = subprocess.run(cmd, cwd=root, env=rust_env(), capture_output=True,
+                                text=True, timeout=360)
+        err = result.stderr
+        require("PANIC" not in err and "panicked" not in err and (
+            result.returncode == 0 if reject is None else
+            result.returncode == 101 and reject in err), (reject, err[-1600:]))
+
+    def artifact(area, name):
+        p = root / f"target/alaya/{area}/{name}/lib.json"
+        return json.loads(p.read_text())
+
+    manifest = root / "Cargo.toml"
+    manifest.write_text('[workspace]\nresolver="3"\nmembers=["dispatch"]\n')
+    client = package("dispatch")
+    client.write_text(CLIENT)
+    verify("dispatch")
+    generic = artifact("clients", "dispatch")
+    require(len(generic["clients"]) == 2 and
+            {len(x["slots"]) for x in generic["clients"]} == {1, 2}, generic)
+    require("identity" not in json.dumps(generic) and "bindings" not in json.dumps(generic),
+            "a provider identity escaped into the client")
+
+    client.write_text(CLIENT.replace("n >= 2", "n >= 1"))
+    verify("dispatch", "contract verification failed for dispatch::")
+    client.write_text(CLIENT.replace("call(step(n))", "call(n)"))
+    verify("dispatch", "contract verification failed for dispatch::reduce")
+    client.write_text(CLIENT.replace("let call = step;", "let mut call = step; call = step;"))
+    verify("dispatch", "a function pointer must have a unique definition")
+    client.write_text(CLIENT)
+
+    provider = package("supplier", 'dispatch = { path = "../dispatch" }')
+    manifest.write_text('[workspace]\nresolver="3"\nmembers=["dispatch","supplier"]\n')
+    provider.write_text(SUPPLIER)
+    verify("supplier")
+    linked = artifact("clients", "supplier")
+    require(generic["clients"] == [c for c in linked["clients"]
+                                  if c["name"].startswith("dispatch::")],
+            "client inputs changed on linking")
+    graph = artifact("contracts", "supplier")
+    f = next(f for f in graph["functions"] if f["name"] == "supplier::close")
+    [call] = f["imports"]
+    [[i, key]] = call["bindings"]
+    require(i == 1 and any(item["identity"] == key and item["name"] == "supplier::dec"
+                           for item in graph["functions"]), call)
+    file = root / "mutation.json"
+    call["bindings"][0][1] = next(x["identity"] for x in graph["functions"]
+                                    if x["name"] == "supplier::keep")
+    file.write_text(json.dumps(graph))
+    run("lake", "env", CHECK, "check-program", file, reject="stale or altered CFG")
+    f["evidence"] = None
+    file.write_text(json.dumps(graph))
+    run("lake", "env", CHECK, "check-program", file, reject="operation contract")
+
+    for name in ["restricted", "keep"]:
+        provider.write_text(SUPPLIER.replace("reduce(n,dec)", f"reduce(n,{name})"))
+        verify("supplier", "operation contract")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        downstream(Path(tmp))
+    print("Checked independent clients, repeated calls, changed results and operation bindings.")

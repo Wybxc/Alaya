@@ -140,7 +140,59 @@ pub struct Body<Callee> {
     pub locals: Vec<RustType>,
 }
 
-pub type ExtractedBody = Body<DefinitionId>;
+/// Function pointers are closed over the import environment. Formal
+/// indices use zero-based parameter order. An instance keeps both the
+/// code identity and every actual operand selected by MIR.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Callee {
+    Direct(DefinitionId),
+    Formal {
+        parameter: usize,
+    },
+    Apply {
+        function: DefinitionId,
+        bindings: Vec<(usize, DefinitionId)>,
+    },
+}
+
+impl Callee {
+    pub fn function(&self) -> Option<DefinitionId> {
+        match self {
+            Self::Direct(id) | Self::Apply { function: id, .. } => Some(*id),
+            Self::Formal { .. } => None,
+        }
+    }
+
+    pub fn dependencies(&self) -> impl Iterator<Item = DefinitionId> + '_ {
+        let bindings: &[_] = match self {
+            Self::Apply { bindings, .. } => bindings,
+            _ => &[],
+        };
+        self.function()
+            .into_iter()
+            .chain(bindings.iter().map(|x| x.1))
+    }
+
+    pub fn rename<E>(
+        self,
+        mut name: impl FnMut(DefinitionId) -> Result<DefinitionId, E>,
+    ) -> Result<Self, E> {
+        Ok(match self {
+            Self::Direct(id) => Self::Direct(name(id)?),
+            Self::Formal { .. } => self,
+            Self::Apply { function, bindings } => Self::Apply {
+                function: name(function)?,
+                bindings: bindings
+                    .into_iter()
+                    .map(|(i, id)| Ok((i, name(id)?)))
+                    .collect::<Result<_, E>>()?,
+            },
+        })
+    }
+}
+
+pub type ExtractedBody = Body<Callee>;
 pub type LinkedBody = Body<ImportSlot>;
 
 impl<Callee> Body<Callee> {

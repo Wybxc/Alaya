@@ -2,7 +2,7 @@
 //! proof node again in the selected environment before reuse.
 use crate::{
     annotation::{Loan, LogicalApplication, ProofSite},
-    cfg::LinkedBody,
+    cfg::{Callee, LinkedBody},
     contract::PublicInterface,
     extraction::DefinitionId,
     linking::Library,
@@ -17,7 +17,7 @@ pub type Row = (usize, usize, usize, Vec<usize>);
 #[serde(deny_unknown_fields)]
 pub struct Certificate {
     pub identity: DefinitionId,
-    pub imports: Vec<DefinitionId>,
+    pub imports: Vec<Callee>,
     pub slots: Vec<PublicInterface>,
     pub public: PublicInterface,
     pub plan: Vec<Row>,

@@ -38,6 +38,8 @@ proofs() (
     tests_env lean tests/differential/programs/Spatial.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example inline_proofs --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Local.lean
+    cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example operations --release --deny-unverified --no-search --locked
+    tests_env lean tests/differential/programs/Operations.lean
     tests_env python3 -u -m tests.integration.language.books
     cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --module bounds --no-search --locked
     for suite in controls derivations placement spatial segments inline; do
@@ -50,6 +52,7 @@ regression() (
     lake build alaya-proof Svr.DependencyAudit
     python3 -u -m tests.regression.verification
     python3 -u -m tests.differential.programs.verify
+    python3 -u -m tests.differential.programs.operations
     python3 -u -m tests.differential.programs.layout
     local borrowing=(--manifest-path examples/borrowing/Cargo.toml --lib --deny-unverified --locked)
     cargo alaya "${borrowing[@]}"

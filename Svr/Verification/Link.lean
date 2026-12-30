@@ -1,21 +1,46 @@
 import Svr.Verification.Certify
 
 namespace Svr.Verification
-open Lean Alaya Svr.Semantics Svr.Link Svr.Logic Svr.Spec
+open Lean Alaya Svr.Semantics Svr.Link Svr.Logic Svr.Spec Svr.Rust
 
 structure Provider where
   api : API
   image : Expr
   provides : Expr
 
-def definition (f : Svr.Protocol.Input.Item) (client : Certified) : Expr :=
-  mkApp3 (mkConst ``FunctionDef.mk) (toExpr f.identity) client.body (toExpr f.imports)
+def definition (f : Instance) (client : Certified) : Expr :=
+  mkApp3 (mkConst ``FunctionDef.mk) (toExpr f.key) client.body (toExpr f.targets)
 
 def programName (ns : Name) := ns ++ `svrProgram
 
 def defineProgram (ns : Name) (entries : List Expr) : MetaM Expr := do
   defineChecked (programName ns) (mkApp (mkConst ``Svr.Semantics.Program.mk)
     (← Meta.mkListLit (mkConst ``FunctionDef) entries))
+
+/-- A caller may supply a stronger contract. The operation precondition
+must suffice for the concrete call, and every actual result must meet the
+promised postcondition, including the returned owner observations. -/
+def Provider.asOperation (p : Provider) (promise : API) (base : Name) : Elab.Term.TermElabM Provider := do
+  unless p.api.signature == promise.signature do throwError "incompatible operation signature"
+  if p.api.description == promise.description then return p
+  let goal := mkApp2 (mkConst ``Svr.Spec.Refines) p.api.spec promise.spec
+  let defs := (← layoutFacts base [promise.signature]).map mkIdent
+  let term ← `(by
+    refine Svr.Spec.Refines.mk rfl ?_ ?_
+    all_goals
+      intros
+      simp [$[$defs:ident],*, Svr.Spec.PublicSpec.contract, Svr.Spec.PublicSpec.withViews,
+        Svr.Spec.PublicSpec.clauses, Svr.Spec.Formula.holds, Svr.Spec.allowedResult,
+        Svr.Semantics.fits, Scalar.eval, Op.apply, bit, get_snapshot, data_list,
+        read_list, List.range'_succ] at *
+      <;> (repeat' first | apply And.intro | intro) <;> first | trivial | omega)
+  let saved ← Elab.Term.saveState
+  let refines ← try proveChecked (base ++ `refines) goal (← solve term goal) catch e =>
+    let why ← e.toMessageData.toString
+    saved.restore
+    throwError "function does not satisfy the operation contract\n{why}"
+  let proof ← Meta.mkAppM ``Provides.refine #[p.provides,refines]
+  return ⟨promise,p.image,proof⟩
 
 /-- Actual providers must realize exactly the public slots used to build
 the client certificate. Identity is checked on the linked images themselves. -/

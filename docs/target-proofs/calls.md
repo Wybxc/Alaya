@@ -5,6 +5,13 @@ A client wants to report the number of successful advances in two
 attempts. It knows neither the representation nor when the counter
 will refuse an attempt.
 
+The [executable version](../../examples/proof-mode/examples/operations.rs)
+uses a byte bounded by one for the return value. It checks both actual
+calls under a public operation contract and tests two providers. The
+[separate client](../../tests/differential/programs/Operations.lean)
+quantifies over an arbitrary frame. Its field interpretation still
+exposes a mutable byte. The abstract `C` below asks for more.
+
 ## The promise to the client
 
 Let `C(c,n)` describe a counter at `c` with mathematical value `n`.

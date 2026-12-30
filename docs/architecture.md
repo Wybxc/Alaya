@@ -117,6 +117,16 @@ the calling convention. The caller must also supply stack capacity. `pureFrame` 
 inputs. The [client proof](../tests/differential/programs/Inline.lean)
 uses a generated mutable contract twice with an arbitrary frame.
 
+For [operation parameters](proof-mode.md#call-an-operation-twice)
+the compiler [traces copies](../crates/svr-rustc/src/mir/operations.rs)
+to their unique source. A pointer occupies its Rust layout and contributes
+no integer observation. A formal call uses a public slot. An application
+binds parameters to actual rustc identities. The [linker](../Svr/Link/Resolve.lean)
+closes the same CFG over each binding and checks `Refines` for any change
+in contract. A client with no bindings exports `OpenSpatial` for every
+image satisfying the slots. Only closed images get runners and totality
+proofs for a specific program.
+
 ### How does a proof module apply to a Rust program?
 
 The [proof mode](proof-mode.md) uses one [BI rule](../Alaya/BI/Logic.lean)

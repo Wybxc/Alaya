@@ -2,8 +2,8 @@
 //! monomorphic law signatures together. Only then can it enter a program.
 use crate::{
     annotation::{Annotations, LogicalApplication, Site},
-    cfg::{Body, ImportSlot, Terminator},
-    contract::{Contract, Predicate, PredicateSource},
+    cfg::{Body, Callee, ImportSlot, Terminator},
+    contract::{Contract, Predicate, PredicateSource, PublicInterface},
     extraction::DefinitionId,
 };
 use alaya_ir::{archive::Archive, program::Law, source::Associated};
@@ -14,6 +14,9 @@ use std::collections::BTreeSet;
 #[serde(deny_unknown_fields)]
 pub struct Procedure<Callee, Reference, Application> {
     pub name: String,
+    /// Public obligations attached to function pointer arguments, in parameter order.
+    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
+    pub operations: Vec<(usize, PublicInterface<Reference>)>,
     pub body: Body<Callee>,
     #[serde(flatten)]
     pub contract: Contract<Reference>,
@@ -21,7 +24,7 @@ pub struct Procedure<Callee, Reference, Application> {
     pub annotations: Annotations<Application, Callee>,
 }
 
-pub type ExtractedProcedure = Procedure<DefinitionId, PredicateSource, Associated>;
+pub type ExtractedProcedure = Procedure<Callee, PredicateSource, Associated>;
 pub type LinkedProcedure = Procedure<ImportSlot, Predicate, Law>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -29,7 +32,7 @@ pub struct LinkedFunction {
     #[serde(flatten)]
     pub function: LinkedProcedure,
     pub identity: DefinitionId,
-    pub imports: Vec<DefinitionId>,
+    pub imports: Vec<Callee>,
 }
 
 impl ExtractedProcedure {
@@ -38,7 +41,7 @@ impl ExtractedProcedure {
     pub fn link(
         self,
         identity: DefinitionId,
-        predicate: impl FnMut(PredicateSource, usize) -> Result<Predicate, String>,
+        mut predicate: impl FnMut(PredicateSource, usize) -> Result<Predicate, String>,
         mut expected: impl FnMut(Associated, &str) -> Result<Law, String>,
     ) -> Result<LinkedFunction, String> {
         let mut imports = vec![];
@@ -52,6 +55,16 @@ impl ExtractedProcedure {
                 });
             Ok::<_, String>(ImportSlot(index))
         })?;
+        let mut operations = vec![];
+        for (param, interface) in self.operations {
+            operations.push((
+                param,
+                PublicInterface {
+                    signature: interface.signature,
+                    contract: interface.contract.try_map_predicates(&mut predicate)?,
+                },
+            ));
+        }
         let contract = self.contract.try_map_predicates(predicate)?;
         let mut using = Vec::with_capacity(self.annotations.using.len());
         for LogicalApplication(owner, name, args, instance) in self.annotations.using {
@@ -73,7 +86,9 @@ impl ExtractedProcedure {
                             self.name
                         ));
                     };
-                    if imports.get(slot.0) != Some(&callee) {
+                    if imports.get(slot.0).and_then(Callee::function) != callee.function()
+                        || callee.function().is_none()
+                    {
                         return Err(format!(
                             "{}: apply_spec selected a different callee",
                             self.name
@@ -88,6 +103,7 @@ impl ExtractedProcedure {
             imports,
             function: Procedure {
                 name: self.name,
+                operations,
                 body,
                 contract,
                 annotations: Annotations {
@@ -129,7 +145,9 @@ impl LinkedProgram {
                     .imports
                     .get(i)
                     .ok_or_else(|| format!("{}: invalid import slot {i}", f.name))?;
-                if !available.contains(id) || (used.insert(id) && i + 1 != used.len()) {
+                if !id.dependencies().all(|key| available.contains(&key))
+                    || (used.insert(id) && i + 1 != used.len())
+                {
                     return Err(format!("{}: unresolved or out-of-order import {i}", f.name));
                 }
             }
@@ -169,7 +187,12 @@ impl LinkedProgram {
             if item.function.name == name {
                 return false;
             }
-            if item.imports.iter().all(|dep| available.contains(dep)) {
+            if item
+                .imports
+                .iter()
+                .flat_map(Callee::dependencies)
+                .all(|dep| available.contains(&dep))
+            {
                 available.insert(item.identity);
                 true
             } else {

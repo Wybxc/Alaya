@@ -2,6 +2,7 @@
 //! matching the whole submission can produce publishable client data.
 use crate::{
     certificate::{Certificate, VerificationReceipt},
+    cfg::Callee,
     contract::PublicInterface,
     linking::{Library, LinkedFunction, LinkedProcedure, LinkedProgram},
 };
@@ -103,7 +104,15 @@ impl<'a> VerificationInput<'a> {
                     .slots
                     .iter()
                     .zip(&item.imports)
-                    .any(|(slot, id)| exports.get(id) != Some(&slot))
+                    .any(|(slot, id)| match id {
+                        Callee::Formal { parameter } => !f
+                            .operations
+                            .iter()
+                            .any(|(i, s)| i == parameter && s == slot),
+                        Callee::Direct(key) | Callee::Apply { function: key, .. } => {
+                            exports.get(key) != Some(&slot)
+                        }
+                    })
                 || !proof.public.matches(f, true)
                 || proof.plan.is_empty()
             {

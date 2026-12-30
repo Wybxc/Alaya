@@ -154,7 +154,8 @@ impl Linker<'_, '_> {
         if !self.active.insert(id) {
             return Err(format!("{name}: recursive calls need a termination proof"));
         }
-        for callee in item.function.body.calls() {
+        for key in item.function.body.calls().flat_map(|c| c.dependencies()) {
+            let callee = &key;
             let target = report.external_functions.get(callee);
             let Some(found) = self.registry.items.get(callee) else {
                 let target = target.map_or("a local function", String::as_str);

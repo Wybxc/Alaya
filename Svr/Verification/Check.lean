@@ -27,7 +27,8 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
   let ns ← getCurrNamespace
   let imports ← checkImports basis (ns ++ `AlayaProof) bundle.libraries
   let bindings ← Clause.bind basis (ns ++ `AlayaPredicate)
-    (bundle.functions.flatMap fun f => f.requires ++ f.ensures)
+    (bundle.functions.flatMap fun f => f.requires ++ f.ensures ++
+      f.operations.flatMap (fun (_,s) => s.requires ++ s.ensures))
   let mut interfaces : List (String × API) := []
   let mut clients := #[]
   let mut evidence := #[]
@@ -38,7 +39,8 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     -- an implementation, a Lean declaration or a solver tactic.
     let base := checkedName ns f.label
     try
-      let slots ← match Svr.Link.resolve f interfaces with
+      let params ← f.operations.mapM fun (i,s) => do return (i,← API.ofSlot bindings s)
+      let slots ← match Svr.Link.resolve f interfaces params with
         | .ok ps => pure ps
         | .error err => throwError "{err}"
       let existing ← reuseFor compiled f.toProcedure slots bundle.libraries
@@ -53,25 +55,39 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
       unless f.evidence.all (· == record) do
         throwError "stale or altered CFG plan, public interface or compiler binding"
       interfaces := (f.identity,client.api) :: interfaces
-      clients := clients.push (f,client,definition f client)
+      clients := clients.push (f.identity,client,slots)
       evidence := evidence.push record
     catch e =>
       throwError "contract verification failed for {f.label}\n{e.toMessageData}"
   -- All images use one program. Resolve each public slot again against
   -- that program and check its independently proved provider.
-  let program ← defineProgram ns (clients.toList.map (·.2.2))
+  let instances ← match Svr.Link.instances bundle with
+    | .ok entries => pure entries
+    | .error why => throwError "{why}"
+  let entries ← instances.mapM fun inst => do
+    let some (_,client,slots) := clients.find? (·.1 == inst.code.identity)
+      | throwError "missing certified client"
+    return (inst,client,slots,definition inst client)
+  let program ← defineProgram ns (entries.map (·.2.2.2))
   let mut prior : List (String × Provider) := []
-  for (f,client,entry) in clients do
+  for (inst,client,slots,entry) in entries do
     try
-      let providers ← match Svr.Link.resolve f prior with
-        | .ok ps => pure ps
-        | .error err => throwError "{err}"
-      let base := checkedName ns f.label
-      let linked ← linkClient base program entry client providers
+      let base ← if inst.code.operations.isEmpty then
+          pure (checkedName ns inst.code.label)
+        else do
+          let base := Name.str (ns ++ `specialized) inst.key
+          discard <| defineChecked (base ++ `spec) client.api.spec
+          pure base
+      let mut providers := #[]
+      for key in inst.targets, expected in slots do
+        let some (_,actual) := prior.find? (·.1 == key)
+          | throwError "unknown, recursive or forward call"
+        providers := providers.push (← actual.asOperation expected ((base ++ `slot).num providers.size))
+      let linked ← linkClient base program entry client providers.toList
       exportProvider base linked
-      prior := (f.identity,linked) :: prior
+      prior := (inst.key,linked) :: prior
     catch e =>
-      throwError "contract verification failed for {f.label}\n{e.toMessageData}"
+      throwError "contract verification failed for {inst.requester}\n{e.toMessageData}"
   return ⟨bundle.functions.map (·.label), evidence, cache.map fun _ => saved, reused⟩
 
 def verify (basis : Language.Basis) (bundle : Input.Bundle) (reuse : Option Name := none)
@@ -92,7 +108,9 @@ def checkFile (basis : Language.Basis) (file : String) (reuse : Option Name := n
   let ns ← getCurrNamespace
   let declarations := program.functions.flatMap fun f =>
     let base := checkedName ns f.label
-    [base ++ `source, base ++ `image, base ++ `run, base ++ `runBytes]
+    -- A closed instance executes the original source of the open client.
+    (base ++ `source) :: if f.operations.isEmpty then
+      [base ++ `image, base ++ `run, base ++ `runBytes] else []
   Command.liftCoreM <| compileDecls (programName ns :: declarations).toArray
   IO.println (toJson result.checked).compress
 

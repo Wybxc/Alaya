@@ -47,6 +47,15 @@ pub(crate) fn collect(
     let mut bodies = borrowck::take();
     let guarantees = crate::declarations::guarantees(tcx)?;
     let helpers: HashMap<_, _> = contract::functions(tcx)?.into_iter().collect();
+    let mut operations = HashMap::new();
+    for id in tcx.iter_local_def_id() {
+        if let Some(i) = contract::operation_index(tcx, id) {
+            let key = (tcx.parent(id.to_def_id()), i);
+            if operations.insert(key, id).is_some() {
+                return Err("duplicate operation contract".into());
+            }
+        }
+    }
     let mut scripts = inline::scripts(tcx)?;
     let mut pending = VecDeque::new();
     let mut visited = HashSet::new();
@@ -58,6 +67,7 @@ pub(crate) fn collect(
     for id in tcx.hir_body_owners() {
         if !matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
             || helpers.values().any(|&h| h == id)
+            || operations.values().any(|&h| h == id)
             || (descriptor(tcx, id) && !guarantees.contains_key(&id.to_def_id()))
         {
             continue;
@@ -99,6 +109,8 @@ pub(crate) fn collect(
                 continue;
             }
         };
+        body.function.operations =
+            contract::operations(tcx, def, &operations).map_err(|e| format!("{name}: {e}"))?;
         let mut names = Vec::new();
         if let Some(h) = helper {
             let c = contract::read(
@@ -178,8 +190,9 @@ pub(crate) fn collect(
                 external.insert(identity(tcx, callee), label(tcx, callee));
             }
         }
-        let contract = &body.function.contract;
-        for clause in contract.requires.iter().chain(&contract.ensures) {
+        let contracts = std::iter::once(&body.function.contract)
+            .chain(body.function.operations.iter().map(|(_, s)| &s.contract));
+        for clause in contracts.flat_map(|c| c.requires.iter().chain(&c.ensures)) {
             clause.visit_predicates(&mut |source| {
                 if let PredicateSource::Item { identity, path } = source
                     && math_ids.get(identity).copied() != Some(path)

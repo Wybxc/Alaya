@@ -147,8 +147,8 @@ impl<P> Contract<P> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PublicInterface {
+pub struct PublicInterface<P = Predicate> {
     pub signature: Signature,
     #[serde(flatten)]
-    pub contract: Contract,
+    pub contract: Contract<P>,
 }

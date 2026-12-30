@@ -309,7 +309,7 @@ its loan and receives the final contents alongside the result.
   structural equality, `!`, `&&`, `||` and `==>`, and refer to constants or
   enum variants. Arithmetic in clauses is mathematical. Typed literals
   must still fit their Rust types.
-- Local assignments, `if`, simple `match`, direct calls, exclusive loans,
+- Local assignments, `if`, simple `match`, direct calls, [function pointer parameters](../proof-mode.md#call-an-operation-twice), exclusive loans,
   reborrows and certain returned scalar projections are supported. A
   diverging call such as a failed assertion requires an impossible path.
   The [planner](../../Svr/VC/Plan.lean) handles loops when it can find

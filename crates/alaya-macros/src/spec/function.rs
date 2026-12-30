@@ -108,8 +108,89 @@ fn application(call: ExprCall) -> Result<Tokens> {
     Ok(quote! { (&#f, #lemma, (#(#args,)*)) })
 }
 
+fn named(attr: &syn::Attribute, name: &str) -> bool {
+    let path = attr.path();
+    let mut parts = path.segments.iter().map(|s| &s.ident);
+    path.is_ident(name)
+        || (parts.next().is_some_and(|p| p == "alaya")
+            && parts.next().is_some_and(|p| p == name)
+            && parts.next().is_none())
+}
+
+/// The same macro resolves clauses in a separate scope with the
+/// callback's own arguments and return value.
+fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
+    let syn::Type::BareFn(sig) = &*arg.ty else {
+        return Ok(None);
+    };
+    if arg.attrs.is_empty() {
+        return Ok(None);
+    }
+    if sig.unsafety.is_some()
+        || sig.abi.is_some()
+        || sig.variadic.is_some()
+        || sig.lifetimes.is_some()
+    {
+        return Err(Error::new_spanned(
+            sig,
+            "expected a safe Rust function pointer",
+        ));
+    }
+    let mut requires = Vec::new();
+    let mut ensures = Vec::new();
+    for attr in std::mem::take(&mut arg.attrs) {
+        if named(&attr, "requires") {
+            requires.push(clause(&attr)?)
+        } else if named(&attr, "ensures") {
+            ensures.push(clause(&attr)?)
+        } else {
+            return Err(Error::new_spanned(
+                attr,
+                "expected requires or ensures on this function pointer",
+            ));
+        }
+    }
+    let mut params = Vec::new();
+    for p in &sig.inputs {
+        let Some((id, _)) = &p.name else {
+            return Err(Error::new_spanned(
+                p,
+                "name each operation argument in the function pointer type",
+            ));
+        };
+        if id == "result" || !p.attrs.is_empty() {
+            return Err(Error::new_spanned(
+                p,
+                "expected an operation argument other than result",
+            ));
+        }
+        let ty = &p.ty;
+        params.push(quote!(#id: #ty));
+    }
+    let result: syn::Type = match &sig.output {
+        ReturnType::Type(_, ty) => *ty.clone(),
+        ReturnType::Default => parse_quote!(()),
+    };
+    let (pre, post) = (requires.len(), ensures.len());
+    let helper = quote::format_ident!("__alaya_operation_{index}");
+    Ok(Some(quote! {
+        #[allow(dead_code, unused_variables, clippy::too_many_arguments, clippy::absurd_extreme_comparisons)]
+        fn #helper(#(#params,)* result: #result) -> ::alaya::spec::Clauses<#pre,#post> {
+            ::alaya::spec::Clauses { requires:[#(#requires),*], ensures:[#(#ensures),*] }
+        }
+    }))
+}
+
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     super::loops::expand(&mut f.block)?;
+    let mut operations = vec![];
+    for (i, param) in f.sig.inputs.iter_mut().enumerate() {
+        if let FnArg::Typed(arg) = param
+            && let Some(helper) = operation(i, arg)?
+        {
+            operations.push(helper);
+        }
+    }
     let sig = &f.sig;
     let result: syn::Type = match &sig.output {
         ReturnType::Type(_, ty) => *ty.clone(),
@@ -149,14 +230,7 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let mut ensures = Vec::new();
     let mut uses = Vec::new();
     for attr in std::mem::take(&mut f.attrs) {
-        let is = |name: &str| {
-            let path = attr.path();
-            let mut parts = path.segments.iter().map(|s| &s.ident);
-            path.is_ident(name)
-                || (parts.next().is_some_and(|p| p == "alaya")
-                    && parts.next().is_some_and(|p| p == name)
-                    && parts.next().is_none())
-        };
+        let is = |name| named(&attr, name);
         if is("requires") {
             requires.push(clause(&attr)?);
         } else if is("ensures") {
@@ -181,6 +255,7 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
     let clauses = syn::parse2(quote! {{
         #[allow(unused_imports)]
         use ::alaya::spec::contract::IntegerModel as _;
+        #(#operations)*
         #[allow(dead_code, unused_variables, clippy::too_many_arguments,
                 clippy::absurd_extreme_comparisons)]
         fn __alaya_contract(#inputs) -> ::alaya::spec::Clauses<#pre, #post> {

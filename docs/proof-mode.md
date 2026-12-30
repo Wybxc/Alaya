@@ -299,6 +299,30 @@ must cover the same fields. Both forms return ownership to the program
 at that point. See [loop attributes](programs/pure.md#loops) for functions
 without a contract.
 
+## Call an operation twice
+
+In [the operation example](../examples/proof-mode/examples/operations.rs)
+the parameter `attempt: fn(x: &mut u8) -> u8` carries its own
+`#[requires(own(*x))]`, `#[ensures(points_to(*x, old(*x) + result))]`
+and `#[ensures(result <= 1)]`. The function's outer contract macro
+checks these in the callback's scope. `old(*x)` on the second call is
+the cell returned by the first call. The returned byte tells the
+caller how much changed. This suffices to prove that the sum fits and
+that the final counter holds its initial value plus the sum.
+
+Running `cargo alaya build` in a package containing just the client
+produces a conditional spatial theorem. A caller passing `tick` or
+`skip` must prove the supplied function accepts every promised input
+and returns only promised outputs. A stronger postcondition is fine.
+The [replay](../tests/differential/programs/Operations.lean) checks
+both instantiations against the same client and runs both linked images.
+
+The current translation handles safe monomorphic function pointers,
+unique-origin copies and concrete function items as actual arguments.
+An operation may take values or mutable loans. Escaping function
+pointers, selection by a runtime branch, closures with captures and
+callbacks that take further operation arguments need additional rules.
+
 ## Write a proof at a Rust statement
 
 In [a local proof](../examples/proof-mode/examples/inline_proofs.rs)

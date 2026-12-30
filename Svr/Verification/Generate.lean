@@ -118,8 +118,8 @@ private def closeHeader (base : Name) (source lib : Expr) (ctx : Headers) (index
 /-- Closed computations over a signature do not depend on observations.
 Publish their normal forms as kernel-checked equalities so the arithmetic
 solver never has to traverse a Rust layout. -/
-private def layoutFacts (base : Name) (b : Body) : MetaM (Array Name) := do
-  let sigs := b.cfg.signature :: b.imports
+def layoutFacts (base : Name) (sigs : List Svr.Rust.Signature)
+    (fields : List Svr.Rust.ScalarType := []) : MetaM (Array Name) := do
   let mut eqs : Array (Expr × Expr) := #[]
   for sg in sigs.eraseDups do
     let app := fun name => mkApp (mkConst name) (toExpr sg)
@@ -128,7 +128,7 @@ private def layoutFacts (base : Name) (b : Body) : MetaM (Array Name) := do
       (app ``Svr.Rust.Signature.order, toExpr sg.order),
       (app ``Svr.Rust.Signature.resultChoices, toExpr sg.resultChoices),
       (app ``Svr.Rust.Signature.resultWidth, toExpr sg.resultWidth)]
-  for ty in (b.fields ++ sigs.flatMap (fun sg => sg.inputs ++ sg.outputs)).eraseDups do
+  for ty in (fields ++ sigs.flatMap (fun sg => sg.inputs ++ sg.outputs)).eraseDups do
     let app := fun name => mkApp (mkConst name) (toExpr ty)
     eqs := eqs ++ #[(app ``Svr.Rust.ScalarType.lo, toExpr ty.lo),
       (app ``Svr.Rust.ScalarType.hi, toExpr ty.hi)]
@@ -164,6 +164,6 @@ def generate (imports : Imports) (base : Name) (source lib : Expr) (body : Body)
     let start := mkApp (mkConst ``entry) (mkApp (mkConst ``Source.body) source)
     let planType := mkApp4 (mkConst ``Proves) source lib start root.need
     let proof ← proveChecked (base ++ `plan) planType root.proof
-    return ⟨{root with proof}, equations ++ (← layoutFacts base body)⟩) headers
+    return ⟨{root with proof}, equations ++ (← layoutFacts base (body.cfg.signature :: body.imports) body.fields)⟩) headers
 
 end Svr.Verification

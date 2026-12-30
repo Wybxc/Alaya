@@ -357,7 +357,7 @@ pub(crate) fn bind(
     marker: &mut Marker,
     script: &Script,
     local_proofs: &mut LocalProofs,
-) -> Check<Site<DefinitionId>> {
+) -> Check<Site<svr_ir::cfg::Callee>> {
     let site = &Scope {
         marker,
         tcx,
@@ -437,7 +437,7 @@ pub(crate) fn bind(
                     [marker.block, marker.index],
                     std::mem::take(&mut marker.visible),
                     checked,
-                    callee,
+                    svr_ir::cfg::Callee::Direct(callee),
                     places,
                     call.inputs,
                     call.returned,

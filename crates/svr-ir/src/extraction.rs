@@ -170,13 +170,25 @@ impl ExtractedProcedure {
         mut self,
         mut rename: impl FnMut(DefinitionId) -> Result<DefinitionId, E>,
     ) -> Result<Self, E> {
-        self.body = self.body.try_map_calls(&mut rename)?;
-        self.contract = self.contract.try_map_predicates(|mut source, _| {
+        self.body = self.body.try_map_calls(|t| t.rename(&mut rename))?;
+        let mut predicate = |mut source: PredicateSource, _: usize| -> Result<_, E> {
             if let PredicateSource::Item { identity, .. } = &mut source {
                 *identity = rename(*identity)?;
             }
             Ok(source)
-        })?;
+        };
+        self.contract = self.contract.try_map_predicates(&mut predicate)?;
+        for (_, promise) in &mut self.operations {
+            promise.contract = promise
+                .contract
+                .clone()
+                .try_map_predicates(&mut predicate)?;
+        }
+        for site in &mut self.annotations.proofs {
+            if let crate::annotation::Site::ApplySpec(_, _, _, callee, ..) = site {
+                *callee = callee.clone().rename(&mut rename)?;
+            }
+        }
         Ok(self)
     }
 }

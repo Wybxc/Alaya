@@ -49,7 +49,7 @@ fn locations_round_trip_but_calls_cannot_cross_phases() {
     assert!(from_value::<LinkedBody>(value.clone()).is_err());
     let linked = body
         .try_map_calls(|callee| {
-            assert_eq!(callee, id(1));
+            assert_eq!(callee, svr_ir::cfg::Callee::Direct(id(1)));
             Ok::<_, ()>(ImportSlot(0))
         })
         .unwrap();
@@ -292,7 +292,7 @@ fn graphs_are_closed_and_first_use_determines_slots() {
     let p = linked(1, "p", "private", &[]);
     let q = linked(2, "q", "logic", &[]);
     let c = linked(3, "c", "logic", &[2, 1, 2]);
-    assert_eq!(c.imports, [id(2), id(1)]);
+    assert_eq!(c.imports, [id(2), id(1)].map(svr_ir::cfg::Callee::Direct));
     assert_eq!(
         c.function.body.calls().map(|i| i.0).collect::<Vec<_>>(),
         [0, 1, 0]
@@ -307,10 +307,10 @@ fn graphs_are_closed_and_first_use_determines_slots() {
     invalid.imports.pop();
     assert!(close(invalid).is_err());
     let mut invalid = c.clone();
-    invalid.imports.push(id(1));
+    invalid.imports.push(svr_ir::cfg::Callee::Direct(id(1)));
     assert!(close(invalid).is_err());
     let mut invalid = c.clone();
-    invalid.imports[1] = id(2);
+    invalid.imports[1] = svr_ir::cfg::Callee::Direct(id(2));
     assert!(close(invalid).is_err());
     let mut program = close(c).unwrap();
     assert_eq!(program.without_provider("p").unwrap(), ["c"]);
@@ -358,7 +358,7 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
         |r| r.checked.reverse(),
         |r| r.evidence.truncate(1),
         |r| r.evidence[1].identity = id(9),
-        |r| r.evidence[1].imports[0] = id(9),
+        |r| r.evidence[1].imports[0] = svr_ir::cfg::Callee::Direct(id(9)),
         |r| r.evidence[1].slots.clear(),
         |r| r.evidence[1].slots[0].signature.result.layout.align = 2,
         |r| r.evidence[1].public.signature.result.layout.align = 2,

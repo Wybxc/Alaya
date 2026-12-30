@@ -1,7 +1,9 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
+mod operations;
 use super::layout::{Shape, rust_type};
 use crate::{Check, identity};
+use operations::Operations;
 
 use rustc_borrowck::consumers::{
     BodyWithBorrowckFacts, TwoPhaseActivation, calculate_borrows_out_of_scope_at_location,
@@ -22,11 +24,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use svr_ir::{
     annotation::{Annotations, Loan},
     cfg::{
-        Argument, Arithmetic, Block, Constant, Destination, ExtractedBody as Graph, LoanArgument,
-        LoanResult, Operand, Place as LocationRef, Projection, Statement, Terminator, number,
+        Argument, Arithmetic, Block, Callee, Constant, Destination, ExtractedBody as Graph,
+        LoanArgument, LoanResult, Operand, Place as LocationRef, Projection, Statement, Terminator,
+        number,
     },
     contract::Contract,
-    extraction::DefinitionId,
     linking::ExtractedProcedure,
     types::{Signature, bin},
 };
@@ -79,6 +81,7 @@ struct Frame<'a, 'tcx> {
     body: &'a mir::Body<'tcx>,
     shapes: Vec<Shape>,
     reservations: HashSet<Location>,
+    operations: Operations,
 }
 
 impl<'tcx> Frame<'_, 'tcx> {
@@ -87,6 +90,9 @@ impl<'tcx> Frame<'_, 'tcx> {
     }
 
     fn place(&self, p: Place<'tcx>) -> Check<(Address, &Shape)> {
+        if self.body.local_decls[p.local].ty.is_fn_ptr() {
+            return Err("operation arguments can only be copied or called".into());
+        }
         if self.body.local_decls[p.local].ty.is_raw_ptr() {
             return Err("raw access requires recovering an exclusive loan".into());
         }
@@ -283,6 +289,11 @@ impl<'tcx> Frame<'_, 'tcx> {
             };
         };
         let (dest, r) = &**pair;
+        if self.body.local_decls[dest.local].ty.is_fn_ptr() {
+            // This copy or coercion was checked by Operations::check.
+            // Its only runtime effect is reflected at each call target.
+            return Ok(Statement::Nop);
+        }
         if let R::Use(MirOperand::Constant(c), _) = r
             && let mir::Const::Unevaluated(u, _) = c.const_
             && let Some(key) = u.def.as_local()
@@ -378,7 +389,7 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok(Statement::Assign(base, values))
     }
 
-    fn terminator(&self, t: &T<'tcx>, calls: &mut Vec<DefId>) -> Check<Terminator<DefinitionId>> {
+    fn terminator(&self, t: &T<'tcx>, calls: &mut Vec<DefId>) -> Check<Terminator<Callee>> {
         Ok(match t {
             T::Return => Terminator::Return,
             // A panic or any other diverging call has no normal continuation.
@@ -425,15 +436,13 @@ impl<'tcx> Frame<'_, 'tcx> {
                 target: Some(target),
                 ..
             } => {
-                let (callee, params) = func.const_fn_def().ok_or("indirect Rust call")?;
-                if !params.is_empty()
-                    || !matches!(self.tcx.def_kind(callee), DefKind::Fn | DefKind::AssocFn)
-                {
-                    return Err("expected a direct call to a monomorphic function".into());
-                }
                 let mut operands = Vec::new();
-                for arg in args {
-                    if let MirOperand::Move(place) = &arg.node
+                let mut bindings = Vec::new();
+                for (i, arg) in args.iter().enumerate() {
+                    if arg.node.ty(self.body, self.tcx).is_fn_ptr() {
+                        bindings.push((i, &arg.node));
+                        operands.push(Argument::Value(Operand::Unit));
+                    } else if let MirOperand::Move(place) = &arg.node
                         && place.projection.is_empty()
                         && self.reference(place.local)
                     {
@@ -449,8 +458,8 @@ impl<'tcx> Frame<'_, 'tcx> {
                 } else {
                     Destination::Place(self.place(*destination)?.0)
                 };
-                calls.push(callee);
-                Terminator::Call(identity(self.tcx, callee), operands, dest, target.index())
+                let callee = self.operations.bind(self.tcx, func, bindings, calls)?;
+                Terminator::Call(callee, operands, dest, target.index())
             }
             _ => return Err(format!("unsupported MIR terminator {t:?}")),
         })
@@ -556,6 +565,7 @@ pub(super) fn capture<'tcx>(
         body,
         shapes,
         reservations,
+        operations: Operations::check(body)?,
     };
     let mut calls = vec![];
     let mut markers = vec![];
@@ -584,6 +594,7 @@ pub(super) fn capture<'tcx>(
     frame.visible_places(&mut markers)?;
     let function = ExtractedProcedure {
         name: super::label(tcx, id.to_def_id()),
+        operations: Vec::new(),
         body: Graph {
             blocks,
             signature,

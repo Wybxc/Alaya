@@ -51,6 +51,9 @@ inductive RustType where
   | int (layout : Layout) (kind : Integer)
   | bool (layout : Layout)
   | never (layout : Layout)
+  /-- An operation is represented by its typed slot in the image. Its code
+  address has no scalar observation and cannot be inspected or returned. -/
+  | operation (layout : Layout)
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
   | pointer (layout : Layout) (raw : Bool) (pointee : RustType)
@@ -63,7 +66,7 @@ in the kernel. Structural recursion keeps type checks in fetch computable. -/
 mutual
   def same : RustType → RustType → Bool
     | .int a i, .int b j => a == b && i == j
-    | .bool a, .bool b | .never a, .never b => a == b
+    | .bool a, .bool b | .never a, .never b | .operation a, .operation b => a == b
     | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
     | .pointer a r x, .pointer b s y => a == b && r == s && same x y
     | .product a p xs, .product b q ys => a == b && p == q && sameFields xs ys
@@ -102,7 +105,7 @@ instance : LawfulBEq RustType where
   rfl := (same_iff _ _).mpr rfl
 
 def layout : RustType → Layout
-  | .int l _ | .bool l | .never l | .enumeration l .. | .product l .. | .pointer l .. => l
+  | .int l _ | .bool l | .never l | .operation l | .enumeration l .. | .product l .. | .pointer l .. => l
 
 def pointee? : RustType → Option RustType
   | .pointer _ _ t => some t
@@ -171,6 +174,7 @@ mutual
   def valid : RustType → Bool
     | .int l k => l.valid && l.size == k.bytes
     | .bool l => l.valid && l.size == 1
+    | .operation l => l == ⟨8,8⟩
     | .never l => l.valid && l.size == 0
     | .enumeration l name n _ => l.valid && !name.isEmpty && 0 < n &&
         ((n == 1 && l.size == 0) || [1,2,4,8,16].contains l.size)
@@ -189,7 +193,7 @@ mutual
   observations. Physical addresses can also hold pointer-valued fields. -/
   def observable : RustType → Bool
     | .product _ _ fs => observableFields fs
-    | .pointer .. | .never .. => false
+    | .pointer .. | .never .. | .operation .. => false
     | _ => true
 
   def observableFields : List (Nat × RustType) → Bool
@@ -198,11 +202,13 @@ mutual
 end
 
 def localType : RustType → Bool
+  | .operation _ => true
   | .never _ => true
   | .pointer _ _ t => t.observable
   | t => t.observable
 
 def parameter : RustType → Bool
+  | .operation _ => true
   | .pointer _ false t => t.observable
   | t => t.observable
 
@@ -224,6 +230,7 @@ namespace Signature
 def observable (l : Signature) : Bool :=
   l.parameters.all RustType.parameter && (match l.result with
     | .never _ => true
+    | .operation _ => false
     | t => t.parameter)
 
 def inputs (l : Signature) := l.parameters.flatMap (·.target.scalars)

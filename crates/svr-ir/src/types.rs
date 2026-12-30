@@ -38,6 +38,7 @@ alaya_ir::tagged! {
         "int" => Int(name: Integer),
         "bool" => Bool,
         "never" => Never,
+        "operation" => Operation,
         "enum" => Enum(path: String, variants: usize, signed: bool),
         "tuple" => Tuple(fields: Vec<Field>),
         "struct" => Struct(path: String, fields: Vec<Field>),

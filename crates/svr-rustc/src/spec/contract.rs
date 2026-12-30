@@ -1,6 +1,6 @@
 //! Resolve ghost clauses using the typed expressions from the nested
 //! function. All bindings use HIR identities, including renamed variants.
-use crate::layout::Shape;
+use crate::layout::{Shape, rust_type};
 use crate::{Check, path};
 use alaya_elab::language::Associated;
 use rustc_ast::LitKind;
@@ -13,8 +13,11 @@ use rustc_middle::ty::{self, TyCtxt, TypeckResults};
 use std::collections::HashMap;
 use svr_ir::{
     annotation::LogicalApplication as Application,
-    contract::{ExtractedClause as Clause, Formula, Logical, Predicate, PredicateSource, Scalar},
-    types::{bin, scalar},
+    contract::{
+        ExtractedClause as Clause, Formula, Logical, Predicate, PredicateSource, PublicInterface,
+        Scalar,
+    },
+    types::{Signature, bin, scalar},
 };
 
 fn number(value: impl std::fmt::Display) -> Clause {
@@ -88,6 +91,75 @@ fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Claus
         });
     }
     Ok(clauses.unwrap_or_else(|| number(1)))
+}
+
+pub(crate) fn operation_index(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<usize> {
+    if tcx.def_kind(id) != DefKind::Fn
+        || !crate::generated_by(tcx, id, &["requires", "ensures", "using"])
+    {
+        return None;
+    }
+    tcx.item_name(id.to_def_id())
+        .as_str()
+        .strip_prefix("__alaya_operation_")?
+        .parse()
+        .ok()
+}
+
+type Operation = (usize, PublicInterface<PredicateSource>);
+
+pub(crate) fn operations(
+    tcx: TyCtxt<'_>,
+    owner: DefId,
+    helpers: &HashMap<(DefId, usize), LocalDefId>,
+) -> Check<Vec<Operation>> {
+    let mut out = vec![];
+    let signature = tcx.fn_sig(owner).instantiate_identity().skip_binder();
+    for (idx, ty) in signature.inputs().iter().enumerate() {
+        if !ty.is_fn_ptr() {
+            continue;
+        }
+        let op = ty.fn_sig(tcx).skip_binder();
+        if op.safety().is_unsafe()
+            || op.c_variadic()
+            || op.abi() != rustc_abi::ExternAbi::Rust
+            || op.inputs().iter().any(|t| t.is_fn_ptr())
+            || op.output().is_fn_ptr()
+        {
+            return Err("expected a first-order safe Rust operation".into());
+        }
+        let parameters = op
+            .inputs()
+            .iter()
+            .map(|t| rust_type(tcx, *t))
+            .collect::<Check<_>>()?;
+        let result = rust_type(tcx, op.output())?;
+        let (requires, ensures) = if let Some(helper) = helpers.get(&(owner, idx)) {
+            let args = op
+                .inputs()
+                .iter()
+                .map(|t| shape_of(tcx, *t))
+                .collect::<Check<Vec<_>>>()?;
+            let c = read(
+                tcx,
+                *helper,
+                &args,
+                &shape_of(tcx, op.output())?,
+                result.is_reference(),
+            )?;
+            (c.requires, c.ensures)
+        } else {
+            (vec![], vec![])
+        };
+        out.push((
+            idx,
+            PublicInterface {
+                signature: Signature { parameters, result },
+                contract: svr_ir::contract::Contract { requires, ensures },
+            },
+        ));
+    }
+    Ok(out)
 }
 
 pub(crate) fn functions(tcx: TyCtxt<'_>) -> Check<Vec<(DefId, LocalDefId)>> {

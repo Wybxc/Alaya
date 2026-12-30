@@ -1,4 +1,5 @@
 import Svr.Verification.Prove
+import Svr.Logic.Program.Contract
 
 namespace Svr.Verification
 open Svr.Protocol
@@ -15,6 +16,18 @@ structure API where
 def API.ofSlot (bindings : Clause.Bindings) (slot : Input.Slot) : MetaM API := do
   let spec ← specification bindings slot.signature slot.requires slot.ensures
   return ⟨spec, slot.signature, slot.ensures, slot.description⟩
+
+/-- Open clients have conditional spatial theorems for every image whose
+actual call targets implement the declared slots. No function address,
+particular provider body or choice of heap appears in the hypotheses. -/
+def OpenSpatial (body : Body) (lib : Interface) (spec : PublicSpec) : Prop :=
+  ∀ i : Image, i.body = body → Svr.Link.Imports i lib → Svr.Logic.Memory.Enough i →
+    Svr.Logic.Spatial.SpatialTheorem i spec
+
+theorem openSpatial {body : Body} {lib : Interface} {spec : PublicSpec}
+    (proof : CFGCorrect body lib spec) : OpenSpatial body lib spec :=
+  fun i same available capacity =>
+    Svr.Logic.Spatial.spatialTheorem (proof i same available capacity)
 
 structure Certified where
   body : Lean.Expr
@@ -61,6 +74,10 @@ def certifyClient (basis : Language.Basis) (imports : Imports) (bindings : Claus
   let finish := fun (api : API) (proof : Lean.Expr) (data : Json) (reused : Bool) => do
     let publicSpec ← defineChecked (base ++ `spec) api.spec
     let cfg ← proveChecked (base ++ `cfg) (claimed publicSpec) proof
+    if !f.operations.isEmpty then
+      let openProof ← proveChecked (base ++ `spatial)
+        (mkApp3 (mkConst ``OpenSpatial) body slots publicSpec) (← Meta.mkAppM ``openSpatial #[cfg])
+      Language.audit [openProof.constName!]
     Language.audit [cfg.constName!]
     return Certified.mk body lib api cfg plan data reused
   let api ← publicAPI f post spec

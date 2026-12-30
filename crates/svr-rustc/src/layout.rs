@@ -40,6 +40,7 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
     let kind = match ty.kind() {
         ty::Bool => TypeKind::Bool,
         ty::Never => TypeKind::Never,
+        ty::FnPtr(..) => TypeKind::Operation,
         ty::Int(i) => TypeKind::Int(match i {
             ty::IntTy::I8 => Integer::I8,
             ty::IntTy::I16 => Integer::I16,
@@ -119,7 +120,7 @@ impl Shape {
         Ok(match ty.kind() {
             ty::Bool => Self::Bool,
             // A diverging terminator never initializes this local.
-            ty::Never => Self::Tuple(vec![]),
+            ty::Never | ty::FnPtr(..) => Self::Tuple(vec![]),
             ty::Int(_) | ty::Uint(_) => {
                 let layout = tcx
                     .layout_of(TypingEnv::fully_monomorphized().as_query_input(ty))

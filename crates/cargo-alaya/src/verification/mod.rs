@@ -136,7 +136,8 @@ impl<'a> Program<'a> {
                 })?
             };
         let origin = self.body.sources.get(label).copied()?;
-        let detail = if details.contains("proof! at bb")
+        let detail = if details.contains("operation contract")
+            || details.contains("proof! at bb")
             || details.contains("unproved verification condition")
         {
             details.lines().take(96).collect::<Vec<_>>().join("\n")

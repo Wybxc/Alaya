@@ -13,19 +13,44 @@ structure PlanRow where
   children : List Nat
   deriving BEq
 
-structure Certificate where
-  identity : String
-  imports : List String
-  slots : List Json
-  result : Json
-  plan : Array PlanRow
-  deriving BEq
-
 def definitionId (j : Json) : Except String String := do
   let s ← j.getStr?
   unless s.length == 32 && s.toList.all (fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')) do
     throw "invalid rustc definition identity"
   return s
+
+/-- A closed call, a slot selected by a function parameter, or an
+application of a Rust definition to actual function items. -/
+inductive Callee where
+  | direct (id : String)
+  | formal (parameter : Nat)
+  | apply (id : String) (bindings : List (Nat × String))
+  deriving BEq, DecidableEq
+
+def Callee.decode (j : Json) : Except String Callee := do
+  if let .str _ := j then return .direct (← definitionId j)
+  if let .ok n := j.getObjVal? "parameter" then
+    fields j ["parameter"]
+    return .formal (← n.getNat?)
+  fields j ["function","bindings"]
+  let args ← (← arr (← j.getObjVal? "bindings")).mapM fun arg => do
+    let [n,x] ← arr arg | throw "invalid function operand"
+    return (← n.getNat?,← definitionId x)
+  if args.isEmpty then throw "empty operation environment"
+  return .apply (← definitionId (← j.getObjVal? "function")) args
+
+def Callee.encode : Callee → Json
+  | .direct id => .str id
+  | .formal n => Json.mkObj [("parameter",toJson n)]
+  | .apply id args => Json.mkObj [("function",.str id),("bindings",toJson args)]
+
+structure Certificate where
+  identity : String
+  imports : List Callee
+  slots : List Json
+  result : Json
+  plan : Array PlanRow
+  deriving BEq
 
 private def planRow (j : Json) : Except String PlanRow := do
   let [b,i,r,cs] ← arr j | throw "invalid plan row"
@@ -34,13 +59,13 @@ private def planRow (j : Json) : Except String PlanRow := do
 def Certificate.decode (j : Json) : Except String Certificate := do
   fields j ["identity","imports","slots","public","plan"]
   return ⟨← definitionId (← j.getObjVal? "identity"),
-    ← many definitionId (← j.getObjVal? "imports"), ← arr (← j.getObjVal? "slots"),
+    ← many Callee.decode (← j.getObjVal? "imports"), ← arr (← j.getObjVal? "slots"),
     ← j.getObjVal? "public", (← many planRow (← j.getObjVal? "plan")).toArray⟩
 
 def Certificate.encode (c : Certificate) : Json :=
   let rows := c.plan.map fun row =>
     Json.arr #[toJson row.block, toJson row.statement, toJson row.rank, toJson row.children]
-  Json.mkObj [("identity", .str c.identity), ("imports", toJson c.imports),
+  Json.mkObj [("identity", .str c.identity), ("imports", toJson (c.imports.map Callee.encode)),
     ("slots", toJson c.slots), ("public", c.result), ("plan", .arr rows)]
 
 private def scalar : Scalar → Json
