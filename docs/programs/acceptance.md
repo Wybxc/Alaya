@@ -7,7 +7,7 @@ for changes across the execution and public API boundary. Run the commands on th
 | --- | --- | --- |
 | [Models or trait methods](models.md) | `cargo run --manifest-path tests/Cargo.toml --locked -p compiler-probe -- contracts`, then `cargo xtask extract` for both provider choices | Unsupported projection, wrong instance or missing resource |
 | Rust type or trait binding | [`cargo xtask test compiler`](compiler.md) | Wrong concrete type, dispatch, arguments or return place |
-| Runtime, MIR or visitor | `cargo xtask extract`, then `lake -d experiments/expression-transforms build Transforms.Runtime.Correct TransformProof` | Source mismatch, move fault or failed refinement |
+| Rust control flow | `cargo xtask test regression` | Source mismatch, invalid move or failed invariant |
 | Mathematical proof | `lake -d tests env python3 -m tests.integration.laws.books`, then the corresponding Lean root | The author's program or closed proof differs from the installed inputs |
 | Borrowing | `python3 -m tests.integration.borrowing.verify` | The client changed across providers, or an execution or resource law failed |
 | Cross-crate dependency | `cargo xtask test links` | Stale evidence, public dependency, or return operand |
@@ -23,7 +23,7 @@ group with `cargo xtask test GROUP`.
 | --- | --- |
 | `examples` | [Discover](../../tests/integration/examples/verify.py) downstream targets, require checked bodies or theorems, and [run the guides](../../tests/integration/examples/guides.py) in a new Cargo workspace. |
 | `proofs` | Build Lean libraries and test roots, test Rust crates, replay authored proofs, and [trace an inline VC](../../tests/differential/programs/Inline.lean) to its release-mode CFG theorem. |
-| `core` | Format and lint each workspace, compare fresh compiler data, link [borrow providers](../../tests/integration/borrowing), audit kernel dependencies and check the [recursive visitors](../../experiments/expression-transforms). |
+| `core` | Format and lint each workspace, compare fresh compiler data, link [borrow providers](../../tests/integration/borrowing), audit kernel dependencies and check [authored proofs](../../tests/integration/laws). |
 | `links` | Link search-tree and [limits](cross-crate.md) separately, replace implementations, mutate interfaces and reject stale evidence. |
 | `compiler` | Mutate typed models, calls, source branches and operands in [disposable workspaces](../../tests/differential/compiler/verify.py). |
 | `regression` | Check [downstream programs](../../tests/differential/programs/verify.py), default function coverage, proof markers, permissions and [damaged artifacts](../../tests/regression/verification.py). |
@@ -55,12 +55,12 @@ the relevant rule, avoiding complete diagnostic snapshots.
 
 A closed implementation proof needs its program and canonical text. A proof with holes also needs an independent verifier for each
 proposed answer. Lake tracks external inputs at the modules that read
-them, so changing a visitor fixture leaves borrowing proofs cached.
+them, so changing a model fixture leaves borrowing proofs cached.
 
 The [comparison group](../../tests/integration/laws/corpus) covers alternate presentations, the
 tree schema and additional logical witness controls. Run it for changes
 to those mechanisms with `cargo xtask test comparison` or dispatch
-the workflow with `extended` selected. Use [replay measurements](replay.md)
+the workflow with `extended` selected. Use [replay measurements](../performance.md)
 to study costs separately. Machine timings and historical reports do not
 decide correctness.
 

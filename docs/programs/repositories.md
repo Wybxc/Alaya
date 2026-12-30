@@ -25,7 +25,7 @@ The [architecture guide](../architecture.md) follows a Rust body through
 these layers. The Lean checker has its own [input reader](../../Svr/Protocol/Input.lean)
 and replay rules. Rust serialization alone gives a program no verification authority.
 
-## Examples, tests and experiments
+## Examples and tests
 
 * [Examples](../../examples) are ordinary user projects. The simple
   [workspace](../../examples/Cargo.toml) contains the getting-started,
@@ -38,9 +38,6 @@ and replay rules. Rust serialization alone gives a program no verification autho
 * [Tests](../../tests) own reusable fixtures, independent Lean statements,
   mutation cases and compiler comparisons. The [limits integration tests](../../tests/integration/limits)
   add a named solver and check proof reuse across changed providers.
-* [Experiments](../../experiments) own the source-linked semantics of
-  recursive visitors and alternative mathematical proof producers. These
-  projects depend on the public toolchain and the mathematical library in laws.
 * [Benchmarks](../../benchmarks) has a separate Lean package for synthetic
   workloads, registration costs and proof replay measurements.
 * [Development tools](../../dev/xtask) run the [CI groups](../../dev/ci/verify.sh).

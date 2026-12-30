@@ -9,10 +9,8 @@ within a workload.
 
 ```sh
 lake -d benchmarks build proofBench
-lake -d experiments/proof-strategies build alaya-check
 lake -d benchmarks env benchmarks/.lake/build/bin/proofBench 5 10000 > timings.csv
 lake -d benchmarks exe proofBench export /tmp/alaya-large
-lake -d experiments/proof-strategies exe alaya-check /tmp/alaya-large/rewrites.claim.json /tmp/alaya-large/rewrites.proof.json
 ```
 
 The first number sets the number of measured trials, the second the maximum

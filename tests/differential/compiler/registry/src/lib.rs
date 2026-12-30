@@ -2,7 +2,8 @@
 #![forbid(unsafe_code)]
 
 use alaya::spec::{Declaration, owned, value};
-use expressions::simplifier::Expr;
+pub mod expression;
+use expression::Expr;
 use serde::Serialize;
 
 /// Keep the Rust input type for each registry field even when distinct

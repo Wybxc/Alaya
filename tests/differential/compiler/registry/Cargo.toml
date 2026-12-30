@@ -6,5 +6,4 @@ publish.workspace = true
 
 [dependencies]
 alaya = { workspace = true, features = ["spec"] }
-expressions = { workspace = true, features = ["spec"] }
 serde.workspace = true

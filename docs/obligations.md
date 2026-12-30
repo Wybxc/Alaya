@@ -133,9 +133,7 @@ independent frame. The [typed interpretation](../Svr/Logic/Program/Contract.lean
 adds field ownership and stack capacity to the mathematical clauses.
 
 `Contract.andThen` composes two relations. The second call must accept
-all intermediate results. [The simplifier](../experiments/expression-transforms/lean/Transforms/Resource/Boundary.lean)
-uses `call_andThen` to prove the composed contract and `call_run` twice
-to exhibit both executions. [The borrowing tests](../tests/integration/borrowing/lean/BorrowTest/Resource/Effect.lean)
+all intermediate results. [The borrowing tests](../tests/integration/borrowing/lean/BorrowTest/Resource/Effect.lean)
 add a protocol transition and a spatial frame to each successful execution.
 
 For mathematical proofs, [Alaya.Logic](../Alaya/Logic.lean) supplies cut
@@ -160,46 +158,13 @@ bounds stack use. The [Lean tests](../tests/lean/SvrTest/Recursion.lean)
 cover total correctness for a loop and a recursive function. Automatic
 client certification in Cargo still orders providers before callers.
 
-The [list proof](../experiments/proof-strategies/src/lists.rs) uses a registered induction
+The [list proof](../examples/proofs/src/structural.rs) uses a registered induction
 theorem. The call on `tail` instantiates the current induction hypothesis.
 The step has no right to assume the theorem on the original list.
-A search procedure such as `strip_zeros` can loop over syntax, backtrack
+A search procedure can loop over syntax, backtrack
 or fail. Failure produces no theorem. A diverging search cannot prove a
 proposition by failing to return.
 
 These verification conditions are one option for a proof language. The
 [certificate instructions](protocol.md#instructions) describe the finished
 derivation. They need no instruction to run a loop or manage a work queue.
-
-## What would it take to verify the simplifier?
-
-The [Rust simplifier](../experiments/expression-transforms/programs/expressions/src/simplifier.rs) removes additions
-of zero. For one input and a proposed output, a producer can prove they
-evaluate equally in every environment. Separately, the
-[mathematical model](../examples/laws/lean/Laws/Math/ExpressionModel.lean) defines
-simplification for all expressions. A [saved proof](../tests/lean/AlayaTest/ModelReplay.lean)
-establishes the model theorem and lets another proof reuse it.
-
-Neither result identifies the output of an execution. For example, both
-`x + 0` and `0 + x` evaluate to `x`. The mathematical simplifier returns
-`x` on the first input. Substituting `0 + x` preserves the equality and
-changes the reported computation.
-
-To reason about the Rust implementation, fix a program and configuration
-`F, κ`, a relation `Rep(v,e)` between Rust values and mathematical
-expressions, and an execution relation that distinguishes return, panic
-and other relevant outcomes. A normal-return theorem could have the form
-
-```text
-Rep(v, e) ∧ Runsκ(F, v, Return(w))
-  → ∃ e', Rep(w, e') ∧ ∀ ρ, eval(e, ρ) = eval(e', ρ).
-```
-
-Using the theorem for one particular result still requires evidence of
-that execution or an equivalent computation in a proved model. Also show
-that interpretations of the same output agree, at least up to the chosen
-equivalence. Prove termination and absence of failure separately when a
-total mathematical function is required. The [verified visitor](programs/runtime.md)
-implements this argument for a specific [Rust module](../experiments/expression-transforms/programs/expressions/src/simplifier.rs).
-The [source and execution proof](../experiments/expression-transforms/lean/Transforms/Runtime/Correct.lean) uses
-that module's representation and the supported execution model.

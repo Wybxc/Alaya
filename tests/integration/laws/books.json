@@ -2,24 +2,21 @@
   "laws::addition::BOOK": {
     "name": "smart_add",
     "profile": "zero",
-    "program": "experiments/expression-transforms/proofs/smart_add/program.json",
-    "quoted": "experiments/expression-transforms/proofs/smart_add/proof.rs",
-    "target": "Transforms.Runtime.SmartProof"
+    "program": "tests/integration/laws/expressions/smart_add/program.json",
+    "quoted": "tests/integration/laws/expressions/smart_add/proof.rs"
   },
   "laws::simplification::BOOK": {
     "name": "simplify_law",
     "profile": "simplify",
-    "program": "experiments/expression-transforms/proofs/simplify_law/program.json",
-    "quoted": "experiments/expression-transforms/proofs/simplify_law/proof.rs",
-    "target": "Transforms.Runtime.Correct"
+    "program": "tests/integration/laws/expressions/simplify_law/program.json",
+    "quoted": "tests/integration/laws/expressions/simplify_law/proof.rs"
   },
   "laws::substitution::BOOK": {
     "name": "substitution_law",
     "profile": "substitution",
-    "program": "experiments/expression-transforms/proofs/substitution_law/program.json",
-    "quoted": "experiments/expression-transforms/proofs/substitution_law/proof.rs",
-    "module": true,
-    "target": "TransformProof"
+    "program": "tests/integration/laws/expressions/substitution_law/program.json",
+    "quoted": "tests/integration/laws/expressions/substitution_law/proof.rs",
+    "module": true
   },
   "laws::transport::lambda::BOOK": {
     "name": "transport",

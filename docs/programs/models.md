@@ -5,9 +5,8 @@ that its contracts can observe, describe any extra resource needed to own
 it, then state each operation's guarantees on the relevant trait. Use
 [`alaya::spec`](../../crates/alaya/src/spec) for these declarations.
 The [contracts example](../../examples/contracts) consumes the runtime
-crates. The [type-specific projection](../../experiments/expression-transforms/programs/expressions/src/model.rs)
-lives with its type behind the `spec` feature. An ordinary runtime build
-needs none of these macros.
+crates. The [type-specific projection](../../tests/differential/compiler/registry/src/expression.rs)
+belongs to the model registry in the compiler tests.
 
 ## Which declaration should I write?
 
@@ -110,7 +109,7 @@ impl Model for i64 {
 ```
 
 A program can also introduce a sort interpreted by its Lean catalog.
-[Expressions](../../experiments/expression-transforms/programs/expressions/src/model.rs) supplies a constant
+[Expressions](../../tests/differential/compiler/registry/src/expression.rs) supplies a constant
 descriptor for its type. This keeps the type name and its mathematical
 interpretation explicit.
 
@@ -138,8 +137,7 @@ In the expression example, `Box<Expr>` has the same mathematical value as
 The [interpreter](../../tests/differential/compiler/lean/CompilerTest/Value.lean) reads the constructor table
 selected by Rust. `interpreted` proves its meaning for every tree and
 `valid_iff` proves that its image is exactly the existing validity predicate
-on a 64-bit target. [Both visitors](../../tests/differential/compiler/lean/CompilerTest/Visitors.lean) use this
-equivalence on the inputs and actual execution outputs.
+on a 64-bit target.
 
 ## Expose a private integer field
 

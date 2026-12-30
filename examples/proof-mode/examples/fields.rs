@@ -21,6 +21,7 @@ pub fn bump_left(pair: &mut (u8, u8)) -> u8 {
 }
 
 #[alaya::ensures(*x == old(*y) && *y == old(*x))]
+#[allow(clippy::manual_swap)] // Exercise the three verified field operations.
 pub fn swap(x: &mut u8, y: &mut u8) {
     let saved = *x;
     *x = *y;

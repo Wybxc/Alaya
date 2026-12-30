@@ -1,6 +1,13 @@
-//! Logical expressions are defined by this example's Lean catalog.
-use crate::simplifier::Expr;
+//! Recursive type used to compare selected and serialized model declarations.
 use alaya::spec::{Model, Shape, math::Sort, model};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Expr {
+    Const(i64),
+    Var(usize),
+    Add(Box<Expr>, Box<Expr>),
+    Mul(Box<Expr>, Box<Expr>),
+}
 
 pub enum ExprValue {}
 

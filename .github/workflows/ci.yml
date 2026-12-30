@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       extended:
-        description: Run alternate proofs and additional review experiments
+        description: Run additional proof and differential checks
         type: boolean
         default: false
 

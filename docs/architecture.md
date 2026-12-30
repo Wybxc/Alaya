@@ -313,7 +313,7 @@ Projects can supply their own logical environment through
 The [development runner](../dev/xtask) owns repository commands.
 `cargo xtask test-examples` discovers downstream workspaces and checks them
 through `cargo alaya`. See the [repository layout](programs/repositories.md)
-for the separate tests, experiments and benchmarks.
+for the separate tests and benchmarks.
 
 ## What has been proved?
 
@@ -340,8 +340,5 @@ outside it. The automated path verifies a subset of loops. The
 [general recursion rules](../Svr/Logic/Program/Recursion.lean) support
 [Lean proofs](../tests/lean/SvrTest/Recursion.lean) with input-dependent
 stack budgets. Cargo still requires an acyclic call graph.
-The recursive [simplifier](programs/runtime.md) and [substitution visitor](programs/substitution.md)
-have separate source-linked ownership proofs. Their results are reported
-separately from ordinary Rust function coverage.
 
 [Example index](../examples) · [Test guide](testing.md) · [Repository layout](programs/repositories.md)

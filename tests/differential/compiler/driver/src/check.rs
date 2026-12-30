@@ -12,7 +12,7 @@ type Targets = BTreeMap<String, String>;
 fn shape(m: &Value) -> Check<String> {
     let name = match m {
         Value::String(tag) => match tag.as_str() {
-            "expr" => return Ok("expressions::model::ExprValue".into()),
+            "expr" => return Ok("model_registry::expression::ExprValue".into()),
             "int" => "Int",
             "nat" => "Nat",
             _ => return Err(format!("unknown mathematical sort {tag}")),
@@ -41,8 +41,8 @@ fn models(declarations: &Value, types: &Value) -> Check<()> {
         ("integer", "integer", "i64"),
         ("word", "word", "i32"),
         ("index", "index", "usize"),
-        ("tree", "tree", "expressions::simplifier::Expr"),
-        ("boxed", "boxed", "Box<expressions::simplifier::Expr>"),
+        ("tree", "tree", "model_registry::expression::Expr"),
+        ("boxed", "boxed", "Box<model_registry::expression::Expr>"),
         ("pair", "pair", "(i32,i32)"),
         ("field_loan", "fieldLoan", "&mut i32"),
         ("pair_loan", "pairLoan", "&mut (i32,i32)"),
@@ -174,24 +174,6 @@ fn registry(root: &Path) -> Check<Value> {
     Ok(types)
 }
 
-fn program(root: &Path, package: &str) -> Check<Value> {
-    let key = match package {
-        "expressions" => "runtime/owned",
-        "substitution" => "transform/substitution",
-        _ => return Err(format!("unknown test program {package}")),
-    };
-    let Observation::Program(program) = inspect(root, "experiments", package, false)? else {
-        return Err("missing program observation".into());
-    };
-    compare(
-        &root.join("experiments/expression-transforms"),
-        key,
-        &program,
-    )?;
-    println!("Checked {package} against its Rust source");
-    Ok(program)
-}
-
 pub(crate) fn check_target(root: &Path, package: &str) -> Check<()> {
     match package {
         "contracts" => {
@@ -203,9 +185,7 @@ pub(crate) fn check_target(root: &Path, package: &str) -> Check<()> {
         "model-registry" => {
             registry(root)?;
         }
-        _ => {
-            program(root, package)?;
-        }
+        _ => return Err(format!("unknown compiler fixture {package}")),
     }
     Ok(())
 }
@@ -214,10 +194,6 @@ pub(crate) fn extract(repo: &Path) -> Check<()> {
     let root = repo.join("tests/differential/compiler");
     let out = repo.join("target/compiler-probe");
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    for (package, name) in [("expressions", "owned"), ("substitution", "substitution")] {
-        let report = program(repo, package)?;
-        write(&out.join(format!("{name}.json")), &report)?;
-    }
     let model = registry(repo)?;
     let mut safe = Targets::new();
     let mut clients = None;

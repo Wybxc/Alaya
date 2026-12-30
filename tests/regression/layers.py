@@ -123,15 +123,13 @@ def lean():
     require(all("git" in dep and "path" not in dep for dep in root["require"]), root["require"])
     manifest = json.loads((ROOT / "lake-manifest.json").read_text())
     require(all(p["type"] == "git" for p in manifest["packages"]), "local Lean dependency")
-    for name in ("examples", "experiments", "benchmarks", "tests"):
+    for name in ("examples", "benchmarks", "tests"):
         base = ROOT / name
         # Importing a tool or a library should never put new client declarations
         # in that library's namespace. Include the standalone proof entry points.
         reserved = set(libs)
         if name != "examples":
             reserved.add("Laws")
-        if name != "experiments":
-            reserved.add("Transforms")
         for directory, children, files in os.walk(base):
             children[:] = [d for d in children if d not in ("target", ".lake", ".git")]
             for file in files:
@@ -148,10 +146,8 @@ def lean():
                     continue
                 package = (path.parent / dep["path"]).resolve()
                 allowed = {ROOT, path.parent}
-                if name in ("experiments", "tests"):
-                    allowed.add(ROOT / "examples/laws")
                 if name == "tests":
-                    allowed.update((ROOT / "experiments/expression-transforms", ROOT / "benchmarks"))
+                    allowed.update((ROOT / "examples/laws", ROOT / "benchmarks"))
                 require(package in allowed, (path, dep))
             for target in cfg.get("lean_lib", []) + cfg.get("lean_exe", []):
                 src = (path.parent / target.get("srcDir", ".")).resolve()

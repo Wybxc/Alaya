@@ -5,15 +5,6 @@
     {
       "type": "path",
       "scope": "",
-      "name": "transforms",
-      "manifestFile": "lake-manifest.json",
-      "inherited": false,
-      "dir": "../experiments/expression-transforms",
-      "configFile": "lakefile.toml"
-    },
-    {
-      "type": "path",
-      "scope": "",
       "name": "laws",
       "manifestFile": "lake-manifest.json",
       "inherited": false,

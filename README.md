@@ -25,7 +25,7 @@ function meets its contract.
 | Call a verified workspace function | [A client and two library calls](examples/getting-started/examples/peak.rs) and [cross-crate verification](docs/programs/pure.md#call-a-workspace-library) |
 | Apply a mathematical lemma to a Rust implementation | [A multiplication shortcut](examples/getting-started/examples/scaled.rs) and [`#[using]`](docs/programs/pure.md#use-a-proved-lemma) |
 | Verify a private integer model | [A counter](examples/getting-started/examples/counter.rs) and [`.model()`](docs/programs/models.md#expose-a-private-integer-field) |
-| Give a type a model | [An expression datatype](experiments/expression-transforms/programs/expressions/src/model.rs) and [`Model::Value`](docs/programs/models.md) |
+| Give a type a model | [An expression datatype](tests/differential/compiler/registry/src/expression.rs) and [`Model::Value`](docs/programs/models.md) |
 | Require a proof from each implementation | [An ordering trait](examples/getting-started/examples/ordered.rs) and [associated laws](docs/programs/models.md#associated-laws) |
 | Specify a trait and choose an implementation | [Two selectors and one shared guarantee](examples/contracts/src/selectors.rs) |
 | Verify a program | [Borrowing](docs/programs/borrowing.md) and [cross-crate contracts](docs/programs/cross-crate.md) |
@@ -54,7 +54,7 @@ cargo alaya inspect --manifest-path examples/contracts/Cargo.toml --lib
 Run `cargo xtask test-examples` to check [every example](examples).
 The runner discovers independent workspaces and invokes `cargo alaya` with
 strict coverage for all their targets. The [repository guide](docs/programs/repositories.md)
-describes the toolchain, downstream projects, tests and experiments.
+describes the toolchain, downstream projects, tests and benchmarks.
 
 Cargo selects the workspace members, targets and features. Use
 `cargo alaya --workspace --all-targets --all-features` to check all
@@ -177,7 +177,7 @@ proofs without the standard libraries, reflection notation or JSON support.
 | --- | --- |
 | Write a proof, an assertion or a custom solver in Rust | [Write proofs in Rust](docs/rust.md) |
 | Check a certificate or import a theorem in Lean | [Check a proof from another process](docs/proofs.md) |
-| Compare four proof styles on seven theorems | [Choose a proof style](docs/styles.md) |
+| Compare authored proofs and target proofs | [Choose a proof style](docs/styles.md) |
 | Implement a producer in another language | [Proof interchange format](docs/protocol.md) |
 | Read and reconstruct named evidence for one claim | [Evidence and relative completeness](docs/evidence.md) |
 | Understand symbolic branches, witnesses and automation | [What is a proof program?](docs/obligations.md) |
@@ -214,8 +214,7 @@ The root Cargo and Lake packages build the public tools. Place downstream
 projects in [examples/](examples), unit tests in the owning crate's `tests/`
 directory and cross-package checks in [tests/](tests). Lean tests have
 separate roots for [SVR](tests/lean/SvrTest.lean), [Alaya](tests/lean/AlayaTest.lean)
-and [lifetime logic](tests/lean/LifetimeLogicTest.lean). Keep experimental
-models, programs and proof producers together under [experiments/](experiments).
+and [lifetime logic](tests/lean/LifetimeLogicTest.lean).
 For a verifier change include an accepted input and a counterexample.
 
 ```sh

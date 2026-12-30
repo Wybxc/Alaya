@@ -92,23 +92,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "expression-search"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "expressions",
- "serde_json",
- "substitution",
-]
-
-[[package]]
-name = "expressions"
-version = "0.1.0"
-dependencies = [
- "alaya",
-]
-
-[[package]]
 name = "integration-tests"
 version = "0.1.0"
 dependencies = [
@@ -117,7 +100,6 @@ dependencies = [
  "contracts",
  "limit-client",
  "limits",
- "strategies",
 ]
 
 [[package]]
@@ -170,7 +152,6 @@ name = "model-registry"
 version = "0.1.0"
 dependencies = [
  "alaya",
- "expressions",
  "serde",
 ]
 
@@ -233,22 +214,6 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
-]
-
-[[package]]
-name = "strategies"
-version = "0.1.0"
-dependencies = [
- "alaya",
- "expression-search",
- "serde_json",
-]
-
-[[package]]
-name = "substitution"
-version = "0.1.0"
-dependencies = [
- "expressions",
 ]
 
 [[package]]

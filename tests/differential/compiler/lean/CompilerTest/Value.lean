@@ -1,10 +1,9 @@
 import CompilerTest.Registry
-import Transforms.Runtime.Owned
+import Laws.Math.ExpressionModel
 
 /-! By-value ownership for the 64-bit expression fragment. Each child stands
 for the contents of a separate owned box. Addresses cannot be observed. -/
 namespace CompilerTest.Model
-open Transforms
 open Laws.Math.Expressions
 
 inductive Tree where
@@ -12,6 +11,11 @@ inductive Tree where
   | var (i : UInt64)
   | add (x y : Tree)
   | mul (x y : Tree)
+
+def Valid : Expr → Prop
+  | .const c => -(2^63 : Int) ≤ c ∧ c < (2^63 : Int)
+  | .var i => i < 2^64
+  | .add a b | .mul a b => Valid a ∧ Valid b
 
 def Tree.model : Tree → Expr
   | .const n => .const n.toInt
@@ -60,13 +64,13 @@ theorem interpreted (v : Tree) : interpret selected v = some v.model := by
 theorem own_iff (v : Tree) (e : Expr) : Own selected v e ↔ v.model = e := by
   rw [Own, interpreted, Option.some.injEq]
 
-theorem Tree.valid (v : Tree) : Runtime.Valid v.model := by
+theorem Tree.valid (v : Tree) : Valid v.model := by
   induction v with
   | const n => exact ⟨n.le_toInt, n.toInt_lt⟩
   | var i => exact i.toNat_lt
   | add _ _ left right | mul _ _ left right => exact ⟨left, right⟩
 
-theorem representable {e : Expr} (h : Runtime.Valid e) : ∃ v : Tree, v.model = e := by
+theorem representable {e : Expr} (h : Valid e) : ∃ v : Tree, v.model = e := by
   induction e with
   | const c =>
     exact ⟨.const (.ofInt c), congrArg Expr.const (Int64.toInt_ofInt_of_le h.1 h.2)⟩
@@ -83,7 +87,7 @@ theorem representable {e : Expr} (h : Runtime.Valid e) : ∃ v : Tree, v.model =
 
 /-- This identifies the existing verifier domain exactly, including both
 machine bounds. A mathematical expression alone cannot create an owned tree. -/
-theorem valid_iff (e : Expr) : Runtime.Valid e ↔ ∃ v, Own selected v e := by
+theorem valid_iff (e : Expr) : Valid e ↔ ∃ v, Own selected v e := by
   simp only [own_iff]
   exact ⟨representable, by rintro ⟨v, rfl⟩; exact v.valid⟩
 

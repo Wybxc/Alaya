@@ -64,16 +64,8 @@ fn main() -> alaya::Result<()> {
 }
 ```
 
-The first line of output is the claim, the second the certificate. To
-replay them, run the following in your crate and then in the Alaya checkout.
-
-```sh
-cargo run --quiet > /tmp/alaya-pair.jsonl
-head -n 1 /tmp/alaya-pair.jsonl > /tmp/alaya-claim.json
-tail -n 1 /tmp/alaya-pair.jsonl > /tmp/alaya-proof.json
-cd ../Alaya
-lake -d experiments/proof-strategies exe alaya-check /tmp/alaya-claim.json /tmp/alaya-proof.json
-```
+The first line of output is the claim, the second the certificate. Read them
+with the [Lean verifier](proofs.md#keep-a-checked-proof-inside-lean).
 
 The example declares the statement separately so the body can be changed
 without changing the requested proposition. In a verifier, keep your own
@@ -107,8 +99,8 @@ A scoped variable takes precedence over a registered symbol. Qualify
 ambiguous names explicitly, for example `List::map`.
 
 The macros also support simple function types, generics, typed closures
-and explicit type arguments on library constants. The examples use
-`#[goal(catalog = catalog)]` for a [custom datatype](../experiments/proof-strategies/src/expressions.rs).
+and explicit type arguments on library constants. Use
+`#[goal(catalog = catalog)]` to supply a custom catalog.
 The macro accepts a fragment of Rust syntax. Use an annotated binder
 such as `|x: A|`, a literal suffix such as `1i64` when needed to select
 `Int`, or a qualified operation when a numeric type is unclear. Literal
@@ -145,7 +137,7 @@ mathematical arguments and body for the same reader at that point.
 A Rust procedure can compute any certificate it likes. To check intermediate
 assertions, scope and each branch of a proof, use a [proof module](language.md).
 It gives the planner a fixed program before any search runs. A custom
-procedure such as [strip_zeros](../experiments/proof-strategies/src/surface.rs) can still
+[procedure](../examples/limits/solver) can still
 discharge a goal via the solver interface.
 
 ## Work directly with the proof context

@@ -150,7 +150,6 @@ def main():
         downstream(Path(tmp) / "downstream", env)
         repo = stage(Path(tmp))
         compiler = repo / "tests/differential/compiler"
-        programs = repo / "experiments/expression-transforms/programs"
         fixtures = compiler / "fixtures"
         library = compiler / "registry/src/lib.rs"
         selectors = repo / "examples/contracts/src/selectors.rs"
@@ -211,10 +210,6 @@ def main():
             reject("contracts", "changed argument or order")
         with change(selectors, ("maximum(a, b)", "{ let _ = maximum(a, b); a }")):
             reject("contracts", "expected to return the direct call result")
-        with change(programs / "expressions/src/simplifier.rs", ("Const(0) => x", "Const(0) => Const(0)")):
-            reject("expressions", "owned.json differs")
-        with change(programs / "substitution/src/lib.rs", ("i == slot", "i != slot")):
-            reject("substitution", "substitution.json differs")
 
 
 if __name__ == "__main__":

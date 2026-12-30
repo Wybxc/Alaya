@@ -82,7 +82,7 @@ are checked on each resolved implementation. A declaration alone supplies no
 proof or function check. Strict checks also reject an empty selection.
 `--module` explicitly limits verification to one proof module.
 
-The [acceptance suite](testing.md) separately compares the experiments
+The [acceptance suite](testing.md) separately compares compiler observations
 against frozen inputs, checks independent native statements and exercises
 counterexamples. `cargo xtask extract` runs the
 [compiler comparisons](programs/compiler.md) without Lean. These checks

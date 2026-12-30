@@ -10,7 +10,6 @@ build() {
 }
 
 build examples/laws laws-proof
-build experiments/expression-transforms svr-check MoveControls ComposeBook Polynomial TransformProof
 build tests Alaya.Language.Metatheory.Acceptance Integration BenchControls ModelControls PointerControls
 build tests TreeBook TransportBook
 # The borrowing and link runners separately build their client/provider proofs.

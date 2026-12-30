@@ -25,5 +25,4 @@ cargo alaya --lib -F comparison
 | [transport::lambda](src/transport.rs) and [casts::lambda](src/typing.rs) | `stlc` | [Typing rules](lean/Laws/Stlc/Profile.lean) |
 
 The comparison feature enables `casts::lambda`. Use a qualified module
-path when both typing proofs are active. Verification of the recursive Rust
-visitors is a [separate experiment](../../experiments/expression-transforms).
+path when both typing proofs are active.

@@ -15,7 +15,6 @@ mod borrow;
 mod check;
 mod registry;
 mod selection;
-mod trees;
 
 use rustc_hir::{def::DefKind, def_id::DefId};
 use rustc_middle::ty::TyCtxt;
@@ -35,7 +34,6 @@ enum Observation {
     Contracts(Value),
     Registry { models: Value, types: Value },
     Borrow(Value),
-    Program(Value),
 }
 
 fn observe(tcx: TyCtxt<'_>) -> Check<Observation> {
@@ -47,9 +45,6 @@ fn observe(tcx: TyCtxt<'_>) -> Check<Observation> {
                 types: selection::models(tcx)?,
             },
             "borrowing" => Observation::Borrow(borrow::inspect(tcx)?),
-            name @ ("expressions" | "substitution") => {
-                Observation::Program(trees::lower(tcx, name == "substitution")?)
-            }
             other => return Err(format!("no compiler fixture for {other}")),
         },
     )

@@ -38,12 +38,6 @@ proofs() (
     for suite in controls derivations placement spatial; do
         tests_env python3 -u -m "tests.integration.language.$suite"
     done
-    lake -d experiments/proof-strategies build alaya-check
-    cargo test --locked --manifest-path experiments/Cargo.toml -p strategies
-    mkdir -p target/alaya
-    lake env lean --run experiments/proof-strategies/tests/Request.lean > target/alaya/claim.json
-    cargo run --locked --manifest-path experiments/Cargo.toml -p strategies --bin solve < target/alaya/claim.json > target/alaya/proof.json
-    lake -d experiments/proof-strategies exe alaya-check target/alaya/claim.json target/alaya/proof.json
 )
 
 regression() (
@@ -62,24 +56,18 @@ extract() (
 )
 
 core() (
-    for dir in . dev/xtask examples examples/laws examples/limits examples/search-tree experiments tests; do
+    for dir in . dev/xtask examples examples/laws examples/limits examples/search-tree tests; do
         cargo fmt --all --manifest-path "$dir/Cargo.toml" --check
         cargo clippy --workspace --all-targets --all-features --locked --manifest-path "$dir/Cargo.toml" -- -D warnings
     done
     cargo clippy --locked --manifest-path examples/Cargo.toml -p borrowing --all-targets -- -D warnings
     cargo test --locked --manifest-path tests/Cargo.toml -p integration-tests
-    cargo test --locked --manifest-path experiments/Cargo.toml --workspace --exclude strategies
     cargo build --locked -p alaya --bin alaya-elab --bin alaya-solve
-    cargo build --locked --manifest-path experiments/Cargo.toml -p expression-search --bin expression-search
     extract
     python3 -u -m tests.integration.borrowing.verify
     bash dev/ci/build-lean.sh
     tests_env python3 -u -m tests.integration.laws.books
     tests_env lean tests/lean/CheckAxioms.lean
-    tests_env lean experiments/expression-transforms/tests/ProviderControls.lean
-    for check in replay compose; do
-        lake -d experiments/expression-transforms env python3 -u "experiments/expression-transforms/tests/$check.py"
-    done
 )
 
 links() (
@@ -91,7 +79,7 @@ links() (
 )
 
 compiler() (
-    fetch . examples examples/laws experiments tests
+    fetch . examples examples/laws tests
     cargo build --locked -p cargo-alaya
     cargo build --locked --manifest-path tests/Cargo.toml -p compiler-probe
     python3 -u -m tests.differential.compiler.verify

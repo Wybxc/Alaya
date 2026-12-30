@@ -47,7 +47,7 @@ accepts local call slots and resolved predicates. Use
 | Reuse an automatic client proof | Run [`cargo alaya build`](pure.md#reuse-a-client-proof) and then `cargo alaya check` with the same target directory. |
 | Use a returned `&mut` | Unpack the exported `.view` result into an index and a [`SelectedField`](../../Svr/Logic/MutRef/View.lean). Use `location`, `writeRelease` or `modifyRelease`. |
 | Prove an ownership or frame rule | Use [`Svr.Logic.Memory`](../../Svr/Logic/Memory) and [`Svr.Logic.Program.Rules`](../../Svr/Logic/Program/Rules.lean). |
-| Extend a validation model | Use [`BorrowTest.Resource`](../../tests/integration/borrowing/lean/BorrowTest/Resource), [`Transforms.Runtime`](../../experiments/expression-transforms/lean/Transforms/Runtime) and [`Transforms.Substitution`](../../experiments/expression-transforms/lean/Transforms/Substitution). |
+| Extend a validation model | Use [the borrowing model](../../tests/integration/borrowing/lean/BorrowTest/Resource) or the [model registry](../../tests/differential/compiler/registry). |
 | Link providers to clients | See [`Svr.Link`](../../Svr/Link), the [workspace linker](../../crates/cargo-alaya/src/link.rs) and [limits](../../examples/limits). |
 
 Use `ofFields [a,b,c]` to pass a finite observation to `Image.run`.
@@ -109,7 +109,6 @@ calling convention for proof functions.
 ```sh
 lake -d examples/laws build laws-proof
 cargo build --locked -p alaya -p cargo-alaya
-cargo build --manifest-path experiments/Cargo.toml --locked -p expression-search
 cargo xtask extract
 lake -d tests env python3 -m tests.integration.laws.books
 ```

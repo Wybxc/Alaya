@@ -79,13 +79,12 @@ table by trait, implementation and method. It checks the signature,
 public symbol and the meanings of all member definitions. Missing,
 ambiguous or mismatched entries cannot select a contract. The
 [provider proofs](models.md) establish the resulting claims for the
-modeled executions. The two by-value visitors additionally have exact
-[source checks](runtime.md).
+modeled executions.
 
 The [compiler controls](../../tests/differential/compiler/verify.py) mutate isolated copies.
 Swapping `i32` with `i64` leaves the erased model unchanged. Rebinding an
 import leaves its clauses unchanged. Both must fail. Changing a ghost
 predicate while preserving its runtime call must also fail. Other cases
-reverse call arguments, discard a return value or change a visitor branch.
+reverse call arguments or discard a return value.
 The ordinary acceptance suite also exercises provider replacement,
 resource authority and isolated client replay.

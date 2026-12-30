@@ -43,7 +43,3 @@ or give it an independent workspace and lockfile. The runner discovers it
 without changes to the verifier. To use an installed plugin outside this
 checkout, omit the checkout's `.cargo/config.toml` aliases and adjust local
 dependency paths, including the Lake dependency for a custom interpretation.
-
-The [expression transformation experiment](../experiments/expression-transforms)
-has its own source semantics and test suite. Its results are tracked separately
-from Rust CFG verification.
