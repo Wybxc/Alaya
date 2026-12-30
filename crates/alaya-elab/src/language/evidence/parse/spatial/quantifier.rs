@@ -14,10 +14,10 @@ impl Logic {
     }
 }
 
-impl Builder<'_, '_> {
+impl Builder<'_, '_, '_> {
     /// A sibling branch cannot refer to a local fact or eigenvariable,
     /// even if it introduces a binder with the same name.
-    fn scoped(
+    pub(super) fn scoped(
         &mut self,
         pat: &Pat,
         parameter: Parameter,
@@ -60,18 +60,34 @@ impl Builder<'_, '_> {
     ) -> Result<Proof> {
         let selected = names.select(&tree, &[h])?;
         let source = selected.term(&self.logic);
-        let phi = match source.binary_args("BI.pure") {
+        let fact = |id| match source.binary_args(id) {
             Ok(([ty], model, phi)) if ty == &self.logic.carrier && model == &self.logic.model => {
-                phi
+                Some(phi)
             }
-            _ => return Err(error(h, "learn requires a pure assertion")),
+            _ => None,
+        };
+        let (phi, rule, consume) = if let Some(phi) = fact("BI.empty") {
+            (phi, "empty_elim", true)
+        } else if let Some(phi) = fact("BI.pure") {
+            (phi, "learn", false)
+        } else {
+            return Err(error(h, "learn requires a pure assertion or an empty fact"));
         };
         let (start, others) = self.partition(tree, &selected)?;
         let r = others.term(&self.logic);
         let premise = self.scoped(pat, Parameter::Assume(phi.clone()), &names, |b| {
-            b.script(names.clone(), Tree::pair(selected, others), goal, rest)
+            b.script(
+                names.clone(),
+                if consume {
+                    others
+                } else {
+                    Tree::pair(selected, others)
+                },
+                goal,
+                rest,
+            )
         })?;
-        let n = self.rule("learn", &[phi, &r, goal], vec![premise]);
+        let n = self.rule(rule, &[phi, &r, goal], vec![premise]);
         let step = Proof::checked(start.to.clone(), goal.clone(), n);
         Ok(self.then(start, step))
     }

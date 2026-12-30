@@ -11,7 +11,17 @@ def bool {n : Nat} : Ty types n :=
 def list {n : Nat} (a : Ty types n) : Ty types n :=
   .con ⟨Lists.listD, by simp [types, Prelude.types]⟩ (tabulate _ (fun _ => a))
 
+/-- Structural recursion with an explicit tail. The result type may be
+a function, so the caller can vary other arguments at each recursive use. -/
+def recurse (A B : Type) (base : B) (step : A → List A → B → B) (xs : List A) : B :=
+  match xs with
+  | [] => base
+  | x :: tail => step x tail (recurse A B base step tail)
+
 def extra : List (Entry model) := [
+  ⟨⟨"List.recurse", "recurse", "Alaya.Collections.recurse", 2,
+    .param 1 ⇒ᵀ (.param 0 ⇒ᵀ list (.param 0) ⇒ᵀ .param 1 ⇒ᵀ .param 1) ⇒ᵀ
+    list (.param 0) ⇒ᵀ .param 1⟩, fun η => recurse (η 0) (η 1)⟩,
   ⟨⟨"List.reverse", "reverse", "List.reverse", 1,
     list (.param 0) ⇒ᵀ list (.param 0)⟩, fun η => @List.reverse (η 0)⟩,
   ⟨⟨"List.filter", "filter", "List.filter", 1,

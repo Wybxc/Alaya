@@ -1,10 +1,10 @@
-mod spatial;
-pub(crate) use spatial::proof_mode;
 mod application;
 mod binders;
+mod computation;
 mod congruence;
 mod methods;
 mod placement;
+mod spatial;
 mod targets;
 
 use super::{Binder, Binding, Context, Head, Names, Parameter, ProofExpr};
@@ -171,7 +171,7 @@ impl<'a> Parser<'_, 'a> {
             || self.shared.contains_key(&name)
             || parent.names.facts.contains(&name)
             || self.ctx.local_function(&name)
-            || (!self.ctx.quoted && parent.values.vars.iter().any(|(v, _)| *v == name))
+            || (!self.ctx.quoted && parent.values.has_value(&name))
             || self.ctx.facts.contains(&name)
         {
             return Err(format!("duplicate proof binder {name}"));
@@ -245,7 +245,7 @@ impl<'a> Parser<'_, 'a> {
                 || self.ctx.facts.contains(&name)
                 || f.names.facts.contains(&name)
                 || self.ctx.local_function(&name)
-                || (!self.ctx.quoted && f.values.vars.iter().any(|(v, _)| *v == name))
+                || (!self.ctx.quoted && f.values.has_value(&name))
                 || name.starts_with("_step")
             {
                 return Err(error(l, format!("duplicate or reserved proof name {name}")));
@@ -563,6 +563,28 @@ impl<'a> Parser<'_, 'a> {
             ("Exists.intro", [p, x, h]) => (Head::Witness(prop(p)?, val(x)?), vec![*h]),
             ("Exists.elim", [a, b, p]) => (Head::Eliminate(prop(p)?), vec![*a, *b]),
             ("Eq.refl", [x]) => (Head::Refl(val(x)?), vec![]),
+            ("Eq.compute", []) if !self.ctx.quoted => {
+                let goal =
+                    expected.ok_or_else(|| error(c, "Eq::compute needs an expected equality"))?;
+                let (_, left, right) = goal.equation()?;
+                let (result, node) = self.compute(f, left).map_err(|msg| error(c, msg))?;
+                if !self
+                    .ctx
+                    .facts
+                    .agrees(f.values.vars.len(), 0, &result, &right.normal()?)?
+                {
+                    return Err(error(
+                        c,
+                        "the constructor equation does not give this result",
+                    ));
+                }
+                return Ok(self.emit(
+                    f,
+                    preferred,
+                    Head::Change(goal.clone(), crate::BETA_FUEL),
+                    vec![node],
+                ));
+            }
             ("Eq.beta", [] | [_]) if !self.ctx.quoted => {
                 // Pure definitional equality. Alaya must normalize both
                 // propositions to the same term within the given budget.

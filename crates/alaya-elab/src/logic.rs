@@ -148,6 +148,9 @@ pub struct Scope<'a> {
     pub profile: &'a Profile,
     pub params: Vec<String>,
     pub vars: Vec<(String, Ty)>,
+    // An expression inside a proof closure can name a mathematical term
+    // without adding a premise or a new free variable to the theorem.
+    pub aliases: Vec<(String, Ty, usize, Term)>,
 }
 
 // A single foreign identifier can be escaped without introducing a
@@ -220,13 +223,17 @@ impl Scope<'_> {
         ))
     }
 
+    pub fn has_value(&self, name: &str) -> bool {
+        self.vars.iter().any(|(n, _)| n == name) || self.aliases.iter().any(|(n, ..)| n == name)
+    }
+
     pub fn push(&mut self, name: String, ty: Ty) -> Result<()> {
         if self.profile.abbreviation(&name) {
             return Err(format!(
                 "scope: {name} already denotes a mathematical definition"
             ));
         }
-        if !name.is_empty() && self.vars.iter().any(|(n, _)| n == &name) {
+        if !name.is_empty() && self.has_value(&name) {
             return Err(format!("duplicate binding {name}"));
         }
         self.vars.push((name, ty));
@@ -533,13 +540,26 @@ impl Scope<'_> {
     pub fn value(&self, e: &E, expected: Option<&Ty>) -> Result<(Ty, Term)> {
         unannotated(e)?;
         let mut d = Declaration::new("expression", self.params.len());
-        let vars = self
+        let mut vars = self
             .vars
             .iter()
             .map(|(n, t)| (n.clone(), t.clone(), d.bind(n, t.clone())))
             .collect::<Vec<_>>();
+        for (name, ty, ..) in &self.aliases {
+            vars.push((name.clone(), ty.clone(), d.bind(name, ty.clone())));
+        }
         let x = self.expr(e, expected, &vars)?;
-        let specialize = |body| self.profile.specialize(body).map_err(|m| error(e, m));
+        let specialize = |mut body: Term| -> Result<Term> {
+            for (i, (_, _, depth, rhs)) in self.aliases.iter().enumerate().rev() {
+                let shift = self
+                    .vars
+                    .len()
+                    .checked_sub(*depth)
+                    .ok_or_else(|| error(e, "abbreviation escaped its scope"))?;
+                body = body.open(&rhs.shift(shift + i)?)?;
+            }
+            self.profile.specialize(body).map_err(|m| error(e, m))
+        };
         if let Some(ty) = expected {
             let body = d
                 .define(&self.profile.catalog, ty.clone(), x)

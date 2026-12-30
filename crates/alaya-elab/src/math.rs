@@ -4,6 +4,7 @@
 use crate::logic::{Scope, argument, error, message};
 mod emit;
 mod local;
+mod recursion;
 pub use local::LocalDefinitions;
 #[doc(hidden)]
 pub mod formula;
@@ -151,6 +152,7 @@ impl Profile {
 
     fn signature_scope(&self, sig: &Signature) -> Result<(Scope<'_>, Ty)> {
         let mut scope = Scope {
+            aliases: vec![],
             profile: self,
             params: vec![],
             vars: vec![],
@@ -189,7 +191,10 @@ impl Profile {
     /// expression spans for clients such as attribute macros.
     pub fn definition_ast(&self, id: &str, sig: &Signature, expr: &Expr) -> Result<Definition> {
         let (scope, result) = self.signature_scope(sig)?;
-        let (_, body) = scope.value(expr, Some(&result))?;
+        let body = match expr {
+            Expr::Match(m) => recursion::structural(&scope, id, m, &result)?,
+            _ => scope.value(expr, Some(&result))?.1,
+        };
         Ok(Definition::new(
             id,
             scope.params.len(),

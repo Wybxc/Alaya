@@ -38,7 +38,7 @@ proofs() (
     tests_env lean tests/differential/programs/Spatial.lean
     tests_env python3 -u -m tests.integration.language.books
     cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --module bounds --no-search --locked
-    for suite in controls derivations placement spatial; do
+    for suite in controls derivations placement spatial segments; do
         tests_env python3 -u -m "tests.integration.language.$suite"
     done
 )

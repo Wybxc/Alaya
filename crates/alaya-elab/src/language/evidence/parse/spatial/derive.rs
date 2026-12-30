@@ -114,13 +114,13 @@ impl Proof {
     }
 }
 
-pub(super) struct Builder<'p, 'a> {
+pub(super) struct Builder<'b, 'p, 'a> {
     pub logic: Logic,
-    pub parser: Parser<'p, 'a>,
+    pub parser: &'b mut Parser<'p, 'a>,
     pub frame: Frame<'a>,
 }
 
-impl Builder<'_, '_> {
+impl Builder<'_, '_, '_> {
     pub fn rule(&mut self, name: &str, args: &[&Term], inputs: Vec<String>) -> String {
         self.instance(name, None, args, inputs)
     }

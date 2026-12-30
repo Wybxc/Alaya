@@ -6,7 +6,7 @@ use crate::{Definition, Result, Term, Ty};
 #[derive(Clone, Debug, Default)]
 pub struct LocalDefinitions {
     pub(crate) value: Option<Ty>,
-    members: Vec<Definition>,
+    pub(crate) members: Vec<Definition>,
 }
 
 impl Profile {

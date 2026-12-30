@@ -12,6 +12,8 @@ def sep (b : Noel.BI A) (p q : A) := @Jingle.Connectives.sep A b.toConnectives p
 def wand (b : Noel.BI A) (p q : A) := @Jingle.Connectives.wand A b.toConnectives p q
 def emp (b : Noel.BI A) := @Jingle.Connectives.emp A b.toConnectives
 def pureFact (b : Noel.BI A) (φ : Prop) := @Jingle.Connectives.pure A b.toConnectives φ
+def emptyFact (b : Noel.BI A) (φ : Prop) :=
+  @Jingle.Connectives.and A b.toConnectives (pureFact b φ) (emp b)
 def either (b : Noel.BI A) (p q : A) := @Jingle.Connectives.or A b.toConnectives p q
 
 variable (b : Noel.BI A)
@@ -19,6 +21,10 @@ variable (b : Noel.BI A)
 theorem refl (p : A) : entails b p p := by
   letI := b
   exact Noel.Complete.refl
+
+theorem ofEq (p q : A) (h : p = q) : entails b p q := by
+  subst q
+  exact refl b p
 
 theorem trans (p q r : A) : entails b p q → entails b q r → entails b p r := by
   letI := b
@@ -71,6 +77,21 @@ theorem learn (φ : Prop) (p q : A) :
     (φ → entails b (sep b (pureFact b φ) p) q) → entails b (sep b (pureFact b φ) p) q := by
   letI := b
   exact Noel.BI.pure_elim φ (Jingle.BI.sep_elim_left (P := Noel.Connectives.pure φ))
+
+theorem emptyIntro (φ : Prop) : φ → entails b (emp b) (emptyFact b φ) := by
+  letI := b
+  exact fun h => Noel.BI.and_intro (Noel.BI.pure_intro h) Noel.Complete.refl
+
+/-- The additive conjunction with emp is essential. Only a selected
+empty assertion can be exchanged for an unrestricted mathematical fact. -/
+theorem emptyElim (φ : Prop) (r q : A) :
+    (φ → entails b r q) → entails b (sep b (emptyFact b φ) r) q := by
+  letI := b
+  intro k
+  refine Noel.BI.pure_elim φ (Noel.Complete.trans (Noel.BI.sep_mono_left Noel.BI.and_elim_l)
+    (Jingle.BI.sep_elim_left (P := Noel.Connectives.pure φ))) fun h => ?_
+  exact Noel.Complete.trans (Noel.BI.sep_mono_left Noel.BI.and_elim_r)
+    (Noel.Complete.trans Noel.BI.emp_sep.mp (k h))
 
 theorem casesOf (p q r : A) :
     entails b p r → entails b q r → entails b (either b p q) r := by

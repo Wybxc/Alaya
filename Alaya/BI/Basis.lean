@@ -39,6 +39,8 @@ def library : Library model := ⟨[
   ⟨⟨"BI.emp", "emp", "Alaya.BI.emp", 1, biTy ⇒ᵀ propTy⟩, fun η => @emp (η 0)⟩,
   ⟨⟨"BI.pure", "pure", "Alaya.BI.pureFact", 1,
        biTy ⇒ᵀ .prop ⇒ᵀ propTy⟩, fun η => @pureFact (η 0)⟩,
+  ⟨⟨"BI.empty", "empty", "Alaya.BI.emptyFact", 1,
+       biTy ⇒ᵀ .prop ⇒ᵀ propTy⟩, fun η => @emptyFact (η 0)⟩,
   ⟨⟨"BI.all_of", "all_of", "Alaya.BI.forAll", 2,
        quantifierTy⟩, fun η => @forAll (η 0) (η 1)⟩,
   ⟨⟨"BI.some_of", "some_of", "Alaya.BI.existsOf", 2,
@@ -49,6 +51,9 @@ def library : Library model := ⟨[
 
 def rules : List Rule := [
   rule%[library] "BI.refl" refl,
+  rule%[library] "BI.of_eq" ofEq,
+  rule%[library] "BI.empty_intro" emptyIntro,
+  rule%[library] "BI.empty_elim" emptyElim,
   rule%[library] "BI.trans" trans,
   rule%[library] "BI.mono" mono,
   rule%[library] "BI.swap" swap,

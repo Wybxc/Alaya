@@ -13,7 +13,7 @@ impl Names {
         self.0.contains(name)
     }
 
-    pub fn bind(&mut self, b: &Builder<'_, '_>, pat: &Pat, p: &Term) -> Result<Tree> {
+    pub fn bind(&mut self, b: &Builder<'_, '_, '_>, pat: &Pat, p: &Term) -> Result<Tree> {
         unannotated_pat(pat)?;
         if let Pat::Tuple(t) = pat {
             if t.elems.is_empty() && *p == b.logic.emp() {
@@ -30,7 +30,7 @@ impl Names {
         if !self.0.insert(name.clone())
             || ctx.facts.contains(&name)
             || b.frame.names.facts.contains(&name)
-            || b.frame.values.vars.iter().any(|(v, _)| *v == name)
+            || b.frame.values.has_value(&name)
             || ctx.local_function(&name)
         {
             return Err(error(pat, format!("duplicate spatial binding `{name}`")));
@@ -38,7 +38,7 @@ impl Names {
         Ok(Tree::Leaf(name, p.clone()))
     }
 
-    fn parts(&mut self, b: &Builder<'_, '_>, fields: &[&Pat], p: &Term) -> Result<Tree> {
+    fn parts(&mut self, b: &Builder<'_, '_, '_>, fields: &[&Pat], p: &Term) -> Result<Tree> {
         if fields.len() == 1 {
             return self.bind(b, fields[0], p);
         }
@@ -90,7 +90,7 @@ impl Names {
     }
 }
 
-impl Builder<'_, '_> {
+impl Builder<'_, '_, '_> {
     pub fn show(&self, t: &Term) -> String {
         self.show_at(t, 0)
     }
@@ -101,6 +101,26 @@ impl Builder<'_, '_> {
         while let Term::App(g, x) = f {
             args.push(x.as_ref());
             f = g;
+        }
+        if let Term::Const(id, types) = f
+            && id == "List.recurse"
+            && let Some((name, values)) = self
+                .frame
+                .values
+                .profile
+                .local
+                .structural_call(types, &args)
+        {
+            let mut values = values.as_slice();
+            if values.first().copied() == self.logic.model.shift(depth).ok().as_ref() {
+                values = &values[1..];
+            }
+            let rendered = values
+                .iter()
+                .map(|v| self.show_at(v, depth))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return format!("{name}({rendered})");
         }
         let head = match f {
             Term::Lam(_, body) => format!("|x{depth}| {}", self.show_at(body, depth + 1)),

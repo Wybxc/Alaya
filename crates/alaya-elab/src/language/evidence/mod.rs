@@ -13,7 +13,6 @@ mod calculation;
 mod inline;
 mod parse;
 mod print;
-pub(crate) use parse::proof_mode;
 
 use alaya_ir::program::{Binder, Binding, Head, Hint, Parameter, ProofExpr};
 
@@ -146,6 +145,7 @@ pub fn parse_proofs(requests: &Requests, text: &str) -> Result<String> {
             profile.catalog.declare(def)?;
         }
         let scope = Scope {
+            aliases: vec![],
             profile: &profile,
             params: (0..j.claim.params).map(|i| format!("T{i}")).collect(),
             vars: names

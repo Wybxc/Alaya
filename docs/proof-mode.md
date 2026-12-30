@@ -62,9 +62,17 @@ stops elaboration and reports the context.
 facts [step: entails(p, q)], spatial [hq: q, hr: r] ⊢ sep(q, r)
 ```
 
-### Commands in a proof module
+### Local evidence and spatial occurrences
 
-An entailment proof starts with `let pattern = intro();`. A name keeps
+An expression `|(hp, hr)| { ... }` at type `proof!(entails(sep(p,r),q))`
+introduces the two input occurrences and must account for both on every
+successful path to `q`. It can be the result of a match arm, the right
+side of a typed mathematical binding or an argument to a theorem.
+The same closure notation at a universal or implicational goal introduces
+an ordinary variable or a reusable premise. `let pattern = intro();`
+abbreviates a closure over the rest of the block.
+
+A name keeps
 a group together. A tuple opens a separating conjunction. Use `(a, b, c)`
 for `sep(a, sep(b, c))` or `((a, b), c)` for `sep(sep(a, b), c)`.
 The empty tuple denotes the unit `emp()`. Grouping inputs follows the
@@ -74,6 +82,10 @@ same convention.
 | --- | --- |
 | `let (a, b) = destruct(h);` | Open the product stored in `h`. |
 | `let out = apply(step, h);` | Use a reusable entailment, a local or imported theorem application, or an owned wand. A wand `wand(p, q)` is consumed along with its input. |
+| `let t = theorem(x);` | Bind reusable evidence. The argument may depend on an opened witness. |
+| `let h = unfold(part);` or `fold(proof)` | Use a checked constructor equation on an input or on the goal. |
+| `let out = rewrite(eq, part);` or `rewrite(eq, proof)` | Rewrite from left to right using a checked mathematical equality. |
+| `empty_by(fact)` | Establish `empty(φ)` from a proof of `φ` on the unit resource. `learn` on this assertion consumes it. |
 | `let h = intro_wand();` | Prove `wand(p, q)` by adding `h` for `p` and proving `q`. |
 | `split(h, left, right)` | Prove a separating goal. The first subproof gets exactly the selected occurrences, the second gets the rest. Either subproof can be a block. |
 | `cases(h, \|a\| left, \|b\| right)` | Eliminate `either(p, q)`. Both alternatives must prove the same conclusion. Only the remaining incoming context is shared. |
@@ -92,6 +104,29 @@ into two. The [`copy_with` proof](../examples/proof-mode/src/lib.rs)
 shows how explicit evidence of `entails(p, sep(p, p))` justifies a copy.
 A mathematical proof of equality between two integers never grants
 ownership of a location containing either integer.
+
+## Induct on data while keeping a frame
+
+The [segment module](../examples/proof-mode/examples/segments.rs) defines
+a predicate over any type of addresses, items and edge assertions. Its
+three proofs join two segments, split at an existentially hidden address,
+and reserve a prefix in a continuation accepting a new suffix.
+
+A `#[logic]` definition may match one list argument with `Nil` and
+`Cons(item, tail)`. Recursive applications must take `tail` at that position.
+The other parameters may change. The definition expands to a typed
+`List.recurse` term. `Eq::compute()` proves one head equation at a known
+constructor. `fold` and `unfold` turn that same equality into an
+entailment. Lean checks the equations, the changes of assertion and the
+induction theorem separately.
+
+For the empty segment, `empty(x == y)` means `pure(x == y) ∧ emp()`
+using additive conjunction. This authorizes learning `x == y` and
+discharging the empty resource together. Replacing it with `pure(x == y)`
+leaves an occurrence that a general BI need not let us drop. In the
+successor case, `apply(ih, rest, right)` leaves the first cell untouched
+while the recursive theorem joins the tail. The final witness puts the
+same cell back. No read or write takes place in this proof.
 
 ## Return a field with its final value
 

@@ -15,9 +15,9 @@ use syn::{Expr, Local, Pat, Stmt};
 /// earlier abbreviations and any term in its original lexical scope.
 pub(crate) struct Abbreviation {
     site: Site,
-    name: String,
-    ty: Ty,
-    value: Term,
+    pub name: String,
+    pub ty: Ty,
+    pub value: Term,
 }
 
 impl Abbreviation {
@@ -42,7 +42,7 @@ impl Abbreviation {
     }
 }
 
-enum Binding<'a> {
+pub(crate) enum Binding<'a> {
     Value(Abbreviation),
     Evidence(&'a Pat, Term, Cow<'a, Expr>),
 }
@@ -113,6 +113,17 @@ impl Context<'_> {
     }
 
     fn read_binding<'e>(&self, l: &'e Local) -> Result<Binding<'e>> {
+        self.read_binding_in(l, &self.scope, |rhs| self.proof_type(rhs))
+    }
+
+    /// The same type-directed choice applies in a function, a subproof
+    /// and a spatial closure, including under ordinary eigenvariables.
+    pub(crate) fn read_binding_in<'e>(
+        &self,
+        l: &'e Local,
+        scope: &crate::logic::Scope<'_>,
+        infer: impl FnOnce(&Expr) -> Result<Option<Term>>,
+    ) -> Result<Binding<'e>> {
         unannotated_pat(&l.pat)?;
         let init = l
             .init
@@ -125,11 +136,11 @@ impl Context<'_> {
         let rhs = forwarded.as_ref();
         let loc = site(l);
         let (pattern, evidence, value) = match &l.pat {
-            Pat::Type(t) => match self.scope.evidence_type(&t.ty)? {
+            Pat::Type(t) => match scope.evidence_type(&t.ty)? {
                 Some(p) => (t.pat.as_ref(), Some(p.proposition()), None),
-                None => (t.pat.as_ref(), None, Some(self.scope.ty(&t.ty)?)),
+                None => (t.pat.as_ref(), None, Some(scope.ty(&t.ty)?)),
             },
-            pat => (pat, self.proof_type(rhs)?, None),
+            pat => (pat, infer(rhs)?, None),
         };
         if let Some(p) = evidence {
             return Ok(Binding::Evidence(pattern, p, forwarded));
@@ -146,7 +157,7 @@ impl Context<'_> {
             && p.qself.is_none()
             && matches!(
                 crate::language::logic::path(&p.path)?.as_str(),
-                "Eq.beta" | "Eq.lift"
+                "Eq.beta" | "Eq.lift" | "Eq.compute"
             )
         {
             return Err(error(
@@ -160,7 +171,7 @@ impl Context<'_> {
         if matches!(pattern, Pat::Tuple(_)) {
             return Err(error(pattern, "expected an existential package"));
         }
-        let (ty, term) = self.scope.value(rhs, value.as_ref())?;
+        let (ty, term) = scope.value(rhs, value.as_ref())?;
         Ok(Binding::Value(Abbreviation {
             site: loc,
             name: plain(pattern)?,
@@ -217,6 +228,21 @@ impl Context<'_> {
         end: Site,
         default: &Hint,
     ) -> Result<Code> {
+        // Surface sugar for an introduction closure. The expected judgment
+        // determines the interpretation of its binder, including ordinary
+        // implication and universal introduction.
+        if let Some(init) = &l.init
+            && let Expr::Call(call) = &*init.expr
+            && matches!(&*call.func, Expr::Path(p) if p.qself.is_none() && p.path.is_ident("intro"))
+            && call.args.is_empty()
+        {
+            if init.diverge.is_some() || !call.attrs.is_empty() || !l.attrs.is_empty() {
+                return Err(error(l, "unexpected introduction modifier"));
+            }
+            let pat = &l.pat;
+            let closure: Expr = syn::parse_quote!(|#pat| { #(#tail)* });
+            return self.result_expr(&closure, default);
+        }
         let mut child = self.clone();
         let loc = site(l);
         let (pattern, p, forwarded) = match self.read_binding(l)? {

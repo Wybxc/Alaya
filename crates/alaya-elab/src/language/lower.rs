@@ -78,6 +78,7 @@ impl<'a> Context<'a> {
     pub(super) fn for_module(profile: &'a Profile, imports: &'a [Law]) -> Self {
         Self {
             scope: Scope {
+                aliases: vec![],
                 profile,
                 params: vec![],
                 vars: vec![],
@@ -231,6 +232,7 @@ impl<'a> Context<'a> {
             let e = m.mac.parse_body::<syn::Expr>().map_err(message)?;
             body.quoted = true;
             body.scope.vars.clear();
+            body.scope.aliases.clear();
             body.facts = Default::default();
             crate::language::evidence::add_at(&mut hint, &body, &e, None)?;
             crate::language::Code::Contract(site(&m.mac), hint)

@@ -4,6 +4,12 @@ A caller owns a chain, wants to work on the suffix, and will eventually
 need the whole chain back. Can the proof explain where the cut lies, why
 the prefix survives, and which suffix can be returned?
 
+The [downstream proof](../../examples/proof-mode/examples/segments.rs)
+now checks all three arguments through `cargo alaya`. It moves each input
+pattern into a match arm and states the input split explicitly. The BI
+and the single-cell assertion are both parameters. The concrete heap
+below gives one interpretation.
+
 ## What a segment owns
 
 Use finite heaps with disjoint union. `cell(x,a,n)` owns exactly one node

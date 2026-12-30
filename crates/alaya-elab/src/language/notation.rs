@@ -113,6 +113,7 @@ impl VisitMut for Expand {
                 | "wand"
                 | "emp"
                 | "pure"
+                | "empty"
                 | "either"
                 | "all_of"
                 | "some_of"

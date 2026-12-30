@@ -3,8 +3,8 @@
 mod context;
 mod derive;
 mod quantifier;
-use super::{Context, Frame, Head, Parser, Term, error, ident, parser, site};
-use crate::language::{Access, Code, Hint};
+use super::{Frame, Head, Parser, Term, error, ident};
+use crate::language::{Parameter, functions::Binding};
 use crate::logic::unannotated;
 use crate::{Result, Ty};
 use context::{Names, matching};
@@ -29,55 +29,42 @@ fn binding(l: &Local) -> Result<(&Pat, &Expr)> {
     Err(error(l, "expected an immutable proof binding"))
 }
 
-pub(crate) fn proof_mode(ctx: &Context<'_>, ss: &[Stmt], default: &Hint) -> Result<Option<Code>> {
-    let Some((Stmt::Local(l), rest)) = ss.split_first() else {
-        return Ok(None);
-    };
-    if !matches!(&l.init, Some(init) if matches!(init.expr.as_ref(), Expr::Call(c)
-        if matches!(c.func.as_ref(), Expr::Path(p) if p.path.is_ident("intro"))))
-    {
-        return Ok(None);
+impl<'a> Parser<'_, 'a> {
+    /// Elaborate a closure against a BI judgment at *any* evidence position.
+    /// An occurrence belongs only to this derivation. The result is reusable
+    /// checked evidence for the entire entailment.
+    pub(super) fn entailment(
+        &mut self,
+        f: &Frame<'a>,
+        c: &syn::ExprClosure,
+        preferred: Option<String>,
+        expected: &Term,
+    ) -> Result<Option<String>> {
+        let goal = expected.normal()?;
+        let Some((logic, p, q)) = Logic::goal(&goal) else {
+            return Ok(None);
+        };
+        let mut b = Builder {
+            logic,
+            parser: self,
+            frame: f.clone(),
+        };
+        let proof = b.branch(Names::default(), p, None, q, c)?;
+        let node = b.finish(proof);
+        Ok(Some(if preferred.is_none() && goal == *expected {
+            node
+        } else {
+            self.emit(
+                f,
+                preferred,
+                Head::Change(expected.clone(), crate::BETA_FUEL),
+                vec![node],
+            )
+        }))
     }
-    let raw = ctx.goal()?;
-    if Logic::goal(&raw).is_none() {
-        return Ok(None);
-    }
-    let goal = raw.normal()?;
-    let (logic, p, q) = Logic::goal(&goal).ok_or("expected an entailment after normalization")?;
-    let (pat, e) = binding(l)?;
-    let (_, args) = command(e)?;
-    if !args.is_empty() {
-        return Err(error(e, "intro() takes no arguments"));
-    }
-    let (parser, frame) = parser(ctx, Default::default());
-    let mut b = Builder {
-        logic,
-        parser,
-        frame,
-    };
-    let mut names = Names::default();
-    let tree = names.bind(&b, pat, p)?;
-    let proof = b.script(names, tree, q, rest)?;
-    let result = b.finish(proof);
-    b.parser.proof.result = if goal == raw {
-        result
-    } else {
-        b.parser.emit(
-            &b.frame,
-            None,
-            Head::Change(raw, crate::BETA_FUEL),
-            vec![result],
-        )
-    };
-    let mut h = default.clone();
-    h.1.get_or_insert(Access::Linked);
-    h.4.extend(b.parser.holes.into_iter().map(|loc| (0, loc)));
-    h.3.extend(b.parser.blocks);
-    h.2.push(b.parser.proof);
-    Ok(Some(Code::Ret(site(l), None, h)))
 }
 
-impl Builder<'_, '_> {
+impl Builder<'_, '_, '_> {
     /// Obtain the statement of an ordinary theorem application, then check its
     /// evidence in the same lexical environment as the spatial proof.
     fn ordinary(&mut self, e: &Expr) -> Result<(Term, String)> {
@@ -122,7 +109,7 @@ impl Builder<'_, '_> {
                 return Ok(self.then(chain, last));
             };
             let (pat, e) = binding(l)?;
-            let (op, args) = command(e)?;
+            let (op, args) = command(e).unwrap_or_default();
             let (take, step) = match (op.as_str(), args.as_slice()) {
                 ("intro_forall", []) => {
                     let proof = self.intro_forall(names, tree, goal, pat, rest)?;
@@ -173,7 +160,22 @@ impl Builder<'_, '_> {
                     let step = Proof::identity(&take.term(&self.logic));
                     (take, step)
                 }
-                ("apply", [rule, input]) => {
+                ("unfold", [h]) => {
+                    let take = names.select(&tree, &[h])?;
+                    let source = take.term(&self.logic);
+                    let (target, eq) = self
+                        .parser
+                        .compute(&self.frame, &source)
+                        .map_err(|msg| error(e, msg))?;
+                    (take, self.cast(source, target, eq))
+                }
+                ("rewrite", [equality, h]) => {
+                    let take = names.select(&tree, &[h])?;
+                    let source = take.term(&self.logic);
+                    let (target, eq) = self.rewrite(&source, equality)?;
+                    (take, self.cast(source, target, eq))
+                }
+                ("apply", [rule, inputs @ ..]) if !inputs.is_empty() => {
                     if let Ok(n) = ident(rule)
                         && names.contains(&n)
                     {
@@ -186,11 +188,11 @@ impl Builder<'_, '_> {
                         let (p, q) = self.logic.op("BI.wand", w).ok_or_else(|| {
                             error(rule, format!("expected wand, found {}", self.show(w)))
                         })?;
-                        let take = names.select(&tree, &[rule, input])?;
+                        let take = names.select(&tree, &args)?;
                         let n = self.rule("wand_elim", &[p, q], vec![]);
                         (take, Proof::checked(self.logic.sep(w, p), q.clone(), n))
                     } else {
-                        let take = names.select(&tree, &[input])?;
+                        let take = names.select(&tree, inputs)?;
                         let (claim, h) = self.ordinary(rule)?;
                         let (p, q) = self.logic.op("BI.entails", &claim).ok_or_else(|| {
                             error(rule, "expected an entailment in the current BI")
@@ -199,10 +201,43 @@ impl Builder<'_, '_> {
                     }
                 }
                 _ => {
-                    return Err(error(
-                        e,
-                        "expected apply, destruct, embed, learn, intro_wand, intro_forall, specialize or unpack",
-                    ));
+                    let ctx = self.parser.ctx;
+                    let (name, formula, rhs) =
+                        match ctx.read_binding_in(l, &self.frame.values, |e| {
+                            ctx.synthesize(&self.frame, e)
+                        })? {
+                            Binding::Evidence(name, formula, rhs) => (name, formula, rhs),
+                            Binding::Value(def) => {
+                                let scope = &mut self.frame.values;
+                                if names.contains(&def.name)
+                                    || self.frame.names.facts.contains(&def.name)
+                                    || ctx.facts.contains(&def.name)
+                                    || ctx.local_function(&def.name)
+                                    || scope.has_value(&def.name)
+                                    || scope.profile.abbreviation(&def.name)
+                                {
+                                    return Err(error(
+                                        pat,
+                                        format!("duplicate local name {}", def.name),
+                                    ));
+                                }
+                                scope
+                                    .aliases
+                                    .push((def.name, def.ty, scope.vars.len(), def.value));
+                                let body = self.script(names, tree, goal, rest);
+                                self.frame.values.aliases.pop();
+                                return Ok(self.then(chain, body?));
+                            }
+                        };
+                    let node = self.parser.check(&self.frame, &rhs, None, Some(&formula))?;
+                    let p = tree.term(&self.logic);
+                    let body = self.scoped(name, Parameter::Assume(formula), &names, |b| {
+                        b.script(names.clone(), tree, goal, rest)
+                    })?;
+                    let n =
+                        self.parser
+                            .emit(&self.frame, None, Head::ModusPonens, vec![body, node]);
+                    return Ok(self.then(chain, Proof::checked(p, goal.clone(), n)));
                 }
             };
             let actual = take.term(&self.logic);
@@ -235,13 +270,60 @@ impl Builder<'_, '_> {
         ))
     }
 
+    fn cast(&mut self, source: Term, target: Term, equality: String) -> Proof {
+        let n = self.rule("of_eq", &[&source, &target], vec![equality]);
+        Proof::checked(source, target, n)
+    }
+
+    fn rewrite(&mut self, source: &Term, reason: &Expr) -> Result<(Term, String)> {
+        let (formula, node) = self.ordinary(reason)?;
+        let (_, x, y) = formula
+            .equation()
+            .map_err(|_| error(reason, "expected an equality proof"))?;
+        self.parser
+            .substitute(&self.frame, source, x, y, &node)?
+            .ok_or_else(|| {
+                error(
+                    reason,
+                    format!("equality does not rewrite {}", self.show(source)),
+                )
+            })
+    }
+
     fn conclude(&mut self, names: Names, tree: Tree, goal: &Term, e: &Expr) -> Result<Proof> {
         let display = self.display(&tree, goal);
         if matches!(e, Expr::Infer(_)) {
             return Err(error(e, format!("proof hole. {display}")));
         }
-        let (op, args) = command(e)?;
+        let (op, args) = match e {
+            Expr::Path(_) | Expr::Tuple(_) => ("exact".into(), vec![e]),
+            _ => command(e)?,
+        };
         let wanted = match (op.as_str(), args.as_slice()) {
+            ("fold", [body]) | ("rewrite", [_, body]) => {
+                let (target, eq) = if op == "fold" {
+                    self.parser
+                        .compute(&self.frame, goal)
+                        .map_err(|msg| error(e, msg))?
+                } else {
+                    self.rewrite(goal, args[0])?
+                };
+                let h = self.body(names, tree, &target, body)?;
+                let sym = self.parser.emit(&self.frame, None, Head::Symm, vec![eq]);
+                let last = self.cast(target, goal.clone(), sym);
+                return Ok(self.then(h, last));
+            }
+            ("empty_by", [fact]) => {
+                let (phi, proof) = self.ordinary(fact)?;
+                let p = self.logic.term("BI.empty", &[&phi]);
+                if p != *goal {
+                    return Err(error(e, format!("empty fact mismatch. {display}")));
+                }
+                let unit = self.logic.emp();
+                let prefix = self.conclude(names, tree, &unit, &syn::parse_quote!(frame()))?;
+                let n = self.rule("empty_intro", &[&phi], vec![proof]);
+                return Ok(self.then(prefix, Proof::checked(unit, p, n)));
+            }
             ("frame", _) => {
                 let selected = if args.is_empty() {
                     &tree
@@ -298,6 +380,9 @@ impl Builder<'_, '_> {
                     let step = Proof::checked(start.to.clone(), to, n);
                     start = self.then(start, step);
                 }
+                let (Expr::Closure(l), Expr::Closure(r)) = (l, r) else {
+                    return Err(error(e, "expected cases closures"));
+                };
                 let left = self.branch(names.clone(), x, others.clone(), goal, l)?;
                 let right = self.branch(names, y, others, goal, r)?;
                 let (p, q) = (left.from.clone(), right.from.clone());
@@ -329,19 +414,9 @@ impl Builder<'_, '_> {
         p: &Term,
         rest: Option<Tree>,
         goal: &Term,
-        e: &Expr,
+        c: &syn::ExprClosure,
     ) -> Result<Proof> {
-        let Expr::Closure(c) = e else {
-            return Err(error(e, "expected a cases closure"));
-        };
-        if c.inputs.len() != 1
-            || c.lifetimes.is_some()
-            || c.constness.is_some()
-            || c.movability.is_some()
-            || c.asyncness.is_some()
-            || c.capture.is_some()
-            || !matches!(c.output, syn::ReturnType::Default)
-        {
+        if c.inputs.len() != 1 || !super::binders::ordinary(c) {
             return Err(error(c, "expected a single spatial pattern"));
         }
         let introduced = names.bind(self, &c.inputs[0], p)?;

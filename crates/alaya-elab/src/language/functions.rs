@@ -8,7 +8,7 @@ use crate::language::{
     logic::{error, site},
     statements::selected,
 };
-pub(crate) use binding::Abbreviation;
+pub(crate) use binding::{Abbreviation, Binding};
 pub(crate) use pattern::Pattern;
 use syn::{Expr, Item, Stmt};
 
@@ -20,9 +20,6 @@ impl Context<'_> {
                 end.0, end.1
             ));
         };
-        if let Some(code) = super::evidence::proof_mode(self, statements, default)? {
-            return Ok(code);
-        }
         let loc = site(s);
         match s {
             Stmt::Local(_) if self.facts.starting_induction() => {

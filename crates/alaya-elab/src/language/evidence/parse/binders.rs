@@ -55,6 +55,9 @@ impl<'a> Parser<'_, 'a> {
         }
         let mut target =
             expected.ok_or_else(|| error(c, "annotate the expected proof function type"))?;
+        if let Some(node) = self.entailment(f, c, preferred.clone(), target)? {
+            return Ok(node);
+        }
         let saved = self.frames.clone();
         let mut current = f.clone();
         let mut parents = vec![];

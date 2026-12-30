@@ -12,6 +12,12 @@ theorem listInduction (A : Type) (P : List A → Prop) (nil : P [])
     (step : ∀ x xs, P xs → P (x :: xs)) : ∀ xs, P xs :=
   List.rec (motive := P) nil step
 
+theorem recurseNil (A B : Type) (base : B) (step : A → List A → B → B) :
+    Collections.recurse A B base step [] = base := rfl
+theorem recurseCons (A B : Type) (base : B) (step : A → List A → B → B) (x : A) (xs : List A) :
+    Collections.recurse A B base step (x :: xs) =
+      step x xs (Collections.recurse A B base step xs) := rfl
+
 -- State overloaded operations with the exact native binding used in the IR.
 theorem nilAppend (A : Type) (xs : List A) : List.append [] xs = xs := rfl
 theorem consAppend (A : Type) (x : A) (xs ys : List A) :
@@ -51,6 +57,8 @@ theorem leCases (a b : Int) (P : Prop) (left : Int.le a b → P) (right : Int.lt
 
 def rules : List Rule := [
   rule%[Collections.lib] "List.induction" listInduction,
+  rule%[Collections.lib] "List.recurse_nil" recurseNil,
+  rule%[Collections.lib] "List.recurse_cons" recurseCons,
   rule%[Collections.lib] "True.intro" True.intro,
   rule%[Collections.lib] "Nat.add_zero" Nat.add_zero,
   rule%[Collections.lib] "Nat.zero_add" Nat.zero_add,

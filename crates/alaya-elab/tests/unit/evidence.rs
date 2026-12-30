@@ -8,6 +8,7 @@ fn profile() -> Profile {
 fn parse(profile: &Profile, source: &str) -> Result<ProofExpr> {
     let ctx = Context {
         scope: Scope {
+            aliases: vec![],
             profile,
             params: vec![],
             vars: vec![],
@@ -102,6 +103,7 @@ fn open_signature_symbols_escape_individually() {
     let entry: Entry = m.mac.parse_body().unwrap();
     let recovered = Context {
         scope: Scope {
+            aliases: vec![],
             profile: &p,
             params: vec![],
             vars: vec![],
