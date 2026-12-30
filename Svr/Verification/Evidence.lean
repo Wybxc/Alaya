@@ -1,6 +1,6 @@
 import Svr.VC.Point
 import Svr.Semantics.Scalar
-import Alaya.Language.Linking.Archive
+import Alaya.Language.Linking.Meaning
 
 /-! A specification can apply an exported mathematical lemma to expressions
 in its input state. The proof checker installs the declaration. The program
@@ -11,7 +11,7 @@ open Svr.Rust Svr.Spec
 open Alaya
 open Lean
 
-abbrev Imports := List (String × Language.CheckedModule)
+abbrev Imports := List (String × Language.Archive.Linked)
 
 /-- Use the actual direct exports of each replayed archive. Distinct Rust
 modules may have the same final name. Keep the full resolved owner as key. -/
@@ -21,13 +21,22 @@ def checkImports (basis : Language.Basis) (root : Name) (archives : List (String
   for (owner, archive) in archives, i in [:archives.length] do
     let id := (owner.splitOn "::").getLast?.getD ""
     let checked ← try
-      Language.Archive.verify basis archive.compress (.num root i) (some id)
+      Language.Archive.link basis archive.compress (.num root i) (some id)
     catch ex =>
       throwError "in program library {owner}\n{ex.toMessageData}"
     imports := (owner, checked) :: imports
   return imports
 
-private def exported (imports : Imports) (owner name : String) :
+/-- Only a direct export from the rustc-resolved owner supplies a body.
+The kernel checks the interpretation before any application at a program point. -/
+def exportedDefinition (basis : Language.Basis) (imports : Imports)
+    (owner name : String) (out : Name) : MetaM Lean.Expr := do
+  let some (_, m) := imports.find? (·.1 == owner)
+    | throwError "missing proof module {owner}"
+  let id := (owner.splitOn "::").getLast?.getD "" ++ "." ++ name
+  m.meaning basis id out
+
+def exported (imports : Imports) (owner name : String) :
     MetaM (Language.Law × Proof.Rule) := do
   let some (_, m) := imports.find? (·.1 == owner)
     | throwError "missing proof module {owner}"

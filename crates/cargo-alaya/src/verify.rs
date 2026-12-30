@@ -2,7 +2,7 @@
 use crate::{Check, TargetReport, session::Session};
 use alaya::Definition;
 use alaya::{
-    language::{Book, Law, Profile, elaborate, elaborate_associated, resolution},
+    language::{Book, Law, Profile, elaborate_associated, elaborate_module, resolution},
     source::BookSource,
 };
 use std::{path::Path, process::Command};
@@ -55,7 +55,7 @@ impl Source {
         &self,
         profile: &Profile,
         imports: &[Law],
-        definitions: &[Definition],
+        definitions: &mut Vec<Definition>,
     ) -> Check<(Book, Option<Vec<Law>>)> {
         if self.definitions.len() != definitions.len() {
             return Err(format!(
@@ -67,7 +67,10 @@ impl Source {
         let (book, required) = match &self.associated {
             Some(laws) => elaborate_associated(laws, &self.module, &self.text, &profile, imports)
                 .map(|(book, required)| (book, Some(required))),
-            None => elaborate(&self.text, &profile, imports).map(|book| (book, None)),
+            None => elaborate_module(&self.text, &profile, imports).map(|(book, members)| {
+                definitions.extend(members);
+                (book, None)
+            }),
         }
         .map_err(|e| self.diagnostic(&e))?;
         if book.module != self.module {

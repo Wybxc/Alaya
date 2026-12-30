@@ -65,6 +65,11 @@ pub(super) fn expand<'a>(items: &'a [Item], profile: &Profile, imports: &[Law]) 
             calls.insert(law.id.rsplit("::").next().unwrap().to_owned());
         }
     }
+    for d in &profile.definitions {
+        if matches!(d.args.first(), Some(crate::Ty::Con(id, _)) if id == "BI") {
+            calls.insert(d.id.replace('.', "::"));
+        }
+    }
     let mut visitor = Expand(calls);
     let mut out = items.to_vec();
     for item in &mut out {

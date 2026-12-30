@@ -249,6 +249,16 @@ impl<'a> Context<'a> {
 /// Only the annotated module is staged. Unsupported syntax is rejected before
 /// obligations are sent to a solver.
 pub fn elaborate(text: &str, profile: &Profile, imports: &[Law]) -> Result<Book> {
+    Ok(elaborate_module(text, profile, imports)?.0)
+}
+
+/// Keep transparent public definitions alongside the proof book. Neither
+/// an export nor a private abbreviation adds a theorem to the proof context.
+pub fn elaborate_module(
+    text: &str,
+    profile: &Profile,
+    imports: &[Law],
+) -> Result<(Book, Vec<crate::Definition>)> {
     let src = syn::parse_file(text).map_err(message)?;
     elaborate_in(&src, profile, imports, None)
 }
@@ -258,7 +268,7 @@ pub(super) fn elaborate_in(
     profile: &Profile,
     imports: &[Law],
     mut expected: Option<std::collections::BTreeMap<String, Law>>,
-) -> Result<Book> {
+) -> Result<(Book, Vec<crate::Definition>)> {
     let [Item::Mod(m)] = src.items.as_slice() else {
         return Err("expected one inline proof module".into());
     };
@@ -281,11 +291,14 @@ pub(super) fn elaborate_in(
     let items = expanded.as_ref();
     let module = m.ident.to_string();
     let mut local = std::borrow::Cow::Borrowed(profile);
+    let mut definitions = vec![];
+    let owner = expected.is_none().then_some(module.as_str());
     for item in items {
         if let Item::Fn(f) = item
             && abbreviation(f)
+            && let Some(d) = local.to_mut().declare_local(f, owner)?
         {
-            local.to_mut().declare_local(f)?;
+            definitions.push(d);
         }
     }
     let mut scope = Context::for_module(&local, imports);
@@ -332,10 +345,10 @@ pub(super) fn elaborate_in(
     if let Some((name, _)) = expected.and_then(|mut laws| laws.pop_first()) {
         return Err(format!("missing associated law {name}"));
     }
-    if book.programs.is_empty() {
+    if book.programs.is_empty() && definitions.is_empty() {
         return Err("empty proof module".into());
     }
-    Ok(book)
+    Ok((book, definitions))
 }
 
 impl Source {
@@ -349,14 +362,15 @@ impl Source {
         profile: &Profile,
         imports: &[Law],
     ) -> Result<(Book, Vec<crate::Definition>)> {
-        let definitions = self
+        let mut definitions = self
             .definitions
             .iter()
             .map(|make| make())
             .collect::<Result<Vec<_>>>()?;
         let local = profile.with_definitions(&definitions)?;
-        let book =
-            elaborate(self.text, &local, imports).map_err(|e| format!("{}:{e}", self.file))?;
+        let (book, exported) = elaborate_module(self.text, &local, imports)
+            .map_err(|e| format!("{}:{e}", self.file))?;
+        definitions.extend(exported);
         if book.module != self.module {
             return Err("wrong staged module".into());
         }

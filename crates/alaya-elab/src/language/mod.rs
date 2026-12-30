@@ -22,7 +22,7 @@ mod notation;
 pub mod resolution;
 mod signature;
 mod statements;
-pub use lower::elaborate;
+pub use lower::{elaborate, elaborate_module};
 mod interface;
 pub use interface::*;
 

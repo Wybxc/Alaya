@@ -3,7 +3,7 @@
 #[alaya::module]
 pub mod segments {
     #[logic]
-    fn segment<X, T>(cell: fn(X, T, X) -> IProp, x: X, y: X, xs: List<T>) -> IProp {
+    pub fn segment<X, T>(cell: fn(X, T, X) -> IProp, x: X, y: X, xs: List<T>) -> IProp {
         match xs {
             Nil => empty(x == y),
             Cons(a, tail) => some_of(|next: X| sep(cell(x, a, next), segment(cell, next, y, tail))),

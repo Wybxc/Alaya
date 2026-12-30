@@ -452,8 +452,8 @@ impl Libraries {
     ) -> Check<Book> {
         let mut profile = self.profile(&settings.host, &settings.flags)?;
         let (mut archive, imports) = archive::open(&settings.imports, &self.outputs, &mut profile)?;
-        let definitions = src.definitions(report, &profile)?;
-        let (book, required) = src.lower(&profile, &imports, &definitions)?;
+        let mut definitions = src.definitions(report, &profile)?;
+        let (book, required) = src.lower(&profile, &imports, &mut definitions)?;
         let api = export
             .then(|| Interface::from_book(&profile, &book, definitions.clone(), &[]))
             .transpose()?;

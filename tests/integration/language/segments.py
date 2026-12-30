@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 
 from tests.support.replay import ROOT, CHECK, ELAB, require, run
@@ -21,7 +22,7 @@ pub mod inventory {
     }
 
     #[logic]
-    fn contents<A>(p: fn(A)->IProp, items: List<A>) -> IProp {
+    pub fn contents<A>(p: fn(A)->IProp, items: List<A>) -> IProp {
         match items {
             Nil => emp(),
             Cons(v, tail) => sep(p(v), contents(p,tail)),
@@ -79,7 +80,9 @@ def project(cwd, *target):
               if e["reason"] == "alaya-artifact" and "interfaces" in Path(e["filename"]).parts]
     [unit] = json.loads(file.read_text())["modules"]
     require(unit["evidence"] is None, "unexpected search evidence")
-    return unit["program"]
+    [predicate] = unit["interface"]["definitions"]
+    require(predicate["id"].startswith(unit["program"]["module"] + "."), predicate)
+    return unit
 
 
 def mixed(work):
@@ -98,11 +101,44 @@ profile = "bi"
 """)
     source.write_text(INVENTORY)
     inventory = project(work, "--lib")
-    require(len(inventory["programs"]) == 2, "missing ordinary or spatial theorem")
+    require(len(inventory["program"]["programs"]) == 2, "missing ordinary or spatial theorem")
+    consumer = work / "client"
+    (consumer / "src").mkdir(parents=True)
+    (consumer / "Cargo.toml").write_text(f"""
+[workspace]
+[package]
+name = "warehouse"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+alaya = {{ path = "{ROOT}/crates/alaya" }}
+downstream-inventory = {{ path = ".." }}
+[package.metadata.alaya.logic]
+profile = "bi"
+imports.inventory = {{ crate = "downstream_inventory" }}
+""")
+    client = """#[alaya::module] pub mod client {
+        pub fn open<A>(x:A, xs:List<A>, p:fn(A)->IProp)
+            -> proof!(entails(inventory::contents(p,cons(x,xs)),
+                               sep(p(x),inventory::contents(p,xs)))) {
+            |all| {
+                let pair = unfold(all);
+                pair
+            }
+        }
+    }"""
+    script = consumer / "src/lib.rs"
+    command = [ROOT / "target/debug/cargo-alaya", "build", "--lib", "--offline",
+               "--no-search", "--deny-unverified"]
+    script.write_text(client)
+    run(*command, cwd=consumer, env=rust_env())
+    script.write_text(client.replace("contents", "project"))
+    bad = subprocess.run(command, cwd=consumer, env=rust_env(), capture_output=True, text=True)
+    require(bad.returncode != 0 and "unknown value inventory.project" in bad.stderr, bad.stderr)
     example = ROOT / "examples/proof-mode"
     segments = project(example, "--locked", "--example", "segments")
     data = work / "segments.json"
-    data.write_text(json.dumps(segments))
+    data.write_text(json.dumps({"format":"alaya/archive/1", "modules":[segments]}))
     book = work / "SegmentBook.lean"
     shutil.copyfile(Path(__file__).with_name(book.name), book)
     run("lean", "-R", work, book)

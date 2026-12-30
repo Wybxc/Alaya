@@ -40,7 +40,7 @@ pub fn elaborate_associated(
     });
     let expected = expected(selected, &Context::for_module(&local, imports))?;
     let required = expected.values().cloned().collect();
-    let book = lower::elaborate_in(&src, &local, imports, Some(expected))?;
+    let (book, _) = lower::elaborate_in(&src, &local, imports, Some(expected))?;
     Ok((book, required))
 }
 

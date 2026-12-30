@@ -35,7 +35,7 @@ impl Context<'_> {
                     return Err(error(&f.sig.ident, format!("duplicate local name {name}")));
                 }
                 let mut profile = self.scope.profile.clone();
-                profile.declare_local(f)?;
+                profile.declare_local(f, None)?;
                 let mut next = self.clone();
                 next.scope.profile = &profile;
                 next.stmts(tail, end, default)

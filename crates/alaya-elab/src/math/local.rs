@@ -44,12 +44,19 @@ impl Profile {
     }
 
     #[cfg(feature = "language")]
-    pub(crate) fn declare_local(&mut self, f: &syn::ItemFn) -> Result<()> {
+    pub(crate) fn declare_local(
+        &mut self,
+        f: &syn::ItemFn,
+        owner: Option<&str>,
+    ) -> Result<Option<Definition>> {
         use crate::logic::error;
         let ident = &f.sig.ident;
-        if !matches!(f.vis, syn::Visibility::Inherited) {
-            return Err(error(&f.vis, "a local mathematical definition is private"));
-        }
+        let export = match (&f.vis, owner) {
+            (syn::Visibility::Inherited, _) => None,
+            (syn::Visibility::Public(_), Some(owner)) => Some(format!("{owner}.{ident}")),
+            (_, Some(_)) => return Err(error(&f.vis, "expected pub or a private definition")),
+            (_, None) => return Err(error(&f.vis, "a local mathematical definition is private")),
+        };
         let mut attrs = f.attrs.iter().filter(|a| !a.path().is_ident("doc"));
         if !matches!(attrs.next(), Some(a) if a.path().is_ident("logic") &&
             matches!(a.meta, syn::Meta::Path(_)))
@@ -71,8 +78,19 @@ impl Profile {
         self.catalog
             .declare(&definition)
             .map_err(|e| error(ident, e))?;
+        // A public definition is closed over private abbreviations, just
+        // like a public theorem. It can therefore be checked on its own.
+        let member = if let Some(id) = export {
+            Some(Definition {
+                id,
+                body: self.specialize(definition.body.clone())?,
+                ..definition.clone()
+            })
+        } else {
+            None
+        };
         self.local.members.push(definition);
-        Ok(())
+        Ok(member)
     }
 }
 

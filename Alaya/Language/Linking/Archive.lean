@@ -109,10 +109,16 @@ def prepare (basis : Basis) (text : String) : Except String Json := do
   let env ← rootScope basis prior main
   requests (env.input basis main) main.book
 
+/-- Public declarations of the root and their dependencies. A transitive
+definition may be needed to interpret a member without being a member. -/
+structure Linked extends CheckedModule where
+  imported : List SpecFn
+  members : List SpecFn
+
 /-- Recompute every import, including unused exports and private helpers,
 before making its public, verifier-generated theorem names available. -/
-def verify (basis : Basis) (text : String) (out : Name)
-    (expected : Option String := none) : MetaM CheckedModule := do
+def link (basis : Basis) (text : String) (out : Name)
+    (expected : Option String := none) : MetaM Linked := do
   let (entries, main) ← liftCheck (parse text)
   if let some id := expected then
     unless main.header.isSome && main.book.moduleId == id do
@@ -130,7 +136,12 @@ def verify (basis : Basis) (text : String) (out : Name)
       throwError "in imported proof {e.book.moduleId}\n{ex.toMessageData}"
     prior := prior ++ [⟨h.moduleId, env.closure, e.definitions, checked.exports⟩]
   let env ← liftCheck (rootScope basis prior main)
-  verifyBook (env.input basis main) main.book main.evidence out
+  let checked ← verifyBook (env.input basis main) main.book main.evidence out
+  return ⟨checked, env.imported, (main.header.map (·.definitions)).getD []⟩
+
+def verify (basis : Basis) (text : String) (out : Name)
+    (expected : Option String := none) : MetaM CheckedModule := do
+  return (← link basis text out expected).toCheckedModule
 
 def replay (basis : Basis) (text : String) : MetaM Json := do
   return (← verify basis text `Alaya.Verified).report
