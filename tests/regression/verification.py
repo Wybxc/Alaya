@@ -246,6 +246,12 @@ impl Access for Tail {
 
 
 def replay(root, data, reason):
+    # Single-function controls retain just the direct evidence used by
+    # the surviving annotations, including after proof-marker mutations.
+    used = {u[0] for f in data["functions"] for u in f["using"]}
+    used.update(e[1] for f in data["functions"] for script in f["proofs"]
+                for _, e in script[3] if isinstance(e, list) and e[0] in ("theorem", "derive"))
+    data["libraries"] = [lib for lib in data["libraries"] if lib[0] in used]
     file = root / "proposal.json"
     file.write_text(json.dumps(data))
     run("lake", "env", CHECK, "check-program", file, reject=reason)
