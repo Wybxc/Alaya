@@ -37,6 +37,7 @@ dependencies = [
 name = "alaya-macros"
 version = "0.1.0"
 dependencies = [
+ "alaya-elab",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
