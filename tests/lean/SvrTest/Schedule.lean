@@ -76,7 +76,7 @@ private def markers : Source :=
 
 #guard error? markers == none
 #guard (match inspect markers (entry markers.body) with
-        | .ok {steps := [(.hole, none)], ..} => true
+        | .ok {marks := {steps := [.math .hole none], ..}, ..} => true
         | _ => false)
 #guard error? {markers with proofs := markers.proofs.reverse} == none
 #guard error? {markers with proofs := markers.proofs.drop 1} == some "missing proof script"

@@ -15,7 +15,7 @@ private def diamonds (n : Nat) : Source :=
 private def reject (name : Name) (s : Source) (p : Plan) : MetaM Unit := do
   let env ← getEnv
   let accepted ← try
-    let _ ← generate name (toExpr s) (← Meta.mkListLit (mkConst ``Svr.Spec.PublicSpec) []) s.body p
+    let _ ← generate [] name (toExpr s) (← Meta.mkListLit (mkConst ``Svr.Spec.PublicSpec) []) s.body p
     pure true
   catch _ => pure false
   finally setEnv env
@@ -39,7 +39,7 @@ run_meta do
   unless p.rows.size == 49 do throwError "expected 49 shared rows, got {p.rows.size}"
   let body ← defineChecked `SvrTest.Plan.source (toExpr s)
   let lib ← Meta.mkListLit (mkConst ``Svr.Spec.PublicSpec) []
-  let result ← generate `SvrTest.Plan.shared body lib s.body p
+  let result ← generate [] `SvrTest.Plan.shared body lib s.body p
   unless result.root.rank == 33 do throwError "incorrect topological rank"
   Alaya.Language.audit [result.root.proof.constName!]
   let some root := p.rows.back? | throwError "missing root"
@@ -65,7 +65,7 @@ run_meta do
   let some back := p.rows[j]? | throwError "missing loop body"
   let source ← defineChecked `SvrTest.Plan.cyclicSource (toExpr u)
   let lib ← Meta.mkListLit (mkConst `Svr.Spec.PublicSpec) []
-  let result ← generate `SvrTest.Plan.loop source lib u.body p
+  let result ← generate [] `SvrTest.Plan.loop source lib u.body p
   Alaya.Language.audit [result.root.proof.constName!]
   reject `SvrTest.Plan.openLoop u ⟨p.rows.set! i {head with loop := none}⟩
   reject `SvrTest.Plan.redirectLoop u ⟨p.rows.set! j {back with children := [0]}⟩
