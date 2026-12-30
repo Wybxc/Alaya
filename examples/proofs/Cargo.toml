@@ -13,3 +13,7 @@ alaya = { path = "../../crates/alaya", default-features = false, features = ["la
 [[example]]
 name = "definitions"
 crate-type = ["lib"]
+
+[[example]]
+name = "judgments"
+crate-type = ["lib"]

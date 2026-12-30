@@ -324,6 +324,11 @@ impl Context<'_> {
                 let sub = |e| self.synthesize(f, e);
                 match (id.as_str(), args.as_slice()) {
                     ("auto", []) => None,
+                    ("unfold", [h]) if !self.quoted => sub(h)?
+                        .as_ref()
+                        .map(|p| self.expanded(f, p).map_err(|msg| error(c, msg)))
+                        .transpose()?,
+                    ("fold", [_]) if !self.quoted => expected.cloned(),
                     ("hole", [p]) => Some(f.values.prop(p)?),
                     ("Eq.refl", [x]) => {
                         let (a, x) = f.values.value(x, None)?;

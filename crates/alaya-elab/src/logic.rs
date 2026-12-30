@@ -31,6 +31,15 @@ pub(crate) fn reindex(
     })
 }
 
+// rustfmt can wrap a closure body in braces. Accept exactly one
+// mathematical expression, with no statements or control-flow labels.
+pub(crate) fn single_expression(b: &syn::ExprBlock) -> Option<&E> {
+    match b.block.stmts.as_slice() {
+        [syn::Stmt::Expr(x, None)] if b.label.is_none() && b.attrs.is_empty() => Some(x),
+        _ => None,
+    }
+}
+
 pub fn site(x: &impl Spanned) -> Site {
     let loc = x.span().start();
     (loc.line, loc.column + 1)
@@ -370,6 +379,7 @@ impl Scope<'_> {
             }
             E::Call(c) => self.call_hint(c, vars),
             E::Paren(p) => self.hint(&p.expr, vars),
+            E::Block(b) => self.hint(single_expression(b)?, vars),
             E::Binary(b) if matches!(b.op, BinOp::Add(_) | BinOp::Mul(_)) => self
                 .hint(&b.left, vars)
                 .or_else(|| self.hint(&b.right, vars)),
@@ -413,6 +423,11 @@ impl Scope<'_> {
                 Ok(typed(id, ts))
             }
             E::Paren(p) => self.expr(&p.expr, expected, vars),
+            E::Block(b) => {
+                let inner = single_expression(b)
+                    .ok_or_else(|| error(e, "expected a single mathematical expression"))?;
+                self.expr(inner, expected, vars)
+            }
             E::Path(p) if p.qself.is_none() => {
                 if let Some((_, _, x)) = vars.iter().rev().find(|v| p.path.is_ident(&v.0)) {
                     return Ok((*x).into());

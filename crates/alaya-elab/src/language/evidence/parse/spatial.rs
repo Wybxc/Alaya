@@ -160,7 +160,7 @@ impl Builder<'_, '_, '_> {
                     let step = Proof::identity(&take.term(&self.logic));
                     (take, step)
                 }
-                ("unfold", [h]) => {
+                ("unfold", [h]) if ident(h).is_ok_and(|n| names.contains(&n)) => {
                     let take = names.select(&tree, &[h])?;
                     let source = take.term(&self.logic);
                     let (target, eq) = self

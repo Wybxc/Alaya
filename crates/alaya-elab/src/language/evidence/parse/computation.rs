@@ -1,7 +1,7 @@
 //! Computation is checked equality. Definitions lower to library recursors,
 //! whose constructor equations have ordinary proof constants. Neither the
 //! body of an abbreviation nor a reduction proposed here is trusted.
-use super::{Frame, Head, Parser};
+use super::{Context, Frame, Head, Parser};
 use crate::{BETA_FUEL, Definition, Result, Term, Transparency, Ty};
 
 fn application(value: &Term) -> (&Term, Vec<&Term>) {
@@ -47,8 +47,27 @@ fn recursive_call(d: &Definition, types: &[Ty], tail: &Term) -> Result<Term> {
         .fold(body, |b, a| Term::lam(a, b)))
 }
 
-impl<'a> Parser<'_, 'a> {
-    pub(super) fn compute(&mut self, f: &Frame<'a>, source: &Term) -> Result<(Term, String)> {
+/// A type probe computes the same constructor equation as elaboration
+/// without emitting evidence or looking for a proof of the result.
+struct Reduction {
+    result: Term,
+    equation: Option<(String, Term)>,
+    recursor: Option<Recursor>,
+}
+
+struct Recursor {
+    rule: &'static str,
+    types: Vec<Ty>,
+    parameters: Vec<Term>,
+    arguments: Vec<Term>,
+}
+
+impl Context<'_> {
+    pub(super) fn expanded(&self, f: &Frame<'_>, source: &Term) -> Result<Term> {
+        Ok(self.reduction(f, source)?.result)
+    }
+
+    fn reduction(&self, f: &Frame<'_>, source: &Term) -> Result<Reduction> {
         let value = source.normal()?;
         let (Term::Const(id, types), _) = application(&value) else {
             return Err("expected a structural definition".into());
@@ -63,24 +82,31 @@ impl<'a> Parser<'_, 'a> {
             return self.recursor(f, &value, None);
         };
         let expanded = d.unfold(&value)?.normal()?;
-        let (result, evidence) = if matches!(application(&d.body).0, Term::Const(name, _) if name == "List.recurse")
+        let mut reduction = if matches!(application(&d.body).0, Term::Const(name, _) if name == "List.recurse")
         {
             self.recursor(f, &expanded, Some((d, types)))?
         } else {
-            let proof = self.emit(f, None, Head::Refl(expanded.clone()), vec![]);
-            (expanded, proof)
+            Reduction {
+                result: expanded,
+                equation: None,
+                recursor: None,
+            }
         };
-        let goal = Term::eq(d.result.instantiate(types)?, value, result.clone());
-        let proof = self.emit(f, None, Head::Unfold(d.id.clone(), goal), vec![evidence]);
-        Ok((result, proof))
+        let goal = Term::eq(
+            d.result.instantiate(types)?,
+            value,
+            reduction.result.clone(),
+        );
+        reduction.equation = Some((d.id.clone(), goal));
+        Ok(reduction)
     }
 
     fn recursor(
-        &mut self,
-        f: &Frame<'a>,
+        &self,
+        f: &Frame<'_>,
         value: &Term,
         named: Option<(&Definition, &[Ty])>,
-    ) -> Result<(Term, String)> {
+    ) -> Result<Reduction> {
         let (head, args) = application(value);
         let Term::Const(id, types) = head else {
             return Err("expected a structural definition".into());
@@ -91,7 +117,7 @@ impl<'a> Parser<'_, 'a> {
         if id != "List.recurse" {
             return Err("expected a structural definition".into());
         }
-        let subject = self.ctx.facts.head(f.values.vars.len(), xs)?;
+        let subject = self.facts.head(f.values.vars.len(), xs)?;
         let mut parameters = vec![(*base).clone(), (*step).clone()];
         let (rule, mut result) = if *subject == Term::nil(a.clone()) {
             ("List.recurse_nil", (*base).clone())
@@ -110,17 +136,49 @@ impl<'a> Parser<'_, 'a> {
         } else {
             return Err("match the argument of the definition before unfolding it".into());
         };
-        let theorem = self.emit(f, None, Head::Rule(rule.to_owned(), types.clone()), vec![]);
-        let mut node = self.emit(f, None, Head::Specialize(parameters), vec![theorem]);
-        for x in rest {
-            let arg = self.emit(f, None, Head::Refl((*x).clone()), vec![]);
-            node = self.emit(f, None, Head::Congr, vec![node, arg]);
-            result = result.app((*x).clone());
+        let arguments = rest.iter().copied().cloned().collect::<Vec<_>>();
+        result = result.apps(arguments.clone());
+        Ok(Reduction {
+            result: result.normal()?,
+            equation: None,
+            recursor: Some(Recursor {
+                rule,
+                types: types.clone(),
+                parameters,
+                arguments,
+            }),
+        })
+    }
+}
+
+impl<'a> Parser<'_, 'a> {
+    /// A checked conversion accounts for beta redexes introduced when the
+    /// planner substitutes a local function for its slot in a proposition.
+    pub(super) fn convert(&mut self, f: &Frame<'a>, claim: Term, proof: String) -> String {
+        self.emit(f, None, Head::Change(claim, BETA_FUEL), vec![proof])
+    }
+
+    pub(super) fn compute(&mut self, f: &Frame<'a>, source: &Term) -> Result<(Term, String)> {
+        let Reduction {
+            result,
+            equation,
+            recursor,
+        } = self.ctx.reduction(f, source)?;
+        let mut proof = if let Some(rec) = recursor {
+            let theorem = self.emit(f, None, Head::Rule(rec.rule.to_owned(), rec.types), vec![]);
+            let mut node = self.emit(f, None, Head::Specialize(rec.parameters), vec![theorem]);
+            for x in rec.arguments {
+                let arg = self.emit(f, None, Head::Refl(x), vec![]);
+                node = self.emit(f, None, Head::Congr, vec![node, arg]);
+            }
+            self.emit(f, None, Head::Normalize(BETA_FUEL), vec![node])
+        } else {
+            self.emit(f, None, Head::Refl(result.clone()), vec![])
+        };
+        if let Some((id, goal)) = equation {
+            proof = self.emit(f, None, Head::Unfold(id, goal), vec![proof]);
         }
-        Ok((
-            result.normal()?,
-            self.emit(f, None, Head::Normalize(BETA_FUEL), vec![node]),
-        ))
+        Ok((result, proof))
     }
 
     /// Lift an explicit equality over applications. Under a binder a

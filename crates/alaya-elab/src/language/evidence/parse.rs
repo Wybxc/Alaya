@@ -381,6 +381,12 @@ impl<'a> Parser<'_, 'a> {
             }
             match e {
                 Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
+                Expr::Block(b)
+                    if let Some(inner) = crate::logic::single_expression(b)
+                        && crate::logic::unannotated(inner).is_ok() =>
+                {
+                    return self.check(f, inner, preferred, expected);
+                }
                 Expr::Closure(c) => return self.closure(f, c, preferred, expected),
                 Expr::MethodCall(m) if m.method == "rewrite" => {
                     return self.rewrite(f, m, expected, preferred);
@@ -621,6 +627,24 @@ impl<'a> Parser<'_, 'a> {
             ("transport", [a, b]) => (Head::Transport, vec![*a, *b]),
             ("change", [p, h, n]) => (Head::Change(prop(p)?, number(n)?), vec![*h]),
             ("normalize", [h, n]) => (Head::Normalize(number(n)?), vec![*h]),
+            ("unfold", [h]) if !self.ctx.quoted => {
+                let known = self
+                    .ctx
+                    .synthesize(f, h)?
+                    .ok_or_else(|| error(h, "unfold needs evidence of a defined proposition"))?;
+                let (_, eq) = self.compute(f, &known).map_err(|msg| error(c, msg))?;
+                let reverse = self.emit(f, None, Head::Symm, vec![eq]);
+                let proof = self.check(f, h, None, Some(&known))?;
+                let proof = self.convert(f, known.normal()?, proof);
+                return Ok(self.emit(f, preferred, Head::Transport, vec![reverse, proof]));
+            }
+            ("fold", [h]) if !self.ctx.quoted => {
+                let goal = expected.ok_or_else(|| error(c, "fold needs a defined target"))?;
+                let (body, eq) = self.compute(f, goal).map_err(|msg| error(c, msg))?;
+                let proof = self.check(f, h, None, Some(&body))?;
+                let proof = self.convert(f, body, proof);
+                return Ok(self.emit(f, preferred, Head::Transport, vec![eq, proof]));
+            }
             ("unfold", [Expr::Path(x), h]) if !self.ctx.quoted && x.qself.is_none() => {
                 let goal =
                     expected.ok_or_else(|| error(c, "unfold needs an expected proposition"))?;
