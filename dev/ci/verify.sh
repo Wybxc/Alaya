@@ -25,16 +25,17 @@ examples() (
 proofs() (
     lake build
     lake -d tests test
-    lake -d tests build test-batch Svr.DependencyAudit
+    # The standalone replay files must use the same Lake packages as these imports.
+    lake -d tests build test-batch Svr.DependencyAudit Noel.Carol.Tactics
     lake -d examples/laws build laws-proof
     cargo test --workspace --all-features --locked
     cargo check --locked -p alaya --no-default-features
     cargo check --locked -p alaya --no-default-features --features syntax
     cargo build --locked -p alaya -p cargo-alaya
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example inline --release --deny-unverified --locked
-    lake env lean tests/differential/programs/Inline.lean
+    tests_env lean tests/differential/programs/Inline.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example transfer --release --deny-unverified --no-search --locked
-    lake env lean tests/differential/programs/Spatial.lean
+    tests_env lean tests/differential/programs/Spatial.lean
     tests_env python3 -u -m tests.integration.language.books
     cargo alaya --manifest-path examples/proofs/Cargo.toml --example definitions --module bounds --no-search --locked
     for suite in controls derivations placement spatial; do
