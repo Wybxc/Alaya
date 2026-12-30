@@ -291,12 +291,13 @@ fn spatial_formula(site: &Scope<'_, '_>, f: spatial::Formula<'_>) -> Check<Formu
     let sub = |f| spatial_formula(site, f);
     Ok(match f {
         F::Emp => Formula::Emp,
-        F::Pure(p) => Formula::Pure(expect(site, p, Sort::Bool)?),
+        F::Pure(p) => Formula::Pure(expect(site, &p, Sort::Bool)?),
         F::Own(x) => Formula::Own(place(x)?.1),
         F::PointsTo(x, v) => {
             let (kind, addr) = place(x)?;
-            Formula::PointsTo(addr, expect(site, v, kind)?)
+            Formula::PointsTo(addr, expect(site, &v, kind)?)
         }
+        F::ExistsAt(x, body) => Formula::ExistsAt(place(x)?.1, Box::new(sub(*body)?)),
         F::Sep(a, b) => bin(Formula::Sep, sub(*a)?, sub(*b)?),
         F::Either(a, b) => bin(Formula::Either, sub(*a)?, sub(*b)?),
     })
@@ -330,7 +331,7 @@ pub(crate) fn bind(
                     let owner = libraries.next().ok_or("unresolved proof module")?;
                     let (_,law) = step.spatial_rule().ok_or("expected module::lemma")?;
                     let inputs = args.iter().map(|arg| {
-                        let f = spatial::read(arg).map_err(|e|e.to_string())?.unwrap_or(spatial::Formula::Pure(arg));
+                        let f = spatial::assertion(arg).map_err(|e| e.to_string())?;
                         spatial_formula(site,f)
                     }).collect::<Check<Vec<_>>>()?;
                     Explicit::Derive(owner.clone(),law.to_owned(),inputs,view)
@@ -355,9 +356,7 @@ pub(crate) fn bind(
         };
         let by = match step.evidence {
             Evidence::Invariant(p) => {
-                let f = spatial::read(&p)
-                    .map_err(|e| e.to_string())?
-                    .unwrap_or(spatial::Formula::Pure(&p));
+                let f = spatial::assertion(&p).map_err(|e| e.to_string())?;
                 Action::Explicit(Explicit::Invariant(spatial_formula(site, f)?))
             }
             Evidence::Decreases(r) => {

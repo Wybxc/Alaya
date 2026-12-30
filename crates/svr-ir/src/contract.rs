@@ -28,6 +28,7 @@ alaya_ir::tagged! {
         "pure" => Pure(proposition: T),
         "own" => Own(place: T),
         "points_to" => PointsTo(place: T, value: T),
+        "exists_at" => ExistsAt(place: T, body: Box<Formula<T>>),
         "sep" => Sep(left: Box<Formula<T>>, right: Box<Formula<T>>),
         "either" => Either(left: Box<Formula<T>>, right: Box<Formula<T>>),
     }

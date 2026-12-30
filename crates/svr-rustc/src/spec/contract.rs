@@ -354,6 +354,7 @@ impl<'tcx> Clauses<'tcx> {
                 ("emp", []) => Formula::Emp,
                 ("own", [x]) => Formula::Own(addr(x)?),
                 ("points_to", [x, v]) => Formula::PointsTo(addr(x)?, term(v)?),
+                ("exists_at", [x, p]) => Formula::ExistsAt(addr(x)?, Box::new(view(p)?)),
                 ("pure", [e]) => Formula::Pure(term(e)?),
                 ("sep", [a, b]) => bin(Formula::Sep, view(a)?, view(b)?),
                 ("either", [a, b]) => bin(Formula::Either, view(a)?, view(b)?),

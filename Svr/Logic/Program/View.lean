@@ -11,15 +11,24 @@ open scoped Noel.Logic
 section
 variable {A : Type} [BI A] (cell : Nat → Int → A) (s : Values)
 
+private def bindValue (s : Values) (i : Nat) (z : Int) : Values := ⟨s.data.set i z⟩
+
+private theorem bind_current (s : Values) (i : Nat) : bindValue s i (s i) = s := by
+  by_cases h : i < s.data.length
+  · simp [bindValue,Values.get,List.getElem?_eq_getElem h]
+  · simp [bindValue,List.set_eq_of_length_le (Nat.le_of_not_gt h)]
+
 /-- The scalar observation is the content of this occurrence at this point.
 Linking it to the value operand makes alternatives safe to eliminate. -/
-def denote : SpatialFormula → A
-  | .emp => Connectives.emp
-  | .pure fact => Connectives.pure (fact.eval s = 1)
-  | .own i => cell i (s i)
-  | .pointsTo i z => Connectives.pure (s i = z.eval s) ∗ₙ cell i (z.eval s)
-  | .sep p q => denote p ∗ₙ denote q
-  | .either p q => Connectives.or (denote p) (denote q)
+def denote : Values → SpatialFormula → A
+  | _, .emp => Connectives.emp
+  | s, .pure fact => Connectives.pure (fact.eval s = 1)
+  | s, .own i => cell i (s i)
+  | s, .pointsTo i z => Connectives.pure (s i = z.eval s) ∗ₙ cell i (z.eval s)
+  | s, .existsAt i p => someOf fun v : Int =>
+    (Connectives.pure (s i = v) ∗ₙ cell i v) ∗ₙ denote (bindValue s i v) p
+  | s, .sep p q => denote s p ∗ₙ denote s q
+  | s, .either p q => Connectives.or (denote s p) (denote s q)
 
 def bundle : List Nat → A
   | [] => Connectives.emp
@@ -41,12 +50,30 @@ theorem perm {xs ys : List Nat} (h : xs.Perm ys) :
 
 variable [Jingle.BIAffine A]
 
+/-- Opening this existential needs no search. Repacking it uses the
+current value of the field, so every iteration may choose a new witness. -/
+theorem existsAt_eq (i : Nat) (p : SpatialFormula) :
+    denote cell s (.existsAt i p) = (cell i (s i) ∗ₙ denote cell s p) := by
+  rw [denote]
+  have pack : ((Connectives.pure (s i = s i) ∗ₙ cell i (s i)) ∗ₙ
+      denote cell (bindValue s i (s i)) p) = (cell i (s i) ∗ₙ denote cell s p) := by
+    rw [bind_current,(BI.pure_emp rfl).to_eq,BI.emp_sep.to_eq]
+  refine Complete.antisymm (BI.exists_elim fun v => ?_) (Complete.trans ?_ (BI.exists_intro (s i)))
+  · refine BI.pure_elim (s i = v) (Complete.trans Jingle.BI.sep_elim_left
+      Jingle.BI.sep_elim_left) fun eq => ?_
+    subst v
+    rw [pack]
+  · rw [pack]
+
 theorem facts (p : SpatialFormula) :
     denote cell s p ⊢ₙ Connectives.pure (p.holds s) := by
   induction p with
   | emp | own => exact BI.pure_intro trivial
   | pure => exact Complete.refl
   | pointsTo => exact Jingle.BI.sep_elim_left
+  | existsAt i p ih =>
+    rw [existsAt_eq]
+    exact Complete.trans Jingle.BI.sep_elim_right ih
   | sep p q l r =>
     refine BI.pure_elim (p.holds s) (Complete.trans Jingle.BI.sep_elim_left l) fun hp => ?_
     exact Complete.trans Jingle.BI.sep_elim_right (Complete.trans r (BI.pure_mono fun hq => And.intro hp hq))
@@ -66,6 +93,8 @@ theorem realize {p : SpatialFormula} (ok : p.balanced = true) (valid : p.holds s
     change s i = _ at valid
     simp only [denote,Formula.keys,bundle,(BI.pure_emp valid).to_eq,BI.emp_sep.to_eq,BI.sep_emp.to_eq]
     rw [valid]
+  | existsAt i p ih =>
+    rw [existsAt_eq,Formula.keys,bundle,ih ok valid]
   | sep p q l r =>
     obtain ⟨hp,hq⟩ := Bool.and_eq_true_iff.mp ok
     rw [denote,Formula.keys,bundle_append,l hp valid.1,r hq valid.2]

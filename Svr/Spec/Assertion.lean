@@ -11,6 +11,9 @@ inductive Formula (P V : Type) where
   | pure (claim : V)
   | own (place : P)
   | pointsTo (place : P) (value : V)
+  /-- The first cell determines the existential witness. Its slot is
+  available as the bound value throughout the body. -/
+  | existsAt (place : P) (body : Formula P V)
   | sep (left right : Formula P V)
   | either (left right : Formula P V)
   deriving Lean.ToExpr, BEq
@@ -26,6 +29,7 @@ def resolve (place : P → Except String Q) (term : V → Except String W) :
   | .pure p => return .pure (← term p)
   | .own x => return .own (← place x)
   | .pointsTo x v => return .pointsTo (← place x) (← term v)
+  | .existsAt x p => return .existsAt (← place x) (← p.resolve place term)
   | .sep l r => return .sep (← l.resolve place term) (← r.resolve place term)
   | .either l r => return .either (← l.resolve place term) (← r.resolve place term)
 
@@ -34,11 +38,13 @@ Permuting fields does not change their identity. -/
 def keys : Formula P V → List P
   | .emp | .pure _ => []
   | .own i | .pointsTo i _ => [i]
+  | .existsAt i p => i :: p.keys
   | .sep l r => l.keys ++ r.keys
   | .either l _ => l.keys
 
 def balanced : SpatialFormula → Bool
   | .emp | .pure _ | .own _ | .pointsTo .. => true
+  | .existsAt _ p => p.balanced
   | .sep p q => p.balanced && q.balanced
   | .either p q => p.balanced && q.balanced && decide (p.keys.Perm q.keys)
 
@@ -52,6 +58,7 @@ def holds (s : Values) : SpatialFormula → Prop
   | .emp | .own _ => True
   | .pure p => p.eval s = 1
   | .pointsTo i v => s i = v.eval s
+  | .existsAt _ p => p.holds s
   | .sep p q => p.holds s ∧ q.holds s
   | .either p q => p.holds s ∨ q.holds s
 

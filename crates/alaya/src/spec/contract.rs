@@ -129,6 +129,9 @@ pub mod spatial {
     pub fn points_to<T>(_: T, _: T) -> bool {
         unreachable!()
     }
+    pub fn exists_at<T>(_: T, _: bool) -> bool {
+        unreachable!()
+    }
     pub fn sep(_: bool, _: bool) -> bool {
         unreachable!()
     }

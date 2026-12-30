@@ -6,7 +6,10 @@ use proof_mode::resources as laws;
 #[alaya::ensures(sep(points_to(pair.0, n), points_to(pair.1, 0)))]
 #[allow(unused_variables)] // `n` is used only in ghost expressions.
 pub fn transfer(pair: &mut (u8, u8), n: u8) {
-    #[alaya::invariant(sep(own(pair.0), points_to(pair.1, n - pair.0)))]
+    #[alaya::invariant(some_of(|done| sep(
+        points_to(pair.0, done),
+        points_to(pair.1, n - done)
+    )))]
     #[alaya::decreases(pair.1)]
     while pair.1 > 0 {
         proof! {

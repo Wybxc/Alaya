@@ -49,13 +49,17 @@ fn spatial(formula: alaya_elab::math::spatial::Formula<'_>) -> Tokens {
     match formula {
         Emp => quote!(#root::emp()),
         Pure(p) => {
-            let p = term(p);
+            let p = term(&p);
             quote!(#root::pure(#p))
         }
         Own(p) => quote!(#root::own(#p)),
         PointsTo(p, v) => {
-            let v = term(v);
+            let v = term(&v);
             quote!(#root::points_to(#p, #v))
+        }
+        ExistsAt(x, body) => {
+            let body = spatial(*body);
+            quote!(#root::exists_at(#x, #body))
         }
         Sep(p, q) => {
             let (p, q) = (spatial(*p), spatial(*q));

@@ -100,6 +100,7 @@ private def formula {P V : Type} (addr : V → Except String P)
     | [.str "emp"] => return .emp
     | [.str "pure", p] => return .pure (← term p)
     | [.str "own", x] => return .own (← addr (← term x))
+    | [.str "exists_at", x, p] => return .existsAt (← addr (← term x)) (← sub p)
     | [.str "points_to", x, v] => return .pointsTo (← addr (← term x)) (← term v)
     | [.str "sep", a, b] => return .sep (← sub a) (← sub b)
     | [.str "either", a, b] => return .either (← sub a) (← sub b)
