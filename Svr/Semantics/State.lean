@@ -196,8 +196,11 @@ def output (sg : Svr.Rust.Signature) (regs : Registers) (r : Values) : Output :=
 def Control.registers (c : Control) : Refs :=
   c.refs.filter fun r => !c.storage.vacant.contains r.holder
 
-def Binding.pointee (r : Binding) (b : Body) : Option RustType :=
-  b.cfg.declarations[r.holder]?.bind RustType.pointee?
+/-- A slice reborrow points to the input descriptor. The register protects
+its metadata. Data accesses still require the corresponding indexed cell. -/
+def Binding.pointee (r : Binding) (b : Body) : Option RustType := do
+  let t ← b.cfg.declarations[r.holder]?
+  if t.element?.isSome then some t else t.pointee?
 
 def Frame.pointer (f : Frame) (b : Body) (r : Binding) : Option Radium.Value := do
   let x ← f.fields[r.base]?

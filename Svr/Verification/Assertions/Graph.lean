@@ -15,9 +15,17 @@ structure Node where
   need : Expr
   proof : Expr
 
+structure Slot where
+  signature : Svr.Rust.Signature
+  term : Expr
+  description : Json
+
 structure Graph where
   code : Source
   source : Expr
+  body : Expr
+  slots : List Slot
+  lib : Expr
   rows : Array Row
   nodes : Array Node
   entry : Node
@@ -52,9 +60,10 @@ private def node (name : Name) (source : Expr) (size : Nat)
     es := edge :: es
     ds := child.need :: ds
   let args ← Meta.mkListLit (mkConst ``Resource.Demand) ds
-  let sig := mkApp (mkConst ``CFG.signature)
-    (mkApp (mkConst ``Body.cfg) (mkApp (mkConst ``Source.body) source))
-  let condition := mkApp4 (mkConst ``Resource.condition) sig (toExpr size) (toExpr row.info.action) args
+  let body := mkApp (mkConst ``Source.body) (mkApp (mkConst ``Resource.OpenSource.toSource) source)
+  let sig := mkApp (mkConst ``CFG.signature) (mkApp (mkConst ``Body.cfg) body)
+  let lib := mkApp (mkConst ``Resource.OpenSource.slots) source
+  let condition := mkApp5 (mkConst ``Resource.condition) lib sig (toExpr size) (toExpr row.info.action) args
   let need ← defineChecked (name ++ `vc) condition
   let evidence := mkApp6 (mkConst ``Resource.Proves.row) source site info args (← okRefl info) proof
   let checked ← proveChecked (name ++ `valid) (mkApp3 (mkConst ``Resource.Proves) source site need) evidence
@@ -65,7 +74,7 @@ private def atEntry (cfg : CFG) (pc : Point) : Bool :=
     | .nop | .live _ | .dead _ => true
     | _ => false
 
-def graph (base : Name) (u : Source) : MetaM Graph := do
+def graph (base : Name) (u : Source) (slots : List Slot) : MetaM Graph := do
   let (rows,loops) ← match Plan.graph u with
     | .ok r => pure r
     | .error e => throwError "{e}"
@@ -91,15 +100,20 @@ def graph (base : Name) (u : Source) : MetaM Graph := do
   let some contract := entrySpec | throwError "missing predicate contract"
   unless loops.all headers.contains do
     throwError "a spatial loop needs an invariant and a decreasing natural measure"
-  let source ← defineChecked (base ++ `source) (toExpr u)
+  let code ← defineChecked (base ++ `source) (toExpr u)
+  let body := mkApp (mkConst ``Source.body) code
+  let lib ← defineChecked (base ++ `imports)
+    (← Meta.mkListLit (mkConst ``Resource.Procedure) (slots.map Slot.term))
+  let source ← defineChecked (base ++ `client)
+    (mkApp3 (mkConst ``Resource.OpenSource.mk) code lib (← Meta.mkEqRefl (toExpr u.body.imports)))
   let mut prior := #[]
   for row in rows, n in [:rows.size] do
     let c ← node ((base ++ `row).num n) source u.body.fields.length rows headers prior row
     prior := prior.push c
   let some root := prior.back? | throwError "empty plan"
-  let actual := mkApp (mkConst ``VC.entry) (mkApp (mkConst ``Source.body) source)
+  let actual := mkApp (mkConst ``VC.entry) body
   let checked ← proveChecked (base ++ `plan)
     (mkApp3 (mkConst ``Resource.Proves) source actual root.need) root.proof
-  return ⟨u,source,rows,prior,{root with proof := checked},contract,headers⟩
+  return ⟨u,source,body,slots,lib,rows,prior,{root with proof := checked},contract,headers⟩
 
 end Svr.Verification.Assertions

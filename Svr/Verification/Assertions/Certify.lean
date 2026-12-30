@@ -1,4 +1,5 @@
 import Svr.Verification.Assertions.Solve
+import Svr.Verification.Binding
 import Svr.Protocol
 import Svr.Semantics.ABI
 
@@ -47,17 +48,17 @@ structure Certified where
   api : Expr
   proof : Expr
   rows : Array Row
-  deriving Inhabited
+  slot : Slot
+  lib : Expr
 
 def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
-    (f : Input.Procedure) : MetaM Certified := do
+    (f : Input.Procedure) (slots : List Slot := []) : MetaM Certified := do
   unless f.requires.isEmpty && f.ensures.isEmpty && f.uses.isEmpty && f.operations.isEmpty do
     throwError "put all assertions and rules in the spatial specification"
-  let src : Source := ⟨⟨f.cfg,[]⟩,f.loans,f.proofs⟩
-  let g ← graph base src
+  let src : Source := ⟨⟨f.cfg,slots.map Slot.signature⟩,f.loans,f.proofs⟩
+  let g ← graph base src slots
   let t ← bind g (← library basis imports base g)
-  let body := mkApp (mkConst ``Source.body) g.source
-  withBindings t.vars fun vars => do
+  let (api,checked) ← withBindings t.vars fun vars => do
     let xs := (vars.map Prod.snd).toArray
     let spec ← contract t.lib t.sig t.pre t.post vars
     let api ← defineChecked (base ++ `spec) (← Meta.mkLambdaFVars xs spec)
@@ -71,29 +72,53 @@ def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     let cert := mkAppN (mkConst ``Resource.certify)
       #[g.source,p,instanceSpec,← okRefl (toExpr ()),← okRefl (toExpr (roots src.body)),mkAppN deriv xs]
     let checked ← proveChecked (base ++ `cfg)
-      (← Meta.mkForallFVars xs (mkApp2 (mkConst ``Resource.Correct) body instanceSpec))
+      (← Meta.mkForallFVars xs (mkApp3 (mkConst ``Resource.Correct) g.body g.lib instanceSpec))
       (← Meta.mkLambdaFVars xs cert)
     Alaya.Language.audit [checked.constName!]
-    return ⟨body,t.vars,api,checked,g.rows⟩
+    return (api,checked)
+  let ty := ghostType t.vars
+  let family ← Meta.withLocalDeclD `index ty fun w =>
+    Meta.mkLambdaFVars #[w] (mkAppN api ((project w t.vars).map Prod.snd).toArray)
+  let slot ← defineChecked (base ++ `interface)
+    (mkApp3 (mkConst ``Resource.Procedure.mk) (toExpr t.sig) ty family)
+  return ⟨g.body,t.vars,api,checked,g.rows,⟨t.sig,slot,f.contract⟩,g.lib⟩
 
 def Realizes (i : Image) (api : Resource.Contract) : Prop :=
   ∀ [_m : Model] (n : Nat), i.cost ≤ n →
     Satisfies i ((api SpatialProp inferInstance).spec i.body.cfg.signature n)
 
-theorem realizes (i : Image) (api : Resource.Contract) (proof : Resource.Correct i.body api) :
-    Realizes i api := fun [_] => proof.satisfies i rfl
+theorem realizes (i : Image) (p : Resource.Procedure) (ok : Resource.Implements i p)
+    (g : p.Ghost) : Realizes i (p.family g) :=
+  fun [_] _ space => (ok.2 g).satisfies space
 
-def publish (base : Name) (program entry : Expr) (c : Certified) : MetaM Unit := do
+private def pack : List Expr → MetaM Expr
+  | [] => pure (mkConst ``Unit.unit)
+  | [x] => pure x
+  | x :: xs => do Meta.mkAppM ``Prod.mk #[x,← pack xs]
+
+def publish (base : Name) (program entry : Expr) (c : Certified)
+    (providers : List Target) : MetaM Target := do
   let image ← defineChecked (base ++ `image) (mkApp2 (mkConst ``Image.mk) program entry)
   discard <| defineChecked (base ++ `run) (mkApp (mkConst ``Image.run) image)
   discard <| defineChecked (base ++ `runBytes) (mkApp (mkConst ``Image.runBytes) image)
+  let (_,bound) ← bindSlots base (mkConst ``Resource.Procedure) (mkConst ``Resource.Implements)
+    image c.lib providers
+  let linked ← Meta.mkAppM ``Svr.Link.SlotBinding.imports #[bound]
+  let family ← Meta.withLocalDeclD `index (ghostType c.vars) fun w => do
+    let xs := ((project w c.vars).map Prod.snd).toArray
+    Meta.mkLambdaFVars #[w] (mkApp3 (mkAppN c.proof xs) image (← Meta.mkEqRefl c.body) linked)
+  let p := c.slot.term
+  let checked ← proveChecked (base ++ `provides)
+    (mkApp2 (mkConst ``Resource.Implements) image p)
+    (← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl (toExpr c.slot.signature),family])
   withBindings c.vars fun args => do
     let xs := (args.map Prod.snd).toArray
     let api := mkAppN c.api xs
-    let proof := mkApp3 (mkConst ``realizes) image api (mkAppN c.proof xs)
+    let proof := mkApp4 (mkConst ``realizes) image p checked (← pack xs.toList)
     let spatial ← proveChecked (base ++ `spatial)
       (← Meta.mkForallFVars xs (mkApp2 (mkConst ``Realizes) image api))
       (← Meta.mkLambdaFVars xs proof)
     Alaya.Language.audit [spatial.constName!]
+  return ⟨image,p,checked⟩
 
 end Svr.Verification.Assertions

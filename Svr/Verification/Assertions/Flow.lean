@@ -89,7 +89,18 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let arity := mkNatEq (mkNatLit xs.length) (mkNatLit t.sig.outputs.length)
         pure (guard (mkAnd typed arity) claim)
       | .fault => pure (mkApp3 (mkConst ``Alaya.BI.pureFact) ctx.carrier ctx.bi (mkConst ``False))
-      | .call .. => throwError "missing spatial import at {row.site.control.pc}"
+      | .call i args d => do
+        let some slot := t.graph.slots[i]? | throwError "missing spatial import at {row.site.control.pc}"
+        let .direct _ := d.resume | throwError "spatial calls require a by-value return"
+        unless d.loans.isEmpty do throwError "expected scalar and slice arguments for a spatial call"
+        let vs := args.map (math s)
+        let input := mkApp (mkConst ``ofFields) (← Meta.mkListLit (mkConst ``Int) vs)
+        let views := ctx.law ``Spatial.projectCells #[ctx.cells,toExpr d.bases]
+        let k ← Meta.withLocalDeclD `result (mkConst ``Values) fun r => do
+          let result := (List.range d.result.length).map (vals r)
+          Meta.mkLambdaFVars #[r] (← next (writeFields s d.dest result))
+        let goal := ctx.law ``Resource.invoke #[slot.term,views,input,k]
+        pure (guard (bounds (slot.signature.inputs.zip vs)) goal)
       | .jump _ | .clear .. => next s
       | .assign base ts rhs _ => do
         let vs := (exactFields rhs).map (math s)

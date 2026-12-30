@@ -1,4 +1,4 @@
-import Svr.Verification.Assertions.Rules
+import Svr.Verification.Assertions.Apply
 
 /-! Composition of Alaya entailments with the premises of physical steps.
 All changes to a cell below are under the corresponding checked read or
@@ -119,6 +119,20 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
     let next ← abstractOver `learned φ (fun _ => step r q)
     let proof := c.law ``Alaya.BI.emptyElim #[φ,r,q,next.proof]
     return {next with proof := c.trans p (c.sep fact r) q split proof}
+  if q.isAppOfArity ``Resource.invoke 6 then
+    let a := q.getAppArgs
+    let (slot,views,args,k) := (a[2]!,a[3]!,a[4]!,a[5]!)
+    let inst ← inferInstanceFor t c p slot views args
+    let part := inst.part
+    let pre ← derive t c [] part.selected inst.input
+    let split := c.trans p (c.sep part.selected part.frame) (c.sep inst.input part.frame)
+      part.proof (c.law ``Alaya.BI.mono
+        #[part.selected,inst.input,part.frame,part.frame,pre.proof,c.refl part.frame])
+    let next ← abstractOver `result (mkConst ``Values) fun r =>
+      abstractOver `returned (expose (mkApp inst.observed r)) fun _ =>
+        step (c.sep (mkApp inst.output r) part.frame) (mkApp k r)
+    let proof := c.law ``Resource.calling #[p,part.frame,slot,views,args,k,inst.index,split,next.proof]
+    return {next with proof}
   if q.isAppOfArity ``Resource.read 5 || q.isAppOfArity ``Resource.write 5 then
     let (cell,arg,k) := (q.getAppArgs[2]!,q.getAppArgs[3]!,q.appArg!)
     let matchesCell := fun a : Expr => do

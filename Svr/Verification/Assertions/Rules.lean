@@ -16,7 +16,7 @@ def arithmetic (p : Expr) : MetaM (Option Expr) := do
   let state ← saveState
   try
     let goal ← Meta.mkFreshExprSyntheticOpaqueMVar p
-    let tac ← `(tactic| (try simp [Op.apply, bit, le_iff, lt_iff] at *) <;> omega)
+    let tac ← `(tactic| (try simp [Op.apply, bit, le_iff, lt_iff, Values.get, ofFields] at *) <;> omega)
     let (rest,_) ← Elab.runTactic goal.mvarId! tac
     let e ← instantiateMVars goal
     if rest.isEmpty && !e.hasMVar && !e.hasSorry && !(← Core.getMessageLog).hasErrors then

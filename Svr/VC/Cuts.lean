@@ -30,7 +30,7 @@ theorem observed {b : Body} {s : Values} {f : Frame} {h : Radium.Heap} {c : Cont
     rw [bounded,ty]
     exact ⟨ok.1,ok.2,ih (fun _ mem => sub (List.mem_cons_of_mem _ mem))⟩
 
-structure Cut (u : Source) (A : Type) where
+structure Cut (u : OpenSource) (A : Type) where
   site : Site
   Ghost : Type
   stable : Values → Prop
@@ -39,7 +39,7 @@ structure Cut (u : Source) (A : Type) where
   body : Demand
   checked : Proves u site body
 
-variable {u : Source}
+variable {u : OpenSource}
 
 section
 variable {A : Type} [b : BI A]
@@ -74,7 +74,7 @@ theorem All.get {P : Cut u A → Prop} {cuts : List (Cut u A)} {c : Cut u A}
 end
 
 theorem induction [m : Model] {i : Image} (code : i.body = u.body)
-    {xs : Fields} {K : Values → SpatialProp} {cuts : List (Cut u SpatialProp)}
+    (bound : Link.Supplied Implements i u.slots) {xs : Fields} {K : Values → SpatialProp} {cuts : List (Cut u SpatialProp)}
     (steps : All (fun c => c.Preserves (cells xs) K cuts) cuts) :
     ∀ site, At u i xs K site (resume cuts none site) := by
   let works (fuel : Option Nat) := ∀ site, At u i xs K site (resume cuts fuel site)
@@ -95,7 +95,7 @@ theorem induction [m : Model] {i : Image} (code : i.body = u.body)
         have typed := observed hold
         rw [code] at typed
         exact Complete.trans (BI.sep_mono_right (BI.sep_mono_left (valid s g typed stable)))
-          (c.checked i code xs K _ (ih _ lt) s f h k gs hold roots types room limit saved guards frame E Φ kont)
+          (c.checked i code bound xs K _ (ih _ lt) s f h k gs hold roots types room limit saved guards frame E Φ kont)
       refine choose fun g => ?_
       cases fuel with
       | none => exact go g (by simp)
@@ -106,9 +106,7 @@ theorem induction [m : Model] {i : Image} (code : i.body = u.body)
   induction n using Nat.strongRecOn with
   | ind n smaller => exact enter (some n) fun j lt => smaller j (lt n rfl)
 
-abbrev Contract := (A : Type) → BI A → Conditions A
-
-structure Derivation (u : Source) where
+structure Derivation (u : OpenSource) where
   start : Demand
   plan : Proves u (entry u.body) start
   cuts : (A : Type) → BI A → Cells A → Values → List (Cut u A)
@@ -125,14 +123,15 @@ def Obligations (p : Derivation u) (api : Contract) : Prop :=
 
 /-- The conclusion is the general program judgment for the supplied
 implementation. The proof contains no shape assumption on the user's BI. -/
-def Correct (body : Body) (api : Contract) : Prop :=
-  ∀ i : Image, i.body = body → ∀ [_m : Model], Conditions.Checked i (api SpatialProp inferInstance)
+def Correct (body : Body) (slots : List Procedure) (api : Contract) : Prop :=
+  ∀ i : Image, i.body = body → Link.Supplied Implements i slots →
+    ∀ [_m : Model], Conditions.Checked i (api SpatialProp inferInstance)
 
-theorem certify (u : Source) (p : Derivation u) (api : Contract)
-    (checked : u.validate = .ok ())
+theorem certify (u : OpenSource) (p : Derivation u) (api : Contract)
+    (checked : u.toSource.validate = .ok ())
     (initial : replay [] (acquire u.body) = .ok (roots u.body))
-    (proof : Obligations p api) : Correct u.body api := by
-  intro i code m
+    (proof : Obligations p api) : Correct u.body u.slots api := by
+  intro i code bound m
   refine ⟨by rw [code]; exact Source.checkedLayout checked,
     u.loans,by rw [code]; exact Source.checkedSchedule checked,
     by rw [code]; exact replay_sound initial,?_⟩
@@ -142,13 +141,14 @@ theorem certify (u : Source) (p : Derivation u) (api : Contract)
   rw [code]
   obtain ⟨beginExec,steps⟩ := proof SpatialProp inferInstance
     (cells (Conditions.bases u.body.cfg.signature a)) a.input accepted.1
-  exact Executes.strengthen beginExec (p.plan i code _ _ _ (induction code steps) _)
+  exact Executes.strengthen beginExec (p.plan i code bound _ _ _ (induction code bound steps) _)
 
-theorem Correct.satisfies {body : Body} {api : Contract} (proof : Correct body api)
-    (i : Image) (code : i.body = body) [m : Model] (n : Nat) (bound : i.cost ≤ n) :
+theorem Correct.satisfies {body : Body} {slots} {api : Contract} (proof : Correct body slots api)
+    (i : Image) (code : i.body = body) (bound : Link.Supplied Implements i slots)
+    [m : Model] (n : Nat) (space : i.cost ≤ n) :
     Satisfies i ((api SpatialProp inferInstance).spec body.cfg.signature n) := by
   rw [← code]
-  exact (proof i code).satisfies bound
+  exact (proof i code bound).satisfies space
 
 run_meta Alaya.Language.audit [``certify, ``induction, ``Correct.satisfies]
 

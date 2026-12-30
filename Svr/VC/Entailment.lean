@@ -4,7 +4,7 @@ import Svr.VC.Cuts
 use no affinity and cannot perform an actual load or store. In particular
 a write asks for a continuation that takes the *new* points-to occurrence. -/
 namespace Svr.VC.Resource
-open Svr.Rust Noel
+open Svr.Rust Svr.Semantics Svr.Logic.Spatial Noel
 open scoped Noel.Logic
 
 section
@@ -36,6 +36,18 @@ theorem writing (cell : Int → A) (v z : Int)
   refine BI.sep_mono_right ?_
   exact BI.wand_intro (Complete.trans BI.sep_symm after)
 
+/-- Rules for a call are checked under the caller's own frame. The
+continuation gets the actual observation, including its ABI bounds. -/
+theorem calling (proc : Procedure) (views : Cells A) (input : Values) (k : Values → A)
+    (g : proc.Ghost)
+    (split : P ⊢ₙ (proc.family g A b).pre views input ∗ₙ R)
+    (next : ∀ r, Observed proc.signature r → (proc.family g A b).post views input r ∗ₙ R ⊢ₙ k r) :
+    P ⊢ₙ invoke b proc views input k := by
+  unfold invoke
+  refine Complete.trans ?_ (Alaya.BI.witness b _ g)
+  refine Alaya.BI.prepare split fun r => ?_
+  exact Complete.trans BI.sep_assoc.mp (Alaya.BI.emptyElim b _ _ _ (next r))
+
 theorem both {X Y : Type} (F : X × Y → A)
     (proof : P ⊢ₙ Alaya.BI.existsOf b fun x => Alaya.BI.existsOf b fun y => F (x,y)) :
     P ⊢ₙ Alaya.BI.existsOf b F :=
@@ -45,5 +57,5 @@ theorem unit (F : Unit → A) (proof : P ⊢ₙ F ()) :
     P ⊢ₙ Alaya.BI.existsOf b F := Complete.trans proof (BI.exists_intro ())
 
 end
-run_meta Alaya.Language.audit [``reading, ``writing, ``both, ``byCondition]
+run_meta Alaya.Language.audit [``reading, ``writing, ``calling, ``both, ``byCondition]
 end Svr.VC.Resource

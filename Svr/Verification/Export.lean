@@ -40,11 +40,11 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
     frame.constName!, totality.constName!]
 
 /-- Project the newly certified graph onto its public evidence. -/
-def receipt (f : Svr.Protocol.Input.Item) (plan : Array VC.Row) (result : Json) (imports : List API) :
+def receipt (f : Svr.Protocol.Input.Item) (plan : Array VC.Row) (result : Json) (imports : List Json) :
     Svr.Protocol.Certificate :=
   let rows := plan.map fun row =>
     let pc := row.site.control.pc
     Svr.Protocol.PlanRow.mk pc.block pc.statement row.rank row.children
-  ⟨f.identity, f.imports, imports.map API.description, result, rows⟩
+  ⟨f.identity, f.imports, imports, result, rows⟩
 
 end Svr.Verification

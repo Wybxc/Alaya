@@ -1,5 +1,4 @@
-import Svr.VC.Inspect
-import Svr.Logic.Program.Invoke
+import Svr.VC.Procedure
 
 /-! Spatial premises for the same inspected rows as the scalar automation.
 They are ordinary BI assertions. A successor can be a proved suffix or
@@ -32,10 +31,21 @@ def select (key : Int) : List Int → List (Values → A) → Values → A
   | _ :: _, [] => fun _ => Connectives.pure False
   | v :: vs, d :: ds => fun s => if key = v then d s else select key vs ds s
 
-def action (sig : Svr.Rust.Signature) (size : Nat) (cell : Cells A) (K : Values → A) (ds : List (Values → A)) (s : Values) :
+def action (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat) (cell : Cells A) (K : Values → A) (ds : List (Values → A)) (s : Values) :
     Action → A
   | .ret xs => require (Observed sig (values s xs)) (K (values s xs))
-  | .fault | .call .. => Connectives.pure False
+  | .fault => Connectives.pure False
+  | .call k args d =>
+    match slots[k]?, d.resume with
+    | some p, .direct _ =>
+      if Memory.Selects sig.slices d.bases p.signature.slices ∧ d.loans = [] ∧
+          args.length = p.signature.inputs.length then
+        let input := values s args
+        require (fits input 0 p.signature.inputs) <|
+          invoke b p (projectCells b cell d.bases) input fun r =>
+            first ds (resumed size s d p.signature.resultWidth (vector p.signature r))
+      else Connectives.pure False
+    | _, _ => Connectives.pure False
   | .jump _ | .clear .. => first ds s
   | .assign base ts rhs _ =>
     let r := values s (exactFields rhs)
@@ -56,26 +66,27 @@ def action (sig : Svr.Rust.Signature) (size : Nat) (cell : Cells A) (K : Values 
 
 end
 
-def condition (sig : Svr.Rust.Signature) (size : Nat) (a : Action) (ds : List Demand) : Demand :=
+def condition (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat) (a : Action) (ds : List Demand) : Demand :=
   fun A b cell K back s =>
     letI := b
-    action sig size cell K (ds.map (fun d => d A b cell K back)) s a
+    action slots sig size cell K (ds.map (fun d => d A b cell K back)) s a
 
 def cut (site : Site) : Demand := fun _ _ _ _ back => back site
 
-def At [Model] (u : Source) (i : Image) (xs : Fields) (K : Values → SpatialProp)
+def At [Model] (u : OpenSource) (i : Image) (xs : Fields) (K : Values → SpatialProp)
     (site : Site) (need : Values → SpatialProp) : Prop :=
   ∀ s, Executes u.loans i site.control site.live xs s (need s) K
 
-def Proves (u : Source) (site : Site) (d : Demand) : Prop :=
-  ∀ i : Image, i.body = u.body → ∀ [_m : Model] (xs : Fields) K (back : Back SpatialProp),
+def Proves (u : OpenSource) (site : Site) (d : Demand) : Prop :=
+  ∀ i : Image, i.body = u.body → Link.Supplied Implements i u.slots →
+    ∀ [_m : Model] (xs : Fields) K (back : Back SpatialProp),
     (∀ target, At u i xs K target (back target)) →
     At u i xs K site (d SpatialProp inferInstance (cells xs) K back)
 
-theorem Proves.cut (u : Source) (site : Site) : Proves u site (Resource.cut site) :=
-  fun _ _ [_] _ _ _ ih => ih site
+theorem Proves.cut (u : OpenSource) (site : Site) : Proves u site (Resource.cut site) :=
+  fun _ _ _ [_] _ _ _ ih => ih site
 
-inductive Successors (u : Source) (ps : Permissions) : List Edge → List Demand → Prop where
+inductive Successors (u : OpenSource) (ps : Permissions) : List Edge → List Demand → Prop where
   | nil : Successors u ps [] []
   | cons {e es next d ds} :
       arrive u.loans ps e = .ok next → Proves u next d → Successors u ps es ds →
@@ -115,9 +126,9 @@ inductive Paths (loans : Schedule) (i : Image) (ps : Permissions) (xs : Fields)
       (∀ s, Continues loans i ps e xs s (d s) K) →
       Paths loans i ps xs K es ds → Paths loans i ps xs K (e :: es) (d :: ds)
 
-theorem paths {u : Source} {es alternatives}
+theorem paths {u : OpenSource} {es alternatives}
     (ready : Successors u ps es alternatives) (code : i.body = u.body)
-    {back : Back SpatialProp} (ih : ∀ site, At u i xs K site (back site)) :
+    (bound : Link.Supplied Implements i u.slots) {back : Back SpatialProp} (ih : ∀ site, At u i xs K site (back site)) :
     Paths u.loans i ps xs K es
       (alternatives.map (fun d => d SpatialProp inferInstance (cells xs) K back)) := by
   induction ready with
@@ -126,7 +137,7 @@ theorem paths {u : Source} {es alternatives}
     obtain ⟨equal,perm⟩ := arrive_sound arrival
     refine .cons (fun s => ⟨_,perm,?_⟩) tail
     rw [equal]
-    exact proof i code xs K back ih s
+    exact proof i code bound xs K back ih s
 
 private theorem direct {e : Edge} (r : Paths loans i ps xs K [e] ds) (s : Values) :
     Continues loans i ps e xs s (first ds s) K := by
@@ -148,11 +159,38 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Edge}
       · obtain ⟨next,chosen,after⟩ := ih rest
         exact ⟨next,by simpa [Semantics.select,equal] using chosen,by simpa [select,equal] using after⟩
 
-theorem sound {es a} (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
+theorem sound {es a} {slots : List Procedure} (bound : Link.Supplied Implements i slots)
+    (typed : i.body.imports = slots.map Procedure.signature) (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
     (ready : Paths loans i qs xs K (edges a) ds) :
-    Executes loans i c ps xs s (action i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K := by
+    Executes loans i c ps xs s (action slots i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K := by
   cases a with
-  | fault | call => exact impossible
+  | fault => exact impossible
+  | call k args d =>
+    rw [action]
+    cases atSlot : slots[k]? with
+    | none => exact impossible
+    | some slot =>
+      cases route : d.resume with
+      | pointer => exact impossible
+      | direct e =>
+        obtain ⟨callee,target,capacity,same,checked⟩ := bound k slot atSlot
+        have sig : i.body.imports[k]? = some callee.body.cfg.signature := by
+          rw [typed,List.getElem?_map,atSlot,same]; rfl
+        simp only [← same]
+        split
+        · rename_i ok
+          rw [edges,route] at ready
+          refine learn fun valid => ?_
+          unfold invoke
+          simp only [← same]
+          refine choose fun g => Executes.call (api := slot.family g SpatialProp inferInstance)
+            p target capacity sig ok.1 ok.2.1 valid ?_ (checked g) ?_
+          · simpa [values,ofFields] using ok.2.2
+          · intro r obs
+            refine ⟨e,by rw [route]; rfl,?_⟩
+            rw [vector_eq obs]
+            exact direct ready _
+        · exact impossible
   | ret => exact learn (Executes.ret p exit)
   | jump =>
     exact Executes.advance p (fun _ h _ hold =>
@@ -172,14 +210,14 @@ theorem sound {es a} (p : Instruction loans i c ps a es qs) (exit : exitOK i.bod
 
 end
 
-theorem Proves.row (u : Source) (site : Site) (row : Inspection) (ds : List Demand)
-    (check : inspect u site = .ok row)
+theorem Proves.row (u : OpenSource) (site : Site) (row : Inspection) (ds : List Demand)
+    (check : inspect u.toSource site = .ok row)
     (successors : Successors u row.after (edges row.action) ds) :
-    Proves u site (condition u.body.cfg.signature u.body.fields.length row.action ds) := by
-  intro i code m xs K back ih s
+    Proves u site (condition u.slots u.body.cfg.signature u.body.fields.length row.action ds) := by
+  intro i code bound m xs K back ih s
   have p := inspect_sound check
-  have run := sound (s := s) (p.instruction i code) (by rw [code]; exact p.returned)
-    (paths successors code ih)
+  have run := sound (s := s) bound (by rw [code]; exact u.typed) (p.instruction i code) (by rw [code]; exact p.returned)
+    (paths successors code bound ih)
   unfold condition
   rw [← code]
   exact run

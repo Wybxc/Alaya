@@ -49,9 +49,13 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     let base := checkedName ns f.label
     try
       if f.proofs.any (·.predicate.isSome) then
-        unless f.imports.isEmpty do throwError "missing spatial import contract"
-        let client ← Assertions.certify basis imports base f.toProcedure
-        let record := receipt f client.rows f.contract []
+        let slots ← f.imports.mapM fun target => do
+          let .direct id := target | throwError "expected a direct spatial contract"
+          let some (_, .general p) := clients.find? (·.1 == id)
+            | throwError "missing spatial import contract for {id}"
+          return p.slot
+        let client ← Assertions.certify basis imports base f.toProcedure slots
+        let record := receipt f client.rows f.contract (slots.map Assertions.Slot.description)
         unless f.evidence.all (· == record) do
           throwError "stale or altered CFG plan, public interface or compiler binding"
         evidence := evidence.push record
@@ -69,7 +73,7 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
         if client.candidate != .null then
           saved := (f.label, candidate key client.candidate) :: saved
         if client.reused then reused := reused.push f.label
-      let record := receipt f client.plan.rows client.api.description slots
+      let record := receipt f client.plan.rows client.api.description (slots.map API.description)
       unless f.evidence.all (· == record) do
         throwError "stale or altered CFG plan, public interface or compiler binding"
       interfaces := (f.identity,client.api) :: interfaces
@@ -88,11 +92,17 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     return (inst,client,definition inst client.body)
   let program ← defineProgram ns (entries.map (·.2.2))
   let mut prior : List (String × Provider) := []
+  let mut supplied : List (String × Target) := []
   for (inst,item,entry) in entries do
     try
       let .fields client slots := item
         | let .general c := item | throwError "missing general contract"
-          Assertions.publish (checkedName ns inst.code.label) program entry c
+          let providers ← inst.targets.mapM fun key => do
+            let some (_,p) := supplied.find? (·.1 == key)
+              | throwError "unknown, recursive or non-spatial target"
+            return p
+          let checked ← Assertions.publish (checkedName ns inst.code.label) program entry c providers
+          supplied := (inst.key,checked) :: supplied
           continue
       let base ← if inst.code.operations.isEmpty then
           pure (checkedName ns inst.code.label)
