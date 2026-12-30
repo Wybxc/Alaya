@@ -67,7 +67,7 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
   if q.isAppOfArity ``Alaya.BI.existsOf 4 then
     let ty := q.getAppArgs[1]!
     let f := q.appArg!
-    if ty.isConstOf ``Unit then
+    if ← Meta.isDefEq ty (mkConst ``Unit) then
       let next ← step p (mkApp f (mkConst ``Unit.unit))
       return {next with proof := c.law ``Resource.unit #[p,f,next.proof]}
     if ty.isAppOfArity ``Prod 2 then
@@ -126,7 +126,7 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
   if let some (out,h) ← c.restore? p then
     let next ← step out q
     return {next with proof := c.trans p out q h next.proof}
-  if let some proof ← c.align p q sameArguments then return ⟨proof,[]⟩
+  if let some proof ← c.align p q sameArguments arithmetic then return ⟨proof,[]⟩
   if let some h ← arithmetic (mkConst ``False) then
     return ⟨c.law ``Resource.absurd #[p,q,h],[]⟩
   missing p q
@@ -145,15 +145,16 @@ def discharge (t : Task) (ctx : Context) (s : Scope) (index : Nat) (input : Appl
   return proof
 
 /-- Prove the same saved continuation as at a call site, now with a
-specified mathematical index and no implementation body in scope. -/
-def refineSlot (actual promised : Slot) : MetaM Expr :=
+universally quantified client parameters and no implementation body. -/
+def refineSlot (actual promised : Slot) : MetaM (Expr × Expr) :=
   Meta.withLocalDeclD `index (mkApp (mkConst ``Resource.Procedure.Ghost) promised.term) fun g =>
   withContext [] fun c => do
     let inputs := promised.signature.inputs.zipIdx.map (fun (ty,i) => (ty,vals c.seed i))
     Meta.withLocalDeclD `accepted (bounds inputs) fun h => do
       let (p,k) ← instantiateSpec c promised.term g c.cells c.seed
-      let q := c.law ``Resource.pending #[actual.term,c.cells,c.seed,k,g]
+      let index ← inferIndex c actual g p
+      let q := c.law ``Resource.pending #[actual.term,c.cells,c.seed,k,mkApp index g]
       let answer ← derive (.contract actual) c [] p q
-      Meta.mkLambdaFVars #[g,c.carrier,c.bi,c.cells,c.seed,h] answer.proof
+      return (index,← Meta.mkLambdaFVars #[g,c.carrier,c.bi,c.cells,c.seed,h] answer.proof)
 
 end Svr.Verification.Assertions

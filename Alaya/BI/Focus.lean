@@ -71,62 +71,109 @@ structure Selection where
   frame : Lean.Expr
   proof : Lean.Expr
 
-partial def focus (c : Mode) (test : Lean.Expr → MetaM Bool) (p : Lean.Expr) :
-    MetaM (Option Selection) := do
+private abbrev Choose := Selection → MetaM (Option Selection)
+
+/-- Visit each occurrence once, retaining a proof of its exact frame.
+The caller decides whether the rest of the selection can use that frame. -/
+private partial def visit (c : Mode) (p : Lean.Expr) (choose : Choose)
+    (root := true) : MetaM (Option Selection) := do
   let p := expose p
-  if ← test p then return some ⟨p,c.emp,c.law ``whole #[p]⟩
+  if root then
+    if let some a ← choose ⟨p,c.emp,c.law ``whole #[p]⟩ then return some a
   unless p.isAppOfArity ``Alaya.BI.sep 4 do return none
   let left := expose p.appFn!.appArg!
   let right := expose p.appArg!
-  if ← test left then return some ⟨left,right,c.refl p⟩
-  if ← test right then return some ⟨right,left,c.law ``swap #[left,right]⟩
-  if let some ⟨x,r,h⟩ ← c.focus test left then
-    return some ⟨x,c.sep r right,c.law ``selectLeft #[left,right,x,r,h]⟩
-  if let some ⟨x,r,h⟩ ← c.focus test right then
-    return some ⟨x,c.sep left r,c.law ``selectRight #[left,right,x,r,h]⟩
-  return none
+  if let some a ← choose ⟨left,right,c.refl p⟩ then return some a
+  if let some a ← choose ⟨right,left,c.law ``swap #[left,right]⟩ then return some a
+  let underLeft := fun (s : Selection) =>
+    choose ⟨s.selected,c.sep s.frame right,
+      c.law ``selectLeft #[left,right,s.selected,s.frame,s.proof]⟩
+  if let some a ← c.visit left underLeft false then return some a
+  let underRight := fun (s : Selection) =>
+    choose ⟨s.selected,c.sep left s.frame,
+      c.law ``selectRight #[left,right,s.selected,s.frame,s.proof]⟩
+  c.visit right underRight false
+
+def focus (c : Mode) (test : Lean.Expr → MetaM Bool) (p : Lean.Expr) :
+    MetaM (Option Selection) :=
+  c.visit p fun candidate => do
+    return if ← test candidate.selected then some candidate else none
+
+/-- The spatial input suggested by a goal. An empty fact needs no
+resource, but still needs a proof. A plain pure assertion is not a unit
+in an arbitrary BI and remains an occurrence. -/
+partial def footprint (c : Mode) (goal : Lean.Expr) : Lean.Expr :=
+  let q := expose goal
+  if q.isAppOfArity ``Alaya.BI.emptyFact 3 then c.emp
+  else if q.isAppOfArity ``Alaya.BI.sep 4 then
+    let x := c.footprint q.appFn!.appArg!
+    let y := c.footprint q.appArg!
+    if x == c.emp then y else if y == c.emp then x else c.sep x y
+  else q
+
+/-- Inferring an argument from one occurrence is provisional until all
+the other requested occurrences fit. A failed choice must release both
+the selected occurrence and its mathematical metavariable assignments. -/
+private partial def selectWith (c : Mode) (p target : Lean.Expr) (next : Choose) :
+    MetaM (Option Selection) := do
+  let state ← saveState
+  let attempt := fun (candidate : Selection) => do
+    if ← Meta.isDefEq target candidate.selected then
+      if let some a ← next candidate then return some a
+    state.restore
+    return none
+  if let some a ← c.visit p attempt then return some a
+  let t := expose target
+  if ← Meta.isDefEq t c.emp then
+    if let some a ← next ⟨c.emp,p,c.law ``addUnit #[p]⟩ then return some a
+    state.restore
+  unless t.isAppOfArity ``Alaya.BI.sep 4 do return none
+  let (x,y) := (t.appFn!.appArg!,t.appArg!)
+  c.selectWith p x fun first =>
+    c.selectWith first.frame y fun rest =>
+      next ⟨t,rest.frame,c.law ``selectPair
+        #[p,y,x,first.frame,rest.frame,first.proof,rest.proof]⟩
 
 /-- Select a subproduct even when its components are separated by a
 frame. Reassociation and each exchange are witnessed by BI theorems. -/
-partial def select (c : Mode) (p target : Lean.Expr) : MetaM (Option Selection) := do
-  if let some pick ← c.focus (Meta.isDefEq target) p then return some pick
-  let t := expose target
-  if ← Meta.isDefEq t c.emp then return some ⟨c.emp,p,c.law ``addUnit #[p]⟩
-  unless t.isAppOfArity ``Alaya.BI.sep 4 do return none
-  let (x,y) := (t.appFn!.appArg!,t.appArg!)
-  let some first ← c.select p x | return none
-  let some rest ← c.select first.frame y | return none
-  return some ⟨t,rest.frame,c.law ``selectPair
-    #[p,y,x,first.frame,rest.frame,first.proof,rest.proof]⟩
+def select (c : Mode) (p target : Lean.Expr) : MetaM (Option Selection) :=
+  c.selectWith p target fun s => pure (some s)
 
 /-- Match a product without weakening. An optional equality procedure
 can rewrite an occurrence, but cannot replace it by an unrelated assertion.
 Definitional matches are preferred before asking for equality evidence. -/
 partial def align (c : Mode) (p q : Lean.Expr)
-    (equate : Lean.Expr → Lean.Expr → MetaM (Option Lean.Expr) := fun _ _ => pure none) :
+    (equate : Lean.Expr → Lean.Expr → MetaM (Option Lean.Expr) := fun _ _ => pure none)
+    (prove : Lean.Expr → MetaM (Option Lean.Expr) := fun _ => pure none) :
     MetaM (Option Lean.Expr) := do
   if ← Meta.isDefEq p q then return some (c.refl p)
   let q := expose q
   let p := expose p
+  if q.isAppOfArity ``Alaya.BI.emptyFact 3 && (← Meta.isDefEq p c.emp) then
+    if let some h ← prove q.appArg! then
+      return some (c.law ``emptyIntro #[q.appArg!,h])
   if q.isAppOfArity ``Alaya.BI.sep 4 then
     let x := q.appFn!.appArg!
     let y := q.appArg!
-    let part ← match ← c.focus (Meta.isDefEq x) p with
+    let part ← match ← c.select p x with
       | some split => pure (some split)
-      | none => c.focus (fun a => do return (← equate a x).isSome) p
+      | none => do
+        let needed := c.footprint x
+        if needed != expose x then c.select p needed
+        else c.focus (fun a => do return (← equate a x).isSome) p
     if let some split := part then
-      if let some left ← c.align split.selected x equate then
-        if let some right ← c.align split.frame y equate then
+      if let some left ← c.align split.selected x equate prove then
+        if let some right ← c.align split.frame y equate prove then
           return some (c.trans p (c.sep split.selected split.frame) q split.proof
             (c.law ``mono #[split.selected,x,split.frame,y,left,right]))
   if p.isAppOfArity ``Alaya.BI.sep 4 then
     let x := p.appFn!.appArg!
     let y := p.appArg!
     if ← Meta.isDefEq x c.emp then
-      if let some h ← c.align y q equate then
+      if let some h ← c.align y q equate prove then
         return some (c.trans p y q (c.law ``removeUnit #[y]) h)
     if ← Meta.isDefEq y c.emp then
-      if let some h ← c.align x q equate then
+      if let some h ← c.align x q equate prove then
         return some (c.trans p x q (c.law ``removeRight #[x]) h)
   if let some eq ← equate p q then
     return some (c.law ``ofEq #[p,q,eq])

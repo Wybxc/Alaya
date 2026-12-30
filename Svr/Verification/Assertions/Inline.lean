@@ -65,7 +65,7 @@ private def cuts (t : Task) (c : Context) (s q : Expr) (prove : Prove) (next : E
       let args ← c.arguments t.sig (vals s) f
       let claim ← predicate t.lib c f args
       let uses ← instantiate t c args names
-      let input := (uses.head?.map (·.input)).getD claim
+      let input := (uses.head?.map (·.input)).getD (c.footprint claim)
       if !(← Meta.isDefEq p input) then
         if let some part ← c.select p input then
           let h ← prove uses input claim

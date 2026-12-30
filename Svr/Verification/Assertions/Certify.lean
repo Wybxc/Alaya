@@ -158,14 +158,10 @@ private def pack : List Expr → MetaM Expr
 
 private def adapt (base : Name) (p : Target) (slot : Slot) : MetaM Target := do
   if ← Meta.isDefEq p.slot slot.term then return p
-  let ghost := mkApp (mkConst ``Resource.Procedure.Ghost) slot.term
   let sig := mkApp (mkConst ``Resource.Procedure.signature) p.slot
   unless ← Meta.isDefEq sig (toExpr slot.signature) do throwError "incompatible operation signature"
-  unless ← Meta.isDefEq ghost (mkApp (mkConst ``Resource.Procedure.Ghost) p.slot) do
-    throwError "incompatible operation contract parameters"
-  let index := mkLambda `g .default ghost (.bvar 0)
   try
-    let evidence ← refineSlot {slot with term := p.slot} slot
+    let (index,evidence) ← refineSlot {slot with term := p.slot} slot
     let proof ← proveChecked (base ++ `refines) (mkApp3 (mkConst ``Resource.Refines) p.slot slot.term index)
       (← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl sig,evidence])
     let result := mkApp6 (mkConst ``Resource.Implements.adapt)

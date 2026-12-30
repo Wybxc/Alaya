@@ -174,9 +174,162 @@ pub fn use_one(xs:&mut [u16],i:usize,j:usize,mid:u16,last:u16)->u16 {
     verify(root, "closed", "does not satisfy the spatial operation contract")
 
 
+# The provider needs a projection of the ghost pair. The bounds and
+# the returned equality occur at different depths in the two products.
+PROJECTED = """
+#[alaya::module]
+pub mod cellspec {
+    #[logic]
+    pub fn single(at:fn(Int,Int)->IProp, n:Int, x:Int, a:Int) -> IProp {
+        sep(at(x,a), empty(0 <= x && x < n))
+    }
+    #[logic]
+    pub fn changed(at:fn(Int,Int)->IProp, x:Int, a:Int, v:Int, r:Int) -> IProp {
+        sep(at(x,v), empty(r == a))
+    }
+    #[logic]
+    pub fn two(at:fn(Int,Int)->IProp, n:Int, x:Int, y:Int, a:Int, b:Int) -> IProp {
+        sep(sep(at(y,b),empty(0 <= x && x < n)),at(x,a))
+    }
+    #[logic]
+    pub fn kept(at:fn(Int,Int)->IProp, x:Int, y:Int, a:Int, b:Int, v:Int, r:Int) -> IProp {
+        sep(sep(at(x,v),at(y,b)),empty(a == r))
+    }
+}
+
+#[alaya::spatial(a,b)]
+#[requires(cellspec::two(cells(buf),buf.len(),x,y,a,b))]
+#[ensures(cellspec::kept(cells(buf),x,y,a,b,v,result))]
+pub fn abstract_call(buf:&mut [u16],x:usize,y:usize,v:u16,
+    #[spatial(right,left)]
+    #[requires(cellspec::two(cells(s),s.len(),i,j,left,right))]
+    #[ensures(cellspec::kept(cells(s),i,j,left,right,value,result))]
+    op: fn(s:&mut [u16],i:usize,j:usize,value:u16)->u16
+) -> u16 {
+    op(buf,x,y,v)
+}
+#[alaya::spatial(old)]
+#[requires(cellspec::single(cells(buf),buf.len(),x,old))]
+#[ensures(cellspec::changed(cells(buf),x,old,v,result))]
+pub fn implementation(buf:&mut [u16], x:usize, _y:usize, v:u16) -> u16 {
+    let prior=buf[x];
+    buf[x]=v;
+    prior
+}
+
+#[alaya::spatial(a,b)]
+#[requires(cellspec::two(cells(buf),buf.len(),x,y,a,b))]
+#[ensures(cellspec::kept(cells(buf),x,y,a,b,v,result))]
+pub fn invoke(buf:&mut [u16],x:usize,y:usize,v:u16)->u16 {
+    abstract_call(buf,x,y,v,implementation)
+}
+"""
+
+
+def projections(root):
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["projection"]\n')
+    source = package(root, "projection", PROJECTED)
+    verify(root, "projection")
+    replay = root / "Projection.lean"
+    replay.write_text(Path(__file__).with_name(replay.name).read_text())
+    run("lean", "-R", root, replay)
+
+    # A stronger input requirement and a claim about the other cell both
+    # leave the individual function bodies provable. Linking must fail.
+    for before, after in [
+        ("empty(0 <= x && x < n))", "empty(0 < x && x < n))"),
+        ("empty(a == r)", "empty(b == r)"),
+    ]:
+        require(before in PROJECTED, before)
+        source.write_text(PROJECTED.replace(before, after, 1))
+        verify(root, "projection", "does not satisfy the spatial operation contract")
+
+    # Proving a pure conjunct cannot justify losing the other cell.
+    source.write_text(PROJECTED.replace("sep(at(x,v),at(y,b))", "at(x,v)"))
+    verify(root, "projection", "does not satisfy the spatial operation contract")
+
+
+# An empty fact requires a proof and the separating unit. The caller
+# of id has a live cell and has to frame it across both the cut and call.
+PURE = """
+#[alaya::module]
+pub mod witness {
+    #[logic]
+    pub fn positive(i:Int) -> IProp { empty(0 <= i) }
+    #[logic]
+    pub fn same(i:Int,r:Int) -> IProp { empty(i == r) }
+    #[logic]
+    pub fn entry(at:fn(Int,Int)->IProp, x:Int,v:Int) -> IProp { at(x,v) }
+    #[logic]
+    pub fn kept(at:fn(Int,Int)->IProp, x:Int, v:Int, i:Int, r:Int) -> IProp {
+        sep(at(x,v),empty(i == r))
+    }
+}
+#[alaya::spatial]
+#[requires(witness::positive(x))]
+#[ensures(witness::same(x,result))]
+pub fn id(x:u16) -> u16 { x }
+#[alaya::spatial(v)]
+#[requires(witness::entry(cells(buf),x,v))]
+#[ensures(witness::kept(cells(buf),x,v,i,result))]
+#[allow(unused_variables)]
+pub fn framed(buf: &mut [u16], x:usize,i:u16) -> u16 {
+    alaya::proof! { checkpoint!(witness::positive(i)); }
+    id(i)
+}
+"""
+
+# Matching the first cell eagerly would assign j := i and leave no
+# occurrence for the second argument. The correct instantiation takes
+# the other cell first.
+CHOICES = """
+#[alaya::module]
+pub mod predicates {
+    #[logic]
+    pub fn pair(at:fn(Int,Int)->IProp, x:Int,a:Int, y:Int,b:Int) -> IProp {
+        sep(at(x,a),at(y,b))
+    }
+}
+#[alaya::spatial(j,b,a)]
+#[requires(predicates::pair(cells(buf),j,b,i,a))]
+#[ensures(predicates::pair(cells(buf),j,b,i,a))]
+#[allow(unused_variables)]
+pub fn both(buf:&mut [u16],i:usize) {}
+
+#[alaya::spatial(a,b)]
+#[requires(predicates::pair(cells(buf),i,a,j,b))]
+#[ensures(predicates::pair(cells(buf),i,a,j,b))]
+#[allow(unused_variables)]
+pub fn use_both(buf:&mut [u16], i:usize,j:usize) {
+    both(buf,i)
+}
+"""
+
+
+def choices(root):
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["choices"]\n')
+    source = package(root, "choices", PURE + CHOICES)
+    verify(root, "choices")
+    for code, reason in [
+        (PURE.replace("empty(0 <= i)", "empty(1 <= i)"), "proof! at"),
+        (PURE.replace("empty(i == r)", "empty(i + 1 == r)"), "contract verification failed for choices::id"),
+        (PURE.replace("sep(at(x,v),empty(i == r))", "empty(i == r)"),
+         "contract verification failed for choices::framed"),
+        (CHOICES.replace("spatial(j,b,a)", "spatial(b,a)").replace(",j,b,i,a", ",i,b,i,a"),
+         "cannot satisfy the spatial precondition"),
+        (CHOICES.replace("both(buf,i)", "both(buf,0)"), "cannot satisfy the spatial precondition"),
+    ]:
+        source.write_text(code)
+        verify(root, "choices", reason)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         downstream(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         abstract_operations(Path(tmp))
-    print("Checked separate spatial clients, framed calls, stale slots and incorrect updates.")
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        projections(Path(tmp))
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        choices(Path(tmp))
+    print("Checked ghost projection, separate spatial clients, framed calls, stale slots and incorrect updates.")
