@@ -208,7 +208,7 @@ mutual
 end
 
 def localType : RustType → Bool
-  | .operation _ => true
+  | .operation _ | .slice .. => true
   | .never _ => true
   | .pointer _ _ t => t.observable
   | t => t.observable

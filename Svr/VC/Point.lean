@@ -147,9 +147,10 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
     let project := fun (p : Place) => do
       unless p.projection.isEmpty && script.visible.contains p do
         throw "expected a visible mutable slice"
-      let (region,state) ← (Semantics.slice b p.local (.num 0)).run {storage := c.storage}
+      let (region,state) ← (Semantics.slice b c.registers p.local (.num 0)).run {storage := c.storage}
       let _ ← replayEvents f (requests [] state.events)
-      return (region.slot,b.cfg.base p.local)
+      let .slot i := region.length | throw "invalid slice length"
+      return (region.slot,i)
     return { predicate := some (← spec.resolve project load b.cfg.signature.resultWidth) }
   let address := fun p => do
     let .slot i ← load (.read p) | throw "expected an initialized scalar place"

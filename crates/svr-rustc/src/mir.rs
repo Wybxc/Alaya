@@ -349,6 +349,18 @@ impl<'tcx> Frame<'_, 'tcx> {
             if !self.reservations.contains(&loc) {
                 return Err("untracked mutable borrow".into());
             }
+            if self.slice(source.local)
+                && self.slice(dest.local)
+                && matches!(source.projection[..], [ProjectionElem::Deref])
+                && dest.projection.is_empty()
+            {
+                // The descriptor's origin is a live MIR loan. The callee
+                // must receive exactly that data pointer and length.
+                return Ok(Statement::Borrow(
+                    dest.local.index(),
+                    address(source.local.index(), false),
+                ));
+            }
             let (from, ty) = self.place(*source)?;
             if !dest.projection.is_empty() || !self.reference(dest.local) || ty.width() == 0 {
                 return Err("expected a nonempty loan in a reference local".into());
@@ -507,7 +519,7 @@ pub(super) fn capture<'tcx>(
         .iter_enumerated()
         .map(|(local, l)| {
             if slices::metadata_slot(l.ty) && local.index() > body.arg_count
-                || slices::parameter(l.ty) && (1..=body.arg_count).contains(&local.index())
+                || slices::parameter(l.ty)
             {
                 Shape::of(tcx, tcx.types.usize)
             } else if let ty::RawPtr(inner, m) = l.ty.kind()

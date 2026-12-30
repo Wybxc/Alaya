@@ -124,7 +124,7 @@ structure Checked (i : Image) (api : Conditions SpatialProp) : Prop where
         (api.pre (cells xs) a.input) (api.post (cells xs) a.input)
 
 theorem Checked.tracedSpec (ok : Checked i api)
-    (bound : ∀ h, G h → Room h n) (enough : objectCost i.body.cfg.objects ≤ n) :
+    (bound : ∀ h, G h → Room h n) (enough : i.cost ≤ n) :
     Satisfies i (api.traced i n G) := by
   obtain ⟨loans,valid,initial,run⟩ := ok.runs
   refine ⟨rfl,?_⟩
@@ -138,7 +138,8 @@ theorem Checked.tracedSpec (ok : Checked i api)
     obtain ⟨guard,live,read⟩ := Piece.valid_bundle.mp good
     have supplies : Supplies sg h (fixed sg a) a.input :=
       ⟨live,accepted.2.2.1,read,accepted.2.2.2.1⟩
-    exact Memory.enterWith (bases sg a) ok.layout ((bound h guard).mono enough) supplies accepted.1
+    exact Memory.enterWith (bases sg a) ok.layout ((bound h guard).mono
+      (Nat.le_trans (Nat.le_add_right _ i.reserve) enough)) supplies accepted.1
   have startEq {h f t}
       (beginExec : enterFrame i.body h (fixed sg a ++ bases sg a) a.input = some (f,t)) :
       start i h a.lent a.input = some ⟨running i i.body.entry f [],t⟩ := by
@@ -167,13 +168,17 @@ theorem Checked.tracedSpec (ok : Checked i api)
           (Complete.trans (BI.sep_mono_left (acquireAccount initial loans []))
             (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm)))))
         BasicUpdate.frame_right) ?_
-      refine run a accepted f u [] [] ready.holds slots accepted.2.2.2.2 E _ ?_
-      intro r v path close result ptr
+      have space := ((bound h guard).mono enough).after ready.spent
+      refine Complete.trans (BI.sep_mono_right BI.sep_emp.mpr)
+        (run a accepted f u [] [] ready.holds slots accepted.2.2.2.2 space f []
+          (.initial ..) (Alaya.BI.emp inferInstance) E _ ?_)
+      intro r v path close _ _ result ptr
       have restored := close.trans ready.restore
       have trace : Trace i a G r := ⟨initial,h,loans,_,v,guard,valid,started,path,restored⟩
-      exact finish ((bound h guard).restore restored) trace ready.borrowed result ptr
+      exact Complete.trans (BI.sep_mono_right BI.sep_emp.mp)
+        (finish ((bound h guard).restore restored) trace ready.borrowed result ptr)
 
-theorem Checked.satisfies (ok : Checked i api) (enough : objectCost i.body.cfg.objects ≤ n) :
+theorem Checked.satisfies (ok : Checked i api) (enough : i.cost ≤ n) :
     Satisfies i (api.spec i.body.cfg.signature n) := by
   refine (ok.tracedSpec (G := (Room · n)) (fun _ h => h) enough).consequence rfl
     (fun _ => Complete.refl) ?_

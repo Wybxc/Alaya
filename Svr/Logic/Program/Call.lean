@@ -20,6 +20,7 @@ theorem resume_member {r : Values} {d : Delivery} {e : Edge} (choice : continuat
 theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
     {slot n m : Nat} {s : Values} {K : Values → Prop} {args : List Scalar} {d : Delivery} {es : Events}
     (p : Instruction loans i c ps (.call slot args d) es qs)
+    (flat : d.bases = [])
     (target : i.target slot = some callee) (sub : m ≤ n)
     (sig : i.body.imports[slot]? = some callee.body.cfg.signature)
     {view : Option Partition} (checked : match view with
@@ -49,7 +50,7 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
     obtain ⟨schedule,m,valid,acquire,begin,safe,invoke⟩ :=
       provider h lent (saved :: k) suspended G supplies (space.mono sub) intact free
     have push : Step ⟨running i c f k,h⟩ es m :=
-      p.actual a (by unfold saved at begin; simp [advance,target,fields,read,begin])
+      p.actual a (by unfold saved at begin; simp [advance,target,fields,read,flat,show chooseFields f.bases [] = some [] from rfl,begin])
     exact Triple.step push (.push (p.covers.atPoint p.permits a) valid acquire begin) safe invoke
   have call : Triple F ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs) post := by
     cases view with

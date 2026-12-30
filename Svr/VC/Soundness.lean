@@ -38,7 +38,7 @@ private theorem delivery {d : Delivery} {out : Values} {width : Nat}
     (h : resumeVC i.body.fields.length width d ds s K out) :
     ∃ e, continuation out d.resume = some e ∧ Follows loans i ps e
       (resumed i.body.fields.length s d width out) K := by
-  rcases d with ⟨lent,dest,result,resume⟩
+  rcases d with ⟨lent,dest,result,resume,bases⟩
   cases resume with
   | direct e => exact ⟨e,rfl,direct ready h⟩
   | pointer dst cases =>
@@ -72,7 +72,10 @@ theorem action_sound {lib : Interface} {c es a qs}
       obtain ⟨callee,target,capacity,provider⟩ := linked slot api get
       have sig : i.body.imports[slot]? = some callee.body.cfg.signature := by
         simp [slots,get,provider.signature]
-      refine p.call target capacity sig (view := view) handoff ((provider.call (K := resumeVC i.body.fields.length
+      by_cases flat : d.bases = []
+      case neg => simp [flat] at h
+      simp only [flat,ite_true] at h
+      refine p.call flat target capacity sig (view := view) handoff ((provider.call (K := resumeVC i.body.fields.length
         api.signature.resultWidth d ds s K) h).mono ?_)
       rintro r ⟨valid,len,resume⟩
       refine ⟨valid,len,?_⟩

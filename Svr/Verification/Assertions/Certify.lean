@@ -77,7 +77,7 @@ def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     return ⟨body,t.vars,api,checked,g.rows⟩
 
 def Realizes (i : Image) (api : Resource.Contract) : Prop :=
-  ∀ [_m : Model] (n : Nat), objectCost i.body.cfg.objects ≤ n →
+  ∀ [_m : Model] (n : Nat), i.cost ≤ n →
     Satisfies i ((api SpatialProp inferInstance).spec i.body.cfg.signature n)
 
 theorem realizes (i : Image) (api : Resource.Contract) (proof : Resource.Correct i.body api) :

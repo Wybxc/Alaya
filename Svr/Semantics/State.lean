@@ -137,6 +137,8 @@ structure Delivery where
   dest : Nat
   result : List ScalarType
   resume : Resume
+  /-- In the order of slice operands, independently of fixed reference loans. -/
+  bases : List Nat := []
   deriving ToExpr
 
 def select (key : Int) : List (Int × Edge) → Option Edge → Option Edge

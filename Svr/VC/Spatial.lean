@@ -1,5 +1,5 @@
 import Svr.VC.Inspect
-import Svr.Logic.Program.General
+import Svr.Logic.Program.Invoke
 
 /-! Spatial premises for the same inspected rows as the scalar automation.
 They are ordinary BI assertions. A successor can be a proved suffix or
@@ -32,9 +32,9 @@ def select (key : Int) : List Int → List (Values → A) → Values → A
   | _ :: _, [] => fun _ => Connectives.pure False
   | v :: vs, d :: ds => fun s => if key = v then d s else select key vs ds s
 
-def action (size : Nat) (cell : Cells A) (K : Values → A) (ds : List (Values → A)) (s : Values) :
+def action (sig : Svr.Rust.Signature) (size : Nat) (cell : Cells A) (K : Values → A) (ds : List (Values → A)) (s : Values) :
     Action → A
-  | .ret xs => K (values s xs)
+  | .ret xs => require (Observed sig (values s xs)) (K (values s xs))
   | .fault | .call .. => Connectives.pure False
   | .jump _ | .clear .. => first ds s
   | .assign base ts rhs _ =>
@@ -56,10 +56,10 @@ def action (size : Nat) (cell : Cells A) (K : Values → A) (ds : List (Values �
 
 end
 
-def condition (size : Nat) (a : Action) (ds : List Demand) : Demand :=
+def condition (sig : Svr.Rust.Signature) (size : Nat) (a : Action) (ds : List Demand) : Demand :=
   fun A b cell K back s =>
     letI := b
-    action size cell K (ds.map (fun d => d A b cell K back)) s a
+    action sig size cell K (ds.map (fun d => d A b cell K back)) s a
 
 def cut (site : Site) : Demand := fun _ _ _ _ back => back site
 
@@ -88,21 +88,24 @@ variable [m : Model] {loans : Schedule} {i : Image} {c : Control} {ps qs : Permi
 
 theorem learn {φ : Prop} (run : φ → Executes loans i c ps xs s P K) :
     Executes loans i c ps xs s (require φ P) K := by
-  intro f h k gs hold roots types start stack E Φ kont
-  refine Complete.trans BI.sep_left_comm.mp ?_
+  intro f h k gs hold roots types room limit saved stack extra start accounts E Φ kont
+  refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp) (Complete.trans BI.sep_left_comm.mp ?_)
   exact Alaya.BI.emptyElim inferInstance φ _ _ fun fact =>
-    run fact f h k gs hold roots types E Φ kont
+    run fact f h k gs hold roots types room limit saved stack extra E Φ kont
 
 theorem choose {X : Type} {F : X → SpatialProp}
     (run : ∀ v, Executes loans i c ps xs s (F v) K) :
     Executes loans i c ps xs s (Alaya.BI.existsOf inferInstance F) K := by
-  intro f h k gs hold roots types start stack E Φ kont
+  intro f h k gs hold roots types room limit saved stack extra start accounts E Φ kont
+  refine Complete.trans (BI.sep_mono_right BI.sep_exists_right.mp) ?_
   exact Complete.trans BI.sep_exists_left.mp (BI.exists_elim fun v =>
-    run v f h k gs hold roots types E Φ kont)
+    run v f h k gs hold roots types room limit saved stack extra E Φ kont)
 
 theorem impossible : Executes loans i c ps xs s (Connectives.pure False) K := by
-  intro f h k gs hold roots types start stack E Φ kont
-  exact BI.pure_elim False (Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp)
+  intro f h k gs hold roots types room limit saved stack extra start accounts E Φ kont
+  exact BI.pure_elim False (Complete.trans
+    (BI.sep_mono BIAffine.drop (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp))
+    BI.emp_sep.mp)
     False.elim
 
 inductive Paths (loans : Schedule) (i : Image) (ps : Permissions) (xs : Fields)
@@ -147,10 +150,10 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Edge}
 
 theorem sound {es a} (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
     (ready : Paths loans i qs xs K (edges a) ds) :
-    Executes loans i c ps xs s (action i.body.fields.length (cells xs) K ds s a) K := by
+    Executes loans i c ps xs s (action i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K := by
   cases a with
   | fault | call => exact impossible
-  | ret => exact Executes.ret p exit
+  | ret => exact learn (Executes.ret p exit)
   | jump =>
     exact Executes.advance p (fun _ h _ hold =>
       ⟨h,rfl,hold.same p.checked,Memory.Keeps.refl _ _,rfl⟩) (direct ready s)
@@ -172,7 +175,7 @@ end
 theorem Proves.row (u : Source) (site : Site) (row : Inspection) (ds : List Demand)
     (check : inspect u site = .ok row)
     (successors : Successors u row.after (edges row.action) ds) :
-    Proves u site (condition u.body.fields.length row.action ds) := by
+    Proves u site (condition u.body.cfg.signature u.body.fields.length row.action ds) := by
   intro i code m xs K back ih s
   have p := inspect_sound check
   have run := sound (s := s) (p.instruction i code) (by rw [code]; exact p.returned)

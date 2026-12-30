@@ -1,0 +1,132 @@
+import Svr.Logic.Program.General
+import Svr.Logic.Program.Call
+
+/-! Calls through a user contract. Its spatial precondition and a saved
+continuation are consumed by the physical push. Only the returned value and
+postcondition of that execution allow the caller to resume. -/
+namespace Svr.Logic.Spatial
+open Svr.Semantics Svr.Rust Svr.Spec Memory LifetimeLogic Noel Ghost Jingle.Std
+open scoped Noel.Logic
+
+def projectCells {A : Type} (b : BI A) (cell : Cells A) (ids : List Nat) : Cells A :=
+  fun j => match ids[j]? with
+    | none => fun _ _ => Alaya.BI.pureFact b False
+    | some i => cell i
+
+def returned {A : Type} (b : BI A) (sg : Svr.Rust.Signature)
+    (post : Values → A) (r : Values) :=
+  Alaya.BI.sep b (Alaya.BI.emptyFact b (Observed sg r)) (post r)
+
+variable [m : Model]
+
+theorem projectCells_eq {xs : Fields} {ids : List Nat} {ys : Fields} (sel : Selects xs ids ys) :
+    projectCells inferInstance (cells xs) ids = cells ys := by
+  funext j a v
+  cases mem : ids[j]? with
+  | none =>
+    have h : ys[j]? = none := by simp [sel.1,List.getElem?_eq_none_iff.mp mem]
+    simp [projectCells,mem,cells,h,Alaya.BI.pureFact]
+  | some i => simp [projectCells,mem,cells,sel.2 j i mem]
+
+private theorem resumePost (sg : Svr.Rust.Signature) (post k : Values → SpatialProp)
+    (r : Values) (obs : Observed sg r) :
+    post r ∗ₙ Alaya.BI.saved inferInstance (returned inferInstance sg post) k ⊢ₙ k r :=
+  Complete.trans (BI.sep_mono_left (Complete.trans BI.emp_sep.mpr (BI.sep_mono_left
+    (Alaya.BI.emptyIntro inferInstance _ obs)))) (Alaya.BI.resume (returned inferInstance sg post) k r)
+
+theorem Executes.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
+    {slot : Nat} {s : Values} {args : List Scalar} {d : Delivery} {es : Events}
+    {xs : Fields} {api : Conditions SpatialProp} {K after : Values → SpatialProp}
+    (p : Instruction loans i c ps (.call slot args d) es qs)
+    (target : i.target slot = some callee) (capacity : callee.cost ≤ i.reserve)
+    (sig : i.body.imports[slot]? = some callee.body.cfg.signature)
+    (views : Selects i.body.cfg.signature.slices d.bases callee.body.cfg.signature.slices)
+    (direct : d.loans = [])
+    (valid : fits (values s args) 0 callee.body.cfg.signature.inputs)
+    (arity : (values s args).data.length = callee.body.cfg.signature.inputs.length)
+    (provider : Conditions.Checked callee api)
+    (next : ∀ r, Observed callee.body.cfg.signature r →
+      ∃ e, continuation r d.resume = some e ∧ Continues loans i qs e xs
+        (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) (after r) K) :
+    Executes loans i c ps xs s
+      (let view := projectCells inferInstance (cells xs) d.bases
+       Alaya.BI.obligations inferInstance (api.pre view (values s args))
+         (returned inferInstance callee.body.cfg.signature (api.post view (values s args))) after) K := by
+  intro f h k gs hold roots types room limit outer protectedFields extra startState accounts E Φ kont
+  have check : CallFits i.body c callee.body.cfg.signature args d := by
+    simpa only [Checked,sig] using p.checked
+  obtain ⟨read,lent,fields,supplies⟩ := hold.lend check
+  have empty : lent = [] := by rw [direct] at fields; exact (Option.some.inj fields).symm
+  subst lent
+  obtain ⟨passed,selected,matched⟩ := selectTypes types views
+  have selected' : chooseFields f.bases d.bases = some passed := roots.symm ▸ choose_iff.mpr selected
+  let input := values s args
+  let a : Boundary.Arguments := ⟨input,passed⟩
+  let sg := callee.body.cfg.signature
+  have nil : sg.ownedTypes = [] := supplies.types.symm
+  have fixed : Conditions.fixed sg a = [] := by simp [Conditions.fixed,nil]
+  have bases : Conditions.bases sg a = passed := by simp [Conditions.bases,nil,a]
+  have accepted : Conditions.Accepts sg a := by
+    refine ⟨valid,arity,?_,?_,?_⟩
+    · rw [fixed]; exact supplies.types
+    · rw [fixed]; exact supplies.placed
+    · rw [bases]; exact matched
+  let saved : Saved := ⟨i,f,d,c.registers,f.pointers i.body c,f.fields⟩
+  let suspended := (⟨loans,qs⟩ : Account) :: gs
+  obtain ⟨schedule,checked,initial,run⟩ := provider.runs
+  have budget := room.mono capacity
+  obtain ⟨g,t,entry,roots',ready⟩ := enterWith passed provider.layout
+    (budget.mono (Nat.le_add_right _ _)) supplies valid
+  have startExec : start callee h passed input (saved :: k) =
+      some ⟨running callee callee.body.entry g (saved :: k),t⟩ := by
+    simp only [List.nil_append] at entry
+    simp [start,input,entry]
+  have push := p.actual (k := k) (events := es) hold (d := ⟨running callee callee.body.entry g
+      (saved :: k),t⟩) (by
+    unfold saved input at startExec
+    simp [Semantics.advance,target,fields,read,selected',startExec,saved])
+  have auth := Authorized.push (gs := gs) (p.covers.atPoint p.permits hold)
+    checked initial startExec
+  have entered := protectedFields.push hold.ready ready
+  let post := api.post (cells passed) input
+  let continuationFrame := Alaya.BI.saved inferInstance (returned inferInstance sg post) after
+  have child := run a accepted
+  rw [bases] at child
+  rw [projectCells_eq selected]
+  refine authorizedStep push auth (fun _ => Piece.valid_single.mp) (enterChange limit ready) _ ?_
+  refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp)
+    (child g t (saved :: k) suspended ready.holds roots' matched (budget.after ready.spent)
+      _ _ entered (continuationFrame ∗ₙ extra) E Φ ?_)
+  intro r u trace restored keep obs retained ptr
+  obtain ⟨e,choice,live,more,go⟩ := next r.observation obs
+  have still : PreservesFields limit.fields h u :=
+    PreservesFields.trans (.of_keeps ready.saved (by simp [Memory.Disjoint])) keep
+  obtain ⟨same,preserved⟩ := protectedFields.split still
+  have restoredActive := restored.trans ready.restore
+  have caller := same.restore hold
+  change Retained sg (borrowed callee.body g) u r.observation at retained
+  rw [show borrowed callee.body g = [] from ready.borrowed] at retained ptr
+  have result : Delivered callee u [] r.observation u := ⟨retained,Keeps.refl u [],rfl⟩
+  obtain ⟨v,write,hold',unchanged,active⟩ := caller.resume check (resume_member choice)
+    fields result obs.1 obs.2
+  have deliver : DeliveryFits i.body sg d := check.2.2.2.2.2.2.2.2.1
+  obtain ⟨_,route,installed⟩ := deliver.deliver hold.placed hold.types
+    (choose_iff.mp fields) supplies.ready ptr choice
+  have resume : Step ⟨.returning r (saved :: k),u⟩ e.events ⟨running i e.target f k,v⟩ := by
+    simp [Step,step,saved,route,installed,write,follow,carry_eq,running]
+  have restore := Authorized.resume (loans := loans) (k := k) (gs := gs) (i := i)
+    (c := c) (delivery := d) (r := r) (h := u) (d := e.target) (more.observe (observeCells v f))
+  have frozen := preserved.trans (.of_keeps unchanged protectedFields.apart)
+  have memory := active.trans restoredActive
+  refine authorizedStep resume restore (fun _ => Piece.valid_single.mp)
+    (protectedFields.resumeChange g unchanged active) _ ?_
+  refine Complete.trans (BI.sep_mono_right (Complete.trans BI.sep_assoc.mpr
+    (BI.sep_mono_left (resumePost sg post after r.observation obs))))
+    (go f v k gs hold' roots types (room.restore memory) limit outer
+      (protectedFields.advance frozen) extra E Φ ?_)
+  intro out z steps closed preserved' bounds result pointer
+  exact kont out z (.cons push auth (trace.trans (.cons resume restore steps)))
+    (closed.trans (Radium.Heap.close_congr memory _)) (frozen.trans preserved') bounds result pointer
+
+run_meta Alaya.Language.audit [``Executes.call]
+end Svr.Logic.Spatial

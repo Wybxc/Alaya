@@ -13,7 +13,7 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   let base := b.cfg.base id
   let width := t.scalars.length
   modify fun f => {f with storage := f.storage.change id base width live}
-  if t.pointee?.isSome then
+  if t.pointee?.isSome || t.element?.isSome then
     let kept := if live then refs.filter (·.holder != id) else refs
     return .clear base 0 (← nextEdge pc kept)
   let kept := if width == 0 then refs else forget refs base width
@@ -28,16 +28,6 @@ private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) 
   storage.check x.base x.type.scalars.length
   return x
 
-def slice (b : Body) (h : Nat) (i : Scalar) : Decode Index := do
-  let abi := b.cfg.signature
-  if h == 0 then throw "expected a slice parameter"
-  let some ty := abi.parameters[h-1]? | throw "expected a slice parameter"
-  let some el := ty.element? | throw "expected a slice parameter"
-  let base := b.cfg.base h
-  (← get).storage.check base 1
-  emit (.access .read ⟨none,base⟩ base 1)
-  return ⟨((abi.parameters.take (h-1)).filterMap RustType.element?).length, el, .slot base, i⟩
-
 private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Decode Action := do
   let pc : Point := ⟨p.block,p.statement + 1⟩
   match s with
@@ -51,18 +41,18 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     unless xs.length == types.length do throw "incompatible assignment width"
     return .assign dst.base types (.fields xs) (← nextEdge pc refs)
   | .sliceLen dest h =>
-    let src ← slice b h (.num 0)
+    let src ← slice b refs h (.num 0)
     let dst ← locate b refs .write dest
     unless dst.type == .int ⟨8,8⟩ .usize do throw "expected a usize length"
     return .assign dst.base dst.type.scalars (.fields [src.length]) (← nextEdge pc refs)
   | .loadIndex dest h index =>
-    let src ← slice b h (← operand b refs index)
+    let src ← slice b refs h (← operand b refs index)
     let dst ← locate b refs .write dest
     unless dst.type.scalars == [src.element] do throw "wrong element type in indexed load"
     return .loadIndex dst.base src (← nextEdge pc refs)
   | .storeIndex h index value =>
     let v ← operand b refs value
-    let dst ← slice b h (← operand b refs index)
+    let dst ← slice b refs h (← operand b refs index) .write
     return .storeIndex dst v (← nextEdge pc refs)
   | .arithmetic dest op lhs rhs flag =>
     let a ← operand b refs lhs
@@ -74,7 +64,16 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     if flag && !(types[1]?.any (·.validity == .boolean)) then throw "expected a boolean overflow flag"
     return .assign dst.base types (.arithmetic op a b' flag) (← nextEdge pc refs)
   | .borrow h src =>
-    let x ← borrowAddress b refs h src false
+    let x ← if let some ty := b.cfg.declarations[h]? then do
+        if ty.element?.isSome then do
+          unless src.projection.isEmpty && b.cfg.signature.parameters.length < h do
+            throw "invalid slice reborrow"
+          (← get).storage.require h true
+          let (_,x) ← sliceLocation b refs src.local
+          unless x.type == ty do throw "slice reborrow changes element type"
+          pure x
+        else borrowAddress b refs h src false
+      else throw "unknown borrow destination"
     let w := x.type.scalars.length
     emit (.reserve p h x.view x.base w)
     return .jump (← nextEdge pc (install refs ⟨.borrowed p,h,x.base,w⟩))
@@ -168,8 +167,9 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
   | .call slot args d => do
     let callee ← image.target slot
     let loaned ← chooseFields addresses d.loans
+    let passed ← chooseFields f.bases d.bases
     let actual ← operands h addresses args
-    return (es,← start callee h loaned actual (⟨image,f,d,c.registers,regs,addresses⟩ :: k))
+    return (es,← start callee h (loaned ++ passed) actual (⟨image,f,d,c.registers,regs,addresses⟩ :: k))
 
 def step (m : Machine) : Transition :=
   match m.config with

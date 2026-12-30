@@ -91,11 +91,11 @@ theorem induction [m : Model] {i : Image} (code : i.body = u.body)
       have valid := All.get steps (List.mem_of_find?_eq_some found)
       have go (g : c.Ghost) (lt : ∀ k ∈ fuel, c.measure s g < k) :
           Executes u.loans i c.site.control c.site.live xs s (c.assertion s g) K := by
-        intro f h k gs hold roots types start stack E Φ kont
+        intro f h k gs hold roots types room limit saved guards frame start stack E Φ kont
         have typed := observed hold
         rw [code] at typed
-        exact Complete.trans (BI.sep_mono_right (valid s g typed stable))
-          (c.checked i code xs K _ (ih _ lt) s f h k gs hold roots types E Φ kont)
+        exact Complete.trans (BI.sep_mono_right (BI.sep_mono_left (valid s g typed stable)))
+          (c.checked i code xs K _ (ih _ lt) s f h k gs hold roots types room limit saved guards frame E Φ kont)
       refine choose fun g => ?_
       cases fuel with
       | none => exact go g (by simp)
@@ -145,9 +145,9 @@ theorem certify (u : Source) (p : Derivation u) (api : Contract)
   exact Executes.strengthen beginExec (p.plan i code _ _ _ (induction code steps) _)
 
 theorem Correct.satisfies {body : Body} {api : Contract} (proof : Correct body api)
-    (i : Image) (code : i.body = body) [m : Model] (n : Nat) (bound : objectCost body.cfg.objects ≤ n) :
+    (i : Image) (code : i.body = body) [m : Model] (n : Nat) (bound : i.cost ≤ n) :
     Satisfies i ((api SpatialProp inferInstance).spec body.cfg.signature n) := by
-  rw [← code] at bound ⊢
+  rw [← code]
   exact (proof i code).satisfies bound
 
 run_meta Alaya.Language.audit [``certify, ``induction, ``Correct.satisfies]

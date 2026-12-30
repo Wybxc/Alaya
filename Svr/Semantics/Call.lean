@@ -50,6 +50,29 @@ def register (b : Body) (h : Nat) (raw : Bool) : Decode RustType := do
   if mode != raw then throw "wrong pointer kind"
   return ty
 
+/-- Resolve the origin of a mutable slice descriptor. The reference register
+names its length slot. The data pointer is always projected from the same
+parameter in the activation's separate table of slice bases. -/
+def sliceLocation (b : Body) (refs : Refs) (h : Nat) : Decode (Nat × Located) := do
+  let abi := b.cfg.signature
+  let some ty := b.cfg.declarations[h]? | throw "expected a slice"
+  unless ty.element?.isSome && h != 0 do throw "expected a mutable slice"
+  let storage := (← get).storage
+  let view : View := if h ≤ abi.parameters.length then ⟨none,b.cfg.base h⟩ else ⟨some h,0⟩
+  let base ← address storage refs view 1
+  storage.check base 1
+  let some i := (List.range abi.parameters.length).find? fun j =>
+    b.cfg.base (j+1) == base && abi.parameters[j]? == some ty
+    | throw "slice descriptor has no matching input"
+  return ((abi.parameters.take i |>.filterMap RustType.element?).length,⟨view,base,ty⟩)
+
+def slice (b : Body) (refs : Refs) (h : Nat) (i : Scalar) (kind : Access := .read) :
+    Decode Index := do
+  let (slot,x) ← sliceLocation b refs h
+  let some el := x.type.element? | throw "expected a mutable slice"
+  emit (.access kind x.view x.base 1)
+  return ⟨slot,el,.slot x.base,i⟩
+
 /-- Bind one whole argument per MIR operand. Only here is an aggregate
 enumerated for the public mathematical relation. The implementation lends
 addresses for the reference arguments. -/
@@ -60,10 +83,11 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
   let mut xs := []
   let mut lent := []
   let mut holders := []
+  let mut bases := []
   for (arg,ty) in args.zip abi.parameters do
     match arg with
     | .value a =>
-      if ty.pointee?.isSome then throw "expected a mutable argument"
+      if ty.pointee?.isSome || ty.element?.isSome then throw "expected a mutable argument"
       let values ← readValue b refs a
       unless values.length == ty.scalars.length do throw "incompatible value argument"
       if let .read p := a then
@@ -71,6 +95,13 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
         unless x.type == ty do throw "incompatible value argument type"
       xs := xs ++ values
     | .mutable h =>
+      if ty.element?.isSome then
+        let (slot,x) ← sliceLocation b refs h
+        unless x.type == ty && !bases.contains slot do throw "incompatible or repeated slice argument"
+        emit (.access .lend x.view x.base 1)
+        bases := bases ++ [slot]
+        xs := xs ++ [.slot x.base]
+        continue
       let field ← locate b refs .lend (.indirect h)
       unless ty.reference && ty.target == field.type do throw "incompatible borrowed type"
       let indices := List.range' field.base field.type.scalars.length
@@ -88,12 +119,12 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     let choices ← abi.projections.mapM fun i => do
       let moved ← relocate storage refs src dst (some i)
       return ((i : Int), ⟨⟨pc, moved, storage⟩, [.transfer src dst (some i)]⟩)
-    return .call slot xs ⟨lent,0,[],.pointer dst choices⟩
+    return .call slot xs ⟨lent,0,[],.pointer dst choices,bases⟩
   | .value dst =>
     if abi.returnsRef then throw "lost returned reference"
     let result ← locate b refs .write dst
     unless result.type == abi.result do throw "incompatible return type"
-    return .call slot xs ⟨lent,result.base,result.type.scalars,.direct (← nextEdge pc refs)⟩
+    return .call slot xs ⟨lent,result.base,result.type.scalars,.direct (← nextEdge pc refs),bases⟩
 
 def finish (b : Body) (refs : Refs) : Decode Action := do
   let sig := b.cfg.signature

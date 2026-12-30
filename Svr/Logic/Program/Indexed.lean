@@ -14,34 +14,23 @@ namespace Indexed
 
 variable {h t : Radium.Heap} {f : Frame} {x : Field} {v z : Int}
 
-theorem preserve (keep : ∀ a, outside f a → a.holds h → a.holds t) :
+theorem transition {g : Frame} (keep : ∀ a, outside f a → a.holds h → a.holds t ∧ outside g a) :
     Changes ((Piece.auth h).join (executing h (outside f)))
-      ((Piece.auth t).join (executing t (outside f))) := by
+      ((Piece.auth t).join (executing t (outside g))) := by
   refine Piece.update (Piece.valid_single.mpr rfl) (Piece.single_allows.mpr trivial) ?_
   intro c ok free old
   have allow := Piece.single_allows.mp free
   cases c with
   | authority => exact False.elim ok
   | stack => exact False.elim allow
-  | asset a => exact ⟨keep a allow old,Piece.single_allows.mpr allow⟩
+  | asset a =>
+    obtain ⟨kept,still⟩ := keep a allow old
+    exact ⟨kept,Piece.single_allows.mpr still⟩
 
-theorem localChange (k : Keeps h t f.fields) (active : t.active = h.active) :
+theorem preserve (keep : ∀ a, outside f a → a.holds h → a.holds t) :
     Changes ((Piece.auth h).join (executing h (outside f)))
       ((Piece.auth t).join (executing t (outside f))) :=
-  preserve fun _ free prior => k.asset active free.2 prior
-
-theorem close (h : Radium.Heap) (f : Frame) :
-    Changes ((Piece.auth h).join (executing h (outside f)))
-      ((Piece.auth (h.close f.first)).join (executing (h.close f.first) (outside f))) := by
-  refine preserve ?_
-  intro a allowed ok
-  cases a with
-  | bytes =>
-    obtain ⟨r,p,q⟩ := ok
-    exact ⟨r,p.close allowed.1,q⟩
-  | allocation i =>
-    simpa only [Asset.holds,Radium.Heap.active,
-      Radium.Heap.close_old (show i < f.first from allowed.1)] using ok
+  transition fun a admit live => ⟨keep a admit live,admit⟩
 
 /-- A separated cell cannot alias a private scalar slot of this activation. -/
 theorem locate [Model] (f : Frame) (h : Radium.Heap) (x : Field) (v : Int) :

@@ -84,7 +84,10 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
     let goal ← match row.info.action with
       | .ret xs => do
         let out := (xs.head?.map (math s)).getD (mkIntLit 0)
-        predicate t.lib ctx t.post (← ctx.arguments t.sig (ctx.input t.sig) t.post (some out))
+        let claim ← predicate t.lib ctx t.post (← ctx.arguments t.sig (ctx.input t.sig) t.post (some out))
+        let typed := bounds (t.sig.outputs.zip (xs.map (math s)))
+        let arity := mkNatEq (mkNatLit xs.length) (mkNatLit t.sig.outputs.length)
+        pure (guard (mkAnd typed arity) claim)
       | .fault => pure (mkApp3 (mkConst ``Alaya.BI.pureFact) ctx.carrier ctx.bi (mkConst ``False))
       | .call .. => throwError "missing spatial import at {row.site.control.pc}"
       | .jump _ | .clear .. => next s

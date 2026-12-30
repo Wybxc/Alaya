@@ -52,7 +52,9 @@ private def node (name : Name) (source : Expr) (size : Nat)
     es := edge :: es
     ds := child.need :: ds
   let args ← Meta.mkListLit (mkConst ``Resource.Demand) ds
-  let condition := mkApp3 (mkConst ``Resource.condition) (toExpr size) (toExpr row.info.action) args
+  let sig := mkApp (mkConst ``CFG.signature)
+    (mkApp (mkConst ``Body.cfg) (mkApp (mkConst ``Source.body) source))
+  let condition := mkApp4 (mkConst ``Resource.condition) sig (toExpr size) (toExpr row.info.action) args
   let need ← defineChecked (name ++ `vc) condition
   let evidence := mkApp6 (mkConst ``Resource.Proves.row) source site info args (← okRefl info) proof
   let checked ← proveChecked (name ++ `valid) (mkApp3 (mkConst ``Resource.Proves) source site need) evidence

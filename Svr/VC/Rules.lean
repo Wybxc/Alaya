@@ -43,8 +43,11 @@ def actionVC (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
   | .call slot args delivery =>
     match lib[slot]? with
     | none => False
-    | some api => api.contract.call (values s args)
-        (resumeVC size api.signature.resultWidth delivery ds s K)
+    | some api =>
+      if delivery.bases = [] then
+        api.contract.call (values s args)
+          (resumeVC size api.signature.resultWidth delivery ds s K)
+      else False
 
 def condition (lib : Interface) (size : Nat) (pc : Point) (i : Inspection)
     (ds : List Condition) : Condition :=
