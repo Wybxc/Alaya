@@ -38,7 +38,7 @@ private def selected (c : Context) (p : Expr) (r : Rule) :
     MetaM (Option (Expr × Expr)) := do
   let some h ← r.discharge | return none
   if ← Meta.isDefEq p r.input then return some (r.output,h)
-  let some split ← c.focus (Meta.isDefEq r.input) p | return none
+  let some split ← c.select p r.input | return none
   let result := c.sep r.output split.frame
   let step := c.law ``Alaya.BI.mono
     #[r.input,r.output,split.frame,split.frame,h,c.refl split.frame]
@@ -72,7 +72,7 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
       return {next with proof := c.law ``Resource.guardIntro #[before,q.appArg!,φ,h,next.proof]}
   for r in rules do
     if let some (out,h) ← selected c before r then
-      let next ← derive t c [] out q
+      let next ← derive t c (rules.filter (·.id != r.id)) out q
       return ⟨c.trans before out q h next.proof,r.id :: next.used⟩
   if q.isAppOfArity ``checkpoint 4 then
     let args := q.getAppArgs
@@ -81,6 +81,14 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
     let .checkpoint f := a.claim | throwError "wrong kind of checkpoint"
     let (claim,tail) := (args[2]!,args[3]!)
     let uses ← instantiate t c (ruleArgs f claim) a.rules
+    let input := (uses.head?.map (·.input)).getD claim
+    if !(← Meta.isDefEq before input) then
+      if let some part ← c.select before input then
+        let h ← (← derive t c uses input claim).check uses
+        let next ← step (c.sep claim part.frame) tail
+        let proof := c.law ``throughFrame
+          #[args[1]!,before,input,claim,part.frame,tail,part.proof,h,next.proof]
+        return {next with proof}
     let h ← (← derive t c uses before claim).check uses
     let next ← step claim tail
     return {next with proof := c.law ``through #[args[1]!,before,claim,tail,h,next.proof]}

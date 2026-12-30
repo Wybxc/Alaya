@@ -39,7 +39,19 @@ theorem through {A : Type} (b : Noel.BI A) (i : Nat) (p q r : A)
     (first : Alaya.BI.entails b p q) (second : Alaya.BI.entails b q r) :
     Alaya.BI.entails b p (checkpoint i q r) := by
   unfold checkpoint
-  exact Alaya.BI.trans b p q r first second
+  letI := b
+  exact Alaya.BI.localCut (Alaya.BI.trans b _ _ _ first (Alaya.BI.whole b q))
+    (Alaya.BI.trans b _ _ _ (Alaya.BI.removeRight b q) second)
+
+theorem throughFrame {A : Type} (b : Noel.BI A) (i : Nat) (p x q r k : A)
+    (split : Alaya.BI.entails b p (Alaya.BI.sep b x r))
+    (establish : Alaya.BI.entails b x q)
+    (next : Alaya.BI.entails b (Alaya.BI.sep b q r) k) :
+    Alaya.BI.entails b p (checkpoint i q k) := by
+  unfold checkpoint
+  letI := b
+  exact Alaya.BI.localCut
+    (Alaya.BI.trans b _ _ _ split (Alaya.BI.mono b _ _ _ _ establish (Alaya.BI.refl b r))) next
 
 private def writeFields (s : Scope) (start : Nat) (vs : List Expr) : Scope :=
   fun i => if start ≤ i then vs[i-start]?.getD (s i) else s i

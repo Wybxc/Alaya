@@ -17,6 +17,11 @@ theorem selectRight (h : entails b q (sep b x r)) :
     entails b (sep b p q) (sep b x (sep b p r)) :=
   trans b _ _ _ (mono b _ _ _ _ (refl b p) h) (exchange b p x r)
 
+theorem selectPair (frame : A) (first : entails b p (sep b x r))
+    (next : entails b r (sep b q frame)) :
+    entails b p (sep b (sep b x q) frame) :=
+  trans b _ _ _ first (trans b _ _ _ (mono b _ _ _ _ (refl b _) next) (unassoc b _ _ _))
+
 theorem whole (a : A) : entails b a (sep b a (emp b)) :=
   trans b _ _ _ (addUnit b a) (swap b (emp b) a)
 
@@ -81,6 +86,19 @@ partial def focus (c : Mode) (test : Lean.Expr → MetaM Bool) (p : Lean.Expr) :
     return some ⟨x,c.sep left r,c.law ``selectRight #[left,right,x,r,h]⟩
   return none
 
+/-- Select a subproduct even when its components are separated by a
+frame. Reassociation and each exchange are witnessed by BI theorems. -/
+partial def select (c : Mode) (p target : Lean.Expr) : MetaM (Option Selection) := do
+  if let some pick ← c.focus (Meta.isDefEq target) p then return some pick
+  let t := expose target
+  if ← Meta.isDefEq t c.emp then return some ⟨c.emp,p,c.law ``addUnit #[p]⟩
+  unless t.isAppOfArity ``Alaya.BI.sep 4 do return none
+  let (x,y) := (t.appFn!.appArg!,t.appArg!)
+  let some first ← c.select p x | return none
+  let some rest ← c.select first.frame y | return none
+  return some ⟨t,rest.frame,c.law ``selectPair
+    #[p,y,x,first.frame,rest.frame,first.proof,rest.proof]⟩
+
 /-- Match a requested product with no implicit weakening. -/
 partial def align (c : Mode) (p q : Lean.Expr) : MetaM (Option Lean.Expr) := do
   if ← Meta.isDefEq p q then return some (c.refl p)
@@ -108,7 +126,7 @@ def restore? (c : Mode) (p : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)
   let some ⟨w,r,h⟩ ← c.focus (fun a => pure (a.isAppOfArity ``wand 4)) p | return none
   let x := w.appFn!.appArg!
   let q := w.appArg!
-  let some ⟨_,frame,arg⟩ ← c.focus (Meta.isDefEq x) r | return none
+  let some ⟨_,frame,arg⟩ ← c.select r x | return none
   let proof := c.law ``restore #[p,q,x,r,frame,h,arg]
   if ← Meta.isDefEq frame c.emp then
     return some (q,c.trans p (c.sep q c.emp) q proof (c.law ``removeRight #[q]))

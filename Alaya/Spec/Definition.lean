@@ -43,13 +43,16 @@ def SpecFn.checkBody (f : SpecFn) {s : Signature} (r : Resolver s)
   if ht : expected.erase = f.type then return ⟨expected, ht, body.val, body.property, fresh⟩
   else throw .roundTrip
 
+private def SpecFn.checkNew (f : SpecFn) (s : Signature) : Result (Definition s f) :=
+  if h : s.consts.any (fun d => d.id == f.id) = false then
+    f.checkBody (Resolver.linear s) h
+  else .error (.conflict f.id)
+
 /-- Reject duplicate identifiers, free variables, undeclared types and ill-typed bodies.
 Structural recursion can be expressed through an existing eliminator. -/
 def SpecFn.check (f : SpecFn) (s : Signature) : Result (Definition s f) := do
   s.validateIds
-  if h : s.consts.any (fun d => d.id == f.id) = false then
-    f.checkBody (Resolver.linear s) h
-  else throw (.conflict f.id)
+  f.checkNew s
 
 /-- Check against a previously validated signature without visiting unrelated entries. -/
 def SpecFn.checkWith {S : TypeSig} {I : TypeInterp S} (f : SpecFn) (r : ValidRegistry I) :
@@ -88,15 +91,36 @@ def Library.define {S : TypeSig} {I : TypeInterp S} (L : Library I)
     (d : Definition L.sig f) : Library I :=
   ⟨d.entry L.interp :: L.entries⟩
 
-/-- Check dependencies in declaration order. The kernel can reduce this
-list directly, independently of elaboration and the indexed registry. -/
+private def Unique (s : Signature) : Prop :=
+  (s.types.map TypeDecl.id).Nodup ∧ (s.consts.map Decl.id).Nodup
+
+private theorem added {S : TypeSig} {I : TypeInterp S} {lib : Library I}
+    (ok : Unique lib.sig) (d : Definition lib.sig f) : Unique (lib.define d).sig := by
+  refine ⟨ok.1, List.nodup_cons.mpr ⟨?_,ok.2⟩⟩
+  change f.id ∉ lib.sig.consts.map Decl.id
+  intro mem
+  obtain ⟨x,hx,eq⟩ := List.mem_map.mp mem
+  have h := d.fresh
+  simp only [List.any_eq_false] at h
+  simpa [eq] using h x hx
+
+/-- Check the initial library once. The freshness proof in each definition
+preserves uniqueness for the rest of the dependency-ordered block. -/
+private def Library.addChecked {S : TypeSig} {I : TypeInterp S} (lib : Library I)
+    (ok : Unique lib.sig) : List SpecFn → Result (Library I)
+  | [] => .ok lib
+  | d :: ds =>
+    match d.checkNew lib.sig with
+    | .error err => .error err
+    | .ok checked => (lib.define checked).addChecked (added ok checked) ds
+
 def Library.defineAll {S : TypeSig} {I : TypeInterp S} (lib : Library I) :
     List SpecFn → Result (Library I)
   | [] => .ok lib
   | d :: ds =>
-    match d.check lib.sig with
+    match h : lib.sig.validateIds with
     | .error err => .error err
-    | .ok checked => (lib.define checked).defineAll ds
+    | .ok () => lib.addChecked (Signature.nodup_of_validateIds h) (d :: ds)
 
 /-- Interpret a monomorphic declaration at a type chosen by the consumer.
 The last declaration is checked with its dependencies, then called by ID.
