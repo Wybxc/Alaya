@@ -137,6 +137,9 @@ impl Builder<'_, '_, '_> {
     }
 
     fn show_at(&self, t: &Term, depth: usize) -> String {
+        if let Some(n) = t.numeral() {
+            return n.to_string();
+        }
         let mut args = vec![];
         let mut f = t;
         while let Term::App(g, x) = f {

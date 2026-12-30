@@ -20,9 +20,7 @@ private def program (basis : Basis) (modules : Array Name) (file : String)
   -- any parallel work. The environment lives until this process exits.
   unsafe enableInitializersExecution
   let env ← importModules imports {} (loadExts := true) (leakEnv := true)
-  -- Tactic elaboration refreshes its recursion budget from the options.
-  -- Use the same bound as the kernel runner for the generated demands.
-  let check := withOptions (fun opts => maxRecDepth.set opts 16384)
+  let check :=
     (Svr.Protocol.VerificationReceipt.encode <$> Svr.Verification.verify basis bundle (cache := hints)).run'
   Language.Cli.report (← Language.Cli.kernel env file check)
 

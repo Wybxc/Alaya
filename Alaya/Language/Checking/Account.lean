@@ -81,15 +81,7 @@ def accountability (lib : Name) (r : Intent.Registry) (p : Program) (root : Clai
   match checkedExtension (← getEnv) (← getOptions) d with
   | .ok result => return .ok result
   | .error e =>
-    let reason := match e with
-      | .declTypeMismatch .. => "mismatched obligation"
-      | .unknownConstant _ n => s!"unknown constant {n}"
-      | .deterministicTimeout => "heartbeat budget"
-      | .deepRecursion => "recursion budget"
-      | .other s => s
-      | .appTypeMismatch .. => "application type mismatch"
-      | _ => "bad declaration"
-    return .error s!"intent: kernel rejected obligation correspondence ({reason})"
+    return .error s!"intent: kernel rejected obligation correspondence ({kernelReason e})"
 
 def certifySource (i : Input) (p : Program) (t : Plan)
     (jobs : List (Nat × Obligation)) (out : Name) : MetaM Unit := do

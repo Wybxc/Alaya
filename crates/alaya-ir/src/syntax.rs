@@ -106,20 +106,59 @@ impl Term {
         Self::poly("List.append", [a]).app(xs).app(ys)
     }
 
-    /// Small literals match the Lean fixtures. Large literals use a binary expansion.
+    /// Keep the successor equations for small numerals. Each additional
+    /// digit in bijective base two contributes one unary application.
+    /// For n > 0 the prefix is (n - 1) / 2 and the digit is 1 or 2.
     pub fn nat(n: u64) -> Self {
         if n <= 8 {
             return (0..n).fold(Self::symbol("Nat.zero"), |t, _| {
                 Self::symbol("Nat.succ").app(t)
             });
         }
-        let half = Self::binary("Nat.mul", Self::nat(2), Self::nat(n / 2));
-        if n.is_multiple_of(2) {
-            half
+        let digit = if n.is_multiple_of(2) {
+            "Nat.twicePlusTwo"
         } else {
-            Self::symbol("Nat.succ").app(half)
-        }
+            "Nat.twicePlusOne"
+        };
+        Self::symbol(digit).app(Self::nat((n - 1) / 2))
     }
+
+    /// Recover a source numeral for diagnostics, without evaluating
+    /// arbitrary arithmetic or trusting a literal supplied in an archive.
+    pub fn numeral(&self) -> Option<i128> {
+        fn natural(t: &Term) -> Option<u64> {
+            match t {
+                Term::Const(id, ts) if id == "Nat.zero" && ts.is_empty() => Some(0),
+                Term::App(f, x) => {
+                    let Term::Const(id, ts) = f.as_ref() else {
+                        return None;
+                    };
+                    if !ts.is_empty() {
+                        return None;
+                    }
+                    match id.as_str() {
+                        "Nat.succ" => natural(x)?.checked_add(1),
+                        "Nat.twicePlusTwo" => natural(x)?.checked_mul(2)?.checked_add(2),
+                        "Nat.twicePlusOne" => natural(x)?.checked_mul(2)?.checked_add(1),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }
+        if let Self::App(f, x) = self
+            && let Self::Const(id, ts) = f.as_ref()
+            && ts.is_empty()
+        {
+            match id.as_str() {
+                "Int.ofNat" => return Some(i128::from(natural(x)?)),
+                "Int.negSucc" => return Some(-1 - i128::from(natural(x)?)),
+                _ => {}
+            }
+        }
+        natural(self).map(i128::from)
+    }
+
     pub fn int(n: i64) -> Self {
         if n < 0 {
             Self::symbol("Int.negSucc").app(Self::nat(n.unsigned_abs() - 1))

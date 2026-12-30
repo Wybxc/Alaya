@@ -100,6 +100,15 @@ def checkedExtension (base : Lean.Environment) (opts : Options) (decl : Declarat
   base.addDeclCore (Core.getMaxHeartbeats opts).toUSize (maxRecDepth.get opts).toUSize
     decl none (doCheck := true)
 
+def kernelReason : Kernel.Exception → String
+  | .declTypeMismatch .. => "mismatched obligation"
+  | .unknownConstant _ n => s!"unknown constant {n}"
+  | .deterministicTimeout => "heartbeat budget"
+  | .deepRecursion => "recursion budget"
+  | .other s => s
+  | .appTypeMismatch .. => "application type mismatch"
+  | _ => "bad declaration"
+
 /-- The publisher consumes the checked successor immediately, without a
 second kernel reduction of the same judgment. Checking alone leaves the
 caller's environment unchanged. -/
@@ -110,7 +119,7 @@ def validateAndStage (env : Alaya.Proof.Environment) (claim : Claim) (cert : Cer
   | .ok decl =>
     match checkedExtension (← getEnv) (← getOptions) decl with
     | .ok next => return .ok (decl, next)
-    | .error _ => return .error ⟨"kernel", "proof does not establish the original claim",
+    | .error e => return .error ⟨"kernel", s!"proof does not establish the original claim ({kernelReason e})",
         some cert.conclusion, some 0⟩
 
 /-- Standalone validation projects the exact declaration checked by the

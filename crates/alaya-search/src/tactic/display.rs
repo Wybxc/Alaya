@@ -50,6 +50,9 @@ impl From<ProofError> for String {
 
 fn pretty(t: &Term, names: &[String], min: u8) -> String {
     let nest = |p, s: String| if p < min { format!("({s})") } else { s };
+    if let Some(n) = t.numeral() {
+        return n.to_string();
+    }
     let sub = |x, p| pretty(x, names, p);
     for (symbol, op, p) in [
         ("Imp", "→", 1),
@@ -85,20 +88,11 @@ fn pretty(t: &Term, names: &[String], min: u8) -> String {
     match t {
         Term::Var(i) => names.get(*i).cloned().unwrap_or_else(|| "<unbound>".into()),
         Term::Const(id, _) => match id.as_str() {
-            "Nat.zero" => "0".into(),
             "List.nil" => "[]".into(),
             _ => id.clone(),
         },
         Term::Lam(a, b) => binder("λ", a, b),
         Term::App(f, x) if **f == Term::symbol("Int.ofNat") => sub(x, min),
-        Term::App(f, x) if **f == Term::symbol("Nat.succ") => {
-            if let Ok(n) = sub(x, 0).parse::<u64>()
-                && let Some(k) = n.checked_add(1)
-            {
-                return k.to_string();
-            }
-            format!("succ({})", sub(x, 0))
-        }
         Term::App(..) => {
             let mut args = vec![];
             let mut head = t;

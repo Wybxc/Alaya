@@ -85,3 +85,35 @@ fn archives_preserve_programs_and_reuse_only_matching_evidence() {
     proposal.recover(decoded);
     assert_eq!(proposal, saved);
 }
+
+#[test]
+fn machine_bounds_use_checked_binary_digits() {
+    let db = alaya_ir::Catalog::standard();
+    for n in [0, 8, 9, 10, 202409239, 1 << 32, 1 << 63, u64::MAX] {
+        let t = Term::nat(n);
+        assert_eq!(db.infer(0, &[], &t).unwrap(), Ty::nat());
+        assert_eq!(t.numeral(), Some(i128::from(n)));
+        let mut prefix = &t;
+        let mut digits = 0;
+        while let Term::App(_, x) = prefix {
+            prefix = x;
+            digits += 1;
+        }
+        assert!(digits <= u64::BITS + 8);
+    }
+    for n in [i64::MIN, -1, 0, 9, i64::MAX] {
+        let t = Term::int(n);
+        assert_eq!(db.infer(0, &[], &t).unwrap(), Ty::int());
+        assert_eq!(t.numeral(), Some(i128::from(n)));
+    }
+    assert_eq!(
+        Term::symbol("Nat.twicePlusTwo")
+            .app(Term::nat(u64::MAX))
+            .numeral(),
+        None
+    );
+    assert_eq!(
+        Term::symbol("Nat.twicePlusOne").app(Term::Var(0)).numeral(),
+        None
+    );
+}

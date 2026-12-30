@@ -60,6 +60,11 @@ PLANNING = [
 # These all elaborate and plan. A true final theorem cannot excuse a false
 # intermediate assertion, an invalid branch or mismatched endpoints.
 REVIEW = [
+    ("""pub fn f(n:Int, h:proof!(n < 4611686018427387904))
+            -> proof!(n + 1 <= 4611686018427387903) {
+            let result = Int::next_le_of_lt(h);
+            result
+        }""", "target mismatch"),
     ("""pub fn f(p: Prop, q: Prop, r: Prop, h: proof!(p ==> q ==> r))
             -> proof!((p ==> q) ==> r) { h }""", "target mismatch"),
     ("""pub fn f(p: Prop, q: Prop, h: proof!(p)) -> proof!(p) {
@@ -113,6 +118,10 @@ def check(folder):
 
     # Require explicit evidence after local orientation and argument inference.
     batch.add("check", "--no-search", lower("""
+        pub fn high(n:Int, h:proof!(n < 4611686018427387904))
+                -> proof!(n + 1 <= 4611686018427387904) {
+            Int::next_le_of_lt(h)
+        }
         pub fn mixed(a: Nat, b: Nat, c: Nat, d: Nat, ab: proof!(a == b), cd: proof!(c == d))
                 -> proof!(a+d == b+c) {
             calc! { a+d == b+c by ab, cd; }

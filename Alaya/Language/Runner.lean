@@ -8,8 +8,12 @@ abbrev KernelCheck := String → MetaM Json → IO (Except String Json)
 /-- Each request starts with fresh Core and Meta state over the original
 environment, including after a failed check. -/
 def kernel (env : Environment) : KernelCheck := fun file act => do
+  -- Core actions read the context directly. Tactics and synchronous
+  -- kernel checks read the options, including on the archive-only path.
+  let opts := maxRecDepth.set {} 16384
   let core : Core.Context := {
-    fileName := file, fileMap := default, maxRecDepth := 16384, maxHeartbeats := 4000000000 }
+    fileName := file, fileMap := default, options := opts
+    maxRecDepth := maxRecDepth.get opts, maxHeartbeats := 4000000000 }
   let run : MetaM (Except String Json) := do
     try return .ok (← act)
     catch e => return .error (← e.toMessageData.toString)
