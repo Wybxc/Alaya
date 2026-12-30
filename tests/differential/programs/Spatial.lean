@@ -59,7 +59,8 @@ theorem transferred (s r : Values) (post : checked.«transfer::sweep».spec.cont
 
 run_meta do
   Svr.DependencyAudit.check [``checked.«transfer::transfer».spatial]
-    [``View.declared_eq, ``View.realize, ``Checkpoint.establish, ``Checkpoint.applyRule,
+    [``View.declared_eq, ``View.realize, ``View.existsAt_eq,
+     ``Checkpoint.establish, ``Checkpoint.applyRule,
      ``Svr.VC.Proves.loop, ``Svr.VC.Invariant.close, ``Svr.VC.Invariant.expose,
      ``Alaya.BI.localCut, ``Alaya.BI.prepare, ``Alaya.BI.resume,
      ``Exposable.expose, ``Exposable.collect] []

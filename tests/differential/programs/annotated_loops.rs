@@ -56,3 +56,20 @@ pub fn record(v: &mut bool, flag: bool, _n: u8) {
     *v = flag;
     alaya::proof!(points_to(*v, flag), auto());
 }
+
+#[alaya::requires(some_of(|v| sep(points_to(x.0, v), points_to(x.1, v))))]
+#[alaya::ensures(some_of(|v| sep(points_to(x.1, v), pure(v == 0), points_to(x.0, v))))]
+pub fn both(x: &mut (u8, u8)) {
+    #[alaya::invariant(some_of(|m| sep(
+        points_to(x.0, m),
+        some_of(|n| sep(points_to(x.1, n), pure(m == n)))
+    )))]
+    #[alaya::decreases(x.0)]
+    while x.0 > 0 {
+        alaya::proof! {
+            assert!(some_of(|w| sep(points_to(x.1, w), points_to(x.0, w))), auto());
+        }
+        x.0 -= 1;
+        x.1 -= 1;
+    }
+}

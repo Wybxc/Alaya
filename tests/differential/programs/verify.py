@@ -651,7 +651,7 @@ def annotated_loops(root, out, check):
         check(source, *options, *profile)
         saved = path.read_bytes()
         rows = {f["name"].split("::")[-1]: f for f in json.loads(saved)["functions"]}
-        for name, count in [("drain", 1), ("move_units", 2), ("finish", 1), ("nested", 2)]:
+        for name, count in [("drain", 1), ("move_units", 2), ("finish", 1), ("nested", 2), ("both", 1)]:
             invs = [a for p in rows[name]["proofs"] for _, a in p[3] if a[0] == "invariant"]
             require(len(invs) == count, (name, invs))
 
@@ -667,6 +667,14 @@ def annotated_loops(root, out, check):
         ("""#[alaya::ensures(*n == 0)] pub fn stuck(n: &mut u8) {
             #[alaya::invariant(own(*n))] #[alaya::decreases(1)] while *n > 0 { *n -= 1; }
         }""", "contract verification failed for downstream::stuck"),
+        ("""#[alaya::ensures(some_of(|v| sep(points_to(*x, v), pure(old(v) == 0))))]
+            pub fn stale(x: &mut u8) {}""", "a bound value is unavailable in old(...)"),
+        ("""pub fn select(x: u8) {
+            alaya::proof!(some_of(|v| sep(points_to(x, v), own(v))), auto());
+        }""", "a bound value cannot select a field"),
+        ("""pub fn guess(x: u8) {
+            alaya::proof!(some_of(|v| sep(points_to(x, v), pure(v == 5))), auto());
+        }""", "contract verification failed for downstream::guess"),
         ("pub fn dup(x: u8) { alaya::proof!(sep(own(x), own(x)), auto()); }",
          "overlap on the same field"),
         ("pub fn lie(x: u8) { alaya::proof!(points_to(x, 9), auto()); }",
@@ -682,7 +690,7 @@ def annotated_loops(root, out, check):
     ]:
         check(body, *options, "--release", reject=reason)
     require(path.read_bytes() == saved, "an invalid assertion replaced the last checked program")
-    print("Checked loop attributes, spatial cuts, disjointness and zero-trip entry", flush=True)
+    print("Checked loop attributes, spatial cuts, bound values, disjointness and zero-trip entry", flush=True)
 
 
 def exercise(root, out, env):
