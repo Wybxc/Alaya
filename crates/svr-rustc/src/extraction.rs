@@ -47,16 +47,32 @@ pub(crate) fn collect(
     let mut bodies = borrowck::take();
     let guarantees = crate::declarations::guarantees(tcx)?;
     let helpers: HashMap<_, _> = contract::functions(tcx)?.into_iter().collect();
+    let mut scripts = inline::scripts(tcx)?;
     let mut operations = HashMap::new();
     for id in tcx.iter_local_def_id() {
         if let Some(i) = contract::operation_index(tcx, id) {
             let key = (tcx.parent(id.to_def_id()), i);
-            if operations.insert(key, id).is_some() {
+            let predicate = if scripts.values().any(|s| s.owner == id) {
+                let body = bodies.remove(&id).ok_or("missing operation metadata")??;
+                let [site] = body.markers.as_slice() else {
+                    return Err("expected one operation contract marker".into());
+                };
+                let script = scripts
+                    .remove(&site.key)
+                    .filter(|s| s.owner == id)
+                    .ok_or("unresolved operation contract")?;
+                Some(inline::operation(tcx, site, &script)?)
+            } else {
+                None
+            };
+            if operations
+                .insert(key, contract::OperationSource { id, predicate })
+                .is_some()
+            {
                 return Err("duplicate operation contract".into());
             }
         }
     }
-    let mut scripts = inline::scripts(tcx)?;
     let mut pending = VecDeque::new();
     let mut visited = HashSet::new();
     let mut obligations = vec![];
@@ -67,7 +83,7 @@ pub(crate) fn collect(
     for id in tcx.hir_body_owners() {
         if !matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
             || helpers.values().any(|&h| h == id)
-            || operations.values().any(|&h| h == id)
+            || operations.values().any(|h| h.id == id)
             || (descriptor(tcx, id) && !guarantees.contains_key(&id.to_def_id()))
         {
             continue;

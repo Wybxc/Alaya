@@ -51,10 +51,10 @@ private def missing (p q : Expr) : MetaM Answer := do
     throwError "no matching cell for {q.getAppArgs[2]!} in the selected spatial resources"
   throwError "cannot establish the spatial conclusion\n  {p}\n⊢ {q}"
 
-private partial def derive (t : Task) (c : Context) (rules : List Rule)
+private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule)
     (before goal : Expr) : MetaM Answer := do
   let q := expose goal
-  let step := derive t c rules
+  let step := derive env c rules
   -- Never identify an explicit application with automatic success.
   if q.isAppOfArity ``ite 5 then
     let a := q.getAppArgs
@@ -72,9 +72,10 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
       return {next with proof := c.law ``Resource.guardIntro #[before,q.appArg!,φ,h,next.proof]}
   for r in rules do
     if let some (out,h) ← selected c before r then
-      let next ← derive t c (rules.filter (·.id != r.id)) out q
+      let next ← derive env c (rules.filter (·.id != r.id)) out q
       return ⟨c.trans before out q h next.proof,r.id :: next.used⟩
   if q.isAppOfArity ``checkpoint 4 then
+    let .body t := env | throwError "a checkpoint requires an actual program point"
     let args := q.getAppArgs
     let some i := args[1]!.nat? | throwError "invalid checkpoint"
     let some a := t.graph.rows[i]?.bind (·.info.marks.predicate) | throwError "missing checkpoint"
@@ -84,12 +85,12 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
     let input := (uses.head?.map (·.input)).getD claim
     if !(← Meta.isDefEq before input) then
       if let some part ← c.select before input then
-        let h ← (← derive t c uses input claim).check uses
+        let h ← (← derive env c uses input claim).check uses
         let next ← step (c.sep claim part.frame) tail
         let proof := c.law ``throughFrame
           #[args[1]!,before,input,claim,part.frame,tail,part.proof,h,next.proof]
         return {next with proof}
-    let h ← (← derive t c uses before claim).check uses
+    let h ← (← derive env c uses before claim).check uses
     let next ← step claim tail
     return {next with proof := c.law ``through #[args[1]!,before,claim,tail,h,next.proof]}
   let p := expose before
@@ -119,19 +120,20 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
     let next ← abstractOver `learned φ (fun _ => step r q)
     let proof := c.law ``Alaya.BI.emptyElim #[φ,r,q,next.proof]
     return {next with proof := c.trans p (c.sep fact r) q split proof}
-  if q.isAppOfArity ``Resource.invoke 6 then
+  if q.isAppOfArity ``Resource.invoke 6 || q.isAppOfArity ``Resource.pending 7 then
     let a := q.getAppArgs
     let (slot,views,args,k) := (a[2]!,a[3]!,a[4]!,a[5]!)
-    let inst ← inferInstanceFor t c p slot views args
+    let inst ← inferInstanceFor env c p slot views args a[6]?
     let part := inst.part
-    let pre ← derive t c [] part.selected inst.input
+    let pre ← derive env c [] part.selected inst.input
     let split := c.trans p (c.sep part.selected part.frame) (c.sep inst.input part.frame)
       part.proof (c.law ``Alaya.BI.mono
         #[part.selected,inst.input,part.frame,part.frame,pre.proof,c.refl part.frame])
     let next ← abstractOver `result (mkConst ``Values) fun r =>
       abstractOver `returned (expose (mkApp inst.observed r)) fun _ =>
         step (c.sep (mkApp inst.output r) part.frame) (mkApp k r)
-    let proof := c.law ``Resource.calling #[p,part.frame,slot,views,args,k,inst.index,split,next.proof]
+    let law := if q.isAppOf ``Resource.invoke then ``Resource.calling else ``Resource.preparing
+    let proof := c.law law #[p,part.frame,slot,views,args,k,inst.index,split,next.proof]
     return {next with proof}
   if q.isAppOfArity ``Resource.read 5 || q.isAppOfArity ``Resource.write 5 then
     let (cell,arg,k) := (q.getAppArgs[2]!,q.getAppArgs[3]!,q.appArg!)
@@ -141,6 +143,7 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
     if let some ⟨atom,r,split⟩ ← c.focus matchesCell p then
       let v := atom.appArg!
       if q.isAppOf ``Resource.read then
+        let .body t := env | throwError "a read requires an actual program point"
         let some ty := t.sig.slices.find? (toExpr · == arg) | throwError "unknown element type"
         let next ← abstractOver `loaded (valid v ty) (fun _ => step (c.sep atom r) (mkApp k v))
         return {next with proof := c.law ``Resource.reading #[p,r,cell,arg,k,v,split,next.proof]}
@@ -149,6 +152,7 @@ private partial def derive (t : Task) (c : Context) (rules : List Rule)
   if let some (out,h) ← c.restore? p then
     let next ← step out q
     return {next with proof := c.trans p out q h next.proof}
+  if let some proof ← c.align p q sameArguments then return ⟨proof,[]⟩
   if let some h ← arithmetic (mkConst ``False) then
     return ⟨c.law ``Resource.absurd #[p,q,h],[]⟩
   missing p q
@@ -159,11 +163,23 @@ def discharge (t : Task) (ctx : Context) (s : Scope) (index : Nat) (input : Appl
   let rules ← instantiate t ctx args names
   let p ← predicate t.lib ctx input args
   let q ← flow t ctx fuel index s t.graph.rows.size
-  let ans ← derive t ctx rules p q
+  let ans ← derive (.body t) ctx rules p q
   let proof ← ans.check rules
   Meta.check proof
   unless ← Meta.isDefEq (← Meta.inferType proof) (ctx.law ``Alaya.BI.entails #[p,q]) do
     throwError "invalid spatial proof of {q}"
   return proof
+
+/-- Prove the same saved continuation as at a call site, now with a
+specified mathematical index and no implementation body in scope. -/
+def refineSlot (actual promised : Slot) : MetaM Expr :=
+  Meta.withLocalDeclD `index (mkApp (mkConst ``Resource.Procedure.Ghost) promised.term) fun g =>
+  withContext [] fun c => do
+    let inputs := promised.signature.inputs.zipIdx.map (fun (ty,i) => (ty,vals c.seed i))
+    Meta.withLocalDeclD `accepted (bounds inputs) fun h => do
+      let (p,k) ← instantiateSpec c promised.term g c.cells c.seed
+      let q := c.law ``Resource.pending #[actual.term,c.cells,c.seed,k,g]
+      let answer ← derive (.contract actual) c [] p q
+      Meta.mkLambdaFVars #[g,c.carrier,c.bi,c.cells,c.seed,h] answer.proof
 
 end Svr.Verification.Assertions

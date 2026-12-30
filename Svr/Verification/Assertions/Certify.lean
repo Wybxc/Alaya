@@ -49,6 +49,7 @@ structure Certified where
   proof : Expr
   rows : Array Row
   slot : Slot
+  slots : List Slot
   lib : Expr
 
 private def declareSpec (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
@@ -83,6 +84,23 @@ theorem reuseCFG (old current : Source) (slots : List Resource.Procedure) (api :
     (same : old = current) (proof : Resource.Correct old.body slots api) :
     Resource.Correct current.body slots api :=
   same ▸ proof
+
+def Realizes (i : Image) (api : Resource.Contract) : Prop :=
+  ∀ [_m : Model] (n : Nat), i.cost ≤ n →
+    Satisfies i ((api SpatialProp inferInstance).spec i.body.cfg.signature n)
+
+theorem realizes (i : Image) (p : Resource.Procedure) (ok : Resource.Implements i p)
+    (g : p.Ghost) : Realizes i (p.family g) :=
+  fun [_] _ space => (ok.2 g).satisfies space
+
+/-- An abstract Rust operation has no image until it is bound. The
+same client proof works for every linkage that supplies the contracts. -/
+def OpenSpatial (body : Body) (slots : List Resource.Procedure) (api : Resource.Contract) :=
+  ∀ i : Image, i.body = body → Link.Supplied Resource.Implements i slots → Realizes i api
+
+theorem openSpatial (body : Body) (slots : List Resource.Procedure) (api : Resource.Contract)
+    (proof : Resource.Correct body slots api) : OpenSpatial body slots api :=
+  fun i code supplied [_] _ space => (proof i code supplied).satisfies space
 
 private def establish (base : Name) (t : Task) (vars : Bindings) (instanceSpec : Expr) :
     MetaM Expr := do
@@ -123,26 +141,47 @@ def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
       (← Meta.mkForallFVars xs (mkApp3 (mkConst ``Resource.Correct) g.body g.lib instanceSpec))
       (← Meta.mkLambdaFVars xs cert)
   Alaya.Language.audit [checked.constName!]
-  return ⟨g.body,t.vars,api,checked,g.rows,⟨t.sig,slot,f.contract⟩,g.lib⟩
-
-def Realizes (i : Image) (api : Resource.Contract) : Prop :=
-  ∀ [_m : Model] (n : Nat), i.cost ≤ n →
-    Satisfies i ((api SpatialProp inferInstance).spec i.body.cfg.signature n)
-
-theorem realizes (i : Image) (p : Resource.Procedure) (ok : Resource.Implements i p)
-    (g : p.Ghost) : Realizes i (p.family g) :=
-  fun [_] _ space => (ok.2 g).satisfies space
+  if !f.operations.isEmpty then
+    withBindings t.vars fun vars => do
+      let xs := (vars.map Prod.snd).toArray
+      let args := #[g.body,g.lib,mkAppN api xs]
+      let openProof ← proveChecked (base ++ `spatial)
+        (← Meta.mkForallFVars xs (mkAppN (mkConst ``OpenSpatial) args))
+        (← Meta.mkLambdaFVars xs (mkAppN (mkConst ``openSpatial) (args.push (mkAppN checked xs))))
+      Alaya.Language.audit [openProof.constName!]
+  return ⟨g.body,t.vars,api,checked,g.rows,⟨t.sig,slot,f.contract⟩,slots,g.lib⟩
 
 private def pack : List Expr → MetaM Expr
   | [] => pure (mkConst ``Unit.unit)
   | [x] => pure x
   | x :: xs => do Meta.mkAppM ``Prod.mk #[x,← pack xs]
 
+private def adapt (base : Name) (p : Target) (slot : Slot) : MetaM Target := do
+  if ← Meta.isDefEq p.slot slot.term then return p
+  let ghost := mkApp (mkConst ``Resource.Procedure.Ghost) slot.term
+  let sig := mkApp (mkConst ``Resource.Procedure.signature) p.slot
+  unless ← Meta.isDefEq sig (toExpr slot.signature) do throwError "incompatible operation signature"
+  unless ← Meta.isDefEq ghost (mkApp (mkConst ``Resource.Procedure.Ghost) p.slot) do
+    throwError "incompatible operation contract parameters"
+  let index := mkLambda `g .default ghost (.bvar 0)
+  try
+    let evidence ← refineSlot {slot with term := p.slot} slot
+    let proof ← proveChecked (base ++ `refines) (mkApp3 (mkConst ``Resource.Refines) p.slot slot.term index)
+      (← Meta.mkAppM ``And.intro #[← Meta.mkEqRefl sig,evidence])
+    let result := mkApp6 (mkConst ``Resource.Implements.adapt)
+      p.image p.slot slot.term index p.evidence proof
+    return ⟨p.image,slot.term,result⟩
+  catch ex =>
+    throwError "function does not satisfy the spatial operation contract\n{ex.toMessageData}"
+
 def publish (base : Name) (program entry : Expr) (c : Certified)
     (providers : List Target) : MetaM Target := do
   let image ← defineChecked (base ++ `image) (mkApp2 (mkConst ``Image.mk) program entry)
   discard <| defineChecked (base ++ `run) (mkApp (mkConst ``Image.run) image)
   discard <| defineChecked (base ++ `runBytes) (mkApp (mkConst ``Image.runBytes) image)
+  unless providers.length == c.slots.length do throwError "missing spatial provider"
+  let providers ← (providers.zip c.slots).zipIdx.mapM fun ((p,slot),i) =>
+    adapt ((base ++ `slot).num i) p slot
   let (_,bound) ← bindSlots base (mkConst ``Resource.Procedure) (mkConst ``Resource.Implements)
     image c.lib providers
   let linked ← Meta.mkAppM ``Svr.Link.SlotBinding.imports #[bound]

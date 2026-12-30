@@ -21,6 +21,8 @@ def bindSlots (base : Name) (ty relation image slots : Expr)
       ← Meta.mkListLit ty lib, ← Meta.mkListLit (mkConst ``Image) targets,p.evidence,linked]
     lib := p.slot :: lib
     targets := p.image :: targets
+  unless ← Meta.isDefEq slots (← Meta.mkListLit ty lib) do
+    throwError "a provider does not meet the imported operation contract"
   let images ← Meta.mkListLit (mkConst ``Image) targets
   let capacity ← Meta.mkLe (mkApp (mkConst ``importsCost) images)
     (mkApp (mkConst ``Image.reserve) image)

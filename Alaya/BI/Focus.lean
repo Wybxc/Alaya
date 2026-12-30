@@ -99,27 +99,37 @@ partial def select (c : Mode) (p target : Lean.Expr) : MetaM (Option Selection) 
   return some ⟨t,rest.frame,c.law ``selectPair
     #[p,y,x,first.frame,rest.frame,first.proof,rest.proof]⟩
 
-/-- Match a requested product with no implicit weakening. -/
-partial def align (c : Mode) (p q : Lean.Expr) : MetaM (Option Lean.Expr) := do
+/-- Match a product without weakening. An optional equality procedure
+can rewrite an occurrence, but cannot replace it by an unrelated assertion.
+Definitional matches are preferred before asking for equality evidence. -/
+partial def align (c : Mode) (p q : Lean.Expr)
+    (equate : Lean.Expr → Lean.Expr → MetaM (Option Lean.Expr) := fun _ _ => pure none) :
+    MetaM (Option Lean.Expr) := do
   if ← Meta.isDefEq p q then return some (c.refl p)
   let q := expose q
+  let p := expose p
   if q.isAppOfArity ``Alaya.BI.sep 4 then
     let x := q.appFn!.appArg!
     let y := q.appArg!
-    if let some split ← c.focus (Meta.isDefEq x) p then
-      if let some h ← c.align split.frame y then
-        return some (c.trans p (c.sep x split.frame) q split.proof
-          (c.law ``mono #[x,x,split.frame,y,c.refl x,h]))
-  let p := expose p
+    let part ← match ← c.focus (Meta.isDefEq x) p with
+      | some split => pure (some split)
+      | none => c.focus (fun a => do return (← equate a x).isSome) p
+    if let some split := part then
+      if let some left ← c.align split.selected x equate then
+        if let some right ← c.align split.frame y equate then
+          return some (c.trans p (c.sep split.selected split.frame) q split.proof
+            (c.law ``mono #[split.selected,x,split.frame,y,left,right]))
   if p.isAppOfArity ``Alaya.BI.sep 4 then
     let x := p.appFn!.appArg!
     let y := p.appArg!
     if ← Meta.isDefEq x c.emp then
-      if let some h ← c.align y q then
+      if let some h ← c.align y q equate then
         return some (c.trans p y q (c.law ``removeUnit #[y]) h)
     if ← Meta.isDefEq y c.emp then
-      if let some h ← c.align x q then
+      if let some h ← c.align x q equate then
         return some (c.trans p x q (c.law ``removeRight #[x]) h)
+  if let some eq ← equate p q then
+    return some (c.law ``ofEq #[p,q,eq])
   return none
 
 def restore? (c : Mode) (p : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do

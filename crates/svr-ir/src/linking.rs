@@ -24,6 +24,19 @@ pub struct Procedure<Callee, Reference, Application> {
     pub annotations: Annotations<Application, Callee>,
 }
 
+impl<C, R, A> Procedure<C, R, A> {
+    /// Formal operations may mention a public predicate that is absent
+    /// from the caller's own precondition, postcondition and proof sites.
+    pub fn libraries(&self) -> impl Iterator<Item = &String> {
+        self.annotations.libraries().chain(
+            self.operations
+                .iter()
+                .filter_map(|(_, api)| api.predicate.as_ref())
+                .flat_map(|predicate| predicate.libraries()),
+        )
+    }
+}
+
 pub type ExtractedProcedure = Procedure<Callee, PredicateSource, Associated>;
 pub type LinkedProcedure = Procedure<ImportSlot, Predicate, Law>;
 
@@ -158,7 +171,7 @@ impl LinkedProgram {
             if used.len() != item.imports.len() {
                 return Err(format!("{}: duplicate or unused import", f.name));
             }
-            needed.extend(f.annotations.libraries());
+            needed.extend(f.libraries());
             available.insert(item.identity);
         }
         for (owner, _) in &libraries {
@@ -207,7 +220,7 @@ impl LinkedProgram {
         self.libraries.retain(|(owner, _)| {
             self.functions
                 .iter()
-                .any(|f| f.function.annotations.libraries().any(|a| a == owner))
+                .any(|f| f.function.libraries().any(|a| a == owner))
         });
         Ok(blocked)
     }

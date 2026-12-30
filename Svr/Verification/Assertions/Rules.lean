@@ -27,6 +27,19 @@ def arithmetic (p : Expr) : MetaM (Option Expr) := do
 
 open Alaya.BI (expose)
 
+/-- A pure equality can change arguments of any assertion. Use ordinary
+congruence. Neither the predicate nor the represented resource is updated. -/
+partial def sameArguments (p q : Expr) : MetaM (Option Expr) := do
+  if ← Meta.isDefEq p q then return some (← Meta.mkEqRefl p)
+  let ty ← Meta.inferType p
+  unless ← Meta.isDefEq ty (← Meta.inferType q) do return none
+  if ← Meta.isDefEq ty (mkConst ``Int) then return ← arithmetic (mkIntEq p q)
+  let (.app f a,.app g b) := (expose p,expose q) | return none
+  let some head ← sameArguments f g | return none
+  let some arg ← sameArguments a b | return none
+  try return some (← Meta.mkAppM ``congr #[head,arg])
+  catch _ => return none
+
 structure Rule where
   id : Svr.Spec.Member
   term : Expr

@@ -25,15 +25,28 @@ structure Instance where
   part : Mode.Selection
   observed : Expr
 
-def inferInstanceFor (t : Task) (c : Context) (p slot views input : Expr) :
-    MetaM Instance := do
-  let some decl := t.graph.slots.find? (·.term == slot) | throwError "no such public slot"
-  let ty ← Meta.whnf (mkApp (mkConst ``Resource.Procedure.Ghost) slot)
-  let g ← unknown ty
+inductive ScopeOfProof where
+  | body (task : Task)
+  | contract (slot : Slot)
+
+def ScopeOfProof.slots : ScopeOfProof → List Slot
+  | .body t => t.graph.slots
+  | .contract p => [p]
+
+def instantiateSpec (c : Context) (slot g views input : Expr) : MetaM (Expr × Expr) := do
   let api ← Meta.whnf (mkApp4 (mkConst ``Resource.Procedure.family) slot g c.carrier c.bi)
   unless api.isAppOfArity ``Conditions.mk 3 do throwError "invalid procedure contract"
   let pre := expose (mkApp2 api.appFn!.appArg! views input)
   let post := mkApp2 api.appArg! views input
+  return (pre,post)
+
+def inferInstanceFor (env : ScopeOfProof) (c : Context) (p slot views input : Expr)
+    (known : Option Expr) : MetaM Instance := do
+  let some decl := env.slots.find? (·.term == slot) | throwError "no such public slot"
+  let g ← match known with
+    | some x => pure x
+    | none => unknown (← Meta.whnf (mkApp (mkConst ``Resource.Procedure.Ghost) slot))
+  let (pre,post) ← instantiateSpec c slot g views input
   let target := resources pre
   let some part ← c.select p target
     | throwError "cannot satisfy the spatial precondition of {slot}\nneed {target}\nhave {p}"

@@ -99,21 +99,19 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
   let mut supplied : List (String × Target) := []
   for (inst,item,entry) in entries do
     try
+      let base := if inst.code.operations.isEmpty then checkedName ns inst.code.label
+                  else Name.str (ns ++ `specialized) inst.key
       let .fields client slots := item
         | let .general c := item | throwError "missing general contract"
           let providers ← inst.targets.mapM fun key => do
             let some (_,p) := supplied.find? (·.1 == key)
               | throwError "unknown, recursive or non-spatial target"
             return p
-          let checked ← Assertions.publish (checkedName ns inst.code.label) program entry c providers
+          let checked ← Assertions.publish base program entry c providers
           supplied := (inst.key,checked) :: supplied
           continue
-      let base ← if inst.code.operations.isEmpty then
-          pure (checkedName ns inst.code.label)
-        else do
-          let base := Name.str (ns ++ `specialized) inst.key
-          discard <| defineChecked (base ++ `spec) client.api.spec
-          pure base
+      if !inst.code.operations.isEmpty then
+        discard <| defineChecked (base ++ `spec) client.api.spec
       let mut providers := #[]
       for key in inst.targets, expected in slots do
         let some (_,actual) := prior.find? (·.1 == key)

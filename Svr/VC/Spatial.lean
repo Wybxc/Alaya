@@ -181,7 +181,7 @@ theorem sound {es a} {slots : List Procedure} (bound : Link.Supplied Implements 
         · rename_i ok
           rw [edges,route] at ready
           refine learn fun valid => ?_
-          unfold invoke
+          unfold invoke pending
           simp only [← same]
           refine choose fun g => Executes.call (api := slot.family g SpatialProp inferInstance)
             p target capacity sig ok.1 ok.2.1 valid ?_ (checked g) ?_

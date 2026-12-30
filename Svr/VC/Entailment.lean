@@ -38,15 +38,22 @@ theorem writing (cell : Int → A) (v z : Int)
 
 /-- Rules for a call are checked under the caller's own frame. The
 continuation gets the actual observation, including its ABI bounds. -/
+theorem preparing (proc : Procedure) (views : Cells A) (input : Values) (k : Values → A)
+    (g : proc.Ghost)
+    (split : P ⊢ₙ (proc.family g A b).pre views input ∗ₙ R)
+    (next : ∀ r, Observed proc.signature r → (proc.family g A b).post views input r ∗ₙ R ⊢ₙ k r) :
+    P ⊢ₙ pending b proc views input k g := by
+  unfold pending
+  refine Alaya.BI.prepare split fun r => ?_
+  exact Complete.trans BI.sep_assoc.mp (Alaya.BI.emptyElim b _ _ _ (next r))
+
 theorem calling (proc : Procedure) (views : Cells A) (input : Values) (k : Values → A)
     (g : proc.Ghost)
     (split : P ⊢ₙ (proc.family g A b).pre views input ∗ₙ R)
     (next : ∀ r, Observed proc.signature r → (proc.family g A b).post views input r ∗ₙ R ⊢ₙ k r) :
     P ⊢ₙ invoke b proc views input k := by
-  unfold invoke
-  refine Complete.trans ?_ (Alaya.BI.witness b _ g)
-  refine Alaya.BI.prepare split fun r => ?_
-  exact Complete.trans BI.sep_assoc.mp (Alaya.BI.emptyElim b _ _ _ (next r))
+  exact Complete.trans (preparing proc views input k g split next)
+    (Alaya.BI.witness b (pending b proc views input k) g)
 
 theorem both {X Y : Type} (F : X × Y → A)
     (proof : P ⊢ₙ Alaya.BI.existsOf b fun x => Alaya.BI.existsOf b fun y => F (x,y)) :

@@ -12,7 +12,7 @@ use rustc_hir::{
 use rustc_middle::ty::{self, TyCtxt, TypeckResults};
 use std::collections::HashMap;
 use svr_ir::{
-    annotation::LogicalApplication as Application,
+    annotation::{Assertion, LogicalApplication as Application},
     contract::{
         ExtractedClause as Clause, Formula, Logical, Predicate, PredicateSource, PublicInterface,
         Scalar,
@@ -93,9 +93,14 @@ fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Claus
     Ok(clauses.unwrap_or_else(|| number(1)))
 }
 
+pub(crate) struct OperationSource {
+    pub id: LocalDefId,
+    pub predicate: Option<Assertion>,
+}
+
 pub(crate) fn operation_index(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<usize> {
     if tcx.def_kind(id) != DefKind::Fn
-        || !crate::generated_by(tcx, id, &["requires", "ensures", "using"])
+        || !crate::generated_by(tcx, id, &["requires", "ensures", "using", "spatial"])
     {
         return None;
     }
@@ -111,7 +116,7 @@ type Operation = (usize, PublicInterface<PredicateSource>);
 pub(crate) fn operations(
     tcx: TyCtxt<'_>,
     owner: DefId,
-    helpers: &HashMap<(DefId, usize), LocalDefId>,
+    helpers: &HashMap<(DefId, usize), OperationSource>,
 ) -> Check<Vec<Operation>> {
     let mut out = vec![];
     let signature = tcx.fn_sig(owner).instantiate_identity().skip_binder();
@@ -134,7 +139,8 @@ pub(crate) fn operations(
             .map(|t| rust_type(tcx, *t))
             .collect::<Check<_>>()?;
         let result = rust_type(tcx, op.output())?;
-        let (requires, ensures) = if let Some(helper) = helpers.get(&(owner, idx)) {
+        let source = helpers.get(&(owner, idx));
+        let (requires, ensures) = if let Some(helper) = source.filter(|s| s.predicate.is_none()) {
             let args = op
                 .inputs()
                 .iter()
@@ -142,7 +148,7 @@ pub(crate) fn operations(
                 .collect::<Check<Vec<_>>>()?;
             let c = read(
                 tcx,
-                *helper,
+                helper.id,
                 &args,
                 &shape_of(tcx, op.output())?,
                 result.is_reference(),
@@ -155,7 +161,7 @@ pub(crate) fn operations(
             idx,
             PublicInterface {
                 signature: Signature { parameters, result },
-                predicate: None,
+                predicate: source.and_then(|s| s.predicate.clone()),
                 contract: svr_ir::contract::Contract { requires, ensures },
             },
         ));

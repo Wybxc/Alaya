@@ -40,6 +40,8 @@ proofs() (
     tests_env lean tests/differential/programs/Local.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example operations --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Operations.lean
+    cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example replace --release --deny-unverified --no-search --locked
+    tests_env lean tests/differential/programs/Replace.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example reverse --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Predicates.lean
     tests_env lean tests/differential/programs/BadPredicates.lean

@@ -34,6 +34,20 @@ private theorem resumePost (sg : Svr.Rust.Signature) (post k : Values → Spatia
   Complete.trans (BI.sep_mono_left (Complete.trans BI.emp_sep.mpr (BI.sep_mono_left
     (Alaya.BI.emptyIntro inferInstance _ obs)))) (Alaya.BI.resume (returned inferInstance sg post) k r)
 
+/-- Save the continuation when replacing one verified contract by another.
+No machine step is added. The postcondition is obtained from the same run. -/
+theorem Executes.adapt {loans i c ps xs s} {P : SpatialProp} {K after : Values → SpatialProp}
+    (run : Executes loans i c ps xs s P K) :
+    Executes loans i c ps xs s (Alaya.BI.obligations inferInstance P
+      (returned inferInstance i.body.cfg.signature K) after) after := by
+  intro f h k gs hold roots types room limit outer protectedFields extra startState accounts E Φ kont
+  refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp)
+    (run f h k gs hold roots types room limit outer protectedFields _ E Φ ?_)
+  intro r u trace closed keep obs retained ptr
+  refine Complete.trans (BI.sep_mono_right (Complete.trans BI.sep_assoc.mpr
+    (BI.sep_mono_left (resumePost _ K after r.observation obs))))
+    (kont r u trace closed keep obs retained ptr)
+
 theorem Executes.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
     {slot : Nat} {s : Values} {args : List Scalar} {d : Delivery} {es : Events}
     {xs : Fields} {api : Conditions SpatialProp} {K after : Values → SpatialProp}
@@ -128,5 +142,5 @@ theorem Executes.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs
   exact kont out z (.cons push auth (trace.trans (.cons resume restore steps)))
     (closed.trans (Radium.Heap.close_congr memory _)) (frozen.trans preserved') bounds result pointer
 
-run_meta Alaya.Language.audit [``Executes.call]
+run_meta Alaya.Language.audit [``Executes.call, ``Executes.adapt]
 end Svr.Logic.Spatial

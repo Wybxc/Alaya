@@ -136,20 +136,6 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
             "expected a safe Rust function pointer",
         ));
     }
-    let mut requires = Vec::new();
-    let mut ensures = Vec::new();
-    for attr in std::mem::take(&mut arg.attrs) {
-        if named(&attr, "requires") {
-            requires.push(clause(&attr)?)
-        } else if named(&attr, "ensures") {
-            ensures.push(clause(&attr)?)
-        } else {
-            return Err(Error::new_spanned(
-                attr,
-                "expected requires or ensures on this function pointer",
-            ));
-        }
-    }
     let mut params = Vec::new();
     for p in &sig.inputs {
         let Some((id, _)) = &p.name else {
@@ -167,12 +153,42 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
         let ty = &p.ty;
         params.push(quote!(#id: #ty));
     }
+    let helper = quote::format_ident!("__alaya_operation_{index}");
+    #[cfg(feature = "language")]
+    if arg.attrs.iter().any(|a| named(a, "spatial")) {
+        let script = spatial_script(&mut arg.attrs, sig, false)?;
+        if !arg.attrs.is_empty() {
+            return Err(Error::new_spanned(
+                arg,
+                "unexpected attribute on spatial operation",
+            ));
+        }
+        return Ok(Some(quote! {
+            #[allow(dead_code, unused_variables, clippy::too_many_arguments)]
+            fn #helper(#(#params),*) {
+                ::alaya::proof! { #script }
+            }
+        }));
+    }
+    let mut requires = Vec::new();
+    let mut ensures = Vec::new();
+    for attr in std::mem::take(&mut arg.attrs) {
+        if named(&attr, "requires") {
+            requires.push(clause(&attr)?)
+        } else if named(&attr, "ensures") {
+            ensures.push(clause(&attr)?)
+        } else {
+            return Err(Error::new_spanned(
+                attr,
+                "expected requires or ensures on this function pointer",
+            ));
+        }
+    }
     let result: syn::Type = match &sig.output {
         ReturnType::Type(_, ty) => *ty.clone(),
         ReturnType::Default => parse_quote!(()),
     };
     let (pre, post) = (requires.len(), ensures.len());
-    let helper = quote::format_ident!("__alaya_operation_{index}");
     Ok(Some(quote! {
         #[allow(dead_code, unused_variables, clippy::too_many_arguments, clippy::absurd_extreme_comparisons)]
         fn #helper(#(#params,)* result: #result) -> ::alaya::spec::Clauses<#pre,#post> {
@@ -181,15 +197,29 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
     }))
 }
 
-/// A predicate application has no Rust evaluation. The marker resolves its
-/// module in HIR and binds its operands at the entry of the executable.
+fn operations(sig: &mut syn::Signature) -> Result<Vec<Tokens>> {
+    let mut operations = vec![];
+    for (i, param) in sig.inputs.iter_mut().enumerate() {
+        if let FnArg::Typed(arg) = param
+            && let Some(helper) = operation(i, arg)?
+        {
+            operations.push(helper);
+        }
+    }
+    Ok(operations)
+}
+
 #[cfg(feature = "language")]
-fn predicates(mut f: ItemFn) -> Result<Tokens> {
+fn spatial_script(
+    attrs: &mut Vec<syn::Attribute>,
+    declaration: &impl quote::ToTokens,
+    executable: bool,
+) -> Result<Tokens> {
     let mut ghosts = None;
     let mut pre = None;
     let mut post = None;
     let mut rules = Vec::new();
-    for attr in std::mem::take(&mut f.attrs) {
+    for attr in std::mem::take(attrs) {
         let slot = if named(&attr, "spatial") {
             &mut ghosts
         } else if named(&attr, "requires") {
@@ -197,10 +227,16 @@ fn predicates(mut f: ItemFn) -> Result<Tokens> {
         } else if named(&attr, "ensures") {
             &mut post
         } else if named(&attr, "using") {
+            if !executable {
+                return Err(Error::new_spanned(
+                    attr,
+                    "abstract operations declare a contract without proof rules",
+                ));
+            }
             rules.push(attr.meta.require_list()?.tokens.clone());
             continue;
         } else {
-            f.attrs.push(attr);
+            attrs.push(attr);
             continue;
         };
         let args = if named(&attr, "spatial") && matches!(attr.meta, syn::Meta::Path(_)) {
@@ -214,16 +250,28 @@ fn predicates(mut f: ItemFn) -> Result<Tokens> {
     }
     let (Some(ghosts), Some(pre), Some(post)) = (ghosts, pre, post) else {
         return Err(Error::new_spanned(
-            f.sig,
+            declaration,
             "a spatial contract needs requires and ensures",
         ));
     };
     let script = quote!(contract!(|#ghosts| #pre, #post #(, #rules)*););
     alaya_elab::language::inline::predicate::annotation(&script.to_string())?;
+    Ok(script)
+}
+
+/// A predicate application has no Rust evaluation. The marker resolves its
+/// module in HIR and binds its operands at the entry of the executable.
+#[cfg(feature = "language")]
+fn predicates(mut f: ItemFn) -> Result<Tokens> {
+    let script = spatial_script(&mut f.attrs, &f.sig, true)?;
+    let helpers = operations(&mut f.sig)?;
     super::loops::expand_assertions(&mut f.block)?;
     f.block
         .stmts
         .insert(0, parse_quote!(::alaya::proof! { #script }));
+    for helper in helpers.into_iter().rev() {
+        f.block.stmts.insert(0, parse_quote!(#helper));
+    }
     Ok(quote!(#f))
 }
 
@@ -233,14 +281,7 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
         return predicates(f);
     }
     super::loops::expand(&mut f.block)?;
-    let mut operations = vec![];
-    for (i, param) in f.sig.inputs.iter_mut().enumerate() {
-        if let FnArg::Typed(arg) = param
-            && let Some(helper) = operation(i, arg)?
-        {
-            operations.push(helper);
-        }
-    }
+    let operations = operations(&mut f.sig)?;
     let sig = &f.sig;
     let result: syn::Type = match &sig.output {
         ReturnType::Type(_, ty) => *ty.clone(),

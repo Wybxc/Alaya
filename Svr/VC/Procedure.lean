@@ -23,14 +23,43 @@ structure OpenSource extends Source where
   slots : List Procedure
   typed : toSource.body.imports = slots.map Procedure.signature
 
+def pending {A : Type} (b : BI A) (p : Procedure) (views : Cells A)
+    (input : Values) (after : Values → A) (g : p.Ghost) : A :=
+  let api := p.family g A b
+  Alaya.BI.obligations b (api.pre views input)
+    (returned b p.signature (api.post views input)) after
+
 /-- Choosing an instance is existential. The continuation must handle
 every actual observation and may keep a separate frame. -/
 def invoke {A : Type} (b : BI A) (p : Procedure) (views : Cells A)
     (input : Values) (after : Values → A) : A :=
-  Alaya.BI.existsOf b fun g =>
-    let api := p.family g A b
-    Alaya.BI.obligations b (api.pre views input)
-      (returned b p.signature (api.post views input)) after
+  Alaya.BI.existsOf b (pending b p views input after)
+
+/-- Higher-order subsumption is itself a proof of the operation's spatial
+premise. It can frame part of the promised resources through the call. -/
+def Refines (p q : Procedure) (index : q.Ghost → p.Ghost) : Prop :=
+  p.signature = q.signature ∧
+  ∀ g (A : Type) (b : BI A) (view : Cells A) (s : Values),
+    fits s 0 p.signature.inputs →
+    let spec := q.family g A b
+    Alaya.BI.entails b (spec.pre view s)
+      (pending b p view s (spec.post view s) (index g))
+
+theorem Implements.adapt {i : Image} {p q : Procedure} {index : q.Ghost → p.Ghost}
+    (provider : Implements i p) (ok : Refines p q index) : Implements i q := by
+  refine ⟨provider.1.trans ok.1,?_⟩
+  intro g m
+  have checked := provider.2 (index g) (_m := m)
+  obtain ⟨loans,valid,active,exec⟩ := checked.runs
+  refine ⟨checked.layout,loans,valid,active,?_⟩
+  intro a accepted
+  let view := cells (Conditions.bases i.body.cfg.signature a)
+  have adapt := ok.2 g SpatialProp inferInstance view a.input (by rw [← provider.1]; exact accepted.1)
+  unfold pending at adapt
+  rw [← provider.1] at adapt
+  exact Executes.strengthen adapt (exec a accepted).adapt
+
+run_meta Alaya.Language.audit [``Implements.adapt]
 
 /-- A canonical field vector makes symbolic projection of the result
 reduce even before the actual return value is known. -/

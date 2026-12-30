@@ -55,11 +55,10 @@ pub fn twice(xs:&mut [u16],i:usize,j:usize,mid:u16,last:u16)->u16 {
 """
 
 
-def downstream(root):
-    def package(name, source, deps=""):
-        folder = root / name
-        (folder / "src").mkdir(parents=True)
-        (folder / "Cargo.toml").write_text(f"""
+def package(root, name, source, deps=""):
+    folder = root / name
+    (folder / "src").mkdir(parents=True)
+    (folder / "Cargo.toml").write_text(f"""
 [package]
 name = "{name}"
 version = "0.1.0"
@@ -70,24 +69,27 @@ alaya = {{ path = "{ROOT}/crates/alaya" }}
 [package.metadata.alaya.logic]
 profile = "bi"
 """)
-        target = folder / "src/lib.rs"
-        target.write_text(source)
-        return target
+    target = folder / "src/lib.rs"
+    target.write_text(source)
+    return target
 
-    def verify(reject=None):
-        cmd = [ROOT / "target/debug/cargo-alaya", "build", "--lib", "--no-search",
-               "--offline", "--deny-unverified", "-p", "update"]
-        result = subprocess.run(cmd, cwd=root, env=rust_env(), capture_output=True,
-                                text=True, timeout=360)
-        output = result.stdout + result.stderr
-        require("panic" not in output.lower() and (
-            result.returncode == 0 if reject is None else
-            result.returncode == 101 and reject in output), (reject, output[-1600:]))
 
+def verify(root, selected, reject=None):
+    cmd = [ROOT / "target/debug/cargo-alaya", "build", "--lib", "--no-search",
+           "--offline", "--deny-unverified", "-p", selected]
+    result = subprocess.run(cmd, cwd=root, env=rust_env(), capture_output=True,
+                            text=True, timeout=360)
+    output = result.stdout + result.stderr
+    require("panic" not in output.lower() and (
+        result.returncode == 0 if reject is None else
+        result.returncode == 101 and reject in output), (reject, output[-1600:]))
+
+
+def downstream(root):
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["storage","update"]\n')
-    storage = package("storage", STORAGE)
-    client = package("update", UPDATE, 'storage = { path = "../storage" }')
-    verify()
+    storage = package(root, "storage", STORAGE)
+    client = package(root, "update", UPDATE, 'storage = { path = "../storage" }')
+    verify(root, "update")
     artifacts = root / "target/alaya"
     inputs = json.loads((artifacts / "clients/update/lib.json").read_text())
     [open_client] = inputs["clients"]
@@ -117,13 +119,64 @@ profile = "bi"
     ]:
         require(UPDATE.count(before) == 1, before)
         client.write_text(UPDATE.replace(before, after))
-        verify("contract verification failed for update::twice")
+        verify(root, "update", "contract verification failed for update::twice")
     client.write_text(UPDATE)
     storage.write_text(STORAGE.replace("items[i]=new;", ""))
-    verify("contract verification failed for storage::put")
+    verify(root, "update", "contract verification failed for storage::put")
+
+
+def abstract_operations(root):
+    # The operation and its client are verified before any provider exists.
+    predicates, put = STORAGE.split("#[alaya::spatial(old)]")
+    put = "#[alaya::spatial(old)]" + put
+    parameter = """
+        #[spatial(prior)]
+        #[requires(single::held(cells(s),s.len(),k,prior))]
+        #[ensures(single::after(cells(s),k,v,prior,result))]
+        change:fn(s:&mut [u16],k:usize,v:u16)->u16"""
+    client = predicates + UPDATE.replace("last:u16)", "last:u16," + parameter + ")")
+    client = client.replace("storage::put", "change")
+    manifest = root / "Cargo.toml"
+    manifest.write_text('[workspace]\nresolver="3"\nmembers=["policy"]\n')
+    source = package(root, "policy", client)
+    verify(root, "policy")
+    artifacts = root / "target/alaya"
+    inputs = json.loads((artifacts / "clients/policy/lib.json").read_text())
+    [proof] = inputs["clients"]
+    require("identity" not in str(inputs) and "bindings" not in str(inputs)
+            and proof["operations"] == [[5, proof["slots"][0]]], proof.keys())
+    source.write_text(client.replace("change(xs,i,last)", "change(xs,j,last)"))
+    verify(root, "policy", "contract verification failed for policy::twice")
+    source.write_text(client)
+
+    wrapper = """
+#[alaya::spatial(a,b)]
+#[requires(preserved::before(cells(xs),xs.len(),i,j,a,b))]
+#[ensures(preserved::after(cells(xs),i,j,a,b,last,result))]
+pub fn use_one(xs:&mut [u16],i:usize,j:usize,mid:u16,last:u16)->u16 {
+    policy::twice(xs,i,j,mid,last,put)
+}
+"""
+    alternate = put.replace("fn put", "fn replace").replace("items[i]=new;", "items[i]=0; items[i]=new;")
+    both = ("use policy::{single,preserved};\n" + put + alternate + wrapper
+            + wrapper.replace("use_one", "use_other").replace("last,put", "last,replace"))
+    closed = package(root, "closed", both, 'policy = { path = "../policy" }')
+    manifest.write_text('[workspace]\nresolver="3"\nmembers=["policy","closed"]\n')
+    verify(root, "closed")
+    linked = json.loads((artifacts / "clients/closed/lib.json").read_text())
+    require([c for c in linked["clients"] if c["name"] == "policy::twice"] == [proof],
+            "a concrete implementation changed the abstract proof inputs")
+
+    # The bad provider is valid for its own specification, even with the
+    # same result as the operation. The promised resource is different.
+    unchanged = put.replace("i,new,old,result", "i,old,old,result").replace("items[i]=new;", "")
+    closed.write_text("use policy::{single,preserved};\n" + unchanged + wrapper)
+    verify(root, "closed", "does not satisfy the spatial operation contract")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         downstream(Path(tmp))
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        abstract_operations(Path(tmp))
     print("Checked separate spatial clients, framed calls, stale slots and incorrect updates.")

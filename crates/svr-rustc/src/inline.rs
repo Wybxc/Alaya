@@ -130,6 +130,28 @@ struct Scope<'a, 'tcx> {
     owner: LocalDefId,
 }
 
+/// Resolve the named arguments of an abstract operation in its own
+/// helper scope. No caller bindings or proof rules may cross this boundary.
+pub(crate) fn operation(
+    tcx: TyCtxt<'_>,
+    marker: &Marker,
+    script: &Script,
+) -> Check<svr_ir::annotation::Assertion> {
+    let annotation = alaya_elab::language::inline::predicate::annotation(&script.text)
+        .map_err(|e| e.to_string())?
+        .ok_or("missing operation contract")?;
+    let site = Scope {
+        marker,
+        tcx,
+        owner: script.owner,
+    };
+    let (value, rules) = predicate::bind(&site, script, annotation)?;
+    if !matches!(value, svr_ir::annotation::Assertion::Contract(..)) || !rules.is_empty() {
+        return Err("expected an abstract operation contract".into());
+    }
+    Ok(value)
+}
+
 impl Scope<'_, '_> {
     fn field(&self, shape: &Shape, member: &Member) -> Check<usize> {
         match (shape, member) {

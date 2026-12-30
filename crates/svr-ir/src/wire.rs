@@ -139,7 +139,7 @@ impl<'a> VerificationInput<'a> {
                 let signature = &saved.key.signature;
                 let references = libraries
                     .iter()
-                    .filter(|(name, _)| f.annotations.libraries().any(|a| a == name));
+                    .filter(|(name, _)| f.libraries().any(|a| a == name));
                 if saved.proof.is_empty()
                     || source.body != f.body
                     || source.loans != f.annotations.loans
@@ -187,7 +187,7 @@ impl<'a> CertifiedProgram<'a> {
                 continue;
             }
             let receipt = submission.evidence;
-            used.extend(item.function.annotations.libraries());
+            used.extend(item.function.libraries());
             for slot in &receipt.slots {
                 if let Some(predicate) = &slot.predicate {
                     used.extend(predicate.libraries());
