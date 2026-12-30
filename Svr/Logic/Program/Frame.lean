@@ -1,4 +1,5 @@
 import Svr.Logic.Program.Function
+import Svr.Logic.Program.Context
 
 /-! Temporarily expose owned memory at an open instruction. The weaker stack
 claim admits exactly the new assets alongside the caller's original frame.
@@ -102,14 +103,10 @@ postcondition and audit trace must still be delivered for every result. -/
 theorem Triple.frame {F : Footprint} {c : Machine} {gs : Accounts} {post : Outcome}
     {p : Piece} (ok : Exposable F c.heap p) (run : Triple (grant F p) c gs post) :
     Triple F c gs post := by
-  constructor
-  intro m E Q R cont
-  refine before (Complete.trans (BI.sep_mono_left ok.expose) BasicUpdate.frame_right) ?_
-  refine Complete.trans BI.sep_assoc.mp (run.run E Q (Memory.owns resources p ∗ₙ R) ?_)
-  intro d hs h trace
-  refine Complete.trans BI.sep_assoc.mpr ?_
-  exact before (Complete.trans (BI.sep_mono_left ok.collect) BasicUpdate.frame_right)
-    (cont d hs h trace)
+  refine run.cut ?_
+  intro m
+  refine Complete.trans ok.expose (BasicUpdate.mono ?_)
+  exact Alaya.BI.prepare (r := Memory.owns resources p) Complete.refl (fun _ => ok.collect)
 
 /-- Positive-width cells supply exclusive claims. The field values come
 from the initialized part of the actual frame. -/

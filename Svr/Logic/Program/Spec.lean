@@ -1,4 +1,5 @@
 import Svr.Logic.Program.Rules
+import Alaya.BI.Logic
 
 /-! The public interface is a pair of Noel assertions. Clients
 can quantify over private ghost state, abstract predicates and
@@ -26,9 +27,20 @@ def FunctionSpec.frame (s : FunctionSpec) (R : Arguments → SpatialProp) : Func
 variable {i j : Image} {s t : FunctionSpec} {E : CoPset} {a : Arguments}
   {Q : Output → SpatialProp}
 
+/-- Every checked function specification supports the same contextual
+cut, including custom predicates and result-dependent continuations. -/
+theorem Satisfies.applySpec (h : Satisfies i s) (args : Arguments) (E : CoPset) :
+    Alaya.BI.satisfies inferInstance (s.pre args) (s.post args)
+      (twp world E (.call i args)) := by
+  intro r k next
+  refine Complete.trans (Alaya.BI.prepare (q := s.post args) (r := r)
+    (p := s.pre args) (k := k) Complete.refl next) ?_
+  exact Complete.trans (BI.sep_mono_left (h.call args E)) (twp_wand world)
+
 theorem Satisfies.frame (h : Satisfies i s) (R : Arguments → SpatialProp) :
     Satisfies i (s.frame R) :=
-  ⟨h.signature,fun args _ => Complete.trans (BI.sep_mono_left (h.call args _)) (twp_frame world _)⟩
+  ⟨h.signature,fun args E => Alaya.BI.applySpec inferInstance (s.pre args) (s.post args)
+    (twp world E (.call i args)) (R args) _ (h.applySpec args E) (fun _ => Complete.refl)⟩
 
 theorem Satisfies.consequence (h : Satisfies i s)
     (same : s.signature = t.signature) (pre : ∀ a, t.pre a ⊢ₙ s.pre a)

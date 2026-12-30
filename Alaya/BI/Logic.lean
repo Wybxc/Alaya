@@ -1,14 +1,9 @@
-import Alaya.Language.Basis
+import Alaya.Calculus
 import Noel.Core.BI.Base
 
-/-! An optional interpretation for Alaya modules about separation logic.
-The carrier and its BI operations are parameters of each law. A public
-theorem therefore works for the caller's model, including extensions of
-the ghost signature. No protocol for spatial evidence is required. -/
-
-namespace Svr.ProofMode
-open Alaya Alaya.Proof Alaya.Language
-
+/-! BI as an instance of the contextual calculus. A law is parametric
+in the carrier and operations, with no program or memory model fixed. -/
+namespace Alaya.BI
 section
 variable {A : Type}
 
@@ -20,20 +15,28 @@ def emp (b : Noel.BI A) := @Jingle.Connectives.emp A b.toConnectives
 def pureFact (b : Noel.BI A) (φ : Prop) := @Jingle.Connectives.pure A b.toConnectives φ
 def either (b : Noel.BI A) (p q : A) := @Jingle.Connectives.or A b.toConnectives p q
 
+def calculus (b : Noel.BI A) : Calculus A := by
+  letI := b
+  exact {
+    derives := entails b
+    unit := emp b
+    join := sep b
+    hyp := fun _ => Noel.Complete.refl
+    cut := Noel.Complete.trans
+    pair := Noel.BI.sep_mono }
+
 variable (b : Noel.BI A)
 
-theorem refl (p : A) : entails b p p := by
-  letI := b
-  exact Noel.Complete.refl
+theorem refl (p : A) : entails b p p := (calculus b).hyp p
 
-theorem trans (p q r : A) : entails b p q → entails b q r → entails b p r := by
-  letI := b
-  exact Noel.Complete.trans
+theorem trans (p q r : A) : entails b p q → entails b q r → entails b p r :=
+  (calculus b).cut
 
 theorem mono (p q r s : A) : entails b p q → entails b r s →
     entails b (sep b p r) (sep b q s) := by
-  letI := b
-  exact Noel.BI.sep_mono
+  intro left right
+  let c := calculus b
+  exact c.bind (x := p) (y := r) (p := q) (c.hyp _) left (c.pair (c.hyp q) right)
 
 theorem swap (p q : A) : entails b (sep b p q) (sep b q p) := by
   letI := b
@@ -128,63 +131,59 @@ theorem unpackWith (f : X → A) (r q : A) :
 
 end
 
-def decl : TypeDecl := ⟨"BI", 1, "Noel.BI"⟩
-def types := decl :: Integers.types
-def model := Integers.model.extend decl (fun η => Noel.BI (η ⟨0, by decide⟩))
-theorem compatible : TypeCompatible (S := Integers.types) (T := types)
-    (List.subset_cons_of_subset _ (List.Subset.refl _)) Integers.model model :=
-  TypeInterp.extend_compatible _ _ (by decide)
+/-- A program rule quantifies over the result and the client's continuation.
+Only an implementation of the operation can justify this premise. -/
+def satisfies {A X : Type} (b : Noel.BI A) (pre : A) (post : X → A)
+    (op : (X → A) → A) : Prop :=
+  ∀ (r : A) (k : X → A),
+    (∀ x, entails b (sep b (post x) r) (k x)) → entails b (sep b pre r) (op k)
 
-private def propTy : Ty types 1 := .param 0
-private def biTy : Ty types 1 := .con ⟨decl, by decide⟩ (tabulate _ (fun _ => propTy))
-private def binaryTy := biTy ⇒ᵀ propTy ⇒ᵀ propTy ⇒ᵀ propTy
-private def quantifierTy : Ty types 2 :=
-  let a := Ty.param 0
-  let b := Ty.con ⟨decl, by decide⟩ (tabulate _ (fun _ => a))
-  b ⇒ᵀ (.param 1 ⇒ᵀ a) ⇒ᵀ a
+theorem applySpec {A X : Type} (b : Noel.BI A) (pre : A) (post : X → A)
+    (op : (X → A) → A) (r : A) (k : X → A) :
+    satisfies b pre post op →
+    (∀ x, entails b (sep b (post x) r) (k x)) → entails b (sep b pre r) (op k) :=
+  fun spec => spec r k
 
-def library : Library model := ⟨[
-  ⟨⟨"BI.entails", "entails", "Svr.ProofMode.entails", 1,
-       biTy ⇒ᵀ propTy ⇒ᵀ propTy ⇒ᵀ .prop⟩, fun η => @entails (η 0)⟩,
-  ⟨⟨"BI.sep", "sep", "Svr.ProofMode.sep", 1, binaryTy⟩, fun η => @sep (η 0)⟩,
-  ⟨⟨"BI.wand", "wand", "Svr.ProofMode.wand", 1, binaryTy⟩, fun η => @wand (η 0)⟩,
-  ⟨⟨"BI.either", "either", "Svr.ProofMode.either", 1, binaryTy⟩, fun η => @either (η 0)⟩,
-  ⟨⟨"BI.emp", "emp", "Svr.ProofMode.emp", 1, biTy ⇒ᵀ propTy⟩, fun η => @emp (η 0)⟩,
-  ⟨⟨"BI.pure", "pure", "Svr.ProofMode.pureFact", 1,
-       biTy ⇒ᵀ .prop ⇒ᵀ propTy⟩, fun η => @pureFact (η 0)⟩,
-  ⟨⟨"BI.all_of", "all_of", "Svr.ProofMode.forAll", 2,
-       quantifierTy⟩, fun η => @forAll (η 0) (η 1)⟩,
-  ⟨⟨"BI.some_of", "some_of", "Svr.ProofMode.existsOf", 2,
-       quantifierTy⟩, fun η => @existsOf (η 0) (η 1)⟩
-] ++ Standard.library.entries.map (Entry.lift compatible)⟩
+/-- Keep the result-dependent continuation as a single spatial occurrence.
+    A successful split grants it once, even if several results are possible. -/
+def saved {A X : Type} (b : Noel.BI A) (post k : X → A) :=
+  forAll b fun x => wand b (post x) (k x)
 
-def rules : List Rule := [
-  rule%[library] "BI.refl" refl,
-  rule%[library] "BI.trans" trans,
-  rule%[library] "BI.mono" mono,
-  rule%[library] "BI.swap" swap,
-  rule%[library] "BI.assoc" assoc,
-  rule%[library] "BI.unassoc" unassoc,
-  rule%[library] "BI.exchange" exchange,
-  rule%[library] "BI.add_unit" addUnit,
-  rule%[library] "BI.remove_unit" removeUnit,
-  rule%[library] "BI.wand_intro" curryWand,
-  rule%[library] "BI.wand_elim" useWand,
-  rule%[library] "BI.pure_intro" embed,
-  rule%[library] "BI.learn" learn,
-  rule%[library] "BI.cases" casesOf,
-  rule%[library] "BI.distribute" distribute,
-  rule%[library] "BI.specialize" specialize,
-  rule%[library] "BI.arbitrary" arbitrary,
-  rule%[library] "BI.witness" witness,
-  rule%[library] "BI.unpack" unpack,
-  rule%[library] "BI.unpack_with" unpackWith]
+def obligations {A X : Type} (b : Noel.BI A) (pre : A) (post k : X → A) :=
+  sep b pre (saved b post k)
 
-def profile : Basis := { Standard.profile with
-  interpretation := "alaya/bi/1"
-  inferences := rules.map (fun r => (r.id, r.theoremName))
-  env := ⟨types, model, library, ``library, rules ++ Standard.available⟩ }
+section
+variable {A X : Type} [b : Noel.BI A] {g p r : A} {q k : X → A}
 
-run_meta Alaya.Language.audit (rules.map (·.theoremName))
+/-- The same cut is used for local assertions, morphisms and program boundaries.
+The premises mention no instruction. The host supplies its own execution rule. -/
+theorem prepare (split : entails b g (sep b p r))
+    (next : ∀ x, entails b (sep b (q x) r) (k x)) :
+    entails b g (obligations b p q k) :=
+  trans b _ _ _ split (mono b _ _ _ _ (refl b p) (arbitrary b _ _ fun x =>
+    curryWand b _ _ _ (trans b _ _ _ (swap b _ _) (next x))))
 
-end Svr.ProofMode
+theorem resume (q k : X → A) (x : X) :
+    entails b (sep b (q x) (saved b q k)) (k x) :=
+  trans b _ _ _ (swap b _ _) (trans b _ _ _
+    (mono b _ _ _ _ (specialize b _ x) (refl b _)) (useWand b _ _))
+
+theorem obligations_iff :
+    entails b g (obligations b p q k) ↔
+      ∃ r, entails b g (sep b p r) ∧ ∀ x, entails b (sep b (q x) r) (k x) :=
+  ⟨fun h => ⟨_,h,resume q k⟩,fun ⟨_,h,f⟩ => prepare h f⟩
+
+theorem discharge {op : (X → A) → A}
+    (rule : satisfies b p q op) (proof : entails b g (obligations b p q k)) :
+    entails b g (op k) :=
+  trans b _ _ _ proof (applySpec b p q op (saved b q k) k rule (resume q k))
+
+/-- A spatial cut at a fixed point. The instruction and the world are unchanged. -/
+theorem localCut {goal : A} (split : entails b g (sep b p r))
+    (next : entails b (sep b p r) goal) : entails b g goal :=
+  trans b _ _ _ (prepare (q := fun _ : Unit => p) (k := fun _ => goal) split (fun _ => next))
+    (resume (fun _ : Unit => p) (fun _ => goal) ())
+
+end
+
+end Alaya.BI

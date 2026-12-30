@@ -95,14 +95,51 @@ end
 
 abbrev Outcome := Machine → Accounts → Prop
 
+/-- Assertions are interpreted in the running client's model. -/
+abbrev Resources := (m : Model) → @SpatialProp m
+abbrev Assertion := Machine → Accounts → Resources
+
+def guardAt (F : Footprint) : Assertion := fun c gs m => @owns m F c.heap gs
+
 /-- The continuation of an open fragment sees the original linear frame R,
 the updated resources and an audit of each step. R is quantified inside the
 model, so it may include assertions from a client's ghost signature. -/
-structure Triple (F : Footprint) (c : Machine) (gs : Accounts) (post : Outcome) : Prop where
+structure Fragment (c : Machine) (gs : Accounts) (input : Resources)
+    (post : Outcome) (output : Assertion) : Prop where
   run : ∀ [_m : Model] (E : CoPset) (Q : Output → SpatialProp) (R : SpatialProp),
     (∀ d hs, post d hs → Audited c gs d hs →
-      owns F d.heap hs ∗ₙ R ⊢ₙ twp world E (.active d.config) Q) →
-    owns F c.heap gs ∗ₙ R ⊢ₙ twp world E (.active c.config) Q
+      output d hs _m ∗ₙ R ⊢ₙ twp world E (.active d.config) Q) →
+    input _m ∗ₙ R ⊢ₙ twp world E (.active c.config) Q
+
+/-- The usual instruction boundary puts all private fields in the execution
+guard. A specification may instead expose them in its own assertion. -/
+abbrev Triple (F : Footprint) (c : Machine) (gs : Accounts) (post : Outcome) :=
+  Fragment c gs (guardAt F c gs) post (guardAt F)
+
+namespace Fragment
+variable {c : Machine} {gs : Accounts} {A B : Resources} {P Q : Outcome} {I J : Assertion}
+
+theorem enter (rule : ∀ m, A m ⊢ₙ BasicUpdate.upd (B m))
+    (run : Fragment c gs B P I) : Fragment c gs A P I := by
+  constructor
+  intro m E Φ R next
+  exact before (Complete.trans (BI.sep_mono_left (rule m)) BasicUpdate.frame_right)
+    (run.run E Φ R next)
+
+theorem bind (p : Fragment c gs A P I)
+    (next : ∀ d hs, P d hs → Fragment d hs (I d hs) Q J) :
+    Fragment c gs A Q J := by
+  constructor
+  intro m E Φ R kont
+  refine p.run E Φ R ?_
+  intro d hs h trace
+  exact (next d hs h).run E Φ R fun t js out rest => kont t js out (trace.trans rest)
+
+theorem mono (run : Fragment c gs A P I) (f : ∀ d hs, P d hs → Q d hs) :
+    Fragment c gs A Q I :=
+  ⟨fun [_] E Φ R k => run.run E Φ R fun d hs h => k d hs (f d hs h)⟩
+
+end Fragment
 
 namespace Triple
 variable {F : Footprint} {c d : Machine} {gs hs : Accounts} {P Q : Outcome}
@@ -118,15 +155,10 @@ theorem done (ok : P c gs) : Triple F c gs P :=
   ⟨fun [_] _ _ _ k => k c gs ok (.refl _ _)⟩
 
 theorem bind (p : Triple F c gs P) (next : ∀ d hs, P d hs → Triple F d hs Q) :
-    Triple F c gs Q := by
-  constructor
-  intro m E Φ R kont
-  refine p.run E Φ R ?_
-  intro d hs h trace
-  exact (next d hs h).run E Φ R fun t js out rest => kont t js out (trace.trans rest)
+    Triple F c gs Q := Fragment.bind p next
 
 theorem mono (p : Triple F c gs P) (f : ∀ d hs, P d hs → Q d hs) :
-    Triple F c gs Q := p.bind fun d hs ok => done (f d hs ok)
+    Triple F c gs Q := Fragment.mono p f
 
 /-- The lifetime transition and physical instruction are necessary
 premises of the same rule. No complete execution is assumed. -/

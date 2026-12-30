@@ -27,6 +27,21 @@ theorem Spatial.Triple.loop {F : Footprint} {Q : Outcome} (wf : WellFounded smal
     · exact .done done
     · exact ih b lt d hs next
 
+/-- A loop hypothesis carries its own spatial assertion. In particular
+the back edge must supply the resources for the *new* index, with the
+same continuation. The type permits ghost witnesses as well as places. -/
+theorem StmtWP.invariant {loans : Schedule} (wf : WellFounded smaller)
+    (valid : α → Control → Permissions → Values → Prop)
+    (inv : α → Control → Permissions → Values → LocalAssertion)
+    (body : ∀ a c ps x, valid a c ps x →
+      (∀ b, smaller b a → ∀ d qs y, valid b d qs y →
+        StmtWP loans i d qs y K n (inv b d qs y)) →
+      StmtWP loans i c ps x K n (inv a c ps x)) :
+    ∀ a c ps x, valid a c ps x → StmtWP loans i c ps x K n (inv a c ps x) := by
+  intro a
+  induction a using wf.induction with
+  | h a ih => exact fun c ps x ok => body a c ps x ok ih
+
 /-- The observation, permission graph and control point may all vary
 with the invariant index. This includes loops with multiple headers. -/
 theorem StmtWP.loop {loans : Schedule} (wf : WellFounded smaller)
@@ -34,10 +49,8 @@ theorem StmtWP.loop {loans : Schedule} (wf : WellFounded smaller)
     (body : ∀ a c ps x, inv a c ps x →
       (∀ b, smaller b a → ∀ d qs y, inv b d qs y → StmtWP loans i d qs y K n) →
       StmtWP loans i c ps x K n) :
-    ∀ a c ps x, inv a c ps x → StmtWP loans i c ps x K n := by
-  intro a
-  induction a using wf.induction with
-  | h a ih => exact fun c ps x ok => body a c ps x ok ih
+    ∀ a c ps x, inv a c ps x → StmtWP loans i c ps x K n :=
+  StmtWP.invariant wf inv (fun _ _ _ _ => privateFrame) body
 
 theorem Invoke.weaken (p : Invoke i s K n) (extra : n ≤ m) : Invoke i s K m :=
   fun h xs k gs F args space => p h xs k gs F args (space.mono extra)

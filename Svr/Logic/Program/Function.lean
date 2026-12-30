@@ -13,14 +13,23 @@ def Returns (b : Body) (f : Frame) (h : Radium.Heap) (k : Stack) (gs : Accounts)
   ∃ r, m.config = .returning r k ∧ hs = gs ∧ Exit b f h r.observation m.heap ∧
     ReturnsValue b.cfg.signature (borrowed b f) r ∧ K r.observation
 
+/-- A specification can name an assertion about the current frame.
+    A model fixes the interpretation, including the ghost signature. -/
+abbrev LocalAssertion := Frame → Footprint → Assertion
+
+def privateFrame : LocalAssertion := fun _ F => guardAt F
+
 /-- Derived statement judgment, in the role of Radium's `stmt_wp`.
 It covers the current MIR statement or terminator through return to the
 saved stack. `Triple` passes the remaining execution to Noel's `twp`. -/
 def StmtWP (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
-    (s : Values) (K : Values → Prop) (credit : Nat := i.reserve) : Prop :=
+    (s : Values) (K : Values → Prop) (credit : Nat := i.reserve)
+    (input : LocalAssertion := privateFrame) : Prop :=
   ∀ f h k gs F, Holds i.body f h c s → Room h credit →
-    Memory.Framed F h f → Triple F ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs)
-      (Returns i.body f h k gs K)
+    Memory.Framed F h f →
+    let state : Machine := ⟨running i c f k,h⟩
+    let accounts := ⟨loans,ps⟩ :: gs
+    Fragment state accounts (input f F state accounts) (Returns i.body f h k gs K) (guardAt F)
 
 def Follows (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge)
     (s : Values) (K : Values → Prop) (credit : Nat := i.reserve) : Prop :=

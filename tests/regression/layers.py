@@ -57,12 +57,14 @@ MODULES = {
                          "Svr.Spec.Sites", "LifetimeLogic", "Svr.Logic.Derived.Observation"),
     "Svr/Logic/Program": ("Svr.Logic.Program", "Svr.Logic.Borrow.Noel", "Svr.Semantics",
                           "Svr.Logic.Typing.Call", "Svr.Logic.Derived.Return", "Svr.Spec.Public",
-                          "LifetimeLogic.Noel", "Noel", "Alaya.Language.Audit"),
+                          "LifetimeLogic.Noel", "Noel", "Alaya.Language.Audit", "Alaya.BI.Logic"),
     "Svr/Logic/Program/Rules": ("Svr.Logic.Program.World",),
     "Svr/Logic/Program/Function": ("Svr.Logic.Program.Rules", "Svr.Logic.Derived.Return", "Svr.Spec.Public"),
-    "Svr/Logic/Program/Frame": ("Svr.Logic.Program.Function",),
+    "Svr/Logic/Program/Frame": ("Svr.Logic.Program.Function", "Svr.Logic.Program.Context"),
+    "Svr/Logic/Program/Context": ("Svr.Logic.Program.Rules", "Alaya.BI.Logic"),
     "Svr/Logic/Program/Call": ("Svr.Logic.Program.Frame",),
-    "Svr/ProofMode/Basis": ("Alaya.Language.Basis", "Noel.Core.BI"),
+    "Alaya/BI": ("Alaya.BI", "Alaya.Language.Basis", "Alaya.Calculus", "Noel.Core.BI"),
+    "Svr/Logic/Program/Spec": ("Svr.Logic.Program.Rules", "Alaya.BI.Logic"),
     "Svr/Logic/Program/Recursion": ("Svr.Logic.Program.Call", "Svr.Logic.Program.Spec"),
     "Svr/Logic/Program/Provides": ("Svr.Logic.Program.Call",),
     "Svr/Link/Binding": ("Svr.Logic.Program.Provides",),
@@ -106,6 +108,10 @@ def lean():
             require(not re.search(r"\binclude_(?:str|bytes)\b", text) and not FORBIDDEN.search(text),
                     f"downstream data in {source}")
             for name in IMPORTS.findall(text):
+                if folder == "Alaya":
+                    if source == root / "BI.lean" or root / "BI" in source.parents:
+                        continue  # Checked separately by the optional BI import boundary above.
+                    require(not name.startswith("Alaya.BI"), f"BI leaked into {source}")
                 if folder == "LifetimeLogic" and source != root / "Noel.lean" and root / "Noel" not in source.parents:
                     require(not name.startswith(("Noel", "LifetimeLogic.Noel")),
                             f"optional Noel-dependency leaked into {source}")

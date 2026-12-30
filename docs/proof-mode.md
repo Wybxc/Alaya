@@ -208,7 +208,7 @@ lifetime, waive termination or insert an executable call.
   For example, transforming `p` while keeping `r` needs a proof of
   `sep(p, r) ⊢ sep(q, r)`, obtained by monotonicity and reflexivity.
   The tree of names only guides construction of this proof.
-* The [host interpretation](../Svr/ProofMode/Basis.lean) binds the
+* The [host interpretation](../Alaya/BI/Basis.lean) binds the
   connectives and rules to Noel and Jingle. A host can designate a native
   logical inference by ID and theorem name. This lets a library state
   reflexivity itself. Rule permissions and kernel checking still apply.

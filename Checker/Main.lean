@@ -1,5 +1,5 @@
 import Svr.Verify
-import Svr.ProofMode.Basis
+import Alaya.BI.Basis
 
 /-- Standard host for proof modules and executable Rust programs. -/
-def main := Svr.Verify.libraries [("bi", Svr.ProofMode.profile, #[`Svr.ProofMode.Basis])]
+def main := Svr.Verify.libraries [("bi", Alaya.BI.profile, #[`Alaya.BI.Basis])]
