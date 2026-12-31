@@ -145,20 +145,24 @@ private def place (j : Json) : Except String Place := do
   fields j ["local","projection"]
   return ⟨← (← j.getObjVal? "local").getNat?, ← many projection (← j.getObjVal? "projection")⟩
 
-private def placed {α : Type} (parseOp : String → Except String α) :
-    Nat → Json → Except String (PlaceExpr α)
+private def placed {α P : Type} (parseOp : String → Except String α)
+    (copy : Place → P) (take : Option (Place → P)) :
+    Nat → Json → Except String (PlaceExpr α P)
   | 0, _ => throw "operand too deep"
   | fuel+1, j => do
     match ← arr j with
     | [.str "int", n] => return .num (← number n)
-    | [.str "read", p] => return .read (← place p)
-    | [.str key, a, b] => return .bin (← parseOp key) (← placed parseOp fuel a) (← placed parseOp fuel b)
+    | [.str "read", p] => return .read (copy (← place p))
+    | [.str "move", p] =>
+      let some move := take | throw "proof observations cannot move a place"
+      return .read (move (← place p))
+    | [.str key, a, b] => return .bin (← parseOp key) (← placed parseOp copy take fuel a) (← placed parseOp copy take fuel b)
     | _ => throw "invalid MIR operand"
 
 private def operand (j : Json) : Except String Operand := do
   if let [.str "unit"] ← arr j then return .unit
-  placed testOp 128 j
-private def proofTerm : Json → Except String ProofTerm := placed op 128
+  placed testOp OperandPlace.copy (some OperandPlace.move) 128 j
+private def proofTerm : Json → Except String ProofTerm := placed op id none 128
 
 private def argument (j : Json) : Except String Argument := do
   if let [.str "mut", h] ← arr j then return .mutable (← h.getNat?)
@@ -403,7 +407,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/9" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/10" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

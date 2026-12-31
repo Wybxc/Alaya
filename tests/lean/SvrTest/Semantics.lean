@@ -13,9 +13,9 @@ private def single (stmts : List Statement) (last : Terminator) : Image :=
   .root ⟨"test",⟨⟨⟨[pair], pair⟩, [byte], [⟨stmts,last⟩]⟩, []⟩,[]⟩
 
 private def swap := single [
-  .assign (.direct 1) [.read ⟨1,[.field 1]⟩, .read ⟨1,[.field 0]⟩],
+  .assign (.direct 1) [.read (.copy ⟨1,[.field 1]⟩), .read (.copy ⟨1,[.field 0]⟩)],
   .marker,
-  .assign (.direct 0) [.read (.direct 1)]] .ret
+  .assign (.direct 0) [.read (.copy (.direct 1))]] .ret
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
@@ -32,7 +32,7 @@ example : (match swap.run 4 s with
 
 private def callSwap : Image :=
   let callee := swap.body.cfg.signature
-  let block := BasicBlock.mk [] (.call 0 [.value (.read (.direct 1))] (.value (.direct 0)) 1)
+  let block := BasicBlock.mk [] (.call 0 [.value (.read (.copy (.direct 1)))] (.value (.direct 0)) 1)
   .root ⟨"caller",⟨⟨callee, [], [block, ⟨[], .ret⟩]⟩, [callee]⟩,[swap.id]⟩ [swap.entry]
 
 -- The shared budget counts callee instructions, return and resume.

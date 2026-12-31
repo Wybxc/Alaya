@@ -8,7 +8,7 @@ open Svr.Semantics Svr.Rust Svr.VC Svr.Verification Lean
 private def diamonds (n : Nat) : Source :=
   let blocks := (List.range n).flatMap fun i =>
     let k := 3*i
-    [BasicBlock.mk [] (.switch (.read (.direct 1)) [(0,k+1)] (k+2)),
+    [BasicBlock.mk [] (.switch (.read (.copy (.direct 1))) [(0,k+1)] (k+2)),
      ⟨[],.jump (k+3)⟩, ⟨[],.jump (k+3)⟩]
   ⟨⟨⟨⟨[.bool ⟨1,1⟩], .product ⟨0,1⟩ none []⟩, [], blocks ++ [⟨[],.ret⟩]⟩, []⟩, [], []⟩
 

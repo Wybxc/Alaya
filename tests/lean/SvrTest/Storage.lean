@@ -15,9 +15,9 @@ private def pair : RustType := .product ⟨2,1⟩ none [(0,byte),(1,byte)]
 private def pointer : RustType := .pointer ⟨8,8⟩ false byte
 private def writePair : Statement := .assign (.direct localPair) [.num 4,.num 8]
 private def readSlot (i : Nat) : Statement :=
-  .assign (.direct 0) [.read ⟨localPair,[.field (i-1)]⟩]
+  .assign (.direct 0) [.read (.copy ⟨localPair,[.field (i-1)]⟩)]
 private def borrow : Statement := .borrow ptr ⟨localPair,[.field 0]⟩
-private def deref : Statement := .assign (.direct 0) [.read (.indirect ptr)]
+private def deref : Statement := .assign (.direct 0) [.read (.copy (.indirect ptr))]
 private def code (ss : List Statement) : Body :=
   ⟨⟨⟨[],byte⟩,[pair,pointer,pointer],[⟨ss,.ret⟩]⟩,[]⟩
 
@@ -41,6 +41,34 @@ private def check (ss : List Statement) : Option String :=
 #guard execute [.dead localPair, .dead localPair, .live localPair, writePair, readSlot 2,
   .dead localPair] == .returned [.plain 8]
 
+-- The physical bytes can remain, but moves remove exactly their logical
+-- initialization. The sibling is still readable, including by a second move.
+private def left : Place := ⟨localPair,[.field 0]⟩
+private def moveLeft : Statement := .assign (.direct 0) [.read (.move left)]
+private def whole : Statement := .assign (.direct localPair) [.read (.move (.direct localPair))]
+#guard execute [writePair, moveLeft] == .returned [.plain 4]
+#guard execute [writePair, moveLeft, readSlot 2] == .returned [.plain 8]
+#guard execute [writePair, moveLeft, readSlot 1] == .fault
+#guard execute [writePair, moveLeft, moveLeft] == .fault
+#guard execute [writePair, moveLeft, whole] == .fault
+#guard execute [writePair, moveLeft, borrow] == .fault
+#guard execute [writePair, borrow, .assign (.direct 0) [.read (.move (.indirect ptr))]] == .fault
+#guard execute [writePair, moveLeft, .assign left [.num 5], whole, readSlot 1] == .returned [.plain 5]
+#guard check [writePair, moveLeft, readSlot 2] == none
+#guard check [writePair, moveLeft, whole] == some "bb0[2]: uninitialized field 1"
+#guard check [writePair, moveLeft, .assign left [.num 5], whole] == none
+#guard check [writePair, .assign (.direct localPair) [.read (.move left), .read (.copy left)]] ==
+  some "bb0[1]: uninitialized field 1"
+
+private def afterTerminator (term : Terminator) (imports : List Signature := []) : Bool :=
+  let cfg := {(code []).cfg with blocks := [⟨[writePair],term⟩,⟨[readSlot 1],.ret⟩]}
+  (Plan.build ⟨⟨cfg,imports⟩,[],[]⟩).toOption.isSome
+
+#guard !afterTerminator (.switch (.read (.move left)) [] 1)
+#guard afterTerminator (.switch (.read (.copy left)) [] 1)
+#guard !afterTerminator (.call 0 [.value (.read (.move left))] (.value (.direct 0)) 1) [⟨[byte],byte⟩]
+#guard afterTerminator (.call 0 [.value (.read (.copy left))] (.value (.direct 0)) 1) [⟨[byte],byte⟩]
+
 -- Neither the original storage nor a fresh allocation at the same offset
 -- can be reached through the retired pointer.
 #guard execute [.live ptr, writePair, borrow, deref] == .returned [.plain 4]
@@ -50,7 +78,7 @@ private def check (ss : List Statement) : Option String :=
 
 private def nested : Source :=
   let ss := [Statement.live ptr, .live child, writePair, borrow,
-    .borrow child (.indirect ptr), .dead ptr, .assign (.direct 0) [.read (.indirect child)],
+    .borrow child (.indirect ptr), .dead ptr, .assign (.direct 0) [.read (.copy (.indirect child))],
     .dead child, .dead localPair]
   let ss := Statement.live localPair :: ss
   ⟨code ss, [⟨0,10,⟨0,4⟩,none,[⟨0,8⟩]⟩,⟨1,11,⟨0,5⟩,none,[⟨0,8⟩]⟩], []⟩

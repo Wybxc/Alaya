@@ -40,6 +40,7 @@ alaya_ir::tagged! {
     pub enum Operand {
         "int" => Int(value: String),
         "read" => Read(place: Place),
+        "move" => Move(place: Place),
         "unit" => Unit,
         "eq" => Eq(a: Box<Operand>, b: Box<Operand>),
         "ne" => Ne(a: Box<Operand>, b: Box<Operand>),

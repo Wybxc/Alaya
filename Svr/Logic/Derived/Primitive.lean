@@ -23,8 +23,8 @@ def Writes (b : Body) (base : Nat) (ts : List ScalarType) :=
 def InitializedAfter (c : Control) (base width : Nat) (e : Edge) :=
   ∀ i ∈ e.target.storage.initialized, i ∈ c.storage.initialized ∨ i ∈ List.range' base width
 
-def Same (c : Control) (e : Edge) :=
-  e.target.storage.initialized = c.storage.initialized
+def NoNewFields (c : Control) (e : Edge) :=
+  ∀ i ∈ e.target.storage.initialized, i ∈ c.storage.initialized
 
 def continuations : Resume → List Edge
   | .direct e => [e]
@@ -49,10 +49,10 @@ def Checked (b : Body) (c : Control) : Action → Prop
     (∀ i ∈ xs.flatMap reads, i ∈ c.storage.initialized) ∧
     (∀ i ∈ List.range b.cfg.signature.ownedTypes.length, i ∈ c.storage.initialized) ∧
     ReturnFits b c xs ∧ xs.drop b.cfg.signature.resultWidth = (List.range b.cfg.signature.ownedTypes.length).map Scalar.slot
-  | .jump e => Same c e
-  | .guard test e => (∀ i ∈ reads test, i ∈ c.storage.initialized) ∧ Same c e
+  | .jump e => NoNewFields c e
+  | .guard test e => (∀ i ∈ reads test, i ∈ c.storage.initialized) ∧ NoNewFields c e
   | .switch test cases other =>
-    (∀ i ∈ reads test, i ∈ c.storage.initialized) ∧ ∀ e ∈ cases.map Prod.snd ++ [other], Same c e
+    (∀ i ∈ reads test, i ∈ c.storage.initialized) ∧ ∀ e ∈ cases.map Prod.snd ++ [other], NoNewFields c e
   | .clear base width e =>
     base + width ≤ b.fields.length ∧
     ∀ i ∈ e.target.storage.initialized, i ∈ c.storage.initialized ∧ i ∉ List.range' base width
@@ -66,14 +66,14 @@ def Checked (b : Body) (c : Control) : Action → Prop
   | .storeIndex dst v e =>
     (∀ i ∈ reads dst.index ++ reads dst.length, i ∈ c.storage.initialized) ∧
     b.cfg.signature.slices[dst.slot]? = some dst.element ∧
-    (∀ i ∈ reads v, i ∈ c.storage.initialized) ∧ Same c e
+    (∀ i ∈ reads v, i ∈ c.storage.initialized) ∧ NoNewFields c e
   | .call slot args d =>
     match b.imports[slot]? with
     | some sg => CallFits b c sg args d
     | none => False
 
 instance (b c a) : Decidable (Checked b c a) := by
-  cases a <;> simp only [Checked,Same,Writes,InitializedAfter]
+  cases a <;> simp only [Checked,NoNewFields,Writes,InitializedAfter]
   all_goals try split
   all_goals infer_instance
 
@@ -123,8 +123,8 @@ theorem assign_exact {rhs : Rvalue} {ts : List ScalarType}
 theorem Holds.length (a : Holds b f h c s) : f.fields.length = b.fields.length := by
   simpa using congrArg List.length a.types
 
-theorem Holds.same (a : Holds b f h c s) {e : Edge} (eq : Same c e) : Holds b f h e.target s :=
-  ⟨a.types,a.ready,by rw [show e.target.storage.initialized = _ from eq]; exact a.known,a.old,a.placed⟩
+theorem Holds.same (a : Holds b f h c s) {e : Edge} (eq : NoNewFields c e) : Holds b f h e.target s :=
+  ⟨a.types,a.ready,a.known.subset (fun i hi => eq i hi),a.old,a.placed⟩
 
 theorem Holds.clear (a : Holds b f h c s) {base width : Nat} {e : Edge}
     (ok : Checked b c (.clear base width e)) :

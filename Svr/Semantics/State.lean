@@ -107,7 +107,7 @@ def relocate (storage : Storage) (refs : Refs) (src dst : Nat) (index : Option N
     if b.holder == src then {b with holder := dst, base, width} else b
 
 inductive Access where
-  | read | write | lend
+  | read | move | write | lend
   deriving DecidableEq, ToExpr, Repr
 
 inductive Event where

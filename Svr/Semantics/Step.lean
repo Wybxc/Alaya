@@ -92,15 +92,16 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     return .jump (← nextEdge pc (← relocate (← get).storage refs src dst none))
 
 private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action := do
-  let storage := (← get).storage
-  let edge := fun i => Edge.mk ⟨⟨i,0⟩,refs,storage⟩ []
   match t with
   | .ret => finish b refs
   | .unreachable => return .fault
-  | .jump i => return .jump (edge i)
-  | .assert test i => return .guard (← operand b refs test) (edge i)
+  | .jump i => return .jump (← nextEdge ⟨i,0⟩ refs)
+  | .assert test i => return .guard (← operand b refs test) (← nextEdge ⟨i,0⟩ refs)
   | .switch test cases other =>
-    return .switch (← operand b refs test) (cases.map fun (v,i) => (v,edge i)) (edge other)
+    let value ← operand b refs test
+    let storage := (← get).storage
+    let edge := fun i => Edge.mk ⟨⟨i,0⟩,refs,storage⟩ []
+    return .switch value (cases.map fun (v,i) => (v,edge i)) (edge other)
   | .call slot args dst i => bindCall b refs slot args dst i
 
 private def instruction (b : Body) (c : Control) : Decode Action := do

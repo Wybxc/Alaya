@@ -121,7 +121,7 @@ private def checkCall (b : Body) (script : Svr.Spec.ProofSite) (call : Svr.Spec.
       | .live i | .dead i | .borrow i _ => !locals.contains i
       | .assign dest _ => dest.projection.isEmpty && fresh.contains dest.local &&
         args.any fun
-          | .value (.read p) => p == dest
+          | .value (.read p) => p.place == dest
           | _ => false
       | _ => false
     unless safe do throw "apply_spec crosses an intervening statement"

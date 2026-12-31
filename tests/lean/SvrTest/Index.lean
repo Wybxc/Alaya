@@ -11,7 +11,7 @@ private def buffer := RustType.product ⟨8,2⟩ none
 
 private def replaceAt (replacement : Int) : Image :=
   let len := RustType.int ⟨8,8⟩ .usize
-  let atIndex : Operand := .read (.direct 2)
+  let atIndex : Operand := .read (.copy (.direct 2))
   let body : BasicBlock := ⟨[
     .sliceLen (.direct 3) 1,
     .loadIndex (.direct 0) 1 atIndex,

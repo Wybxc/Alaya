@@ -79,7 +79,7 @@ variable {b : Body} {c : Control} {s : Values} {e : Edge}
 /-- A store through the data pointer cannot invalidate even a temporary
 that will be read later in the same MIR block. -/
 theorem unchanged (hold : Holds b f h c s) (apart : Outside f.fields (typed x v))
-    (kept : Keeps h t [x]) (same : Same c e) : Holds b f t e.target s := by
+    (kept : Keeps h t [x]) (same : NoNewFields c e) : Holds b f t e.target s := by
   have separate : Disjoint [x] f.fields := Disjoint.symm (by
     rintro y hy _ h'
     obtain rfl := List.mem_singleton.mp h'

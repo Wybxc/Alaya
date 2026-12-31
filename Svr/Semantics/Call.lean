@@ -21,26 +21,39 @@ def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located
   let width := x.type.scalars.length
   if kind == .write then
     modify fun f => {f with storage := storage.written b.fields.length x.base width}
-  else storage.check x.base width
+  else
+    storage.check x.base width
+    if kind == .move then
+      if x.view.holder.isSome || x.base < b.cfg.signature.ownedTypes.length then
+        throw "cannot move out of a borrowed place"
+      modify fun f => {f with storage := storage.taken x.base width}
   if width > 0 then emit (.access kind x.view x.base width)
   return x
 
-def readExpr {α : Type} (lower : α → Op) (b : Body) (refs : Refs) : PlaceExpr α → Decode Scalar
+private def expression {α P : Type} (lower : α → Op) (load : P → Decode Located) :
+    PlaceExpr α P → Decode Scalar
   | .unit => throw "expected a scalar operand"
   | .num n => pure (.num n)
   | .read p => do
-    let x ← locate b refs .read p
+    let x ← load p
     unless x.type.scalars.length == 1 do throw "expected a scalar place"
     return .slot x.base
-  | .bin op a c => do return .bin (lower op) (← readExpr lower b refs a) (← readExpr lower b refs c)
+  | .bin op a c => do return .bin (lower op) (← expression lower load a) (← expression lower load c)
+
+def readExpr {α : Type} (lower : α → Op) (b : Body) (refs : Refs) : PlaceExpr α → Decode Scalar :=
+  expression lower (locate b refs .read)
+
+def useOperand (b : Body) (refs : Refs) : OperandPlace → Decode Located
+  | .copy p => locate b refs .read p
+  | .move p => locate b refs .move p
 
 def operand (b : Body) (refs : Refs) : Operand → Decode Scalar :=
-  readExpr TestOp.toOp b refs
+  expression TestOp.toOp (useOperand b refs)
 
 def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
   | .unit => pure []
   | .read p => do
-    let x ← locate b refs .read p
+    let x ← useOperand b refs p
     return (List.range' x.base x.type.scalars.length).map Scalar.slot
   | e => do return [← operand b refs e]
 
@@ -91,7 +104,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
       let values ← readValue b refs a
       unless values.length == ty.scalars.length do throw "incompatible value argument"
       if let .read p := a then
-        let x ← resolve b (← get).storage refs p
+        let x ← resolve b (← get).storage refs p.place
         unless x.type == ty do throw "incompatible value argument type"
       xs := xs ++ values
     | .mutable h =>

@@ -124,7 +124,8 @@ impl<'tcx> Frame<'_, 'tcx> {
 
     fn operand(&self, op: &MirOperand<'tcx>) -> Check<Operand> {
         match op {
-            MirOperand::Copy(p) | MirOperand::Move(p) => Ok(Operand::Read(self.place(*p)?.0)),
+            MirOperand::Copy(p) => Ok(Operand::Read(self.place(*p)?.0)),
+            MirOperand::Move(p) => Ok(Operand::Move(self.place(*p)?.0)),
             MirOperand::Constant(c) => {
                 let shape = Shape::of(self.tcx, c.const_.ty())?;
                 if shape.width() == 0 {

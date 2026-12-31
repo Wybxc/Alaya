@@ -280,7 +280,13 @@ rustc omits the assert.
 
 The [stack](../Svr/Semantics/Storage.lean) tracks storage availability
 separately from initialization. Storage markers clear the appropriate
-fields and retire affected references. The current frame reserves its
+fields and retire affected references. A MIR move checks exclusive access
+and marks its projection uninitialized on each successor. A disjoint
+sibling remains accessible. A write restores only its destination. The
+[partial move example](../examples/getting-started/examples/partial_move.rs)
+passes a component to another function and rebuilds its parent. User
+proofs can observe initialized, visible places without consuming them.
+The current frame reserves its
 objects for the call. Repeated storage lifetimes within that frame do
 not each create a fresh allocation identity. A temporary holding a
 parent reference can die while its child still addresses live data.
@@ -319,7 +325,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/9` artifact retains the corresponding definition IDs.
+   The full `svr/program/10` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,

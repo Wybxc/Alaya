@@ -9,7 +9,7 @@ private def ptr : RustType := .pointer ⟨8,8⟩ false byte
 private def block : BasicBlock :=
   ⟨[.borrow 4 (.direct 1),
     .assign (.indirect 4) [.num 17],
-    .assign (.direct 0) [.read (.direct 1)]], .ret⟩
+    .assign (.direct 0) [.read (.copy (.direct 1))]], .ret⟩
 
 private def body : Body := ⟨⟨⟨[byte],byte⟩,[byte,byte,ptr],[block]⟩,[]⟩
 
@@ -47,7 +47,7 @@ private def reuse : Source :=
     .borrow 4 (.direct 2),
     .transfer 4 5,
     .assign (.indirect 5) [.num 12],
-    .assign (.direct 0) [.read (.direct 2)]]
+    .assign (.direct 0) [.read (.copy (.direct 2))]]
   ⟨⟨⟨⟨[byte,byte],byte⟩,[byte,ptr,ptr],[⟨stmts,.ret⟩]⟩,[]⟩,
     [⟨0,99,⟨0,0⟩,none,[⟨0,1⟩]⟩, ⟨1,100,⟨0,1⟩,none,[⟨0,4⟩]⟩],[]⟩
 

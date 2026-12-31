@@ -11,8 +11,8 @@ private def bit : RustType := .bool ⟨1,1⟩
 
 private def execute (ty : RustType) (op : Svr.Rust.Arithmetic) (inputs : Value)
     (flag : Option RustType := some bit) (check := false) : ByteResult :=
-  let ins := Statement.arithmetic (.direct 0) op (.read (.direct 1)) (.read (.direct 2)) flag.isSome
-  let endBlock := if check then Terminator.assert (.bin .eq (.read ⟨0,[.field 1]⟩) (.num 0)) 1 else .ret
+  let ins := Statement.arithmetic (.direct 0) op (.read (.copy (.direct 1))) (.read (.copy (.direct 2))) flag.isSome
+  let endBlock := if check then Terminator.assert (.bin .eq (.read (.copy ⟨0,[.field 1]⟩)) (.num 0)) 1 else .ret
   let ret := match flag with
     | none => ty
     | some b => RustType.product ⟨2,1⟩ none [(0,ty),(1,b)]

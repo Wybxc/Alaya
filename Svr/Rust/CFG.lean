@@ -27,14 +27,24 @@ def Place.direct (h : Nat) : Place := ⟨h,[]⟩
 def Place.indirect (h : Nat) : Place := ⟨h,[.deref]⟩
 def Place.field (p : Place) (i : Nat) : Place := {p with projection := p.projection ++ [.field i]}
 
-inductive PlaceExpr (α : Type) where
-  | unit
-  | num (n : Int)
-  | read (place : Place)
-  | bin (op : α) (left right : PlaceExpr α)
+/-- Proof terms can observe places. Only an executable operand can
+invalidate the source of a read. -/
+inductive OperandPlace where
+  | copy (source : Place)
+  | move (source : Place)
   deriving ToExpr
 
-abbrev Operand := PlaceExpr TestOp
+def OperandPlace.place : OperandPlace → Place
+  | .copy p | .move p => p
+
+inductive PlaceExpr (α : Type) (source : Type := Place) where
+  | unit
+  | num (n : Int)
+  | read (place : source)
+  | bin (op : α) (left right : PlaceExpr α source)
+  deriving ToExpr
+
+abbrev Operand := PlaceExpr TestOp OperandPlace
 
 inductive Argument where
   | value (operand : Operand)

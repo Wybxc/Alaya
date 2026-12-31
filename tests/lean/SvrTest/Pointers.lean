@@ -44,7 +44,7 @@ private def indirect : Option Int := do
 private def image := Image.root ⟨"writeThenRead",
   ⟨⟨⟨[refTo byte],byte⟩,[],[⟨[
     .assign (.indirect 1) [.num 71],
-    .assign (.direct 0) [.read (.indirect 1)]],.ret⟩]⟩,[]⟩,[]⟩
+    .assign (.direct 0) [.read (.copy (.indirect 1))]],.ret⟩]⟩,[]⟩,[]⟩
 
 -- Keep the CFG, control state, frame and heap identical. Replace only
 -- the register. An unchecked machine follows the new pointer on both
@@ -70,7 +70,7 @@ private def projectLeft : Body :=
 private def caller := Image.root ⟨"caller",
   ⟨⟨⟨[refTo pair],byte⟩,[refTo byte],[
      ⟨[],.call 0 [.mutable 1] (.reference 2) 1⟩,
-     ⟨[.assign (.indirect 2) [.num 99], .assign (.direct 0) [.read (.indirect 2)]],.ret⟩]⟩,
+     ⟨[.assign (.indirect 2) [.num 99], .assign (.direct 0) [.read (.copy (.indirect 2))]],.ret⟩]⟩,
     [projectLeft.cfg.signature]⟩,["projectLeft"]⟩ [⟨"projectLeft",projectLeft,[]⟩]
 
 -- Mutate the native result or the ABI observation independently. A new

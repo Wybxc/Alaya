@@ -412,6 +412,9 @@ def mutate(root, data):
     cut["proofs"].clear()
     replay(root, d, "missing proof script")
     d, cut = item("cut")
+    cut["proofs"][0][3][0][0][1][0] = "move"
+    replay(root, d, "proof observations cannot move a place")
+    d, cut = item("cut")
     cut["proofs"][0][2] = []
     replay(root, d, "moved or out-of-scope place")
     d, cut = item("cut")
@@ -649,7 +652,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/9", data["format"])
+    require(data["format"] == "svr/program/10", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])
@@ -705,7 +708,9 @@ pub fn spin(){loop {}}
     driver(root, "pub fn f(){let x:u8; alaya::proof!(x==x,{auto()}); x=1;}",
            "check", reject="uninitialized field")
     driver(root, "pub struct N(i32); pub fn f(x:N)->i32{let y=x; "
-           "alaya::proof!(x.0==y.0,{auto()}); y.0}", "check", reject="moved or out-of-scope place")
+           "alaya::proof!(x.0==y.0,{auto()}); y.0}", "check", reject="uninitialized field")
+    driver(root, "pub struct N(i32); pub fn f(x:(N,N))->i32{let y=x.0; "
+           "alaya::proof!(x.0.0==y.0,{auto()}); x.1.0}", "check", reject="uninitialized field")
     for decl, field in [("{ hidden: i16 }", "hidden"), ("(i16);", "0")]:
         driver(root, "mod secret { pub struct Record " + decl + " } "
                "pub fn f(x:secret::Record){alaya::proof!(x." + field + " == 0, {auto()});}",

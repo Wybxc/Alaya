@@ -8,9 +8,9 @@ open Svr.Rust Svr.Semantics Svr.Protocol
 
 def byte : RustType := .int ⟨1,1⟩ .u8
 def signature : Signature := ⟨[byte],byte⟩
-def test : BasicBlock := ⟨[],.switch (.read (.direct 1)) [(0,1)] 2⟩
+def test : BasicBlock := ⟨[],.switch (.read (.copy (.direct 1))) [(0,1)] 2⟩
 def baseCase (z : Int) : BasicBlock := ⟨[.assign (.direct 0) [.num z]],.ret⟩
-def decrement : Statement := .arithmetic (.direct 1) .sub (.read (.direct 1)) (.num 1) false
+def decrement : Statement := .arithmetic (.direct 1) .sub (.read (.copy (.direct 1))) (.num 1) false
 
 def countdown : Body :=
   ⟨⟨signature,[],[test,baseCase 0,⟨[decrement],.jump 0⟩]⟩,[]⟩
@@ -18,7 +18,7 @@ def countdown : Body :=
 def loop : Image := .root ⟨"loop",countdown,[]⟩
 
 def recursion (z : Int) : Body :=
-  ⟨⟨signature,[],[test,baseCase z,⟨[decrement],.call 0 [.value (.read (.direct 1))] (.value (.direct 0)) 3⟩,
+  ⟨⟨signature,[],[test,baseCase z,⟨[decrement],.call 0 [.value (.read (.copy (.direct 1)))] (.value (.direct 0)) 3⟩,
     ⟨[],.ret⟩]⟩,[signature]⟩
 
 def self : Image := .root ⟨"self",recursion 0,["self"]⟩

@@ -83,10 +83,15 @@ regardless of the order of their storage markers. -/
 def Storage.entry (cfg : CFG) : Storage :=
   ⟨cfg.managed.foldr retire [], List.range (cfg.signature.ownedTypes.length + cfg.signature.valueTypes.length)⟩
 
+/-- A move invalidates exactly the scalar leaves of its projection.
+The object's allocation and all disjoint fields remain live. -/
+def Storage.taken (m : Storage) (base width : Nat) : Storage :=
+  {m with initialized := m.initialized.filter fun i => i < base || base + width ≤ i}
+
 def Storage.change (m : Storage) (id base width : Nat) (live : Bool) : Storage :=
   let vacant := if live then m.vacant.erase id
     else retire id m.vacant
-  ⟨vacant, m.initialized.filter fun i => i < base || base + width ≤ i⟩
+  {(m.taken base width) with vacant}
 
 def Storage.require (m : Storage) (h : Nat) (pointer : Bool) : Except String Unit := do
   if m.vacant.contains h then
@@ -101,9 +106,17 @@ def Storage.written (m : Storage) (size base width : Nat) : Storage :=
   {m with initialized := (List.range size).filter fun i =>
     (base ≤ i && i < base + width) || m.initialized.contains i}
 
+theorem Storage.mem_taken (m : Storage) (base width i : Nat) :
+    i ∈ (m.taken base width).initialized ↔
+      i ∈ m.initialized ∧ (i < base ∨ base+width ≤ i) := by simp [taken]
+
+theorem Storage.mem_written (m : Storage) (size base width i : Nat) :
+    i ∈ (m.written size base width).initialized ↔
+      i < size ∧ (base ≤ i ∧ i < base+width ∨ i ∈ m.initialized) := by simp [written]
+
 theorem Storage.fresh {m : Storage} {id base width i : Nat} (bound : i < width) (live : Bool) :
     base+i ∉ (m.change id base width live).initialized := by
-  simp [change]
+  simp [change, taken]
   omega
 
 theorem Storage.dead (m : Storage) (id base width : Nat) :
