@@ -123,6 +123,22 @@ be bound to multiplication at the same type. Fix the intended interpretation
 and use a [correspondence proof](reflection.md) when connecting a term to
 a native definition.
 
+## I verified Rust with Cargo
+
+The [correctness mode](programs/pure.md#correctness-modes) applies to the
+decoded SVR graph under its entry conditions, including sufficient
+stack space. Both modes require safe progress on every reachable finite
+prefix and the declared postcondition on normal return. The [service
+loop](../examples/proof-mode/examples/serve.rs) satisfies WP without
+returning. Only TWP entails termination. A runner timeout alone settles
+neither safety nor termination.
+
+The [mode selection](../Svr/Verification/Mode.lean) tries a total proof
+before a default partial proof. The kernel checks the selected judgment.
+A client assuming TWP cannot bind a provider whose checked guarantee is
+only WP. Mathematical definitions and proof functions retain their own
+logical termination requirements.
+
 ## Which assumptions remain?
 
 Lean checks proof terms relative to the declarations and axioms they use.

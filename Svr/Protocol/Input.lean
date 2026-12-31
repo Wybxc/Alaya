@@ -268,7 +268,7 @@ private def assertion (j : Json) : Except String (PredicateClaim Place ProofTerm
   | [.str "contract",ns,f,g] =>
     return .contract (← many Json.getStr? ns) (← predicateUse f) (← predicateUse g)
   | [.str "invariant",ns,f,g] =>
-    return .invariant (← many Json.getStr? ns) (← predicateUse f) (← predicateUse g)
+    return .invariant (← many Json.getStr? ns) (← predicateUse f) (← opt predicateUse g)
   | _ => throw "invalid spatial specification"
 
 private def script (j : Json) : Except String ProofSite := do
@@ -291,6 +291,7 @@ private def graph (j : Json) : Except String CFG := do
   return ⟨← abi (← j.getObjVal? "signature"),locals,← many block (← j.getObjVal? "blocks")⟩
 
 structure Slot where
+  mode : Correctness
   signature : Svr.Rust.Signature
   requires : List Clause
   ensures : List Clause
@@ -304,7 +305,7 @@ def Slot.libraries (s : Slot) : List String :=
 closed syntax as the slot descriptions in a checked program. -/
 def slot (j : Json) : Except String Slot := do
   let claim := (j.getObjVal? "predicate").toOption
-  fields j (["signature", "requires", "ensures"] ++ if claim.isSome then ["predicate"] else [])
+  fields j (["signature", "requires", "ensures", "correctness"] ++ if claim.isSome then ["predicate"] else [])
   let layout ← abi (← j.getObjVal? "signature")
   let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
   let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
@@ -312,11 +313,12 @@ def slot (j : Json) : Except String Slot := do
   if let some c := predicate then
     let .contract .. := c | throw "a public slot requires a function contract"
     unless pre.isEmpty && post.isEmpty do throw "ambiguous public assertion"
-  return ⟨layout, pre, post, j, predicate⟩
+  return ⟨← correctness j, layout, pre, post, j, predicate⟩
 
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/
 structure Procedure where
+  requested : Correctness
   label : String
   cfg : CFG
   loans : Schedule
@@ -357,7 +359,7 @@ private def application (limit : Nat) (j : Json) : Except String LogicalApplicat
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
   return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
 
-private def procedureFields (j : Json) := ["name","requires","ensures","using","body","loans","proofs"] ++
+private def procedureFields (j : Json) := ["name","correctness","requires","ensures","using","body","loans","proofs"] ++
   if (j.getObjVal? "operations").isOk then ["operations"] else []
 
 private def procedure (f : Json) : Except String Procedure := do
@@ -378,8 +380,9 @@ private def procedure (f : Json) : Except String Procedure := do
     let [.str "assertion",_,_,claim,_] ← (arr marker).toOption | none
     guard ((← arr claim |>.toOption).head? == some (.str "contract"))
     return claim
+  let requested ← correctness f
   let contract := Json.mkObj <| predicate.toList.map (fun p => ("predicate",p)) ++ [
-    ("signature", ← body.getObjVal? "signature"),
+    ("correctness", modeJson requested), ("signature", ← body.getObjVal? "signature"),
     ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
   let source := Json.mkObj [
     ("body", body),
@@ -396,11 +399,11 @@ private def procedure (f : Json) : Except String Procedure := do
   let params := cfg.signature.parameters.zipIdx.filterMap fun (t,i) =>
     match t with | .operation _ => some i | _ => none
   unless operations.map Prod.fst == params do throw "operation contracts differ from Rust parameters"
-  return ⟨name, cfg, loans, scripts, pre, post, uses, contract, apps, source, operations⟩
+  return ⟨requested, name, cfg, loans, scripts, pre, post, uses, contract, apps, source, operations⟩
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/8" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/9" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

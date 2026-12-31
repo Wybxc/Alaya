@@ -313,7 +313,8 @@ its loan and receives the final contents alongside the result.
   reborrows and certain returned scalar projections are supported. A
   diverging call such as a failed assertion requires an impossible path.
   The [planner](../../Svr/VC/Plan.lean) handles loops when it can find
-  a stable header, an invariant and a decreasing integer expression.
+  a stable header and an invariant. A total proof also needs a decrease
+  on each reachable back edge.
   Recursive Rust calls, unrestricted pointer operations, shared loans and
   generic bodies remain outside this automated path.
 - For indexed memory, [predicate contracts](predicates.md) add a
@@ -332,6 +333,27 @@ contract or an inline script fails the check. Use `--deny-unverified` or
 `build` to reject **any** unsupported body, uninterpreted declaration or
 empty selection. A supported body with an unproved VC always fails.
 
+## Correctness modes
+
+Every supported Rust body has a safety obligation, including functions
+without contracts. The default guarantee is partial correctness (`WP`).
+The program must be able to take every required step. If it returns,
+its result and resources must satisfy the postcondition. A safe loop may
+run forever. An overflow inside it still fails verification.
+
+Use `#[alaya::total]` on a function to require termination (`TWP`).
+An enclosing Alaya attribute can also read `#[total]`. A function
+pointer parameter can require a total operation with `#[total]`, as in
+[the operation client](../../examples/proof-mode/examples/operations.rs).
+The caller must supply a provider with the required guarantee.
+
+SVR first tries to prove TWP using the program graph, loop measures and
+callee guarantees. A default request may fall back to a fresh WP proof.
+An explicit total request fails if the stronger proof fails. Look for
+`[WP]`, `[TWP]` or `[TWP inferred]` in Cargo output. The JSON event
+`svr-function` separates `requested` from `established`. A previously
+inferred guarantee is checked again when its inputs change.
+
 ## Loops
 
 Attach `#[alaya::invariant(...)]` to a boolean `while` or a `loop`.
@@ -342,8 +364,8 @@ measure. The verifier interprets the integer expression as a natural
 number, mapping negative values to zero. The current attributes do
 not support `for` or `while let`.
 
-An enclosing `#[alaya::requires(...)]`, `#[alaya::ensures(...)]` or
-`#[alaya::using(...)]` macro reads these attributes when it expands
+An enclosing `#[alaya::requires(...)]`, `#[alaya::ensures(...)]`,
+`#[alaya::total]` or `#[alaya::using(...)]` macro reads these attributes when it expands
 the function. It places a proof marker before the `while` test or at
 the top of the `loop` body. Without an enclosing macro, the loop
 attributes expand directly. On the pinned Rust nightly, enable
@@ -351,9 +373,10 @@ attributes expand directly. On the pinned Rust nightly, enable
 The [downstream tests](../../tests/differential/programs/annotated_loops.rs)
 exercise both forms, labeled loops and nested loops.
 
-The [induction rule](../../Svr/VC/Loop.lean) checks the invariant on
+The [loop rules](../../Svr/VC/Loop.lean) check the invariant on
 entry even if the body never runs. Every back edge must reestablish
-the assertion and strictly decrease the measure. The verifier checks
+the assertion. TWP additionally requires strict decrease. An explicit
+`#[decreases(...)]` must be proved even under WP. The verifier checks
 the exit against the requested postcondition. When annotations are
 omitted the [planner](../../Svr/VC/Plan.lean) can propose bounds,
 unconditional header assertions and a counter. See the
@@ -448,14 +471,13 @@ also supports linking the exact same compiled client theorem to two providers.
    script table, loan transitions and every edge of the [plan](../../Svr/VC/Plan.lean).
    The [soundness theorem](../../Svr/VC/Soundness.lean) establishes `.cfg`
    for every environment satisfying the public slots.
-3. `.binding` connects each slot to the actual provider. `.valid` gives
-   existence of a permitted result, and `.implements` connects that contract
-   to the [interpreter](../../Svr/Semantics/Run.lean) on linked bodies.
+3. `.binding` connects each slot to the actual provider.
+   With TWP, `.valid` gives existence of a permitted result and `.implements`
+   connects that contract to the [interpreter](../../Svr/Semantics/Run.lean).
 4. `.spatial` gives the [typed spatial contract](../../Svr/Logic/Program/Contract.lean).
    Its postcondition can supply another call on the same heap. `.framed`
-   carries the additional evidence used by `.total`, which applies
-   [Noel adequacy](../../Svr/Logic/Program/Adequacy.lean) to establish progress,
-   termination and the result on a compatible initial heap.
+   carries the execution evidence used by [Noel adequacy](../../Svr/Logic/Program/Adequacy.lean).
+   Both modes export `.safe` for compatible initial heaps. TWP adds `.total`.
 
 The theorem begins at the decoded graph. Extraction of Rust clauses,
 operations and layouts depends on the driver and rustc. Replaying a saved

@@ -169,7 +169,7 @@ private def limit (fixed : List Nat) (i : Nat) (delta : Int) (test : Scalar) :
   let endVal := if margin == 0 then bound else Scalar.bin .add bound (.num margin)
   return (i,if up then .bin .le (.slot i) endVal else .bin .le endVal (.slot i))
 
-private def propose (body : Body) (rows : Array Row) (k : Nat) : Option LoopHint := do
+private def propose (mode : Svr.Spec.Correctness) (body : Body) (rows : Array Row) (k : Nat) : Option LoopHint := do
   let header ← rows[k]?
   let next := paths rows k
   let (env,tests,claims) ← sample rows k next
@@ -187,7 +187,7 @@ private def propose (body : Body) (rows : Array Row) (k : Nat) : Option LoopHint
       else .bin .sub (.num t.hi) (.slot i)
     return (rank,limits)
   let inferred := counters.find? (!·.2.isEmpty) <|> counters.head?
-  let rank ← header.info.marks.rank <|> inferred.map Prod.fst
+  let rank := header.info.marks.rank <|> (if mode = .total then inferred.map Prod.fst else none)
   return ⟨bounds,fixed,claims,(inferred.map Prod.snd).getD [],rank,header.info.marks.header⟩
 
 def graph (u : Source) : Except String (Array Row × List Nat) := do
@@ -219,7 +219,7 @@ def graph (u : Source) : Except String (Array Row × List Nat) := do
       throw s!"proof! at {script.point} is unreachable in the normal control-flow graph"
   return (rows,headers)
 
-def build (u : Source) : Except String Plan := do
+def build (u : Source) (mode : Svr.Spec.Correctness := .total) : Except String Plan := do
   if u.proofs.any (fun p => p.predicate.isSome || p.steps.any (fun s =>
       match s.2 with | .checkpoint .. => true | _ => false)) then
     throw "expected a user-defined spatial contract"
@@ -227,8 +227,8 @@ def build (u : Source) : Except String Plan := do
   let mut rows := graphRows
   for index in headers do
     let some row := rows[index]? | throw "missing loop header"
-    let some hint := propose u.body rows index |
-      throw s!"cyclic MIR at {row.site.control.pc} needs a decreasing variant"
+    let some hint := propose mode u.body rows index |
+      throw s!"cyclic MIR at {row.site.control.pc} has no stable symbolic header"
     rows := rows.set! index {row with loop := some hint}
   for script in u.proofs do
     if isHeader script && !rows.any (fun r => r.site.control.pc == script.point && r.loop.isSome) then

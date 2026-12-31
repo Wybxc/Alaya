@@ -63,7 +63,9 @@ def PublicSpec.contract (spec : PublicSpec) : Contract Values Values where
     allowedResult spec.signature.resultChoices (r 0) ∧
     Declaration.restrict (observations spec.signature s r) (spec.ensures s r) spec.after
 
-def PublicSpec.clauses (signature : Svr.Rust.Signature) (pre post : Values → Prop) : PublicSpec where
+def PublicSpec.clauses (signature : Svr.Rust.Signature) (pre post : Values → Prop)
+    (mode : Correctness := .total) : PublicSpec where
+  mode := mode
   signature := signature
   requires := pre
   ensures s r := post (observations signature s r)

@@ -95,9 +95,12 @@ pub(super) fn bind(
         Kind::Contract(post) => {
             Assertion::Contract(p.binders, assertion, application(site, &mut modules, post)?)
         }
-        Kind::Invariant(rank) => {
-            Assertion::Invariant(p.binders, assertion, application(site, &mut modules, rank)?)
-        }
+        Kind::Invariant(rank) => Assertion::Invariant(
+            p.binders,
+            assertion,
+            rank.map(|r| application(site, &mut modules, r))
+                .transpose()?,
+        ),
     };
     Ok((value, rules(&mut modules, p.rules)?))
 }

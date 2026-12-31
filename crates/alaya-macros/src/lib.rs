@@ -200,6 +200,13 @@ pub fn spatial(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::clause("spatial", args, item)
 }
 
+/// Require termination in addition to safety and correctness on return.
+#[cfg(feature = "spec")]
+#[proc_macro_attribute]
+pub fn total(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::clause("total", args, item)
+}
+
 /// Require a condition on the original arguments of a Rust function.
 #[cfg(feature = "spec")]
 #[proc_macro_attribute]

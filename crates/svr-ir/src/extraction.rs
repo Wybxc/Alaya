@@ -98,6 +98,7 @@ pub struct ProofLocation {
 #[serde(deny_unknown_fields)]
 pub struct Obligation {
     pub name: String,
+    pub requested: crate::contract::Correctness,
     pub contract: bool,
     pub proof: bool,
     pub status: Status,

@@ -144,8 +144,9 @@ is responsible for assigning the right task at each position.
 ### Recursion and loops
 
 A [control-flow back edge](../Svr/VC/Loop.lean) may use the header
-hypothesis only with the same postcondition, a preserved invariant and a
-strictly smaller measure. The [planner](../Svr/VC/Plan.lean) can
+hypothesis only after a physical step with the same postcondition and a
+preserved invariant. A total proof additionally requires a strictly
+smaller measure. An explicit measure is always checked. The [planner](../Svr/VC/Plan.lean) can
 suggest a counter and bounds. A [declared spatial invariant](../examples/proof-mode/examples/transfer.rs)
 requires the selected fields on entry and at every reachable back edge.
 A false initial test still needs the entry proof. The [plan tests](../tests/lean/SvrTest/Plan.lean) reject

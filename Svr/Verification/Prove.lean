@@ -44,11 +44,12 @@ private def clauses (bindings : Clause.Bindings) (cs : List Clause) :
 
 /-- Providers and separately compiled clients have the same contract
 interpreter. The kernel checks that each footprint fits the public ABI. -/
-def specification (bindings : Clause.Bindings) (sg : Svr.Rust.Signature) (pre post : List Clause) :
+def specification (bindings : Clause.Bindings) (sg : Svr.Rust.Signature) (pre post : List Clause)
+    (mode : Correctness) :
     MetaM Lean.Expr := do
   let (requires,before) ← clauses bindings pre
   let (ensures,after) ← clauses bindings post
-  let spec := mkApp3 (mkConst ``PublicSpec.clauses) (toExpr sg) requires ensures
+  let spec := mkApp4 (mkConst ``PublicSpec.clauses) (toExpr sg) requires ensures (toExpr mode)
   if before.isNone && after.isNone then return spec
   unless Svr.Spec.Declaration.Fits sg.ownedTypes sg.tail before do
     throwError "spatial preconditions must select distinct, nonempty borrowed fields"
@@ -92,7 +93,7 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
       allowedResult,
       exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, resumed, get_patch,
       get_snapshot, get_gather, read_drop, read_take, read_list, data_list,
-      cycleCondition, Svr.VC.Invariant.facts, LoopHint.invariant, LoopHint.bounded, LoopHint.stable, LoopHint.holds, LoopHint.reached, LoopHint.variant,
+      cycleCondition, decreases, Correctness.covers, Svr.VC.Invariant.facts, LoopHint.invariant, LoopHint.bounded, LoopHint.stable, LoopHint.holds, LoopHint.reached, LoopHint.variant,
       List.range'_succ, List.idxOf_cons, values, Contract.call] at facts h ⊢
     <;> (repeat' first | apply And.intro | intro) <;> svr_discharge [$ids:str,*] [$names:ident,*])
   let (facts, evidence) ← factsFor imports f.uses

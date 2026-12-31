@@ -9,7 +9,7 @@ use crate::{
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: &str = "svr/program/8";
+pub const FORMAT: &str = "svr/program/9";
 
 #[derive(Debug, Serialize)]
 #[serde(transparent)]
@@ -65,6 +65,11 @@ impl PublicInterface {
     fn matches(&self, f: &LinkedProcedure, inferred: bool) -> bool {
         let predicate = f.annotations.predicate_contract();
         self.predicate.as_ref() == predicate
+            && if inferred {
+                self.contract.correctness.covers(f.contract.correctness)
+            } else {
+                self.contract.correctness == f.contract.correctness
+            }
             && self.signature == f.body.signature
             && self.contract.requires == f.contract.requires
             && ((inferred
@@ -102,7 +107,8 @@ impl<'a> VerificationInput<'a> {
         for (submission, proof) in functions.into_iter().zip(&result.evidence) {
             let item = submission.item;
             let f = &item.function;
-            if proof.identity != item.identity
+            if proof.requested != f.contract.correctness
+                || proof.identity != item.identity
                 || proof.imports != item.imports
                 || proof.slots.len() != item.imports.len()
                 || proof

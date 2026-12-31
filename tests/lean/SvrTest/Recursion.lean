@@ -62,7 +62,7 @@ private theorem fork (i : Image) (test : Instruction [] i (pc 0 0) [] branch
     · change 0 ≤ s 0 - 1 ∧ s 0 - 1 ≤ 255 ∧ True
       exact ⟨by omega,by omega,trivial⟩
     · rw [size]
-      exact positive (by unfold byteRange; omega) (by omega)
+      exact (positive (by unfold byteRange; omega) (by omega)).restrict (Scope.maximal _)
 
 theorem countdown_loop (x : Values) (ok : byteRange x) :
     StmtWP [] loop (pc 0 0) [] x zero 0 := by
@@ -73,7 +73,7 @@ theorem countdown_loop (x : Values) (ok : byteRange x) :
   refine fork loop (ins rfl) (ins rfl) (ins rfl) (by decide) (ins rfl) rfl _ s valid ?_
   intro bound lt
   have back := ins (i := loop) (c := pc 2 1) (a := .jump (edge 0 0)) rfl
-  exact back.jump ⟨[],.nil _,ih _ lt _ _ _ ⟨rfl,rfl,bound,rfl⟩⟩
+  exact back.jump ⟨[],.nil _,(ih _ lt _ _ _ ⟨rfl,rfl,bound,rfl⟩).restrict (Scope.maximal _)⟩
 
 private def budget (x : Values) := 4 + 4 * (x 0).toNat
 
@@ -94,7 +94,7 @@ theorem countdown_call : ∀ x, byteRange x → Invoke self x zero (budget x) :=
   have room : budget y ≤ 4 * (x 0).toNat := by unfold budget; omega
   have recCall := ih y lower bound
   have push := ins (i := self) (c := pc 2 1) (a := call) rfl
-  refine push.call (callee := self) (view := none) rfl rfl room rfl trivial (recCall.mono ?_)
+  refine push.call (callee := self) (view := none) rfl rfl room rfl trivial ((recCall.restrict (Scope.maximal _)).mono ?_)
   rintro r rfl
   refine ⟨⟨by decide,by decide,trivial⟩,rfl,edge 3 0 true,rfl,[],.nil _,?_⟩
   have pop := ins (i := self) (c := pc 3 0 true) (a := .ret [.slot 1]) rfl

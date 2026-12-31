@@ -59,12 +59,12 @@ theorem projected_field (l : Layout) (k : Region) (p : Pair) (hp : valid p) :
 /-- Any certified CFG, including either of these clients, can be closed
 under any binding proving the same complete interface. -/
 theorem replace_in_block {b : Body} {lib api} (client : CFGCorrect b lib api)
-    (i : Image) {images} (code : i.body = b) (binding : Svr.Link.Binding i lib images)
+    (guarantee : api.mode = .total) (i : Image) {images} (code : i.body = b) (binding : Svr.Link.Binding i lib images)
     (room : Svr.Logic.Memory.Enough i) :
     FrameTheorem i api ∧ Total i api ∧ images.map Image.id = i.entry.imports := by
   have pair := client.bind i images code binding room
   have frame : FrameTheorem i api := Svr.Logic.Spatial.frameTheorem pair.1
-  exact ⟨frame, Svr.Logic.Spatial.total frame, pair.2⟩
+  exact ⟨frame, Svr.Logic.Spatial.total frame guarantee, pair.2⟩
 
 theorem framed (raw : Bool) : FrameTheorem (increment raw) incrementSpec := by
   cases raw
@@ -82,7 +82,7 @@ theorem replacement (raw : Bool) (s : Values) (pre : incrementSpec.contract.pre 
     cases raw
     · exact SafeProvider.checked.«borrowing::client::increase_max».provides
     · exact RawProvider.checked.«borrowing::client::increase_max».provides
-  obtain ⟨r, actual, post⟩ := certified.execute s pre
+  obtain ⟨r, actual, post⟩ := certified.execute rfl s pre
   refine ⟨r, actual, ?_⟩
   simp [incrementSpec, BorrowClients.checked.«borrowing::client::increase_max».spec,
     PublicSpec.contract, PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
@@ -112,7 +112,7 @@ theorem nested (raw : Bool) (s : Values) (pre : scopedSpec.contract.pre s) :
     cases raw
     · exact SafeProvider.checked.«borrowing::scoped::bump_twice».provides
     · exact RawProvider.checked.«borrowing::scoped::bump_twice».provides
-  obtain ⟨r, actual, post⟩ := certified.execute s pre
+  obtain ⟨r, actual, post⟩ := certified.execute rfl s pre
   simp [scopedSpec, BorrowClients.checked.«borrowing::scoped::bump_twice».spec,
     PublicSpec.contract, PublicSpec.clauses, Svr.Rust.Scalar.eval, Svr.Rust.Op.apply,
     List.filter_cons, fits, bit, Svr.Logic.get_snapshot, Svr.Rust.Signature.inputs, Svr.Rust.Signature.outputs,

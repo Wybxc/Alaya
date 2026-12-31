@@ -6,6 +6,7 @@ import Svr.VC.Soundness
 host computation alone cannot populate any of the equality premises. -/
 namespace Svr.Verification
 open Lean Alaya Svr.VC Svr.Semantics Svr.Spec
+open Svr.Logic.Spatial (Scope)
 
 def defineChecked (name : Name) (value : Expr) : MetaM Expr := do
   let type ← Meta.inferType value
@@ -42,21 +43,22 @@ private structure Header where
 
 private abbrev Headers := Array Header
 
-private def withHeaders (source lib : Expr) (ctx : Headers) (k : Headers → MetaM Generated) :
+private def withHeaders (source lib mode bound : Expr) (ctx : Headers) (k : Headers → MetaM Generated) :
     List (Nat × Site) → MetaM Generated
   | [] => k ctx
   | (index,site) :: rest =>
     Meta.withLocalDeclD `again (mkConst ``Condition) fun next =>
-      Meta.withLocalDeclD `smaller (mkApp4 (mkConst ``Proves) source lib (toExpr site) next) fun proof =>
-        withHeaders source lib (ctx.push ⟨index,toExpr site,0,next,proof⟩) k rest
+      Meta.withLocalDeclD `smaller (mkApp6 (mkConst ``Proves) source lib mode
+          (mkApp (mkConst ``Scope.prior) bound) (toExpr site) next) fun proof =>
+        withHeaders source lib mode bound (ctx.push ⟨index,toExpr site,0,next,proof⟩) k rest
 
 private def closeDef (ctx : Headers) (name : Name) (body : Expr) : MetaM Expr := do
   let args := (ctx.map (·.back.need)).filter fun x => body.containsFVar x.fvarId!
   let decl ← defineChecked name (← Meta.mkLambdaFVars args body)
   return mkAppN decl args
 
-private def closeProof (ctx : Headers) (name : Name) (type value : Expr) : MetaM Expr := do
-  let mut args := #[]
+private def closeProof (bound : Expr) (ctx : Headers) (name : Name) (type value : Expr) : MetaM Expr := do
+  let mut args := #[bound]
   for h in ctx do
     let x := h.back.need
     let p := h.back.proof
@@ -66,7 +68,7 @@ private def closeProof (ctx : Headers) (name : Name) (type value : Expr) : MetaM
   let checked ← proveChecked name (← Meta.mkForallFVars args type) (← Meta.mkLambdaFVars args value)
   return mkAppN checked args
 
-private def checkedRow (imports : Imports) (base : Name) (source lib : Expr) (size : Nat) (ctx : Headers)
+private def checkedRow (imports : Imports) (base : Name) (source lib mode bound : Expr) (size : Nat) (ctx : Headers)
     (prior : Array Certificate) (row : Row) :
     MetaM Certificate := do
   let site := toExpr row.site
@@ -77,13 +79,16 @@ private def checkedRow (imports : Imports) (base : Name) (source lib : Expr) (si
   let mut es : List Edge := []
   let mut ds : List Expr := []
   let mut rank := 0
-  let mut proof := mkApp3 (mkConst ``Successors.nil) source lib frame
+  let mut proof := mkApp5 (mkConst ``Successors.nil) source lib mode bound frame
   for (edge, index) in (children.zip row.children).reverse do
     let some child := prior[index]? <|> (ctx.find? (·.index == index)).map Header.back
       | throwError "missing earlier row or loop hypothesis {index}"
-    proof := mkAppN (mkConst ``Successors.cons) #[source, lib, frame, toExpr edge, toExpr es,
+    let guarded ← if index < prior.size then
+        Meta.mkAppM ``Proves.restrict #[child.proof, mkApp (mkConst ``Scope.earlier) bound]
+      else pure child.proof
+    proof := mkAppN (mkConst ``Successors.cons) #[source, lib, mode, bound, frame, toExpr edge, toExpr es,
       child.site, child.need, ← Meta.mkListLit (mkConst ``Condition) ds,
-      ← okRefl child.site, child.proof, proof]
+      ← okRefl child.site, guarded, proof]
     rank := max rank child.rank
     es := edge :: es
     ds := child.need :: ds
@@ -92,27 +97,40 @@ private def checkedRow (imports : Imports) (base : Name) (source lib : Expr) (si
   unless row.rank == rank + 1 do throwError "incorrect row rank"
   let conditions ← Meta.mkListLit (mkConst ``Condition) ds
   let pc := toExpr row.site.control.pc
-  let need ← closeDef ctx (base ++ `vc) (mkApp5 (mkConst ``condition) lib (toExpr size) pc info conditions)
+  let need ← closeDef ctx (base ++ `vc) (mkApp6 (mkConst ``condition) mode lib (toExpr size) pc info conditions)
   let witness := mkAppN (mkConst ``Proves.row)
-    #[source, lib, site, info, conditions, ← okRefl info,
+    #[source, lib, mode, bound, site, info, conditions, ← okRefl info,
       ← markerEvidence imports row.site.control.pc row.info.marks.steps, proof]
-  let type := mkApp4 (mkConst ``Proves) source lib site need
-  let checked ← closeProof ctx (base ++ `valid) type witness
+  let type := mkApp6 (mkConst ``Proves) source lib mode bound site need
+  let checked ← closeProof bound ctx (base ++ `valid) type witness
   return ⟨site, row.rank, need, checked⟩
 
-private def closeHeader (base : Name) (source lib : Expr) (ctx : Headers) (index : Nat)
+private def closeHeader (base : Name) (source lib mode bound : Expr) (ctx : Headers) (index : Nat)
     (hint : LoopHint) (body : Certificate) : MetaM Certificate := do
   let some header := ctx.find? (·.index == index) | throwError "missing induction hypothesis"
   let f ← Meta.mkLambdaFVars #[header.back.need] body.need
-  let proof ← Meta.mkLambdaFVars #[header.back.need,header.back.proof] body.proof
+  -- Recheck this header at a smaller scope. Captured outer loop
+  -- hypotheses can only be restricted, never reset to full strength.
+  let proof ← Meta.withLocalDeclD `scope (mkConst ``Scope) fun small => do
+    Meta.withLocalDeclD `sub (← Meta.mkAppM ``LE.le #[small,bound]) fun sub => do
+      let premise := mkApp6 (mkConst ``Proves) source lib mode (mkApp (mkConst ``Scope.prior) small)
+        body.site header.back.need
+      Meta.withLocalDeclD `back premise fun back => do
+        let mut term := body.proof.replaceFVars #[bound,header.back.proof] #[small,back]
+        for outer in ctx do
+          let h := outer.back.proof
+          if term.containsFVar h.fvarId! then
+            let weak ← Meta.mkAppM ``Proves.restrict #[h, ← Meta.mkAppM ``Scope.restrict #[sub]]
+            term := term.replaceFVar h weak
+        Meta.mkLambdaFVars #[small,sub,header.back.need,back] term
   let inv := mkApp (mkConst ``LoopHint.invariant) (toExpr hint)
   let rank := mkApp (mkConst ``LoopHint.variant) (toExpr hint)
   let view := toExpr hint.view
   let fit ← Meta.mkDecideProof (mkApp3 (mkConst ``Invariant.Fits) source body.site view)
-  let need ← closeDef ctx (base ++ `invariant) (mkApp4 (mkConst ``cycleCondition) view inv rank f)
-  let witness := mkAppN (mkConst ``Proves.loop) #[source,lib,body.site,view,fit,inv,rank,f,proof]
-  let type := mkApp4 (mkConst ``Proves) source lib body.site need
-  let checked ← closeProof ctx (base ++ `induction) type witness
+  let need ← closeDef ctx (base ++ `invariant) (mkApp5 (mkConst ``cycleCondition) mode view inv rank f)
+  let witness := mkAppN (mkConst ``Proves.loop) #[source,lib,mode,bound,body.site,view,fit,inv,rank,f,proof]
+  let type := mkApp6 (mkConst ``Proves) source lib mode bound body.site need
+  let checked ← closeProof bound ctx (base ++ `induction) type witness
   return {body with need,proof := checked}
 
 /-- Closed computations over a signature do not depend on observations.
@@ -140,29 +158,34 @@ def layoutFacts (base : Name) (sigs : List Svr.Rust.Signature)
 
 /-- Row declarations are shared by all predecessors. No dependency points
 at an implementation. The only external parameter is the public interface. -/
-def generate (imports : Imports) (base : Name) (source lib : Expr) (body : Body) (plan : Plan) : MetaM Generated := do
+def generate (imports : Imports) (base : Name) (source lib : Expr) (body : Body) (plan : Plan)
+    (correctness : Correctness := .total) : MetaM Generated := do
   let headers := plan.rows.toList.zipIdx.filterMap fun (r,i) =>
     if r.loop.isSome then some (i,r.site) else none
-  withHeaders source lib #[] (fun ctx => do
+  let mode := toExpr correctness
+  Meta.withLocalDeclD `bound (mkConst ``Scope) fun bound =>
+   withHeaders source lib mode bound #[] (fun ctx => do
     let mut prior := #[]
     let mut equations := #[]
     for row in plan.rows, n in [:plan.rows.size] do
       let name := (base ++ `row).num n
-      let c ← checkedRow imports name source lib body.fields.length ctx prior row
+      let c ← checkedRow imports name source lib mode bound body.fields.length ctx prior row
       equations := equations.push c.need.getAppFn.constName!
       if let some hint := row.loop then
-        let loop ← closeHeader name source lib ctx n hint c
+        let loop ← closeHeader name source lib mode bound ctx n hint c
         equations := equations.push loop.need.getAppFn.constName!
         prior := prior.push loop
       else
         prior := prior.push c
     let some root := prior.back? | throwError "empty plan"
+    let full := mkApp (mkConst ``Scope.full) mode
+    let root := {root with proof := root.proof.replaceFVar bound full}
     if root.proof.hasFVar || root.need.hasFVar then
       throwError "cyclic MIR has an undischarged loop entry"
     -- A checked suffix is insufficient. Discharge all loop hypotheses
     -- and identify this proof with the actual entry site.
     let start := mkApp (mkConst ``entry) (mkApp (mkConst ``Source.body) source)
-    let planType := mkApp4 (mkConst ``Proves) source lib start root.need
+    let planType := mkApp6 (mkConst ``Proves) source lib mode full start root.need
     let proof ← proveChecked (base ++ `plan) planType root.proof
     return ⟨{root with proof}, equations ++ (← layoutFacts base (body.cfg.signature :: body.imports) body.fields)⟩) headers
 

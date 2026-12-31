@@ -1,6 +1,7 @@
 //! Construct verification obligations for every selected executable body.
 use svr_ir::{
     certificate::VerificationReceipt,
+    contract::Correctness,
     extraction::{FunctionSite, Status},
     linking::LinkedProgram,
 };
@@ -59,7 +60,7 @@ impl<'a> Program<'a> {
         const PREVIEW: usize = 3;
         let mut skipped = 0;
         for (label, reason) in unsupported {
-            session.function_status(report, label, "Unsupported", reason);
+            session.function_status(report, label, "Unsupported", reason, None);
             if strict || explicit.contains(label) {
                 rejected.push(format!("Unsupported {label} — {reason}"));
             } else {
@@ -154,7 +155,7 @@ impl<'a> Program<'a> {
         } else {
             "Failed"
         };
-        session.function_status(origin, label, status, &detail);
+        session.function_status(origin, label, status, &detail, None);
         let mut message = format!(
             "contract verification failed for {label}\n{}",
             detail.trim()
@@ -220,6 +221,7 @@ impl<'a> Program<'a> {
                     &blocked,
                     "Unproved",
                     &reason,
+                    None,
                 );
                 session.status(format_args!("Unproved {blocked} — {reason}"));
             }
@@ -232,13 +234,19 @@ impl<'a> Program<'a> {
         let data = data.input().bind(&result)?;
         for obligation in &report.obligations {
             let name = obligation.name.as_str();
-            if result.checked.iter().any(|label| label == name) {
+            if let Some(index) = result.checked.iter().position(|label| label == name) {
+                let established = result.evidence[index].public.contract.correctness;
                 let kind = if obligation.contract {
                     "contract"
                 } else {
                     "safety"
                 };
-                session.function_status(report, name, "Verified", kind);
+                session.function_status(report, name, "Verified", kind, Some(established));
+                let guarantee = match (obligation.requested, established) {
+                    (_, Correctness::Partial) => "WP",
+                    (Correctness::Total, Correctness::Total) => "TWP",
+                    (Correctness::Partial, Correctness::Total) => "TWP inferred",
+                };
                 let replayed = result.reused.iter().any(|x| x == name);
                 if replayed && session.json {
                     println!(
@@ -252,7 +260,9 @@ impl<'a> Program<'a> {
                 } else {
                     ""
                 };
-                session.status(format_args!("Verified {kind} of {name}{detail}"));
+                session.status(format_args!(
+                    "Verified {kind} of {name}{detail} [{guarantee}]"
+                ));
             }
         }
         if libraries.build && rejected.is_empty() {

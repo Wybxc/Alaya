@@ -249,12 +249,24 @@ fn span(
 }
 
 impl Session {
-    pub fn function_status(&self, report: &TargetReport, name: &str, status: &str, detail: &str) {
+    pub fn function_status(
+        &self,
+        report: &TargetReport,
+        name: &str,
+        status: &str,
+        detail: &str,
+        established: Option<svr_ir::contract::Correctness>,
+    ) {
         if self.json {
+            let requested = report
+                .obligations
+                .iter()
+                .find(|o| o.name == name)
+                .map(|o| o.requested);
             println!(
                 "{}",
                 json!({"reason":"svr-function","package_id":report.package_id,
-                "target":report.target,"name":name,"status":status,"detail":detail})
+                "target":report.target,"name":name,"status":status,"detail":detail,"requested":requested,"established":established})
             );
         }
     }

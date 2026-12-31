@@ -121,6 +121,17 @@ end Against
     ]:
         driver(root, broken, "build", *strict, reject=reason)
         require(before == snapshot(), "failed verification changed the client artifacts")
+    # The public observations agree, but a safe diverging provider can
+    # no longer justify the old client's totality theorem.
+    weaker = other.replace("{ x + 0 }", "{ loop {} }")
+    require(not replayed(weaker), "reused TWP after provider lost termination")
+    link("compiled client contract, proof imports or public slots changed")
+    partial = json.loads(program.read_bytes())["functions"]
+    require(all(f["evidence"]["public"]["correctness"] == "partial" for f in partial), partial)
+    driver(root, weaker.replace("pub fn forward", "#[alaya::total] pub fn forward"),
+           "check", *strict, reject="total correctness required")
+    require(not replayed(other), "reused a stale partial slot for a total implementation")
+    link()
     changed = other.replace("supply(x) }", "supply(x) + 0 }")
     require(not replayed(changed), "reused a proof of another CFG")
     link("sameSource")
@@ -129,6 +140,53 @@ end Against
     link("compiled client contract, proof imports or public slots changed")
     require(replayed(changed) == [label], "could not reuse fresh proof data")
     print("Checked ordinary Cargo client proof reuse, rebinding, invalidation and repair", flush=True)
+
+
+def check_modes(root):
+    strict = ("--lib", "--deny-unverified")
+    ok = """
+pub fn spin() { loop {} }
+pub fn follow() { spin(); }
+pub fn hold_forever(x: &mut i32) { loop { *x = 0; } }
+#[alaya::total]
+#[alaya::ensures(result == n)]
+pub fn count(n: u8) -> u8 {
+    let mut i = 0u8;
+    #[invariant(i <= n)]
+    while i < n { i += 1; }
+    i
+}
+pub fn inferred(n: u8) -> u8 { count(n) }
+"""
+    proc = driver(root, ok, "build", *strict, "--message-format=json")
+    got = {m["name"].split("::")[-1]: (m["requested"], m["established"])
+           for m in map(json.loads, proc.stdout.splitlines()) if m["reason"] == "svr-function"}
+    require(got == {"spin": ("partial", "partial"), "follow": ("partial", "partial"),
+                    "hold_forever": ("partial", "partial"), "count": ("total", "total"),
+                    "inferred": ("partial", "total")}, got)
+    data = json.loads((ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json").read_bytes())
+    for mutate_field in ["requested", "public"]:
+        forged = deepcopy(data)
+        cert = next(f for f in forged["functions"] if f["name"] == "consumer::spin")["evidence"]
+        if mutate_field == "public":
+            cert["public"]["correctness"] = "total"
+        else:
+            cert["requested"] = "total"
+        replay(root, forged, "stale or altered CFG plan")
+    for text, why in [
+        ("#[alaya::total] pub fn spin(){loop{}}", "cannot establish termination"),
+        ("pub fn spin(){loop{}} #[alaya::total] pub fn call(){spin()}", "only partial correctness"),
+        ("#[alaya::requires(true)] pub fn bad(){#[decreases(1)] loop{}}", "consumer::bad"),
+        ("#[alaya::ensures(result==0)] pub fn bad(n:u8)->u8{if n==0{loop{}} n}", "consumer::bad"),
+        ("#[alaya::total] #[alaya::total] pub fn bad(){}", "duplicate total requirement"),
+    ]:
+        driver(root, text, "check", *strict, reject=why)
+    for attr in ["", "#[alaya::total]"]:
+        driver(root, attr + "pub fn fail(x:u8){loop{assert!(x==1);}}",
+               "check", *strict, reject="contract verification failed for consumer::fail")
+        driver(root, attr + "pub fn overflow(x:u8)->u8{let mut i=x;loop{i+=1;}}",
+               "check", *strict, reject="contract verification failed for consumer::overflow")
+    print("Checked default WP, explicit and inferred TWP, calls and receipt rejection", flush=True)
 
 
 def check_increase(root):
@@ -267,7 +325,7 @@ def mutate(root, data):
 
     result = {"local": 0, "projection": []}
     old, _ = item("one")
-    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4", "svr/program/5", "svr/program/6", "svr/program/7"):
+    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4", "svr/program/5", "svr/program/6", "svr/program/7", "svr/program/8"):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
@@ -391,7 +449,7 @@ def mutate(root, data):
     replay(root, d, "access to a suspended place")
     d, one = item("one")
     one["body"]["blocks"][0]["terminator"] = ["goto", 0]
-    replay(root, d, "cyclic MIR")
+    replay(root, d, "stale or altered CFG plan")
     d, one = item("one")
     one["body"]["blocks"][0]["terminator"] = ["goto", 999]
     replay(root, d, "unknown basic block")
@@ -455,18 +513,19 @@ pub fn ordinary() {
     proc = driver(root, partial, "check", "--message-format=json")
     statuses = {m["name"]: m["status"] for m in map(json.loads, proc.stdout.splitlines())
                 if m["reason"] == "svr-function"}
-    require(statuses == {"consumer::value": "Verified", "consumer::spin": "Unsupported"}, statuses)
-    driver(root, partial, *strict, reject="Unsupported consumer::spin")
-    loops = "\n".join(f"pub fn spin{i}() {{ loop {{}} }}" for i in range(6))
+    require(statuses == {"consumer::value": "Verified", "consumer::spin": "Verified"}, statuses)
+    driver(root, partial, *strict)
+    loops = "\n".join(f"pub fn unsupported{i}(x: f64) -> f64 {{ x }}" for i in range(6))
     summary = driver(root, loops, "check", "--message-format=json")
     events = [m for m in map(json.loads, summary.stdout.splitlines()) if m["reason"] == "svr-function"]
     require("6 unsupported functions" in summary.stderr and
-            summary.stderr.count("Unsupported consumer::spin") == 3 and
+            summary.stderr.count("Unsupported consumer::unsupported") == 3 and
             len(events) == 6 and all(e["status"] == "Unsupported" for e in events), summary.stderr)
     detail = driver(root, loops, "check", "-v")
-    require(detail.stderr.count("Unsupported consumer::spin") == 6, detail.stderr)
+    require(detail.stderr.count("Unsupported consumer::unsupported") == 6, detail.stderr)
     with manifest.open("a") as f:
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
+    check_modes(root)
     check_client_replay(root)
     check_increase(root)
     check_views(root)
@@ -558,7 +617,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/8", data["format"])
+    require(data["format"] == "svr/program/9", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])
@@ -594,13 +653,13 @@ pub fn borrowed(x:&mut u8) {
 pub fn spin(){loop {}}
 """
     failed = driver(root, mixed, "build", "--lib", "--message-format=json", "--keep-going",
-                    reject="verification failed with 4 errors")
+                    reject="verification failed with 3 errors")
     events = list(map(json.loads, failed.stdout.splitlines()))
     coverage = {e["name"]: e["status"] for e in events if e["reason"] == "svr-function"}
     require(coverage == {"consumer::bad": "Unproved", "consumer::other": "Unproved",
                          "consumer::chained": "Unproved", "consumer::borrowed": "Failed",
                          "consumer::one": "Verified", "consumer::two": "Verified",
-                         "consumer::spin": "Unsupported"}, coverage)
+                         "consumer::spin": "Verified"}, coverage)
     [failed_borrow] = [e["message"] for e in events if e["reason"] == "compiler-message"
                        and "suspended place" in e["message"]["message"]]
     require(failed_borrow["spans"][0]["line_start"] == 8, failed_borrow)

@@ -5,8 +5,8 @@ control-flow graph (CFG) extracted from rustc. [Alaya](../Alaya) supplies
 the proof language. [LifetimeLogic](../LifetimeLogic) defines legal loan
 transitions. The three libraries have separate build targets.
 
-The [development roadmap (中文)](roadmap.md) describes proposed changes to
-partial and total correctness, semantic types and verification automation.
+The [development roadmap (中文)](roadmap.md) tracks correctness modes,
+semantic types and verification automation.
 
 ## What depends on what?
 
@@ -18,7 +18,7 @@ partial and total correctness, semantic types and verification automation.
 | [`Svr.Semantics`](../Svr/Semantics) | Execute the CFG on a Radium heap with a shared code table, frames and a call stack. Emit events as part of each step. |
 | [`Svr.Spec`](../Svr/Spec) | Define mathematical predicates, public contracts, returned views and proof inputs, including [borrow facts](../Svr/Spec/Facts.lean). |
 | [`Svr.Link`](../Svr/Link/Binding.lean) | State what a provider must prove and what a client may assume at each import slot. |
-| [`Svr.Logic`](../Svr/Logic) | Connect machine steps to permissions, ownership, total weakest preconditions and adequacy. |
+| [`Svr.Logic`](../Svr/Logic) | Connect machine steps to permissions, ownership, partial and total weakest preconditions and adequacy. |
 | [`Alaya.BI`](../Alaya/BI/Basis.lean) | Interpret Alaya resource propositions and native inference rules in Noel BI. |
 | [`Svr.VC`](../Svr/VC) | Build and check obligations for program points, including all normal successors. |
 | [`Svr.Protocol`](../Svr/Protocol) | Decode compiler data, certificates and reuse proposals. Encode receipts for the driver. |
@@ -128,7 +128,14 @@ Rust types. SVR uses Noel and Lean for these layers.
 | [Logic.Borrow](../Svr/Logic/Borrow.lean) and [MutRef](../Svr/Logic/MutRef.lean) | Interpret the permission stack, reborrows and restoration of a returned field. |
 | [VC.Rules](../Svr/VC/Rules.lean) and [VC.Soundness](../Svr/VC/Soundness.lean) | Check that local side conditions suffice to apply the statement rules at each fetched instruction. |
 
-Noel supplies the total weakest precondition `twp`. The derived judgment
+[Correctness](../Svr/Logic/Program/Correctness.lean) selects Noel's `wp`
+or `twp` with the same state interpretation, mask and postcondition.
+[Scope](../Svr/Logic/Program/Scope.lean) records which unfoldings of the
+judgment a subproof may use. A physical step admits the immediately
+earlier unfoldings. A logical checkpoint preserves the current scope.
+For WP, proving every observation suffices by the greatest fixed point
+rule. For TWP, recursive use at the same stage requires a separate
+well-founded argument. The derived judgment
 `StmtWP` covers a Rust instruction and the continuation through return to
 its caller. `Triple.step` proves a step with its audit record and preservation
 of every admitted frame. `Invoke` allows an arbitrary caller and supplies
@@ -179,8 +186,8 @@ may select or reorder components of the promised ghost parameters.
 The [refinement theorem](../Svr/VC/Procedure.lean) must prove both
 the provider precondition and the continuation for all its possible
 returns. A client with no bindings exports `OpenSpatial` for every
-image satisfying the slots. Only closed images get runners and totality
-proofs for a specific program.
+image satisfying the slots. Only closed images get runners. A totality
+proof further requires a checked TWP guarantee.
 
 ### How does a proof module apply to a Rust program?
 
@@ -219,7 +226,9 @@ yields a [BI demand](../Svr/VC/Spatial.lean) for each row. Reads and
 writes require the selected cell. The [execution proof](../Svr/Logic/Program/Assertion.lean)
 provides the observed or updated cell to the continuation after the
 physical instruction. [Cuts](../Svr/VC/Cuts.lean) quantify over fresh
-witnesses at loop entries and require a smaller natural rank on return.
+witnesses at loop entries. A total proof requires a smaller natural rank
+on return. The [service loop](../examples/proof-mode/examples/serve.rs)
+uses guarded WP with an invariant and no rank.
 A [predicate checkpoint](../Svr/Verification/Assertions/Flow.lean)
 composes entailments at an unchanged state. Local mathematical proofs
 use [the same theorem instantiation](../Svr/Verification/Evidence.lean)
@@ -310,7 +319,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/8` artifact retains the corresponding definition IDs.
+   The full `svr/program/9` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
@@ -318,7 +327,7 @@ model supports more operations than the compiler and typed automation.
    [Inspection](../Svr/VC/Inspect.lean) reads the original operation and its
    events. [Generation](../Svr/Verification/Generate.lean) constructs a checked
    proof of the row from its successors. Back edges introduce hypotheses
-   discharged by [well-founded induction](../Svr/VC/Loop.lean).
+   discharged by [guarded coinduction or well-founded induction](../Svr/VC/Loop.lean).
    `Invariant.close` establishes the declared spatial assertion on
    entry and every back edge. `Invariant.expose` makes it available
    to the next iteration. The row rank describes the acyclic part
@@ -453,7 +462,8 @@ ownership of disjoint regions in the same allocation. A
 [returned view](../Svr/Logic/MutRef/View.lean) identifies the selected
 field before the client's first access. The `.framed` theorem retains
 execution evidence. [Noel adequacy](../Svr/Logic/Program/Adequacy.lean)
-derives `.total` for every compatible initial heap. The standalone runner
+derives `.safe` for compatible initial heaps. With TWP it also derives
+`.total`, including existence of a result. The standalone runner
 can construct such a heap from input observations.
 
 On that path the [byte entry point](../Svr/Semantics/ABI.lean) `.runBytes` decodes

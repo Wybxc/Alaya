@@ -117,9 +117,26 @@ impl<P> Clause<P> {
     }
 }
 
+/// A procedure requests a minimum guarantee. An interface records the
+/// guarantee available to clients after checking the body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Correctness {
+    #[default]
+    Partial,
+    Total,
+}
+
+impl Correctness {
+    pub fn covers(self, requested: Self) -> bool {
+        self == Self::Total || requested == Self::Partial
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Contract<P = Predicate> {
+    pub correctness: Correctness,
     pub requires: Vec<Clause<P>>,
     pub ensures: Vec<Clause<P>>,
 }
@@ -131,6 +148,7 @@ impl<P> Contract<P> {
     ) -> Result<Contract<Q>, E> {
         let mut resolve = |c: Clause<P>| c.try_map_predicates(&mut bind);
         Ok(Contract {
+            correctness: self.correctness,
             requires: self
                 .requires
                 .into_iter()

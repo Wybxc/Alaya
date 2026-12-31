@@ -59,7 +59,7 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
         let existing ← reuseFor compiled f.toProcedure descriptions bundle.libraries
         let client ← Assertions.certify basis imports base f.toProcedure slots existing
         general := (f.identity,client.slot) :: general
-        let record := receipt f client.rows f.contract descriptions
+        let record := receipt f client.rows client.slot.description descriptions
         unless f.evidence.all (· == record) do
           throwError "stale or altered CFG plan, public interface or compiler binding"
         evidence := evidence.push record

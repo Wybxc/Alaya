@@ -631,6 +631,7 @@ pub(super) fn capture<'tcx>(
             locals,
         },
         contract: Contract {
+            correctness: Default::default(),
             requires: vec![],
             ensures: vec![],
         },

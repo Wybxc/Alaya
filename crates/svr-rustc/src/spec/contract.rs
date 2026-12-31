@@ -93,14 +93,37 @@ fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Claus
     Ok(clauses.unwrap_or_else(|| number(1)))
 }
 
+pub(crate) fn total_owner(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<DefId> {
+    if tcx.def_kind(id) != DefKind::Const
+        || !crate::generated_by(
+            tcx,
+            id,
+            &["requires", "ensures", "using", "spatial", "total"],
+        )
+        || tcx.item_name(id.to_def_id()).as_str() != "__ALAYA_TOTAL"
+        || !tcx
+            .typeck(id)
+            .expr_ty(tcx.hir_body_owned_by(id).value)
+            .is_unit()
+    {
+        return None;
+    }
+    Some(tcx.parent(id.to_def_id()))
+}
+
 pub(crate) struct OperationSource {
+    pub total: bool,
     pub id: LocalDefId,
     pub predicate: Option<Assertion>,
 }
 
 pub(crate) fn operation_index(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<usize> {
     if tcx.def_kind(id) != DefKind::Fn
-        || !crate::generated_by(tcx, id, &["requires", "ensures", "using", "spatial"])
+        || !crate::generated_by(
+            tcx,
+            id,
+            &["requires", "ensures", "using", "spatial", "total"],
+        )
     {
         return None;
     }
@@ -162,7 +185,15 @@ pub(crate) fn operations(
             PublicInterface {
                 signature: Signature { parameters, result },
                 predicate: source.and_then(|s| s.predicate.clone()),
-                contract: svr_ir::contract::Contract { requires, ensures },
+                contract: svr_ir::contract::Contract {
+                    correctness: if source.is_some_and(|s| s.total) {
+                        svr_ir::contract::Correctness::Total
+                    } else {
+                        svr_ir::contract::Correctness::Partial
+                    },
+                    requires,
+                    ensures,
+                },
             },
         ));
     }
@@ -174,7 +205,7 @@ pub(crate) fn functions(tcx: TyCtxt<'_>) -> Check<Vec<(DefId, LocalDefId)>> {
     for id in tcx.iter_local_def_id() {
         if tcx.def_kind(id) != DefKind::Fn
             || tcx.item_name(id.to_def_id()).as_str() != "__alaya_contract"
-            || !crate::generated_by(tcx, id, &["requires", "ensures", "using"])
+            || !crate::generated_by(tcx, id, &["requires", "ensures", "using", "total"])
         {
             continue;
         }
@@ -725,7 +756,18 @@ pub(crate) fn read<'tcx>(
     ctx.finals.clear();
     ctx.bindings.remove(&out.ok_or("missing result argument")?);
     let requires = parse("requires", &ctx)?;
-    let using = ctx.applications(block.stmts)?;
+    // An operation may declare its own termination requirement. Only
+    // consume the marker if it belongs to this exact generated helper.
+    let using = match block.stmts {
+        [first, rest @ ..]
+            if let StmtKind::Item(item) = first.kind
+                && operation_index(tcx, id).is_some()
+                && total_owner(tcx, item.owner_id.def_id) == Some(id.to_def_id()) =>
+        {
+            ctx.applications(rest)?
+        }
+        stmts => ctx.applications(stmts)?,
+    };
     Ok(Contract {
         requires,
         ensures,

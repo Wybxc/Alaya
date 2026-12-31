@@ -1,6 +1,6 @@
 # Alaya 下一阶段开发计划
 
-**状态：设计提案。** 基线为 `main` 的 `3d31019`。本文中的新语法、判断和目录表示目标设计。已实现的能力见[当前架构](architecture.md)和[验证保证](guarantees.md)。
+**实施中。** 基线为 `main` 的 `3d31019`。第 9 节记录进度，未标明完成的内容仍是目标设计。已实现的能力见[当前架构](architecture.md)和[验证保证](guarantees.md)。
 
 下一阶段首先让 SVR 默认验证部分正确性（WP），用 `#[total]` 显式要求完全正确性（TWP）。随后建立 Rust 语义类型和位置类型，让类型规则自动处理常见的资源转移，并允许用户在同一证明中组合数学事实、类型所有权和自定义空间断言。
 
@@ -43,7 +43,7 @@ flowchart TD
 
 ### 2.1 用户语义
 
-当前 [Satisfies](../Svr/Logic/Program/Spec.lean) 直接使用 `twp`，[空间循环切点](../Svr/VC/Cuts.lean) 强制携带自然数度量，[循环宏](../crates/alaya-macros/src/spec/loops.rs) 也要求空间循环同时提供不变量和度量。需要一起调整前端、程序逻辑、证据协议、公开接口和报告。
+基线的 [Satisfies](../Svr/Logic/Program/Spec.lean) 直接使用 `twp`，[空间循环切点](../Svr/VC/Cuts.lean) 强制携带自然数度量，[循环宏](../crates/alaya-macros/src/spec/loops.rs) 也要求空间循环同时提供不变量和度量。需要一起调整前端、程序逻辑、证据协议、公开接口和报告。
 
 | 用户写法 | 必须建立的保证 |
 | --- | --- |
@@ -53,7 +53,7 @@ flowchart TD
 | `#[invariant(...)]` | 证明进入、保持与退出条件。默认不要求递减度量 |
 | `#[decreases(...)]` | 显式提出度量。即使只要求 WP，也必须检查用户写出的递减证明 |
 
-以下均为目标语法。
+外层宏可使用 `#[alaya::total]`，也可以引入 `alaya::total` 后简写为 `#[total]`。
 
 ```rust
 fn spin() {
@@ -285,6 +285,11 @@ docs/target-proofs/       目标证明与语言设计材料
 ```
 
 ## 9. 开发顺序
+
+首轮已接通阶段 1、阶段 2 的循环部分和阶段 3 的调用保证。默认 WP、
+显式 TWP、自动证明更强保证以及调用方重放均沿用同一 CFG。
+[服务循环](../examples/proof-mode/examples/serve.rs) 使用无度量的空间不变量。
+递归调用仍需单独解决栈与链接义务。详见[用法](programs/pure.md#correctness-modes)。
 
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |

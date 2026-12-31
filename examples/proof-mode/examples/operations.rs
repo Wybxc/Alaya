@@ -4,6 +4,7 @@
 #[alaya::ensures(result <= 2)]
 pub fn twice(
     cell: &mut u8,
+    #[total]
     #[requires(own(*x))]
     #[ensures(points_to(*x,old(*x) + result))]
     #[ensures(result <= 1)]

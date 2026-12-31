@@ -27,7 +27,7 @@ def Provider.asOperation (p : Provider) (promise : API) (base : Name) : Elab.Ter
   let goal := mkApp2 (mkConst ``Svr.Spec.Refines) p.api.spec promise.spec
   let defs := (← layoutFacts base [promise.signature]).map mkIdent
   let term ← `(by
-    refine Svr.Spec.Refines.mk rfl ?_ ?_
+    refine Svr.Spec.Refines.mk rfl (by decide) ?_ ?_
     all_goals
       intros
       simp [$[$defs:ident],*, Svr.Spec.PublicSpec.contract, Svr.Spec.PublicSpec.withViews,

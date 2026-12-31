@@ -1,5 +1,6 @@
 import Alaya.Language.Wire
 import Svr.Spec.Predicate
+import Svr.Spec.Correctness
 
 /-! Public interfaces and row coordinates cross the process boundary.
 An input certificate is a proposal for comparison with the reconstructed one. -/
@@ -44,7 +45,20 @@ def Callee.encode : Callee → Json
   | .formal n => Json.mkObj [("parameter",toJson n)]
   | .apply id args => Json.mkObj [("function",.str id),("bindings",toJson args)]
 
+def modeJson : Correctness → Json
+  | .partial => .str "partial"
+  | .total => .str "total"
+
+def correctness (j : Json) (field := "correctness") : Except String Correctness := do
+  match ← j.getObjVal? field with
+  | .str "partial" => return .partial
+  | .str "total" => return .total
+  | _ => throw "invalid correctness mode"
+
+def guarantee (j : Json) (mode : Correctness) := j.setObjVal! "correctness" (modeJson mode)
+
 structure Certificate where
+  requested : Correctness
   identity : String
   imports : List Callee
   slots : List Json
@@ -57,15 +71,15 @@ private def planRow (j : Json) : Except String PlanRow := do
   return ⟨← b.getNat?, ← i.getNat?, ← r.getNat?, ← many Json.getNat? cs⟩
 
 def Certificate.decode (j : Json) : Except String Certificate := do
-  fields j ["identity","imports","slots","public","plan"]
-  return ⟨← definitionId (← j.getObjVal? "identity"),
+  fields j ["requested","identity","imports","slots","public","plan"]
+  return ⟨← correctness j "requested", ← definitionId (← j.getObjVal? "identity"),
     ← many Callee.decode (← j.getObjVal? "imports"), ← arr (← j.getObjVal? "slots"),
     ← j.getObjVal? "public", (← many planRow (← j.getObjVal? "plan")).toArray⟩
 
 def Certificate.encode (c : Certificate) : Json :=
   let rows := c.plan.map fun row =>
     Json.arr #[toJson row.block, toJson row.statement, toJson row.rank, toJson row.children]
-  Json.mkObj [("identity", .str c.identity), ("imports", toJson (c.imports.map Callee.encode)),
+  Json.mkObj [("requested", modeJson c.requested), ("identity", .str c.identity), ("imports", toJson (c.imports.map Callee.encode)),
     ("slots", toJson c.slots), ("public", c.result), ("plan", .arr rows)]
 
 private def scalar : Scalar → Json

@@ -219,7 +219,7 @@ fn procedure(name: &str, owner: &str, calls: &[u64]) -> ExtractedProcedure {
     blocks.push(json!({"statements": [], "terminator": ["return"]}));
     from_value(json!({
         "name":name,
-        "requires":[], "ensures":[], "using":[[owner,"law",[],null]], "proofs":[],
+        "correctness":"partial", "requires":[], "ensures":[], "using":[[owner,"law",[],null]], "proofs":[],
         "loans":[], "body":{"blocks":blocks,"signature":abi(),"locals":[]}
     }))
     .unwrap()
@@ -323,7 +323,7 @@ fn graphs_are_closed_and_first_use_determines_slots() {
 
 fn signature() -> Value {
     json!({"signature":abi(),
-           "requires": [], "ensures": []})
+           "correctness":"partial", "requires": [], "ensures": []})
 }
 
 fn pair() -> (LinkedProgram, VerificationReceipt) {
@@ -332,8 +332,8 @@ fn pair() -> (LinkedProgram, VerificationReceipt) {
     let receipt = from_value(json!({
         "ok":true, "checked":["p","c"], "reused":["c"],
         "evidence":[
-            {"identity":id(1),"imports":[],"slots":[],"public":signature(),"plan":[[0,0,0,[]]]},
-            {"identity":id(2),"imports":[id(1)],"slots":[signature()],"public":signature(),
+            {"requested":"partial","identity":id(1),"imports":[],"slots":[],"public":signature(),"plan":[[0,0,0,[]]]},
+            {"requested":"partial","identity":id(2),"imports":[id(1)],"slots":[signature()],"public":signature(),
              "plan":[[0,0,1,[1]],[1,0,0,[]]]}
         ],
         "proofs":{"c":{
@@ -359,6 +359,9 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
         |r| r.evidence.truncate(1),
         |r| r.evidence[1].identity = id(9),
         |r| r.evidence[1].imports[0] = svr_ir::cfg::Callee::Direct(id(9)),
+        |r| r.evidence[1].requested = svr_ir::contract::Correctness::Total,
+        |r| r.evidence[1].slots[0].contract.correctness = svr_ir::contract::Correctness::Total,
+        |r| r.evidence[0].public.contract.correctness = svr_ir::contract::Correctness::Total,
         |r| r.evidence[1].slots.clear(),
         |r| r.evidence[1].slots[0].signature.result.layout.align = 2,
         |r| r.evidence[1].public.signature.result.layout.align = 2,

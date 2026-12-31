@@ -3,9 +3,10 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/8`. The full program retains the original control flow,
+`svr/program/9`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
-checked graph. Regenerate old artifacts from Rust before replay.
+checked graph. Each procedure records its requested correctness. Each
+public interface records the guarantee that clients may use. Regenerate old artifacts from Rust before replay.
 Each procedure carries a `loans` table next to `proofs`. The `live` and
 `dead` instructions identify a complete MIR local. Its type and layout
 determine the affected fields. The instruction
@@ -60,7 +61,7 @@ accepts local call slots and resolved predicates. Use
 | Compose contracts | Use [`Satisfies.sequence`](../../Svr/Logic/Program/Spec.lean) for spatial assertions and [`Contract.andThen`](../../Svr/Spec/Contract.lean) for relations. |
 | State a spatial assertion | Use [one formula language](../proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement) for public contracts, [loop attributes](pure.md#loops) and local `proof!` blocks. |
 | Prove a spatial goal | Prove a reusable entailment in a [`bi` module](../proof-mode.md#keep-one-resource-while-using-another), apply it in a local assertion or [frame a verified call](../proof-mode.md#frame-a-rust-call). |
-| Compute or prove program conditions | Use [`Svr.VC.Rules`](../../Svr/VC/Rules.lean) for CFG rows and [`StmtWP`](../../Svr/Logic/Program/Function.lean) for the derived statement judgment. Noel defines `twp`. |
+| Compute or prove program conditions | Use [`Svr.VC.Rules`](../../Svr/VC/Rules.lean) for CFG rows and [`StmtWP`](../../Svr/Logic/Program/Function.lean) for the derived statement judgment. Noel defines `wp` and `twp`. |
 | Reason about permissions | Use [`LifetimeLogic`](../../LifetimeLogic.lean) for the protocol, [`LifetimeLogic.Noel`](../../LifetimeLogic/Noel.lean) for ownership and [`Svr.Logic.Borrow`](../../Svr/Logic/Borrow) for Rust event interpretation. |
 | Add a MIR operation | Extend the [extractor](../../crates/svr-rustc/src), [Rust graph](../../Svr/Rust) and [step semantics](../../Svr/Semantics/Step.lean), [VC rules](../../Svr/VC/Rules.lean) and [soundness proof](../../Svr/VC/Soundness.lean). |
 | Replay program evidence | Use [`Svr.Verification`](../../Svr/Verification), [`Svr.Verify`](../../Svr/Verify.lean) or the [standard checker](../../Checker/Main.lean). |
@@ -77,14 +78,16 @@ The physical state is a Radium heap. [Ownership](../../Svr/Logic/Memory/Interpre
 distinguishes allocation headers and byte ranges. Replace dependencies on
 the old arena boundary with [typed specs](../../Svr/Logic/Program/Contract.lean)
 or a `FunctionSpec` whose precondition and postcondition are Noel assertions.
-The [induction rule](../../Svr/VC/Loop.lean) can close a MIR back edge
-with a preserved invariant and strict decrease.
+The [loop rules](../../Svr/VC/Loop.lean) require invariant preservation.
+TWP adds strict decrease. Use `#[alaya::total]` to require the latter.
+For a native call lemma use `Satisfies.callPartial` or `Satisfies.callTotal`
+according to the established [correctness mode](pure.md#correctness-modes).
 
 The former `Svr.Logic.Symbolic` modules and their `Block`, `Run` and
 `wp` definitions have been removed. Write mathematical derivations with
 Alaya, express public calls as contracts and use the execution relation
 of the program being verified. See [proof obligations](../obligations.md)
-for the call rule and its totality premise.
+for the call rule and its correctness premise.
 
 The lifetime module now exports regions, spans, permission tokens and
 views from `LifetimeLogic.Loan`. `Observation` is generic in the name type.

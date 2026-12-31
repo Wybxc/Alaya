@@ -627,7 +627,7 @@ def loops(root, out, check):
 
     # One branch decreases, the other gets stuck at 1. The sampled path
     # is insufficient to discharge the second induction hypothesis.
-    check("""#[alaya::ensures(result == 0)]
+    stalls = """#[alaya::ensures(result == 0)]
 pub fn stalls(mut n: u8) -> u8 {
     while n != 0 {
         n -= 1;
@@ -635,7 +635,10 @@ pub fn stalls(mut n: u8) -> u8 {
     }
     n
 }
-""", "build", "--release", "--no-search", reject="unproved verification condition")
+"""
+    check(stalls, "build", "--release", "--no-search", "--deny-unverified")
+    check("#[alaya::total]\n" + stalls, "build", "--release", "--no-search",
+          reject="total correctness required")
     # A true initial claim still has to be proved after an iteration.
     transfer = source[source.rindex("#[alaya::ensures"):]
     check(transfer.replace("assert!(a + b", "assert!(a == 0, auto()); assert!(a + b"),

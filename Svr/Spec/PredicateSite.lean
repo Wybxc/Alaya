@@ -26,7 +26,7 @@ structure Use (L E : Type) where
 
 inductive PredicateClaim (L E : Type) where
   | contract (binders : List String) (pre post : Use L E)
-  | invariant (binders : List String) (inv measure : Use L E)
+  | invariant (binders : List String) (inv : Use L E) (measure : Option (Use L E))
   deriving Lean.ToExpr
 
 structure PredicateSite (L E : Type) where
@@ -40,7 +40,8 @@ def PredicateSite.header {L E} (p : PredicateSite L E) := match p.claim with
 
 def PredicateSite.applications {L E} (p : PredicateSite L E) : List (Use L E) :=
   match p.claim with
-  | .contract _ f g | .invariant _ f g => [f,g]
+  | .contract _ f g => [f,g]
+  | .invariant _ f g => f :: g.toList
 
 def PredicateSite.libraries {L E} (p : PredicateSite L E) : List String :=
   p.applications.map (·.fn.owner) ++ p.rules.map Member.owner
@@ -70,7 +71,7 @@ def PredicateSite.resolve (p : PredicateSite Place (PlaceExpr Op))
     | .contract names f g => do
         pure (.contract names (← f.resolve slice load false) (← g.resolve slice load (resultWidth == 1)))
     | .invariant names f g => do
-        pure (.invariant names (← f.resolve slice load false) (← g.resolve slice load false))
+        pure (.invariant names (← f.resolve slice load false) (← g.mapM (·.resolve slice load false)))
   return ⟨claim,p.rules⟩
 
 end Svr.Spec

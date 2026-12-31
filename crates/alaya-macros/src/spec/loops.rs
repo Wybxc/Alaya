@@ -61,12 +61,8 @@ fn instrument(e: &mut Expr, general: bool) -> Result<()> {
     }
     let Some(span) = location else { return Ok(()) };
     if general {
-        let (Some(inv), Some(rank)) = (assertion, rank) else {
-            return Err(Error::new(
-                span,
-                "a spatial loop needs invariant and decreases",
-            ));
-        };
+        let inv = assertion.ok_or_else(|| Error::new(span, "a spatial loop needs an invariant"))?;
+        let rank = rank.unwrap_or_else(|| quote!(_));
         steps = quote!(induct!(#inv, #rank #(, #rules)*););
     }
     let marker: Stmt = syn::parse2(quote_spanned!(span=> ::alaya::proof! { #steps }))?;

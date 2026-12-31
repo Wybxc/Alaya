@@ -71,7 +71,10 @@ The invariant describes two chains with disjoint resources. It relates
 their sequences by `reverse(todo) ++ done = reverse(xs)`. Arriving at the
 loop requires witnesses for `done` and `todo`. Proving a step starts
 with arbitrary witnesses satisfying the invariant. The rank has type
-`Nat` and must decrease on each return to the header.
+`Nat` and must decrease on each return to the header. For a persistent
+service, use an invariant alone. The [service example](../../examples/proof-mode/examples/serve.rs)
+restores its slice cell on every iteration and obtains WP. Adding
+`#[total]` would require evidence that the loop terminates.
 
 * `start` supplies an empty processed chain and the entire pending chain.
 * `advance` learns the model equation, exposes the next link and proves

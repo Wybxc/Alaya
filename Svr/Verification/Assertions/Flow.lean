@@ -26,7 +26,11 @@ private def arrive (t : Task) (ctx : Context) (h : Header) (fuel : Option Expr)
     let inv ← assertion t here s h.inv
     let goal ← match fuel with
       | none => pure inv
-      | some n => do pure (guardFor ctx (← Meta.mkLt (← measure t here s h.rank) n) inv)
+      | some n => do
+        let rank ← match h.rank with
+          | some r => measure t here s r
+          | none => pure (mkNatLit 0)
+        pure (guardFor ctx (← Meta.mkLt rank n) inv)
     let body ← Meta.mkLambdaFVars #[w] goal
     let post := mkApp4 (mkConst ``Alaya.BI.existsOf) ctx.carrier ty ctx.bi body
     return guardFor ctx (← stable t ctx h s) post
@@ -76,6 +80,8 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
       | .fault => pure (mkApp3 (mkConst ``Alaya.BI.pureFact) ctx.carrier ctx.bi (mkConst ``False))
       | .call i args d => do
         let some slot := t.graph.slots[i]? | throwError "missing spatial import at {row.site.control.pc}"
+        unless slot.mode.covers t.graph.mode do
+          throwError "call at {row.site.control.pc} only guarantees partial correctness"
         let .direct _ := d.resume | throwError "spatial calls require a by-value return"
         unless d.loans.isEmpty do throwError "expected scalar and slice arguments for a spatial call"
         let vs := args.map (math s)

@@ -26,8 +26,14 @@ set_option maxRecDepth 8192 in
 run_meta do
   let s := diamonds 16
   let loop := {s with body.cfg.blocks := [⟨[], .jump 0⟩]}
-  let .error why := Plan.build loop | throwError "accepted a back edge with no invariant"
-  unless why.startsWith "cyclic MIR" do throwError "unexpected rejection {why}"
+  let .ok spin := Plan.build loop .partial | throwError "missing partial loop"
+  let some index := spin.rows.findIdx? (·.loop.isSome) | throwError "missing guarded cut"
+  let some head := spin.rows[index]? | throwError "missing loop row"
+  unless head.loop.any (·.rank.isNone) do throwError "invented a termination rank"
+  let lib ← Meta.mkListLit (mkConst ``Svr.Spec.PublicSpec) []
+  let proof ← generate [] `SvrTest.Plan.spin (toExpr loop) lib loop.body spin .partial
+  Alaya.Language.audit [proof.root.proof.constName!]
+  reject `SvrTest.Plan.noGuard loop ⟨spin.rows.set! index {head with loop := none}⟩
   for invalid in [RustType.enumeration ⟨16,16⟩ "tag" (2^128+1) false,
       .enumeration ⟨16,16⟩ "signed" (2^127+1) true, .enumeration ⟨1,1⟩ "empty" 0 false,
       .int ⟨1,1⟩ .u64, .bool ⟨8,8⟩, .int ⟨4,3⟩ .u32,

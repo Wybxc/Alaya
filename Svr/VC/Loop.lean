@@ -1,12 +1,12 @@
 import Svr.VC.Rules
 
-/-! Retie a genuine control-flow back edge by well-founded induction.
-The body is checked under an abstract successor condition and its proof.
-At a recursive use the postcondition is unchanged, the invariant holds
-and the variant is strictly smaller. A proposed annotation alone proves
-none of these obligations. -/
+/-! Loop headers preserve the same invariant, frame and continuation in
+both modes. A partial proof closes a guarded hypothesis by coinduction.
+A total proof needs a strictly decreasing measure at every live back edge. -/
 namespace Svr.VC
 open Svr.Rust Svr.Semantics Svr.Logic Svr.Spec Svr.Link
+
+open Spatial (Scope)
 
 abbrev Invariant := Option Spatial.Checkpoint
 
@@ -28,50 +28,80 @@ def input (s : Values) : Invariant → LocalAssertion
   | some p => p.input s
 
 variable {u : Source} {site : Site} {i : Image} {s : Values} {K : Values → Prop}
-  {view : Invariant}
+  {view : Invariant} {scope : Scope}
 
 theorem close (fit : Fits u site view) (same : i.body = u.body) (ok : facts s view)
-    (next : StmtWP u.loans i site.control site.live s K i.reserve (input s view)) :
-    StmtWP u.loans i site.control site.live s K := by
+    (next : StmtWP u.loans i site.control site.live s K i.reserve (input s view) scope) :
+    StmtWP u.loans i site.control site.live s K i.reserve privateFrame scope := by
   cases view with
   | none => exact next
   | some p => exact p.establish (same.symm ▸ fit) ok next
 
 theorem expose (fit : Fits u site view) (same : i.body = u.body)
-    (next : facts s view → StmtWP u.loans i site.control site.live s K) :
-    StmtWP u.loans i site.control site.live s K i.reserve (input s view) := by
+    (next : facts s view → StmtWP u.loans i site.control site.live s K i.reserve privateFrame scope) :
+    StmtWP u.loans i site.control site.live s K i.reserve (input s view) scope := by
   cases view with
   | none => exact next trivial
   | some p => exact p.use (same.symm ▸ fit) next
 
 end Invariant
 
-def cycleCondition (view : Invariant) (inv : Values → Values → Prop) (variant : Values → Nat)
-    (body : Condition → Condition) : Condition :=
+abbrev Variant := Option (Values → Nat)
+
+/-- An explicitly supplied rank is checked in either mode. With no
+rank, a total proof must exclude the back edge altogether. -/
+def decreases (mode : Correctness) (variant : Variant) (t s : Values) :=
+  match variant with
+  | some rank => rank t < rank s
+  | none => mode = Correctness.partial
+
+def cycleCondition (mode : Correctness) (view : Invariant) (inv : Values → Values → Prop)
+    (variant : Variant) (body : Condition → Condition) : Condition :=
   fun seed K => inv seed seed ∧ Invariant.facts seed view ∧
     ∀ s, inv seed s → Invariant.facts s view →
-      body (fun t Q => Q = K ∧ inv seed t ∧ Invariant.facts t view ∧ variant t < variant s) s K
+      body (fun t Q => Q = K ∧ inv seed t ∧ Invariant.facts t view ∧ decreases mode variant t s) s K
 
-theorem Proves.loop (u : Source) (lib : Interface) (site : Site)
-    (view : Invariant) (fit : Invariant.Fits u site view)
-    (inv : Values → Values → Prop) (variant : Values → Nat)
+theorem Proves.loop (u : Source) (lib : Interface) (mode : Correctness) (bound : Scope)
+    (site : Site) (view : Invariant) (fit : Invariant.Fits u site view)
+    (inv : Values → Values → Prop) (variant : Variant)
     (body : Condition → Condition)
-    (step : ∀ next, Proves u lib site next → Proves u lib site (body next)) :
-    Proves u lib site (cycleCondition view inv variant body) := by
-  rintro i code linked slots seed K ⟨init,first,preserve⟩
-  suffices result : ∀ s, inv seed s → ∀ j : Image, j.body = u.body → Imports j lib →
-      StmtWP u.loans j site.control site.live s K j.reserve (Invariant.input s view) from
-    Invariant.close fit code first (result seed init i code linked)
-  intro s
-  induction s using (measure variant).wf.induction with
-  | h s ih =>
-    intro valid j current providers
-    let back : Condition := fun t Q => Q = K ∧ inv seed t ∧ Invariant.facts t view ∧ variant t < variant s
-    have smaller : Proves u lib site back := by
-      rintro callee same imports _ t _ ⟨rfl,next,holds,lt⟩
-      exact Invariant.close fit same holds (ih t lt next callee same imports)
+    (step : ∀ C : Scope, C ≤ bound → ∀ next,
+      Proves u lib mode C.prior site next → Proves u lib mode C site (body next)) :
+    Proves u lib mode bound site (cycleCondition mode view inv variant body) := by
+  rintro scope sub le i code linked slots seed K ⟨init,first,preserve⟩
+  let valid (C : Scope) (s : Values) := inv seed s → ∀ j : Image, j.body = u.body → Imports j lib →
+    StmtWP u.loans j site.control site.live s K j.reserve (Invariant.input s view) C
+  have iteration (C : Scope) (small : C ≤ scope) (s : Values)
+      (ih : ∀ t, decreases mode variant t s → valid C.prior t) : valid C s := by
+    intro held j current providers
+    let back : Condition := fun t Q =>
+      Q = K ∧ inv seed t ∧ Invariant.facts t view ∧ decreases mode variant t s
+    have guarded : Proves u lib mode C.prior site back := by
+      rintro D under _ callee same imports _ t _ ⟨rfl,next,holds,lt⟩
+      exact Invariant.close fit same holds ((ih t lt next callee same imports).restrict under)
     exact Invariant.expose fit current fun h =>
-      step back smaller j current providers slots s K (preserve s valid h)
+      step C (Scope.trans small sub) back guarded C (Scope.refl _) (Scope.trans small le)
+        j current providers slots s K (preserve s held h)
+  suffices ok : ∀ s, valid scope s from Invariant.close fit code first (ok seed init i code linked)
+  cases mode with
+  | total =>
+    intro s
+    induction s using (measure (variant.getD (fun _ => 0))).wf.induction with
+    | h s ih =>
+      apply iteration scope (Scope.refl _) s
+      intro t drop held j same imports
+      have lt : (variant.getD (fun _ => 0)) t < (variant.getD (fun _ => 0)) s := by
+        cases variant <;> simp [decreases] at drop ⊢
+        exact drop
+      exact (ih t lt held j same imports).restrict scope.earlier
+  | «partial» =>
+    apply Scope.coinduct (fun C => ∀ s, valid C s) le
+    · intro C _ cover s held j same providers f h k gs F ready budget outside
+      constructor
+      intro m E Φ R stage allowed
+      obtain ⟨D,mem,_,ok⟩ := cover stage allowed
+      exact (ok s held j same providers f h k gs F ready budget outside).run E Φ R stage mem
+    · exact fun C small ih s => iteration C small s fun t _ => ih t
 
 /-- The default automation keeps initialized word bounds, unchanged
 observations and any explicit local claims at the header. Other clients
@@ -81,7 +111,7 @@ structure LoopHint where
   fixed : List Nat
   claims : List Scalar
   limits : List (Nat × Scalar)
-  rank : Scalar
+  rank : Option Scalar
   view : Invariant
   deriving Lean.ToExpr
 
@@ -109,7 +139,7 @@ def invariant (hint : LoopHint) (start s : Values) : Prop :=
   bounded s hint.bounds ∧ stable start s hint.fixed ∧ holds s hint.claims ∧
     reached start s hint.limits
 
-def variant (hint : LoopHint) (s : Values) := (hint.rank.eval s).toNat
+def variant (hint : LoopHint) : Variant := hint.rank.map fun r s => (r.eval s).toNat
 
 end LoopHint
 end Svr.VC

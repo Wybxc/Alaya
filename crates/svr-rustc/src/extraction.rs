@@ -11,7 +11,7 @@ use rustc_middle::ty::TyCtxt;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use svr_ir::{
-    contract::PredicateSource,
+    contract::{Correctness, PredicateSource},
     extraction::{
         DefinitionId, ExtractedFunction, ExtractionReport, FunctionSite, Obligation, ProofLocation,
         Status,
@@ -48,6 +48,10 @@ pub(crate) fn collect(
     let guarantees = crate::declarations::guarantees(tcx)?;
     let helpers: HashMap<_, _> = contract::functions(tcx)?.into_iter().collect();
     let mut scripts = inline::scripts(tcx)?;
+    let total: HashSet<_> = tcx
+        .iter_local_def_id()
+        .filter_map(|id| contract::total_owner(tcx, id))
+        .collect();
     let mut operations = HashMap::new();
     for id in tcx.iter_local_def_id() {
         if let Some(i) = contract::operation_index(tcx, id) {
@@ -66,7 +70,14 @@ pub(crate) fn collect(
                 None
             };
             if operations
-                .insert(key, contract::OperationSource { id, predicate })
+                .insert(
+                    key,
+                    contract::OperationSource {
+                        id,
+                        predicate,
+                        total: total.contains(&id.to_def_id()),
+                    },
+                )
                 .is_some()
             {
                 return Err("duplicate operation contract".into());
@@ -105,9 +116,15 @@ pub(crate) fn collect(
         let helper = helpers.get(&def);
         let method = guarantees.get(&def);
         let has_proof = scripts.values().any(|s| s.owner == id);
+        let requested = if total.contains(&def) {
+            Correctness::Total
+        } else {
+            Correctness::Partial
+        };
         let obligation = |status| Obligation {
+            requested,
             name: name.clone(),
-            contract: helper.is_some() || method.is_some(),
+            contract: helper.is_some() || method.is_some() || total.contains(&def),
             proof: has_proof,
             status,
         };
@@ -125,6 +142,7 @@ pub(crate) fn collect(
                 continue;
             }
         };
+        body.function.contract.correctness = requested;
         body.function.operations =
             contract::operations(tcx, def, &operations).map_err(|e| format!("{name}: {e}"))?;
         let mut names = Vec::new();

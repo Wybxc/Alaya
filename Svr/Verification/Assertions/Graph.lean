@@ -16,11 +16,13 @@ structure Node where
   proof : Expr
 
 structure Slot where
+  mode : Svr.Spec.Correctness
   signature : Svr.Rust.Signature
   term : Expr
   description : Json
 
 structure Graph where
+  mode : Svr.Spec.Correctness
   code : Source
   source : Expr
   body : Expr
@@ -52,7 +54,7 @@ private def node (name : Name) (source : Expr) (size : Nat)
         pure (edgeToCut source target.site)
       else
         let some c := prior[index]? | throwError "missing induction hypothesis {index}"
-        pure c
+        pure {c with proof := ← Meta.mkAppM ``Resource.Proves.next #[c.proof]}
     proof := mkAppN (mkConst ``Resource.Successors.cons) #[source,frame,toExpr edge,toExpr es,
       child.site,child.need,← Meta.mkListLit (mkConst ``Resource.Demand) ds,
       ← okRefl child.site,child.proof,proof]
@@ -62,8 +64,9 @@ private def node (name : Name) (source : Expr) (size : Nat)
   let body := mkApp (mkConst ``Source.body) (mkApp (mkConst ``Resource.OpenSource.toSource) source)
   let sig := mkApp (mkConst ``CFG.signature) (mkApp (mkConst ``Body.cfg) body)
   let lib := mkApp (mkConst ``Resource.OpenSource.slots) source
-  let condition := mkApp6 (mkConst ``Resource.condition) lib sig (toExpr size)
-    (toExpr row.info.action) args (toExpr row.info.marks.steps)
+  let mode := mkApp (mkConst ``Resource.OpenSource.mode) source
+  let condition := mkAppN (mkConst ``Resource.condition)
+    #[mode,lib,sig,toExpr size,toExpr row.info.action,args,toExpr row.info.marks.steps]
   let need ← defineChecked (name ++ `vc) condition
   let evidence := mkApp6 (mkConst ``Resource.Proves.row) source site info args (← okRefl info) proof
   let checked ← proveChecked (name ++ `valid) (mkApp3 (mkConst ``Resource.Proves) source site need) evidence
@@ -91,7 +94,7 @@ private def localMarker (base : Name) (imports : Imports) (index : Nat)
   let evidence ← markerEvidence imports pc marks.steps
   proveChecked ((base ++ `marker).num index) (mkApp (mkConst ``VC.Derivable) (toExpr marks.steps)) evidence
 
-def graph (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : MetaM Graph := do
+def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : MetaM Graph := do
   let (rows,loops) ← match Plan.graph u with
     | .ok r => pure r
     | .error e => throwError "{e}"
@@ -110,20 +113,22 @@ def graph (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : M
       unless entrySpec.isNone && atEntry u.body.cfg pc do
         throwError "a unique predicate contract must precede executable statements"
       entrySpec := some a
-    | .invariant .. =>
+    | .invariant _ _ rank =>
+      if mode = .total && rank.isNone then
+        throwError "total correctness at {pc} requires a decreasing spatial measure"
       unless loops.any (fun i => rows[i]?.any (·.site.control.pc == pc)) do
         throwError "invariant at {pc} does not mark a loop header"
       headers := headers.push index
   let some contract := entrySpec | throwError "missing predicate contract"
   unless loops.all headers.contains do
-    throwError "a spatial loop needs an invariant and a decreasing natural measure"
+    throwError "a spatial loop needs an invariant"
   let code ← defineChecked (base ++ `source) (toExpr u)
   let body := mkApp (mkConst ``Source.body) code
   let lib ← defineChecked (base ++ `imports)
     (← Meta.mkListLit (mkConst ``Resource.Procedure) (slots.map Slot.term))
   let source ← defineChecked (base ++ `client)
-    (mkApp3 (mkConst ``Resource.OpenSource.mk) code lib (← Meta.mkEqRefl (toExpr u.body.imports)))
-  return ⟨u,source,body,slots,lib,rows,contract,headers,markers⟩
+    (mkApp4 (mkConst ``Resource.OpenSource.mk) code lib (toExpr mode) (← Meta.mkEqRefl (toExpr u.body.imports)))
+  return ⟨mode,u,source,body,slots,lib,rows,contract,headers,markers⟩
 
 structure Reified where
   nodes : Array Node

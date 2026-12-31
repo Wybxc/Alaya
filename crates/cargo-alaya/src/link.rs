@@ -2,7 +2,6 @@
 //! Display paths select candidate Cargo units and identify diagnostics.
 use crate::{Check, TargetReport};
 use std::collections::{BTreeMap, BTreeSet};
-use svr_ir::cfg::{ExtractedBody, Terminator};
 use svr_ir::extraction::{DefinitionId, ExtractedFunction};
 
 pub(crate) fn missing_crates(reports: &[TargetReport]) -> BTreeMap<&str, BTreeSet<DefinitionId>> {
@@ -101,32 +100,6 @@ impl<'a> Registry<'a> {
     }
 }
 
-// A closed cycle with no possible exit cannot furnish a total-correctness
-// contract. Leave it out of a partial build while still retaining its MIR
-// in the extraction report. Other back edges need a checked proof.
-fn closed_cycle(body: &ExtractedBody) -> bool {
-    use Terminator::*;
-    let mut seen = BTreeSet::new();
-    let mut pending = vec![0];
-    while let Some(pc) = pending.pop() {
-        if !seen.insert(pc) {
-            continue;
-        }
-        let Some(block) = body.blocks.get(pc) else {
-            return false;
-        };
-        match &block.terminator {
-            Return | Unreachable => return false,
-            Goto(to) | Assert(_, to) | Call(_, _, _, to) => pending.push(*to),
-            Switch(_, cases, otherwise) => {
-                pending.push(*otherwise);
-                pending.extend(cases.iter().map(|(_, to)| *to));
-            }
-        }
-    }
-    true
-}
-
 struct Linker<'a, 'r> {
     registry: &'r Registry<'a>,
     active: BTreeSet<DefinitionId>,
@@ -145,9 +118,6 @@ impl Linker<'_, '_> {
             .get(&id)
             .ok_or("unknown Rust definition")?;
         let name = &item.function.name;
-        if closed_cycle(&item.function.body) {
-            return Err(format!("{name}: loop has no reachable exit"));
-        }
         if self.active.len() >= 256 {
             return Err(format!("{name}: excessively deep contract dependency"));
         }

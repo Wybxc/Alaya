@@ -92,7 +92,7 @@ alaya = {{ path = "{ROOT}/crates/alaya" }}
 profile = "bi"
 """)
 
-    def verify(source, reject=None):
+    def verify(source, reject=None, name="exchange"):
         (work / "src/lib.rs").write_text(source)
         cmd = [ROOT / "target/debug/cargo-alaya", "build", "--lib", "--no-search",
                "--offline", "--deny-unverified"]
@@ -100,13 +100,21 @@ profile = "bi"
                               text=True, timeout=360)
         output = proc.stdout + proc.stderr
         if reject is None:
-            require("Verified contract of independent::exchange" in proc.stderr, output[-1200:])
+            require(f"Verified contract of independent::{name}" in proc.stderr, output[-1200:])
         require("panic" not in output.lower() and (
             proc.returncode == 0 if reject is None else
             proc.returncode == 101 and reject in output), (reject, output[-1600:]))
 
-    verify(MIXED)
     artifact = work / "target/alaya/contracts/independent/lib.json"
+    service = (ROOT / "examples/proof-mode/examples/serve.rs").read_text().split("fn main()")[0]
+    verify(service, name="serve")
+    [body] = json.loads(artifact.read_bytes())["functions"]
+    require(body["evidence"]["public"]["correctness"] == "partial", body["evidence"])
+    verify(service.replace("#[alaya::spatial]", "#[alaya::total]\n#[alaya::spatial]"),
+           "total correctness")
+    verify(service.replace("data[0] = 0;", "data[0] = 2;"), "preservation or exit failed")
+    verify(service.replace("data[0] = 1;", "data[1] = 1;"), "preservation or exit failed")
+    verify(MIXED)
     artifact_text = artifact.read_text()
     data = json.loads(artifact_text)
     [function] = data["functions"]

@@ -34,6 +34,15 @@ theorem Satisfies.weaken {requested : Correctness} (h : Satisfies i s mode)
 theorem Satisfies.partialCorrect (h : Satisfies i s mode) : Satisfies i s .partial :=
   h.weaken (.inl rfl)
 
+/-- Expose the native Noel connective to proof-mode tactics. -/
+theorem Satisfies.callPartial (h : Satisfies i s mode) (args : Arguments) (E : CoPset) :
+    s.pre args ⊢ₙ wp world E (.call i args) (s.post args) :=
+  h.partialCorrect.call args E
+
+theorem Satisfies.callTotal (h : Satisfies i s .total) (args : Arguments) (E : CoPset) :
+    s.pre args ⊢ₙ twp world E (.call i args) (s.post args) :=
+  h.call args E
+
 theorem programWP.mono {e : Expr} {P : Output → SpatialProp} (f : ∀ v, P v ⊢ₙ Q v) :
     programWP mode E e P ⊢ₙ programWP mode E e Q := by
   cases mode with

@@ -52,7 +52,7 @@ impl Application {
 #[derive(Debug)]
 pub enum Kind {
     Contract(Application),
-    Invariant(Application),
+    Invariant(Option<Application>),
 }
 
 #[derive(Debug)]
@@ -66,10 +66,11 @@ pub struct Annotation {
 impl Annotation {
     pub fn members(&self) -> impl Iterator<Item = &Member> {
         let second = match &self.kind {
-            Kind::Contract(f) | Kind::Invariant(f) => &f.member,
+            Kind::Contract(f) => Some(&f.member),
+            Kind::Invariant(f) => f.as_ref().map(|f| &f.member),
         };
         std::iter::once(&self.assertion.member)
-            .chain(std::iter::once(second))
+            .chain(second)
             .chain(&self.rules)
     }
 
@@ -106,11 +107,13 @@ impl Annotation {
         };
         let assertion = Application::new(e)?;
         input.parse::<Token![,]>()?;
-        let next = Application::new(input.parse()?)?;
         let kind = if name == "contract" {
-            Kind::Contract(next)
+            Kind::Contract(Application::new(input.parse()?)?)
+        } else if input.peek(Token![_]) {
+            input.parse::<Token![_]>()?;
+            Kind::Invariant(None)
         } else {
-            Kind::Invariant(next)
+            Kind::Invariant(Some(Application::new(input.parse()?)?))
         };
         let rules = rules(input)?;
         Ok(Self {

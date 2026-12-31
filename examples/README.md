@@ -24,7 +24,7 @@ cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --
 | [Borrowing](borrowing/src) | The same client with safe and raw-pointer implementations of a returned borrow |
 | [Contracts](contracts/src/selectors.rs) | Trait methods forwarding to verified functions in local dependencies |
 | [Proof mode](proof-mode) | [Spatial proofs](proof-mode/src/lib.rs) for framing, restoration and reborrowing, [inline field calls](proof-mode/examples/fields.rs) and a [spatial loop invariant](proof-mode/examples/transfer.rs) |
-| [User predicates](proof-mode/examples) | [Segment induction](proof-mode/examples/segments.rs), [in-place reversal](proof-mode/examples/reverse.rs), [abstract operations](proof-mode/examples/operations.rs) and [a framed exchange](proof-mode/examples/replace.rs) |
+| [User predicates](proof-mode/examples) | [A long-running service](proof-mode/examples/serve.rs), [segment induction](proof-mode/examples/segments.rs), [in-place reversal](proof-mode/examples/reverse.rs), [abstract operations](proof-mode/examples/operations.rs) and [a framed exchange](proof-mode/examples/replace.rs) |
 | [Proofs](proofs/src) | Proof functions, structural induction and [two judgments](proofs/examples/judgments.rs) in the standard profile |
 | [Laws](laws) | Project-owned [logic environments](laws/lean/Laws/Main.lean) for expressions, typing and trees |
 | [Limits](limits) | A [provider](limits/provider) and a [client](limits/client) in a separate Cargo workspace |

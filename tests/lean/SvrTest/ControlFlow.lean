@@ -28,7 +28,7 @@ def self : Image := .root ⟨"self",recursion 0,["self"]⟩
 #guard self.run 32 (ofFields [12]) == .timeout
 
 private def item (id callee : String) (z : Int) : Input.Item :=
-  ⟨⟨id,(recursion z).cfg,[],[],[],[],[],.null,.null,.null,[]⟩,id,[.direct callee],none⟩
+  ⟨⟨.partial,id,(recursion z).cfg,[],[],[],[],[],.null,.null,.null,[]⟩,id,[.direct callee],none⟩
 
 private def even := item "even" "odd" 1
 private def odd := item "odd" "even" 0

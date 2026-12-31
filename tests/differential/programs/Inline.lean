@@ -120,10 +120,10 @@ theorem twicePm [Model] (xs : Svr.Semantics.Fields)
       (fun r => (typedSpec contract inc.cost).post (args xs 1) r ∗ₙ R) := by
   have incSpec := checked.«inline::inc».spatial inc.cost (Nat.le_refl _)
   iintro ⟨H, HR⟩
-  fail_if_success wp_apply (incSpec.call (args xs 0) E) using [HR] as r Hbad
-  wp_apply (incSpec.call (args xs 0) E) using [H] as r Hpost
+  fail_if_success wp_apply (incSpec.callTotal (args xs 0) E) using [HR] as r Hbad
+  wp_apply (incSpec.callTotal (args xs 0) E) using [H] as r Hpost
   ihave Hnext := handoff xs types located r $$ Hpost
-  wp_apply (incSpec.call (args xs 1) E) using [Hnext] as v Hv
+  wp_apply (incSpec.callTotal (args xs 1) E) using [Hnext] as v Hv
   iframe
 
 run_meta do

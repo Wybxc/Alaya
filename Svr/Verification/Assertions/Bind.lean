@@ -26,7 +26,7 @@ structure Header where
   index : Nat
   vars : Bindings
   inv : Application
-  rank : Application
+  rank : Option Application
   rules : List Svr.Spec.Member
   stable : List Nat
 
@@ -75,7 +75,10 @@ def cut (t : Task) (graph : Reified) (ctx : Context) (h : Header) : MetaM Expr :
     Meta.withLocalDeclD `w ty fun w => do
       let here ← extend ctx (project w h.vars)
       let inv ← Meta.mkLambdaFVars #[s,w] (← assertion t here (vals s) h.inv)
-      let rank ← Meta.mkLambdaFVars #[s,w] (← measure t here (vals s) h.rank)
+      let value ← match h.rank with
+        | none => pure (toExpr (none : Option Nat))
+        | some r => Meta.mkAppM ``Option.some #[← measure t here (vals s) r]
+      let rank ← Meta.mkLambdaFVars #[s,w] value
       return mkAppN (mkConst ``Resource.Cut.mk)
         #[t.graph.source,ctx.carrier,node.site,ty,fixed,inv,rank,node.need,node.proof]
 

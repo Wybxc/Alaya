@@ -3,7 +3,7 @@
 use crate::{
     annotation::{Loan, LogicalApplication, ProofSite},
     cfg::{Callee, LinkedBody},
-    contract::PublicInterface,
+    contract::{Correctness, PublicInterface},
     extraction::DefinitionId,
     linking::Library,
 };
@@ -16,6 +16,7 @@ pub type Row = (usize, usize, usize, Vec<usize>);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Certificate {
+    pub requested: Correctness,
     pub identity: DefinitionId,
     pub imports: Vec<Callee>,
     pub slots: Vec<PublicInterface>,

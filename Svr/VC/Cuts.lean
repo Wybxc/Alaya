@@ -2,7 +2,7 @@ import Svr.VC.Spatial
 
 /-! A cut names a real control and permission state, an arbitrary ghost
 type and an assertion over that state. Every continuation re-establishes
-a matching assertion with a strictly smaller natural measure. The caller
+a matching assertion. A measure adds a strict decrease condition. The caller
 and the postcondition stay fixed across the induction. -/
 namespace Svr.VC.Resource
 open Svr.Semantics Svr.Rust Svr.Logic Svr.Logic.Spatial Svr.Spec LifetimeLogic Noel
@@ -35,7 +35,7 @@ structure Cut (u : OpenSource) (A : Type) where
   Ghost : Type
   stable : Values → Prop
   assertion : Values → Ghost → A
-  measure : Values → Ghost → Nat
+  measure : Values → Ghost → Option Nat
   body : Demand
   checked : Proves u site body
 
@@ -44,10 +44,13 @@ variable {u : OpenSource}
 section
 variable {A : Type} [b : BI A]
 
+def Cut.limit (c : Cut u A) (s : Values) (g : c.Ghost) :=
+  if u.mode = .total then some ((c.measure s g).getD 0) else c.measure s g
+
 def Cut.enter (c : Cut u A) (fuel : Option Nat) (s : Values) :=
   require (c.stable s) <| Alaya.BI.existsOf b fun g => match fuel with
     | none => c.assertion s g
-    | some n => require (c.measure s g < n) (c.assertion s g)
+    | some n => require ((c.measure s g).getD 0 < n) (c.assertion s g)
 
 def resume (cuts : List (Cut u A)) (fuel : Option Nat) : Back A :=
   fun target s => match cuts.find? (fun c => c.site == target) with
@@ -56,7 +59,7 @@ def resume (cuts : List (Cut u A)) (fuel : Option Nat) : Back A :=
 
 def Cut.Preserves (c : Cut u A) (cell : Cells A) (K : Values → A) (cuts : List (Cut u A)) :=
   ∀ s g, bounded u.body.fields s c.site.control.storage.initialized → c.stable s →
-    c.assertion s g ⊢ₙ c.body A b cell K (resume cuts (some (c.measure s g))) s
+    c.assertion s g ⊢ₙ c.body A b cell K (resume cuts (c.limit s g)) s
 
 def All (P : Cut u A → Prop) : List (Cut u A) → Prop
   | [] => True
@@ -76,10 +79,13 @@ end
 theorem induction [m : Model] {i : Image} (code : i.body = u.body)
     (bound : Link.Supplied Implements i u.slots) {xs : Fields} {K : Values → SpatialProp} {cuts : List (Cut u SpatialProp)}
     (steps : All (fun c => c.Preserves (cells xs) K cuts) cuts) :
-    ∀ site, At u i xs K site (resume cuts none site) := by
-  let works (fuel : Option Nat) := ∀ site, At u i xs K site (resume cuts fuel site)
-  have enter (fuel : Option Nat) (ih : ∀ n, (∀ k ∈ fuel, n < k) → works (some n)) :
-      works fuel := by
+    ∀ site, At (.full u.mode) u i xs K site (resume cuts none site) := by
+  let works (C : Scope) (rank : Option Nat) :=
+    ∀ site, At C u i xs K site (resume cuts rank site)
+  have enter (C : Scope) (small : C ≤ .full u.mode) (rank : Option Nat)
+      (ih : ∀ (c : Cut u SpatialProp) s g,
+        (∀ k ∈ rank, (c.measure s g).getD 0 < k) → works C.prior (c.limit s g)) :
+      works C rank := by
     intro site s
     unfold resume
     cases found : cuts.find? (fun c => c.site == site) with
@@ -89,22 +95,41 @@ theorem induction [m : Model] {i : Image} (code : i.body = u.body)
       obtain rfl : c.site = site := beq_iff_eq.mp same
       refine learn fun stable => ?_
       have valid := All.get steps (List.mem_of_find?_eq_some found)
-      have go (g : c.Ghost) (lt : ∀ k ∈ fuel, c.measure s g < k) :
-          Executes u.loans i c.site.control c.site.live xs s (c.assertion s g) K := by
-        intro f h k gs hold roots types room limit saved guards frame start stack E Φ kont
+      have go (g : c.Ghost) (lt : ∀ k ∈ rank, (c.measure s g).getD 0 < k) :
+          Executes u.loans i c.site.control c.site.live xs s (c.assertion s g) K C := by
+        intro f h k gs hold roots types room limit saved guards frame start stack E Φ stage ok kont
         have typed := observed hold
         rw [code] at typed
         exact Complete.trans (BI.sep_mono_right (BI.sep_mono_left (valid s g typed stable)))
-          (c.checked i code bound xs K _ (ih _ lt) s f h k gs hold roots types room limit saved guards frame E Φ kont)
+          (c.checked i code bound xs K _ C small (ih c s g lt) s
+            f h k gs hold roots types room limit saved guards frame E Φ stage ok kont)
       refine choose fun g => ?_
-      cases fuel with
+      cases rank with
       | none => exact go g (by simp)
       | some n => exact learn fun lt => go g (by simpa using lt)
-  apply enter none
-  intro n top
-  clear top
-  induction n using Nat.strongRecOn with
-  | ind n smaller => exact enter (some n) fun j lt => smaller j (lt n rfl)
+  cases mode : u.mode with
+  | total =>
+    have ranked (n : Nat) : ∀ C, C ≤ Scope.full u.mode → works C (some n) := by
+      induction n using Nat.strongRecOn with
+      | ind n smaller =>
+        intro C le
+        apply enter C le
+        intro c s g lt
+        rw [Cut.limit,ite_eq_left mode]
+        exact smaller _ (lt n rfl) _ (Scope.trans C.earlier le)
+    rw [← mode]
+    apply enter _ (Scope.refl _) none
+    intro c s g _
+    rw [Cut.limit,ite_eq_left mode]
+    exact ranked _ _ (Scope.full u.mode).earlier
+  | «partial» =>
+    suffices ok : ∀ rank, works (.full .partial) rank from ok none
+    apply Scope.coinduct (fun C => ∀ rank, works C rank) (Scope.refl _)
+    · intro C _ cover rank site s f h k gs hold roots types room limit saved guards frame start stack E Φ stage ok
+      obtain ⟨D,mem,_,all⟩ := cover stage ok
+      exact all rank site s f h k gs hold roots types room limit saved guards frame E Φ stage mem
+    · intro C le ih rank
+      exact enter C (by rw [mode]; exact le) rank fun _ _ _ _ => ih _
 
 structure Derivation (u : OpenSource) where
   start : Demand
@@ -123,14 +148,14 @@ def Obligations (p : Derivation u) (api : Contract) : Prop :=
 
 /-- The conclusion is the general program judgment for the supplied
 implementation. The proof contains no shape assumption on the user's BI. -/
-def Correct (body : Body) (slots : List Procedure) (api : Contract) : Prop :=
+def Correct (body : Body) (slots : List Procedure) (api : Contract) (mode : Correctness := .total) : Prop :=
   ∀ i : Image, i.body = body → Link.Supplied Implements i slots →
-    ∀ [_m : Model], Conditions.Checked i (api SpatialProp inferInstance)
+    ∀ [_m : Model], Conditions.Checked i (api SpatialProp inferInstance) mode
 
 theorem certify (u : OpenSource) (p : Derivation u) (api : Contract)
     (checked : u.toSource.validate = .ok ())
     (initial : replay [] (acquire u.body) = .ok (roots u.body))
-    (proof : Obligations p api) : Correct u.body u.slots api := by
+    (proof : Obligations p api) : Correct u.body u.slots api u.mode := by
   intro i code bound m
   refine ⟨by rw [code]; exact Source.checkedLayout checked,
     u.loans,by rw [code]; exact Source.checkedSchedule checked,
@@ -141,12 +166,14 @@ theorem certify (u : OpenSource) (p : Derivation u) (api : Contract)
   rw [code]
   obtain ⟨beginExec,steps⟩ := proof SpatialProp inferInstance
     (cells (Conditions.bases u.body.cfg.signature a)) a.input accepted.1
-  exact Executes.strengthen beginExec (p.plan i code bound _ _ _ (induction code bound steps) _)
+  refine Executes.strengthen beginExec (p.plan i code bound _ _ _ _ (Scope.refl _) ?_ _)
+  exact fun site s => (induction code bound steps site s).restrict (Scope.full u.mode).earlier
 
-theorem Correct.satisfies {body : Body} {slots} {api : Contract} (proof : Correct body slots api)
+theorem Correct.satisfies {body : Body} {slots} {api : Contract} {mode : Correctness}
+    (proof : Correct body slots api mode)
     (i : Image) (code : i.body = body) (bound : Link.Supplied Implements i slots)
     [m : Model] (n : Nat) (space : i.cost ≤ n) :
-    Satisfies i ((api SpatialProp inferInstance).spec body.cfg.signature n) := by
+    Satisfies i ((api SpatialProp inferInstance).spec body.cfg.signature n) mode := by
   rw [← code]
   exact (proof i code bound).satisfies space
 

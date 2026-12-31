@@ -117,6 +117,31 @@ fn named(attr: &syn::Attribute, name: &str) -> bool {
             && parts.next().is_none())
 }
 
+// A local constant carries no execution step. The compiler also checks
+// the expansion identity and the owning item before reading this marker.
+fn take_total(attrs: &mut Vec<syn::Attribute>) -> Result<Option<Tokens>> {
+    let mut marker = None;
+    for attr in std::mem::take(attrs) {
+        if !named(&attr, "total") {
+            attrs.push(attr);
+            continue;
+        }
+        if marker.is_some() {
+            return Err(Error::new_spanned(attr, "duplicate total requirement"));
+        }
+        match &attr.meta {
+            syn::Meta::Path(_) => {}
+            syn::Meta::List(l) if l.tokens.is_empty() => {}
+            _ => return Err(Error::new_spanned(attr, "total takes no arguments")),
+        }
+        marker = Some(quote! {
+            #[allow(dead_code)]
+            const __ALAYA_TOTAL: () = ();
+        });
+    }
+    Ok(marker)
+}
+
 /// The same macro resolves clauses in a separate scope with the
 /// callback's own arguments and return value.
 fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
@@ -136,13 +161,18 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
             "expected a safe Rust function pointer",
         ));
     }
+    let total = take_total(&mut arg.attrs)?;
     let mut params = Vec::new();
-    for p in &sig.inputs {
-        let Some((id, _)) = &p.name else {
-            return Err(Error::new_spanned(
-                p,
-                "name each operation argument in the function pointer type",
-            ));
+    for (i, p) in sig.inputs.iter().enumerate() {
+        let id = match &p.name {
+            Some((id, _)) => id.clone(),
+            None if arg.attrs.is_empty() => quote::format_ident!("__arg_{i}"),
+            None => {
+                return Err(Error::new_spanned(
+                    p,
+                    "name each operation argument in the function pointer type",
+                ));
+            }
         };
         if id == "result" || !p.attrs.is_empty() {
             return Err(Error::new_spanned(
@@ -166,6 +196,7 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
         return Ok(Some(quote! {
             #[allow(dead_code, unused_variables, clippy::too_many_arguments)]
             fn #helper(#(#params),*) {
+                #total
                 ::alaya::proof! { #script }
             }
         }));
@@ -192,6 +223,7 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
     Ok(Some(quote! {
         #[allow(dead_code, unused_variables, clippy::too_many_arguments, clippy::absurd_extreme_comparisons)]
         fn #helper(#(#params,)* result: #result) -> ::alaya::spec::Clauses<#pre,#post> {
+            #total
             ::alaya::spec::Clauses { requires:[#(#requires),*], ensures:[#(#ensures),*] }
         }
     }))
@@ -276,12 +308,25 @@ fn predicates(mut f: ItemFn) -> Result<Tokens> {
 }
 
 pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
+    if let Some(marker) = take_total(&mut f.attrs)? {
+        f.block.stmts.insert(0, syn::parse2(marker)?);
+    }
     #[cfg(feature = "language")]
     if f.attrs.iter().any(|attr| named(attr, "spatial")) {
         return predicates(f);
     }
     super::loops::expand(&mut f.block)?;
     let operations = operations(&mut f.sig)?;
+    if !f
+        .attrs
+        .iter()
+        .any(|a| ["requires", "ensures", "using"].iter().any(|s| named(a, s)))
+    {
+        for helper in operations.into_iter().rev() {
+            f.block.stmts.insert(0, parse_quote!(#helper));
+        }
+        return Ok(quote!(#f));
+    }
     let sig = &f.sig;
     let result: syn::Type = match &sig.output {
         ReturnType::Type(_, ty) => *ty.clone(),

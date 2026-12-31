@@ -89,16 +89,17 @@ pub type Application = (Member, Vec<Argument>);
 alaya_ir::tagged! {
     pub enum Assertion {
         "contract" => Contract(binders: Vec<String>, pre: Application, post: Application),
-        "invariant" => Invariant(binders: Vec<String>, inv: Application, rank: Application),
+        "invariant" => Invariant(binders: Vec<String>, inv: Application, rank: Option<Application>),
     }
 }
 
 impl Assertion {
     pub fn libraries(&self) -> impl Iterator<Item = &String> {
         let (f, other) = match self {
-            Self::Contract(_, f, g) | Self::Invariant(_, f, g) => (f, g),
+            Self::Contract(_, f, g) => (f, Some(g)),
+            Self::Invariant(_, f, g) => (f, g.as_ref()),
         };
-        [f, other].into_iter().map(|((owner, _), _)| owner)
+        std::iter::once(f).chain(other).map(|((owner, _), _)| owner)
     }
 }
 
