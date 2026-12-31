@@ -315,13 +315,19 @@ its loan and receives the final contents alongside the result.
   fragment supports nonempty environments containing ordinary values moved
   or copied into the closure. Subsequent calls see the updated fields.
   [Passing a closure to a generic function](../../examples/getting-started/examples/map.rs)
-  uses `#[operation(fn(s: &mut (u32,), x: u32) -> u32)]` on a
-  parameter `f: &mut F` where `F: FnMut(u32) -> u32`. The first
+  uses `#[operation(fn(s: &mut (u32,), x: u16) -> u32)]` on a
+  parameter `f: &mut F` where `F: FnMut(T) -> U`. The first
   argument of the operation describes the captures in declaration order.
   In the callback's clauses `s.0` denotes the captured field. The
   function's clauses name it as `f.0`. The executable Rust parameter
   keeps its generic type. The proof covers providers with the declared
-  layout and behavior. Linking checks both. A `#[total]` on this
+  layout and behavior at `T = u16, U = u32`. The verification report
+  lists these bindings. Bare type parameters in the arguments and result
+  of `FnMut` are instantiated throughout the function, including temporary
+  tuples and slice elements. Linking checks the type arguments as well as
+  the callback contract. Use `.model()` for mathematical comparisons across
+  widths. Only lossless widening integer casts are accepted in the body.
+  A `#[total]` on this
   parameter makes termination part of the callback's contract.
 - Local assignments, `if`, simple `match`, direct calls, [function pointer parameters](../proof-mode.md#call-an-operation-twice), [shared loans](borrowing.md#shared-references),
   exclusive loans, reborrows and certain returned scalar projections are supported. A

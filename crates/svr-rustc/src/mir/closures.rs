@@ -56,11 +56,13 @@ impl<'tcx> Frame<'_, 'tcx> {
                     && crate::spec::contract::receiver(self.body.local_decls[p.local].ty)
                         == Some(param.index) =>
             {
-                let &(parameter, _) = self
+                let operation = self
                     .environments
                     .get(&param.index)
                     .ok_or("FnMut receiver needs an operation signature")?;
-                Callee::Formal { parameter }
+                Callee::Formal {
+                    parameter: operation.parameter,
+                }
             }
             _ => return Err("unknown closure receiver".into()),
         };

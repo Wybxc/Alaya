@@ -124,6 +124,22 @@ impl Linker<'_, '_> {
             return Err(format!("{name}: excessively deep contract dependency"));
         }
         self.active.insert(id);
+        for call in item.function.body.calls() {
+            if let Some(id) = call.function()
+                && let Some(def) = self.registry.items.get(&id)
+            {
+                let args = match call {
+                    svr_ir::cfg::Callee::Apply { specialization, .. } => specialization.as_slice(),
+                    _ => &[],
+                };
+                if def.item.specialization != args {
+                    return Err(format!(
+                        "{name}: operation type arguments differ from the checked signature of {}",
+                        def.item.function.name
+                    ));
+                }
+            }
+        }
         for key in item.function.body.calls().flat_map(|c| c.dependencies()) {
             let callee = &key;
             let target = report.external_functions.get(callee);

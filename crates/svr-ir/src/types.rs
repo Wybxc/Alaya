@@ -64,6 +64,16 @@ impl RustType {
     }
 }
 
+/// Concrete scalar argument selected by an operation's typed signature.
+/// Preserve its index and declaration name when comparing Cargo reports.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypeArgument {
+    pub index: usize,
+    pub name: String,
+    pub model: String,
+}
+
 /// Parameter order is the MIR order, starting at local 1. Local 0 is
 /// always the result. The private locals follow the parameters.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

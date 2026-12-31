@@ -2,6 +2,7 @@
 
 mod function;
 pub(super) mod loops;
+mod operation;
 mod specification;
 
 /// Expand the full set of clauses once, irrespective of their ordering.
@@ -185,7 +186,7 @@ fn projection(f: ImplItemFn) -> Result<Tokens> {
     }
     let body = expression(&f)?;
     let view = if *body == parse_quote!(int(self)) {
-        quote!(::alaya::spec::Projection::Signed)
+        quote!(::alaya::spec::Projection::Integer)
     } else if *body == parse_quote!(nat(self)) {
         quote!(::alaya::spec::Projection::Natural)
     } else if *body == parse_quote!((*self).model()) {

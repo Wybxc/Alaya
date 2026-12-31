@@ -36,6 +36,8 @@ open Svr.Semantics
 #svr_link "../../../examples/target/alaya/contracts/map/example.json" using MapClient
 
 #guard checked.«map::shift».run 240 (ofFields [11,42]) == .returned (ofFields [11,42])
+#guard checked.«map::shift».run 240 (ofFields [4294967295,65535]) ==
+  .returned (ofFields [4294967295,65535])
 #guard checked.«map::rotate».run 420 (ofFields [4,9,15,73]) == .returned (ofFields [4,9,15,73])
 #guard checked.«map::rotate».run 420 (ofFields [9,9,9,0]) == .returned (ofFields [9,9,9,0])
 

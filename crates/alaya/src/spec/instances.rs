@@ -1,7 +1,7 @@
 //! Projections used by contracts and separate resource predicates.
 use super::{Model, Ownable, math, model, predicate};
 
-macro_rules! signed {
+macro_rules! integers {
     ($($ty:ty),*) => {$(
         impl Model for $ty {
             type Value = math::Int;
@@ -14,7 +14,7 @@ macro_rules! signed {
     )*};
 }
 
-signed!(i8, i16, i32, i64, i128, isize);
+integers!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64);
 
 impl Model for usize {
     type Value = math::Nat;

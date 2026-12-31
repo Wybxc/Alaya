@@ -86,7 +86,7 @@ pub struct Case {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Projection {
-    Signed,
+    Integer,
     Natural,
     /// A struct with exactly one field. Its model is that field's model.
     Newtype,

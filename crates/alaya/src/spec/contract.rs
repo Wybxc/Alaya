@@ -25,7 +25,7 @@ impl<F> Ghost<F> {
 }
 
 /// Imported only inside the uncalled predicate emitted by contract attributes.
-/// The result type gives rustc a common type for signed machine values.
+/// The result type gives rustc a common type for machine integers.
 /// Lean interprets the projection and subsequent arithmetic over Int.
 #[doc(hidden)]
 pub trait IntegerModel: super::Model<Value = super::math::Int> {

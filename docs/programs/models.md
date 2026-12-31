@@ -185,7 +185,7 @@ cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example 
 ```
 
 In a [pure contract](pure.md), `.model()` also works on signed integer
-primitives. Rust uses `i128` for typechecking these ghost expressions.
+primitives and on `u8`, `u16`, `u32` and `u64`. Rust uses `i128` for typechecking these ghost expressions.
 Use `x.model()` on both sides when comparing a model to a machine integer
 of another width. Lean interprets the operations over mathematical
 integers. Every executable write must still fit the original machine
@@ -290,7 +290,7 @@ by-value contract across the three library snapshots.
 
 ## Scope and design references
 
-This is a checked fragment. Supported structural projections are signed
+This is a checked fragment. Supported structural projections are machine
 integers, indices, pairs, owned boxes, expression constructors and loans.
 The current method interpreters handle a field of `&mut (i32, i32)` and a
 binary `i32` operation. Executable method bodies in `#[alaya::model] impl` are direct forwarding

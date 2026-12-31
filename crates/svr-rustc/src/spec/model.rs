@@ -10,7 +10,7 @@ use rustc_middle::{
 
 #[derive(PartialEq, Eq)]
 enum View {
-    Signed,
+    Integer,
     Newtype,
 }
 
@@ -57,7 +57,7 @@ fn view(tcx: TyCtxt<'_>, implementation: DefId) -> Check<View> {
     };
     let data = ty::Value { ty, valtree }.destructure_adt_const();
     match adt.variant(data.variant).name.as_str() {
-        "Signed" => Ok(View::Signed),
+        "Integer" => Ok(View::Integer),
         "Newtype" => Ok(View::Newtype),
         _ => Err("unsupported Model::VIEW for integer projection".into()),
     }
@@ -108,9 +108,7 @@ pub(super) fn projection<'tcx>(
         .ok_or("unresolved Model implementation")?;
     let projection = view(tcx, tcx.parent(selected.def_id()))?;
     match (Shape::of(tcx, ty)?, projection) {
-        (Shape::Int { signed: true, .. }, View::Signed) | (Shape::Newtype(..), View::Newtype) => {
-            Ok(())
-        }
+        (Shape::Int { .. }, View::Integer) | (Shape::Newtype(..), View::Newtype) => Ok(()),
         _ => Err(format!("Model::VIEW does not match the layout of {ty}")),
     }
 }

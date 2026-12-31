@@ -171,12 +171,19 @@ fn callback<'tcx>(
     Ok((inputs, result))
 }
 
+pub(crate) struct Environment<'tcx> {
+    pub parameter: usize,
+    pub captures: ty::Ty<'tcx>,
+    pub inputs: &'tcx [ty::Ty<'tcx>],
+    pub output: ty::Ty<'tcx>,
+}
+
 /// Read only helpers directly introduced on this item. Querying every
 /// definition from inside borrow checking can introduce a query cycle.
 pub(crate) fn environments<'tcx>(
     tcx: TyCtxt<'tcx>,
     root: LocalDefId,
-) -> Check<HashMap<u32, (usize, ty::Ty<'tcx>)>> {
+) -> Check<HashMap<u32, Environment<'tcx>>> {
     let mut result = HashMap::new();
     if tcx.def_kind(root) == DefKind::Closure || tcx.generics_of(root).count() == 0 {
         return Ok(result);
@@ -200,15 +207,21 @@ pub(crate) fn environments<'tcx>(
             && let Some(i) = operation_index(tcx, helper)
             && let Some(key) = args.inputs().get(i).and_then(|t| receiver(*t))
         {
-            let (params, _) = callback(tcx, helper)?;
-            if result.insert(key, (i, params[0])).is_some() {
+            let (params, output) = callback(tcx, helper)?;
+            let env = Environment {
+                parameter: i,
+                captures: params[0],
+                inputs: &params[1..],
+                output,
+            };
+            if result.insert(key, env).is_some() {
                 return Err("each callback needs its own type parameter".into());
             }
         }
     }
     for (i, t) in args.inputs().iter().enumerate() {
         if let Some(k) = receiver(*t)
-            && result.get(&k).is_some_and(|(j, _)| *j != i)
+            && result.get(&k).is_some_and(|env| env.parameter != i)
         {
             return Err("ambiguous callback receiver".into());
         }

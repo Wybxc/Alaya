@@ -274,8 +274,23 @@ impl<'a> Program<'a> {
                 } else {
                     ""
                 };
+                let scope = report
+                    .functions
+                    .iter()
+                    .find(|f| f.function.name == name)
+                    .filter(|f| !f.specialization.is_empty())
+                    .map(|f| {
+                        let args = f
+                            .specialization
+                            .iter()
+                            .map(|a| format!("{} = {}", a.name, a.model))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!(" for {args}")
+                    })
+                    .unwrap_or_default();
                 session.status(format_args!(
-                    "Verified {kind} of {name}{detail} [{guarantee}]"
+                    "Verified {kind} of {name}{detail} [{guarantee}]{scope}"
                 ));
             }
         }

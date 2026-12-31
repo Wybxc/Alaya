@@ -63,6 +63,8 @@ pub struct ExtractionRequest {
 #[serde(deny_unknown_fields)]
 pub struct ExtractedFunction {
     pub identity: DefinitionId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specialization: Vec<crate::types::TypeArgument>,
     pub function: ExtractedProcedure,
 }
 
@@ -255,6 +257,11 @@ impl ExtractionReport {
             && self.obligations == other.obligations
             && self.function_sites == other.function_sites
             && self.proof_sites == other.proof_sites
+            && self
+                .functions
+                .iter()
+                .zip(&other.functions)
+                .all(|(f, g)| f.specialization == g.specialization)
             && self.items().zip(other.items()).all(|(f, g)| {
                 f.clone()
                     .try_map_identities(rename)

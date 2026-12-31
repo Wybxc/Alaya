@@ -1,6 +1,6 @@
 //! The Rust compiler typechecks each clause in the same lexical scope as
 //! the executable. No string parser and no runtime call are needed.
-use super::{Tokens, binding};
+use super::{Tokens, binding, operation::Views};
 use alaya_elab::math::formula::predicate;
 use quote::quote;
 use syn::visit_mut::{self, VisitMut};
@@ -148,6 +148,8 @@ fn operation(
     index: usize,
     arg: &mut syn::PatType,
     model: &mut syn::Type,
+    generics: &syn::Generics,
+    views: &mut Views,
 ) -> Result<Option<Tokens>> {
     let declared = arg
         .attrs
@@ -166,6 +168,7 @@ fn operation(
                 "an FnMut operation needs a mutable receiver and a nonempty &mut tuple as its first argument",
             ));
         }
+        views.infer(generics, &arg.ty, sig)?;
         *model = sig.inputs[0].ty.clone();
         sig
     } else if let syn::Type::BareFn(sig) = &*arg.ty
@@ -256,9 +259,10 @@ fn operation(
 fn operations(sig: &mut syn::Signature) -> Result<(Vec<Tokens>, syn::Signature)> {
     let mut operations = vec![];
     let mut model = sig.clone();
+    let mut views = Views::default();
     for (i, (param, ghost)) in sig.inputs.iter_mut().zip(&mut model.inputs).enumerate() {
         if let (FnArg::Typed(arg), FnArg::Typed(view)) = (param, ghost)
-            && let Some(helper) = operation(i, arg, &mut view.ty)?
+            && let Some(helper) = operation(i, arg, &mut view.ty, &sig.generics, &mut views)?
         {
             if !matches!(&*arg.ty, syn::Type::BareFn(_)) {
                 model.generics = Default::default();
@@ -267,6 +271,7 @@ fn operations(sig: &mut syn::Signature) -> Result<(Vec<Tokens>, syn::Signature)>
             operations.push(helper);
         }
     }
+    views.visit_signature_mut(&mut model);
     Ok((operations, model))
 }
 
@@ -366,8 +371,16 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
         .iter()
         .any(|a| ["requires", "ensures", "using"].iter().any(|s| named(a, s)))
     {
-        let helpers: syn::Block = syn::parse2(quote!({ #(#operations)* }))?;
-        f.block.stmts.splice(0..0, helpers.stmts);
+        if !operations.is_empty() {
+            f.block.stmts.insert(
+                0,
+                syn::parse2(quote! {{
+                    #[allow(unused_imports)]
+                    use ::alaya::spec::contract::IntegerModel as _;
+                    #(#operations)*
+                }})?,
+            );
+        }
         return Ok(());
     }
     let sig = &sig;

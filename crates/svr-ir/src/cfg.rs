@@ -173,6 +173,8 @@ pub enum Callee {
     Apply {
         function: DefinitionId,
         bindings: Vec<(usize, DefinitionId)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        specialization: Vec<crate::types::TypeArgument>,
     },
 }
 
@@ -207,7 +209,12 @@ impl Callee {
                 types,
             },
             Self::Formal { .. } => self,
-            Self::Apply { function, bindings } => Self::Apply {
+            Self::Apply {
+                function,
+                bindings,
+                specialization,
+            } => Self::Apply {
+                specialization,
                 function: name(function)?,
                 bindings: bindings
                     .into_iter()

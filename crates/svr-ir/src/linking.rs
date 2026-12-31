@@ -60,7 +60,12 @@ impl ExtractedProcedure {
         mut expected: impl FnMut(Associated, &str) -> Result<Law, String>,
     ) -> Result<LinkedFunction, String> {
         let mut imports = vec![];
-        let body = self.body.try_map_calls(|id| {
+        let body = self.body.try_map_calls(|mut id| {
+            // The Cargo registry checks the concrete type arguments on
+            // the definition. Lean checks the resulting typed ABI again.
+            if let Callee::Apply { specialization, .. } = &mut id {
+                specialization.clear();
+            }
             let index = imports
                 .iter()
                 .position(|key| *key == id)

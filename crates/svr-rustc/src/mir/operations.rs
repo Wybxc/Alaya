@@ -91,6 +91,7 @@ impl Operations {
         calls: &mut Vec<DefId>,
     ) -> Check<Callee> {
         let mut bindings = Vec::with_capacity(operands.len());
+        let mut specialization = Vec::new();
         let item = if let Some((callee, params)) = f.const_fn_def() {
             if !params.is_empty()
                 && operands.is_empty()
@@ -121,6 +122,14 @@ impl Operations {
             for (i, arg) in params.iter().enumerate() {
                 match arg.as_type().map(|t| t.kind()) {
                     Some(ty::Param(p)) if p.index as usize == i => {}
+                    Some(ty::Uint(_) | ty::Int(_) | ty::Bool) => {
+                        specialization.push(specialize::argument(
+                            tcx,
+                            callee,
+                            i,
+                            params.type_at(i),
+                        )?);
+                    }
                     Some(ty::Closure(def, args))
                         if args.as_closure().kind() == ty::ClosureKind::FnMut =>
                     {
@@ -157,6 +166,9 @@ impl Operations {
         }
         calls.push(item);
         let function = identity(tcx, item);
+        if !specialization.is_empty() && bindings.is_empty() {
+            return Err("scalar type arguments require a checked operation signature".into());
+        }
         if operands.is_empty() && bindings.is_empty() {
             return Ok(Callee::Direct(function));
         }
@@ -170,6 +182,10 @@ impl Operations {
             bindings.push((i, identity(tcx, id)));
         }
         bindings.sort_by_key(|&(i, _)| i);
-        Ok(Callee::Apply { function, bindings })
+        Ok(Callee::Apply {
+            function,
+            bindings,
+            specialization,
+        })
     }
 }

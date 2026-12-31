@@ -338,7 +338,9 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 每个实际闭包体都有独立的 MIR、借用事实、规约与正确性保证。[独立重放](../tests/differential/programs/Captures.lean)
 检查连续调用和释放。当前支持非空、按值捕获的环境。
 [泛型 map_pair](../examples/getting-started/examples/map.rs) 用 `#[operation]` 声明
-`FnMut` 的捕获布局和调用签名。客户端只依赖操作契约，链接时检查实际闭包的字段布局和行为。
+`FnMut(T) -> U` 的捕获布局和调用签名。操作契约选定具体的标量参数，此例为
+`T = u16, U = u32`。报告明确列出证明覆盖的实例，跨包链接时同时核对类型实参、
+闭包字段布局和行为。客户端只依赖操作契约。
 [同一份客户端证明](../tests/differential/programs/Map.lean) 可用于两个不同实现，保留调用者的独立借用。
 仅承诺 WP 时，客户端也只得到 WP。回调承诺 TWP 时能自动证明两次调用都终止。
 [切片 map](../examples/proof-mode/examples/scan.rs) 把这一做法用于任意长度的 `u16` 切片。

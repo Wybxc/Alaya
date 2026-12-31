@@ -260,6 +260,7 @@ pub(crate) fn collect(
         functions.push(ExtractedFunction {
             identity: identity(tcx, def),
             function: body.function,
+            specialization: body.specialization,
         });
     }
     if requested.is_none() && scripts.values().any(|s| !visited.contains(&s.owner)) {

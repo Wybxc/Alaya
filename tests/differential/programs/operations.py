@@ -75,6 +75,31 @@ pub fn close(x:u16, y:u16) -> (u16, u16) {
 """
 
 
+CONVERT = """
+#[alaya::ensures(result.0 == old(op.0) && result.1.model() == a.model()
+                 && op.0.model() == b.model())]
+pub fn convert<T, U, F>(
+    a:T, b:T,
+    #[operation(fn(s: &mut (u32,), x: u16) -> u32)]
+    #[total]
+    #[ensures(result == old(s.0) && s.0.model() == x.model())]
+    op: &mut F,
+) -> (U, U) where F: FnMut(T) -> U {
+    (op(a), op(b))
+}
+"""
+
+WIDEN = """
+#[alaya::total]
+#[alaya::ensures(result.0 == seed && result.1.model() == x.model())]
+pub fn widen(seed:u32, x:u16, y:u16) -> (u32, u32) {
+    let mut n = seed;
+    let mut next = move |v:u16| { let t = n; n = v as u32; t };
+    dispatch::convert(x, y, &mut next)
+}
+"""
+
+
 def downstream(root):
     def package(name, deps=""):
         dest = root / name
@@ -169,6 +194,19 @@ alaya = {{ path = "{ROOT}/crates/alaya" }}
     provider.write_text(CLOSURE.replace("let mut n = 0;", "let mut n = 0; let keep = x;")
                         .replace("n = v;", "n = if v == 0 { keep } else { v };"))
     verify("supplier", "incompatible reference type")
+
+    # This proof is scoped to a particular input/output pair even though
+    # Rust can monomorphize the function at many other types.
+    client.write_text(CONVERT)
+    require("for T = u16, U = u32" in verify("dispatch"), "missing scalar instance")
+    provider.write_text(WIDEN)
+    verify("supplier")
+    provider.write_text(WIDEN.replace("u16", "u8"))
+    verify("supplier", "operation type arguments differ")
+    client.write_text(CONVERT.replace("T, U, F", "T, F").replace("U", "T"))
+    verify("dispatch", "inconsistent operation type parameters")
+    client.write_text("pub fn truncate(x: u32) -> u16 { x as u16 }")
+    verify("dispatch", "integer cast may truncate or change sign")
 
 
 if __name__ == "__main__":

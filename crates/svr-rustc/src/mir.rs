@@ -6,6 +6,7 @@ mod owned;
 mod projections;
 mod shared;
 mod slices;
+mod specialize;
 use super::layout::{Shape, rust_type_in};
 use crate::{Check, identity};
 use operations::Operations;
@@ -44,6 +45,7 @@ pub(crate) struct Body {
     pub function: ExtractedProcedure,
     pub calls: Vec<DefId>,
     pub markers: Vec<Marker>,
+    pub specialization: Vec<svr_ir::types::TypeArgument>,
 }
 
 pub(crate) struct Marker {
@@ -118,7 +120,7 @@ struct Frame<'a, 'tcx> {
     shapes: Vec<Shape>,
     reservations: HashSet<Location>,
     operations: Operations,
-    environments: std::collections::HashMap<u32, (usize, ty::Ty<'tcx>)>,
+    environments: std::collections::HashMap<u32, crate::spec::contract::Environment<'tcx>>,
     takes: owned::Takes,
     projections: projections::Projections,
     lengths: slices::Lengths<'tcx>,
@@ -190,6 +192,20 @@ impl<'tcx> Frame<'_, 'tcx> {
         let one = |op| self.operand(op);
         let expr = match r {
             R::Use(op, _) => self.operand(op)?,
+            // Widening is the identity on mathematical observations.
+            // The destination is still encoded at its own machine width.
+            R::Cast(mir::CastKind::IntToInt, op, _) => {
+                let source = Shape::in_env(self.tcx, self.env, op.ty(self.body, self.tcx))?;
+                let (Shape::Int { bits: a, signed: x }, Shape::Int { bits: b, signed: y }) =
+                    (&source, dest)
+                else {
+                    return Err("expected an integer cast".into());
+                };
+                if !(x == y && a <= b || !x && *y && a < b) {
+                    return Err("integer cast may truncate or change sign".into());
+                }
+                self.operand(op)?
+            }
             R::UnaryOp(UnOp::Not, op) if *dest == Shape::Bool => {
                 bin(Operand::Eq, one(op)?, number(0))
             }
@@ -602,10 +618,12 @@ pub(super) fn capture<'tcx>(
     }
     let env = TypingEnv::post_analysis_no_rigid_aliases(tcx, id);
     let environments = crate::spec::contract::environments(tcx, id)?;
+    let (specialization, concrete) = specialize::body(tcx, id, body, &environments)?;
+    let body = concrete.as_ref().unwrap_or(body);
     let model = |t| {
         crate::spec::contract::receiver(t)
             .and_then(|k| environments.get(&k))
-            .map_or(t, |&(_, ty)| ty)
+            .map_or(t, |env| env.captures)
     };
     let lengths = slices::lengths(tcx, body)?;
     let projections = projections::Projections::collect(tcx, env, body)?;
@@ -770,5 +788,6 @@ pub(super) fn capture<'tcx>(
         function,
         calls,
         markers,
+        specialization,
     })
 }

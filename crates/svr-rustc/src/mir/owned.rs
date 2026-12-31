@@ -293,6 +293,15 @@ impl<'tcx> Frame<'_, 'tcx> {
             }
         }
         if let T::Drop { place, target, .. } = t {
+            // Pre-elaboration MIR still has drop terminators for T when
+            // this verified instance substitutes a trivially dropped type.
+            if !place
+                .ty(self.body, self.tcx)
+                .ty
+                .needs_drop(self.tcx, self.env)
+            {
+                return Ok(Some(Terminator::Goto(target.index())));
+            }
             if let Some(field) = self.member(*place)? {
                 let check = address(extra.scratch(field.ty.clone()), false);
                 let next =
