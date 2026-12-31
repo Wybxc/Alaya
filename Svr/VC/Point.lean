@@ -210,7 +210,7 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
       | .checkpoint claim rules => do
         if cut.isSome then throw "a checkpoint cannot establish a scalar binding"
         let project := projectSlice b f c script.visible.contains
-        steps := steps ++ [.checkpoint (← claim.resolve project load false) rules]
+        steps := steps ++ [.checkpoint (← claim.resolve project load) rules]
         continue
       | .spatial p => do
         if cut.isSome then throw "a spatial assertion cannot establish a scalar binding"

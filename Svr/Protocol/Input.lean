@@ -275,6 +275,7 @@ private def observation (j : Json) : Except String (Observation Place ProofTerm)
   | [.str "length",p] => return .length (← place p)
   | [.str "ghost",.str name] => return .ghost name
   | [.str "value",t] => return .value (← proofTerm t)
+  | [.str "final",t] => return .finalValue (← proofTerm t)
   | [.str "result"] => return .result
   | _ => throw "invalid observation of a program value"
 

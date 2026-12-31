@@ -61,7 +61,11 @@ The outer attribute reads the contract and loop attributes before
 rustc typechecks the function. It introduces `xs` universally. The
 parameter type comes from the corresponding argument of `chain::list`.
 In the postcondition ordinary parameters refer to their **entry**
-observations and `result` to the returned scalar. Inside the loop
+observations and `result` to the returned scalar. Write `final_value(pair.1)`
+to use a borrowed field as it is returned to the caller. SVR resolves
+the input projection at entry and reads the corresponding field after
+the return value in the output. A precondition or a by-value argument
+cannot use `final_value`. Inside the loop
 `head` and `prev` refer to their **current** values. The same original
 `xs` remains available throughout.
 

@@ -98,7 +98,7 @@ def Library.binders (lib : Library) (names : List String) (app : Application) :
       return (name,type)
 
 def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
-    (app : Application) (result : Option Expr := none) : MetaM (Array Expr) := do
+    (app : Application) (result : Option Scope := none) : MetaM (Array Expr) := do
   app.args.toArray.mapM fun arg => do
     match arg with
     | .allocation ty => return mkApp ctx.cells (toExpr (CellPath.allocation ty))
@@ -108,7 +108,14 @@ def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
     | .value t => return math s t
     | .result =>
       let some v := result | throwError "result outside a postcondition"
-      return v
+      return v 0
+    | .finalValue t =>
+      let some out := result | throwError "final_value requires a postcondition"
+      -- At function entry the borrowed fields occupy the first slots in
+      -- Signature.order. The ABI returns them after the by-value result.
+      let .slot i := t | throwError "final_value requires a borrowed field"
+      unless i < sg.tail.length do throwError "final_value requires a borrowed field"
+      return out (sg.resultWidth + i)
     | .ghost name =>
       let some v := ctx.ghosts.lookup name | throwError "unbound ghost or Rust local '{name}'"
       return v
@@ -222,7 +229,7 @@ def contract (lib : Library) (sg : Svr.Rust.Signature) (pre post : Option Applic
       | none => inputClaim ctx sg
     let post ← Meta.withLocalDeclD `out (mkConst ``Values) fun out => do
       let term ← match post with
-        | some p => do predicate lib ctx p (← ctx.arguments sg input p (some (vals out 0)))
+        | some p => do predicate lib ctx p (← ctx.arguments sg input p (some (vals out)))
         | none => outputClaim ctx sg out
       Meta.mkLambdaFVars (ps.push out) (ctx.restrict fields term (some out) normalized)
     let conditions := mkApp3 (mkConst ``Conditions.mk) ctx.carrier (← Meta.mkLambdaFVars ps (ctx.restrict fields pre none normalized)) post

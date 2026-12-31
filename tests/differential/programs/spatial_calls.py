@@ -323,7 +323,46 @@ def choices(root):
         verify(root, "choices", reason)
 
 
+FINAL = """
+#[alaya::module]
+pub mod states {
+    #[logic]
+    pub fn same(a: Int, b: Int) -> IProp { empty(a == b) }
+    #[logic]
+    pub fn written(start: Int, end: Int, value: Int, r: Int) -> IProp {
+        sep(empty(r == start), empty(end == value))
+    }
+}
+
+#[alaya::spatial]
+#[requires(states::same(value, value))]
+#[ensures(states::written(pair.1, final_value(pair.1), value, result))]
+pub fn update(value: u16, pair: &mut (u16,u16)) -> u16 {
+    let saved = pair.1;
+    pair.1 = value;
+    saved
+}
+"""
+
+
+def final_fields(root):
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["loans"]\n')
+    source = package(root, "loans", FINAL)
+    verify(root, "loans")
+    for code, reason in [
+        (FINAL.replace("pair.1 = value;", "pair.0 = value;"), "contract verification failed for loans::update"),
+        (FINAL.replace("final_value(pair.1)", "pair.1"), "contract verification failed for loans::update"),
+        (FINAL.replace("final_value(pair.1)", "final_value(value)"), "final_value requires a borrowed field"),
+        (FINAL.replace("same(value, value)", "same(final_value(pair.0), value)"),
+         "final_value requires a postcondition"),
+    ]:
+        source.write_text(code)
+        verify(root, "loans", reason)
+
+
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        final_fields(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         downstream(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

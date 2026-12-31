@@ -18,6 +18,7 @@ inductive Observation (L E : Type) where
   | length (slice : L)
   | ghost (name : String)
   | result
+  | finalValue (term : E)
   | value (term : E)
   deriving Lean.ToExpr
 
@@ -48,11 +49,11 @@ def PredicateSite.applications {L E} (p : PredicateSite L E) : List (Use L E) :=
 def PredicateSite.libraries {L E} (p : PredicateSite L E) : List String :=
   p.applications.map (·.fn.owner) ++ p.rules.map Member.owner
 
-/-- A local checkpoint and a contract use the same projections. Only
-a postcondition with a scalar return may mention the result. -/
+/-- A final field requires a postcondition, even for a unit return.
+The result itself also requires an observable scalar return. -/
 def Use.resolve (app : Use Place (PlaceExpr Op))
     (slice : Place → Except String (Nat × Nat))
-    (load : PlaceExpr Op → Except String Scalar) (allowResult : Bool) :
+    (load : PlaceExpr Op → Except String Scalar) (outputWidth : Option Nat := none) :
     Except String (Use Nat Scalar) := do
   let args ← app.args.mapM fun a => do
     match a with
@@ -61,9 +62,12 @@ def Use.resolve (app : Use Place (PlaceExpr Op))
     | .cells i => return Observation.cells (← slice i).1
     | .length i => return .length (← slice i).2
     | .ghost name => return .ghost name
+    | .finalValue t =>
+      unless outputWidth.isSome do throw "final_value requires a postcondition"
+      return .finalValue (← load t)
     | .value t => return .value (← load t)
     | .result =>
-      unless allowResult do throw "result requires a scalar postcondition"
+      unless outputWidth == some 1 do throw "result requires a scalar postcondition"
       return .result
   return ⟨app.fn,args⟩
 
@@ -73,9 +77,9 @@ def PredicateSite.resolve (p : PredicateSite Place (PlaceExpr Op))
     Except String (PredicateSite Nat Scalar) := do
   let claim : PredicateClaim Nat Scalar ← match p.claim with
     | .contract names f g => do
-        pure (.contract names (← f.resolve slice load false) (← g.resolve slice load (resultWidth == 1)))
+        pure (.contract names (← f.resolve slice load) (← g.resolve slice load (some resultWidth)))
     | .invariant names f g => do
-        pure (.invariant names (← f.resolve slice load false) (← g.mapM (·.resolve slice load false)))
+        pure (.invariant names (← f.resolve slice load) (← g.mapM (·.resolve slice load)))
   return ⟨claim,p.rules⟩
 
 end Svr.Spec

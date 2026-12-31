@@ -21,6 +21,14 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
         }
         Expr::Call(c)
             if c.attrs.is_empty()
+                && c.args.len() == 1
+                && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none()
+                    && p.path.is_ident("final_value")) =>
+        {
+            return Ok(Argument::FinalValue(expect(site, &c.args[0], Sort::Int)?));
+        }
+        Expr::Call(c)
+            if c.attrs.is_empty()
                 && c.args.is_empty()
                 && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("address_limit")) =>
         {
