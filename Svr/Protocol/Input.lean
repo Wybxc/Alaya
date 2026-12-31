@@ -457,8 +457,15 @@ private def procedure (f : Json) : Except String Procedure := do
           throw "an operation cannot require another operation"
         return (← i.getNat?, op)
     | .error _ => pure []
+  -- A pointer slot is mandatory. An FnMut slot shares its ABI argument
+  -- with the environment loan threaded through each callback invocation.
   let params := cfg.signature.parameters.zipIdx.filterMap fun (t,i) =>
-    match t with | .operation _ => some i | _ => none
+    match t with
+    | .operation _ => some i
+    | .pointer _ .exclusive (.product _ none (_ :: _)) =>
+      if operations.any (fun (j,op) => j == i && op.signature.parameters.head? == some t)
+      then some i else none
+    | _ => none
   unless operations.map Prod.fst == params do throw "operation contracts differ from Rust parameters"
   return ⟨requested, name, cfg, loans, scripts, pre, post, uses, contract, apps, source, operations⟩
 

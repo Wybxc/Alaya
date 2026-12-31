@@ -39,19 +39,34 @@ impl<'tcx> Frame<'_, 'tcx> {
             return Ok(None);
         }
         let receiver = types.type_at(0);
-        let ty::Closure(id, _) = receiver.kind() else {
-            return Ok(None);
-        };
         let [env, packed] = &args[..] else {
             return Err("invalid RustCall arity".into());
         };
         let (MirOperand::Move(p) | MirOperand::Copy(p)) = env.node else {
             return Err("expected a closure receiver".into());
         };
+        let callee = match receiver.kind() {
+            ty::Closure(id, _) if matches!(self.shapes[p.local.index()], Shape::Struct(key,_) if key == id) =>
+            {
+                calls.push(id);
+                Callee::Direct(identity(self.tcx, id))
+            }
+            ty::Param(param)
+                if mutable
+                    && crate::spec::contract::receiver(self.body.local_decls[p.local].ty)
+                        == Some(param.index) =>
+            {
+                let &(parameter, _) = self
+                    .environments
+                    .get(&param.index)
+                    .ok_or("FnMut receiver needs an operation signature")?;
+                Callee::Formal { parameter }
+            }
+            _ => return Err("unknown closure receiver".into()),
+        };
         if !p.projection.is_empty()
             || self.reference(p.local) == once
             || self.shared(p.local) != shared
-            || !matches!(self.shapes[p.local.index()], Shape::Struct(key,_) if key == id)
             || (mutable && matches!(env.node, MirOperand::Copy(_)))
         {
             return Err("closure receiver type or access does not match the call".into());
@@ -83,12 +98,6 @@ impl<'tcx> Frame<'_, 'tcx> {
             _ => return Err("unsupported RustCall argument".into()),
         }
         let dst = Destination::Place(self.place(*destination)?.0);
-        calls.push(id);
-        Ok(Some(Terminator::Call(
-            Callee::Direct(identity(self.tcx, id)),
-            inputs,
-            dst,
-            next.index(),
-        )))
+        Ok(Some(Terminator::Call(callee, inputs, dst, next.index())))
     }
 }

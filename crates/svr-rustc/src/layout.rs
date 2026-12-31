@@ -77,8 +77,9 @@ pub(crate) fn rust_type_in<'tcx>(
             ty::UintTy::U128 => Integer::U128,
             ty::UintTy::Usize => Integer::Usize,
         }),
-        ty::Closure(id, args) => TypeKind::Struct(
-            crate::identity(tcx, id).to_string(),
+        // The ABI is structural, with offsets queried on the closure itself.
+        // Call targets still use rustc's code identity, never a tuple cast.
+        ty::Closure(_, args) => TypeKind::Tuple(
             args.as_closure()
                 .upvar_tys()
                 .iter()

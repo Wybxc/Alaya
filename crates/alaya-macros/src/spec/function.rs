@@ -144,13 +144,37 @@ fn take_total(attrs: &mut Vec<syn::Attribute>) -> Result<Option<Tokens>> {
 
 /// The same macro resolves clauses in a separate scope with the
 /// callback's own arguments and return value.
-fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
-    let syn::Type::BareFn(sig) = &*arg.ty else {
+fn operation(
+    index: usize,
+    arg: &mut syn::PatType,
+    model: &mut syn::Type,
+) -> Result<Option<Tokens>> {
+    let declared = arg
+        .attrs
+        .iter()
+        .position(|attr| named(attr, "operation"))
+        .map(|i| arg.attrs.remove(i).parse_args::<syn::TypeBareFn>())
+        .transpose()?;
+    let sig = if let Some(sig) = &declared {
+        let valid_receiver = matches!(&*arg.ty, syn::Type::Reference(r) if r.mutability.is_some())
+            && matches!(sig.inputs.first().map(|p| &p.ty),
+                Some(syn::Type::Reference(r)) if r.mutability.is_some() &&
+                    matches!(&*r.elem, syn::Type::Tuple(t) if !t.elems.is_empty()));
+        if !valid_receiver {
+            return Err(Error::new_spanned(
+                sig,
+                "an FnMut operation needs a mutable receiver and a nonempty &mut tuple as its first argument",
+            ));
+        }
+        *model = sig.inputs[0].ty.clone();
+        sig
+    } else if let syn::Type::BareFn(sig) = &*arg.ty
+        && !arg.attrs.is_empty()
+    {
+        sig
+    } else {
         return Ok(None);
     };
-    if arg.attrs.is_empty() {
-        return Ok(None);
-    }
     if sig.unsafety.is_some()
         || sig.abi.is_some()
         || sig.variadic.is_some()
@@ -208,7 +232,7 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
         } else {
             return Err(Error::new_spanned(
                 attr,
-                "expected requires or ensures on this function pointer",
+                "expected requires or ensures on this operation",
             ));
         }
     }
@@ -227,16 +251,23 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
     }))
 }
 
-fn operations(sig: &mut syn::Signature) -> Result<Vec<Tokens>> {
+/// The executable retains F. Only ghost clauses see the checked layout
+/// of its captures, so no Rust expression can access the erased fields.
+fn operations(sig: &mut syn::Signature) -> Result<(Vec<Tokens>, syn::Signature)> {
     let mut operations = vec![];
-    for (i, param) in sig.inputs.iter_mut().enumerate() {
-        if let FnArg::Typed(arg) = param
-            && let Some(helper) = operation(i, arg)?
+    let mut model = sig.clone();
+    for (i, (param, ghost)) in sig.inputs.iter_mut().zip(&mut model.inputs).enumerate() {
+        if let (FnArg::Typed(arg), FnArg::Typed(view)) = (param, ghost)
+            && let Some(helper) = operation(i, arg, &mut view.ty)?
         {
+            if !matches!(&*arg.ty, syn::Type::BareFn(_)) {
+                model.generics = Default::default();
+            }
+            view.attrs = arg.attrs.clone();
             operations.push(helper);
         }
     }
-    Ok(operations)
+    Ok((operations, model))
 }
 
 #[cfg(feature = "language")]
@@ -329,7 +360,7 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
 }
 
 fn typed_contract(f: &mut ItemFn) -> Result<()> {
-    let operations = operations(&mut f.sig)?;
+    let (operations, sig) = operations(&mut f.sig)?;
     if !f
         .attrs
         .iter()
@@ -339,7 +370,7 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
         f.block.stmts.splice(0..0, helpers.stmts);
         return Ok(());
     }
-    let sig = &f.sig;
+    let sig = &sig;
     let result: syn::Type = match &sig.output {
         ReturnType::Type(_, ty) => *ty.clone(),
         ReturnType::Default => parse_quote!(()),

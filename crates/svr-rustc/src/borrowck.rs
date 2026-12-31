@@ -33,7 +33,10 @@ pub(crate) fn install(config: &mut Config) {
                         .skip_binder()
                         .inputs_and_output
                         .iter()
-                        .any(|ty| crate::layout::boxed(tcx, ty.peel_refs()).is_some()))
+                        .any(|ty| {
+                            crate::layout::boxed(tcx, ty.peel_refs()).is_some()
+                                || crate::spec::contract::receiver(ty).is_some()
+                        }))
             {
                 let mut snapshots = get_bodies_with_borrowck_facts(
                     tcx,

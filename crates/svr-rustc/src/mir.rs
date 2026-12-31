@@ -88,6 +88,7 @@ struct Frame<'a, 'tcx> {
     shapes: Vec<Shape>,
     reservations: HashSet<Location>,
     operations: Operations,
+    environments: std::collections::HashMap<u32, (usize, ty::Ty<'tcx>)>,
     takes: owned::Takes,
 }
 
@@ -565,6 +566,12 @@ pub(super) fn capture<'tcx>(
         return Err("unsafe functions need a separate refinement".into());
     }
     let env = TypingEnv::post_analysis_no_rigid_aliases(tcx, id);
+    let environments = crate::spec::contract::environments(tcx, id)?;
+    let model = |t| {
+        crate::spec::contract::receiver(t)
+            .and_then(|k| environments.get(&k))
+            .map_or(t, |&(_, ty)| ty)
+    };
     let shapes = body
         .local_decls
         .iter_enumerated()
@@ -579,7 +586,7 @@ pub(super) fn capture<'tcx>(
             {
                 Shape::in_env(tcx, env, inner)
             } else {
-                pointee(tcx, env, l.ty)
+                pointee(tcx, env, model(l.ty))
             }
         })
         .collect::<Check<Vec<_>>>()?;
@@ -606,7 +613,7 @@ pub(super) fn capture<'tcx>(
         } else {
             d.ty
         };
-        rust_type_in(tcx, env, t)
+        rust_type_in(tcx, env, model(t))
     });
     let signature = Signature {
         result: types.next().ok_or("missing result local")??,
@@ -651,6 +658,7 @@ pub(super) fn capture<'tcx>(
         shapes,
         reservations,
         operations: Operations::check(body)?,
+        environments,
         takes: Default::default(),
     };
     frame.register_takes(&mut locals)?;

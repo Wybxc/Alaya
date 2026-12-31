@@ -142,6 +142,80 @@ fn helper_index(tcx: TyCtxt<'_>, id: LocalDefId, prefix: &str) -> Option<usize> 
         .ok()
 }
 
+/// Only a stand-alone exclusive reference to a type parameter can be
+/// substituted by the callback's public environment representation.
+pub(crate) fn receiver(t: ty::Ty<'_>) -> Option<u32> {
+    if let ty::Ref(_, inner, m) = t.kind()
+        && m.is_mut()
+        && let ty::Param(p) = inner.kind()
+    {
+        Some(p.index)
+    } else {
+        None
+    }
+}
+
+fn callback<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    helper: LocalDefId,
+) -> Check<(&'tcx [ty::Ty<'tcx>], ty::Ty<'tcx>)> {
+    let sig = tcx.fn_sig(helper).instantiate_identity().skip_binder();
+    let Some((&result, inputs)) = sig.inputs().split_last() else {
+        return Err("missing operation result".into());
+    };
+    if !matches!(inputs.first().map(|t| t.kind()), Some(ty::Ref(_, inner, m))
+        if m.is_mut() && matches!(inner.kind(), ty::Tuple(fs) if !fs.is_empty()))
+    {
+        return Err("expected a nonempty tuple for the FnMut environment".into());
+    }
+    Ok((inputs, result))
+}
+
+/// Read only helpers directly introduced on this item. Querying every
+/// definition from inside borrow checking can introduce a query cycle.
+pub(crate) fn environments<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    root: LocalDefId,
+) -> Check<HashMap<u32, (usize, ty::Ty<'tcx>)>> {
+    let mut result = HashMap::new();
+    if tcx.def_kind(root) == DefKind::Closure || tcx.generics_of(root).count() == 0 {
+        return Ok(result);
+    }
+    let args = tcx.fn_sig(root).instantiate_identity().skip_binder();
+    let E::Block(body, _) = tcx.hir_body_owned_by(root).value.kind else {
+        return Ok(result);
+    };
+    // With an outer contract the helpers live in a block so that
+    // ghost-only imports cannot affect Rust method resolution.
+    let helpers = body.stmts.iter().flat_map(|s| match s.kind {
+        StmtKind::Expr(e) | StmtKind::Semi(e) if let E::Block(b, _) = e.kind => b.stmts,
+        _ => std::slice::from_ref(s),
+    });
+    for stmt in helpers {
+        let StmtKind::Item(item) = stmt.kind else {
+            continue;
+        };
+        let helper = item.owner_id.def_id;
+        if tcx.parent(helper.to_def_id()) == root.to_def_id()
+            && let Some(i) = operation_index(tcx, helper)
+            && let Some(key) = args.inputs().get(i).and_then(|t| receiver(*t))
+        {
+            let (params, _) = callback(tcx, helper)?;
+            if result.insert(key, (i, params[0])).is_some() {
+                return Err("each callback needs its own type parameter".into());
+            }
+        }
+    }
+    for (i, t) in args.inputs().iter().enumerate() {
+        if let Some(k) = receiver(*t)
+            && result.get(&k).is_some_and(|(j, _)| *j != i)
+        {
+            return Err("ambiguous callback receiver".into());
+        }
+    }
+    Ok(result)
+}
+
 type Operation = (usize, PublicInterface<PredicateSource>);
 
 pub(crate) fn operations(
@@ -155,28 +229,32 @@ pub(crate) fn operations(
     }
     let signature = tcx.fn_sig(owner).instantiate_identity().skip_binder();
     for (idx, ty) in signature.inputs().iter().enumerate() {
-        if !ty.is_fn_ptr() {
+        let source = helpers.get(&(owner, idx));
+        let (inputs, output) = if ty.is_fn_ptr() {
+            let op = ty.fn_sig(tcx).skip_binder();
+            if op.safety().is_unsafe() || op.c_variadic() || op.abi() != rustc_abi::ExternAbi::Rust
+            {
+                return Err("expected a first-order safe Rust operation".into());
+            }
+            (op.inputs(), op.output())
+        } else if let Some(helper) = source {
+            if receiver(*ty).is_none() {
+                return Err("an FnMut operation needs a generic &mut F receiver".into());
+            }
+            callback(tcx, helper.id)?
+        } else {
             continue;
-        }
-        let op = ty.fn_sig(tcx).skip_binder();
-        if op.safety().is_unsafe()
-            || op.c_variadic()
-            || op.abi() != rustc_abi::ExternAbi::Rust
-            || op.inputs().iter().any(|t| t.is_fn_ptr())
-            || op.output().is_fn_ptr()
-        {
+        };
+        if inputs.iter().any(|t| t.is_fn_ptr()) || output.is_fn_ptr() {
             return Err("expected a first-order safe Rust operation".into());
         }
-        let parameters = op
-            .inputs()
+        let parameters = inputs
             .iter()
             .map(|t| rust_type(tcx, *t))
             .collect::<Check<_>>()?;
-        let result = rust_type(tcx, op.output())?;
-        let source = helpers.get(&(owner, idx));
+        let result = rust_type(tcx, output)?;
         let (requires, ensures) = if let Some(helper) = source {
-            let args = op
-                .inputs()
+            let args = inputs
                 .iter()
                 .map(|t| shape_of(tcx, *t))
                 .collect::<Check<Vec<_>>>()?;
@@ -184,7 +262,7 @@ pub(crate) fn operations(
                 tcx,
                 helper.id,
                 &args,
-                &shape_of(tcx, op.output())?,
+                &shape_of(tcx, output)?,
                 result.is_reference(),
             )?;
             (c.requires, c.ensures)
@@ -237,7 +315,8 @@ pub(crate) fn functions(tcx: TyCtxt<'_>) -> Check<Vec<(DefId, LocalDefId)>> {
             continue;
         }
         if !matches!(tcx.def_kind(owner), DefKind::Fn | DefKind::AssocFn)
-            || tcx.generics_of(owner).count() != 0
+            || (tcx.generics_of(owner).count() != 0
+                && environments(tcx, owner.expect_local())?.is_empty())
         {
             return Err("expected a monomorphic Rust function for an explicit contract".into());
         }

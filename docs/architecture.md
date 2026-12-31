@@ -191,6 +191,14 @@ returns. A client with no bindings exports `OpenSpatial` for every
 image satisfying the slots. Only closed images get runners. A totality
 proof further requires a checked TWP guarantee.
 
+[Generic FnMut clients](../examples/getting-started/examples/map.rs) use
+the same slots. The receiver is an exclusive loan of a tuple describing
+the captured fields. The driver checks the callee's generic substitution
+and uses the closure's actual Rust offsets for that tuple. A different
+field order, layout or access mode must satisfy exactly the same ABI
+check as a function pointer binding. The [independent proof](../tests/differential/programs/Map.lean)
+uses the same open client with two distinct closure bodies.
+
 ### How does a proof module apply to a Rust program?
 
 The [proof mode](proof-mode.md) uses one [BI rule](../Alaya/BI/Logic.lean)

@@ -90,12 +90,31 @@ impl Operations {
         operands: Vec<(usize, &MirOperand<'tcx>)>,
         calls: &mut Vec<DefId>,
     ) -> Check<Callee> {
+        let mut bindings = Vec::with_capacity(operands.len());
         let item = if let Some((callee, params)) = f.const_fn_def() {
-            if !params.iter().enumerate().all(|(i, a)| {
-                a.as_type()
-                    .is_some_and(|t| matches!(t.kind(),ty::Param(p) if p.index as usize == i))
-            }) {
-                return Err("a generic call must preserve the type parameters in order".into());
+            for (i, arg) in params.iter().enumerate() {
+                match arg.as_type().map(|t| t.kind()) {
+                    Some(ty::Param(p)) if p.index as usize == i => {}
+                    Some(ty::Closure(def, args))
+                        if args.as_closure().kind() == ty::ClosureKind::FnMut =>
+                    {
+                        let sig = tcx.fn_sig(callee).instantiate_identity().skip_binder();
+                        let mut slots = sig.inputs().iter().enumerate().filter_map(|(index, t)| {
+                            (crate::spec::contract::receiver(*t) == Some(i as u32)).then_some(index)
+                        });
+                        let index = slots.next().ok_or("missing FnMut argument")?;
+                        if slots.next().is_some() {
+                            return Err("ambiguous FnMut argument".into());
+                        }
+                        calls.push(def);
+                        bindings.push((index, identity(tcx, def)));
+                    }
+                    _ => {
+                        return Err(
+                            "a generic call must preserve the type parameters in order".into()
+                        );
+                    }
+                }
             }
             callee
         } else {
@@ -112,10 +131,9 @@ impl Operations {
         }
         calls.push(item);
         let function = identity(tcx, item);
-        if operands.is_empty() {
+        if operands.is_empty() && bindings.is_empty() {
             return Ok(Callee::Direct(function));
         }
-        let mut bindings = Vec::with_capacity(operands.len());
         for (i, op) in operands {
             let Source::Item(id) = self.origin(op)? else {
                 return Err(
@@ -125,6 +143,7 @@ impl Operations {
             calls.push(id);
             bindings.push((i, identity(tcx, id)));
         }
+        bindings.sort_by_key(|&(i, _)| i);
         Ok(Callee::Apply { function, bindings })
     }
 }
