@@ -30,6 +30,7 @@ MODULES = {
     "Svr/Semantics/Radium": ("Svr.Semantics.Radium",),
     "Svr/Spec/Contract": (),
     "Svr/Spec/Correctness": (),
+    "Svr/Spec/HeapEffect": (),
     "Svr/Spec/Assertion": ("Svr.Semantics.Scalar",),
     "Svr/Spec/PredicateSite": ("Svr.Rust",),
     "Svr/Spec/Annotation": ("Svr.Spec.PredicateSite", "Svr.Spec.Assertion", "Alaya.Language.IR"),
@@ -42,7 +43,9 @@ MODULES = {
     "Svr/Logic/Memory/Interpretation": ("Svr.Logic.Memory.Fields", "Noel.Ghost", "Noel.Vault"),
     "Svr/Logic/Memory/PointsTo": ("Svr.Logic.Memory.Interpretation",),
     "Svr/Logic/Memory/Pointer": ("Svr.Logic.Memory.PointsTo", "Svr.Semantics.Place"),
-    "Svr/Logic/Memory/Frame": ("Svr.Logic.Typing.Ownership",),
+    "Svr/Logic/Memory/Survival": ("Svr.Logic.Typing.Ownership",),
+    "Svr/Logic/Memory/Frame": ("Svr.Logic.Memory.Survival",),
+    "Svr/Logic/Memory/Dynamic": ("Svr.Logic.Memory.Frame",),
     "Svr/Logic/Types": ("Svr.Logic.Types", "Svr.Logic.Typing.Interface", "LifetimeLogic.Loan",
                         "Noel.Core.BI"),
     "Svr/Logic/Places": ("Svr.Logic.Places", "Svr.Logic.Types", "Svr.Logic.Typing.Ownership",
@@ -72,6 +75,10 @@ MODULES = {
                           "Svr.Logic.Typing.Call", "Svr.Logic.Typing.Block", "Svr.Logic.Typing.Function", "Svr.Logic.Derived.Return", "Svr.Spec.Public",
                           "Svr.Spec.Correctness", "Svr.Spec.Assertion", "LifetimeLogic.Noel", "Noel", "Alaya.Language.Audit", "Alaya.BI.Logic"),
     "Svr/Logic/Program/Correctness": ("Svr.Spec.Correctness", "Svr.Logic.Program.World"),
+    "Svr/Logic/Program/Funding": ("Svr.Spec.HeapEffect", "Svr.Logic.Typing.Entry", "Svr.Logic.Memory.Dynamic"),
+    "Svr/Logic/Program/Dynamic": ("Svr.Logic.Memory.Dynamic", "Svr.Logic.Program.World"),
+    "Svr/Logic/Program/Heap": ("Svr.Logic.Program.Suspension", "Svr.Logic.Program.Dynamic", "Svr.Logic.Places.Box"),
+    "Svr/Logic/Program/Box": ("Svr.Logic.Program.Assertion",),
     "Svr/Logic/Program/Scope": ("Svr.Logic.Program.Correctness",),
     "Svr/Logic/Program/Rules": ("Svr.Logic.Program.Scope",),
     "Svr/Logic/Program/Progress": ("Svr.Logic.Program.Adequacy", "Svr.Semantics.ABI"),
@@ -128,6 +135,10 @@ def lean():
             require(not re.search(r"^\s*(?:example\b|#(?:guard|eval|check)\b)", text, re.M), source)
             require(not re.search(r"\binclude_(?:str|bytes)\b", text) and not FORBIDDEN.search(text),
                     f"downstream data in {source}")
+            # A leaf with its own dependency budget is checked below.
+            # Keep heap-specific imports local to funding and allocation.
+            leaf = source.relative_to(ROOT).with_suffix("").as_posix()
+            imports = MODULES.get(leaf, allowed) if folder == "Svr/Logic/Program" else allowed
             for name in IMPORTS.findall(text):
                 if folder == "Alaya":
                     if source == root / "BI.lean" or root / "BI" in source.parents:
@@ -136,7 +147,7 @@ def lean():
                 if folder == "LifetimeLogic" and source != root / "Noel.lean" and root / "Noel" not in source.parents:
                     require(not name.startswith(("Noel", "LifetimeLogic.Noel")),
                             f"optional Noel-dependency leaked into {source}")
-                require(any(name == m or name.startswith(m + ".") for m in allowed + EXTERNAL),
+                require(any(name == m or name.startswith(m + ".") for m in imports + EXTERNAL),
                         (source, name))
     root = config(ROOT / "lakefile.toml")
     libs = {"Alaya", "LifetimeLogic", "Svr"}
