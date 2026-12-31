@@ -157,8 +157,11 @@ The [code table](../Svr/Semantics/Program.lean) also permits recursive
 calls. [Open recursion rules](../Svr/Logic/Program/Recursion.lean) use a
 well-founded relation on invocations. A separate input-dependent budget
 bounds stack use. The [Lean tests](../tests/lean/SvrTest/Recursion.lean)
-cover total correctness for a loop and a recursive function. Automatic
-client certification in Cargo still orders providers before callers.
+cover total correctness for a loop and a recursive function. For
+[direct Rust recursion](programs/pure.md#recursive-functions), Cargo groups
+mutually dependent definitions. The [link proof](../Svr/Link/Recursive.lean)
+checks slot lookup, strictly smaller recursive arguments and available
+stack on every call. Even a WP proof must cover finite stack use.
 
 The [list proof](../examples/proofs/src/structural.rs) uses a registered induction
 theorem. The call on `tail` instantiates the current induction hypothesis.

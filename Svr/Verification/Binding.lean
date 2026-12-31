@@ -10,7 +10,7 @@ structure Target where
   slot : Expr
   evidence : Expr
 
-def bindSlots (base : Name) (ty relation image slots : Expr)
+def linkedSlots (ty relation slots : Expr)
     (providers : List Target) : MetaM (Expr × Expr) := do
   let .succ u ← Meta.getLevel ty | throwError "expected a type of contracts"
   let mut linked := mkApp2 (mkConst ``Linked.nil [u]) ty relation
@@ -24,6 +24,12 @@ def bindSlots (base : Name) (ty relation image slots : Expr)
   unless ← Meta.isDefEq slots (← Meta.mkListLit ty lib) do
     throwError "a provider does not meet the imported operation contract"
   let images ← Meta.mkListLit (mkConst ``Image) targets
+  return (images,linked)
+
+def bindSlots (base : Name) (ty relation image slots : Expr)
+    (providers : List Target) : MetaM (Expr × Expr) := do
+  let .succ u ← Meta.getLevel ty | throwError "expected a type of contracts"
+  let (images,linked) ← linkedSlots ty relation slots providers
   let capacity ← Meta.mkLe (mkApp (mkConst ``importsCost) images)
     (mkApp (mkConst ``Image.reserve) image)
   let bound ← proveChecked (base ++ `binding)

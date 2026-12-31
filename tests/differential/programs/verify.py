@@ -781,7 +781,9 @@ if __name__ == "__main__":
     test = differential if parser.parse_args().differential else exercise
     with tempfile.TemporaryDirectory(prefix="alaya-programs-") as folder:
         root = Path(folder)
-        out, env = project(root)
+        # The differential runner publishes the same package name as
+        # the rejection tests and may run at the same time.
+        out, env = project(root, "pure-differential" if test == differential else "pure-controls")
         test(root, out, env)
         if test == differential:
             arithmetic_differential(root, out, env)

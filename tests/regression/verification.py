@@ -189,6 +189,37 @@ pub fn inferred(n: u8) -> u8 { count(n) }
     print("Checked default WP, explicit and inferred TWP, calls and receipt rejection", flush=True)
 
 
+def check_recursion(root):
+    strict = ("--lib", "--deny-unverified")
+    body = """#[alaya::ensures(result == 0)]
+pub fn wait(n: u8) -> u8 {
+    if n == 0 { loop {} } else { wait(n-1) }
+}
+"""
+    checked = driver(root, body, "build", *strict)
+    require("consumer::wait [WP]" in checked.stderr, checked.stderr)
+    driver(root, "#[alaya::total]\n" + body, "check", *strict, reject="recursive calls")
+    driver(root, body.replace("wait(n-1)", "wait(n)"), "check", *strict,
+           reject="recursive calls")
+    driver(root, "pub fn down(n:u64) { if n>0 {down(n-1);} }", "check", *strict,
+           reject="contract verification failed for consumer::down")
+    driver(root, "#[alaya::requires(n<=100)] #[alaya::total] "
+           "pub fn down(n:u64) { if n>0 {down(n-1);} }", "check", *strict)
+    # Only one back edge stalls. No member can use its peer unconditionally.
+    bad = """
+pub fn left(x:u8) -> u8 { if x==0 {0} else {right(x-1)} }
+pub fn right(x:u8) -> u8 { if x==0 {0} else {left(x)} }
+pub fn caller(x:u8) -> u8 { left(x) }
+pub fn other(x:u8) -> u8 { x }
+"""
+    p = driver(root, bad, "build", *strict, "--message-format=json", "--keep-going",
+               reject="recursive calls")
+    verified = [m["name"] for m in map(json.loads, p.stdout.splitlines())
+                if m["reason"] == "svr-function" and m["status"] == "Verified"]
+    require(verified == ["consumer::other"], verified)
+    print("Checked recursive components, stack bounds and independent WP obligations", flush=True)
+
+
 def check_increase(root):
     """Either tie-breaking policy is legal. Both choosing the smaller field
     and leaving the pair unchanged violate the same client contract."""
@@ -526,6 +557,7 @@ pub fn ordinary() {
     with manifest.open("a") as f:
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
     check_modes(root)
+    check_recursion(root)
     check_client_replay(root)
     check_increase(root)
     check_views(root)

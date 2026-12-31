@@ -1,5 +1,5 @@
 import Svr.Verification.Export
-import Svr.Verification.Clients
+import Svr.Verification.Recursion
 import Svr.Verification.Assertions.Certify
 
 /-! One entry point for executable functions. The host proposes declarations
@@ -22,10 +22,12 @@ private def eligibleHint (cache : Option Json) (f : Input.Procedure) (slots : Li
 private inductive Client where
   | fields (proof : Certified) (slots : List API)
   | general (proof : Assertions.Certified)
+  | recursive (proof : Recursion.Client)
 
 private def Client.body : Client → Lean.Expr
   | .fields c _ => c.body
   | .general c => c.body
+  | .recursive c => c.body
 
 private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : Option Name)
     (cache : Option Json) :
@@ -44,7 +46,26 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
   let mut evidence := #[]
   let mut saved := []
   let mut reused := #[]
-  for f in bundle.functions do
+  let components ← Lean.ofExcept (Svr.Link.components bundle.functions)
+  for group in components do
+    let f :: _ := group.functions | throwError "empty component"
+    if group.cyclic then
+      try
+        let proofs ← Recursion.certify basis imports bindings ns interfaces group.functions
+        for c in proofs do
+          let item := c.input
+          let desc := c.slots.map API.description
+          -- A compiled client describes unranked, open assumptions.
+          -- Check its binding, and recheck the induction over this SCC.
+          discard <| reuseFor compiled item.toProcedure desc bundle.libraries
+          let record := receipt item c.plan.rows c.api.description desc
+          unless item.evidence.all (· == record) do
+            throwError "stale or altered CFG plan, public interface or compiler binding"
+          interfaces := (item.identity,c.api) :: interfaces
+          evidence := evidence.push record
+          clients := clients.push (item.identity,.recursive c)
+        continue
+      catch e => throwError "contract verification failed for {f.label}\n{e.toMessageData}"
     -- Treat the diagnostic path as a single component. It never selects
     -- an implementation, a Lean declaration or a solver tactic.
     let base := checkedName ns f.label
@@ -101,6 +122,17 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     try
       let base := if inst.code.operations.isEmpty then checkedName ns inst.code.label
                   else Name.str (ns ++ `specialized) inst.key
+      if let .recursive member := item then
+        if prior.any (·.1 == inst.key) then continue
+        let batch ← member.members.mapM fun id => do
+          let some (_,.recursive c,code) := entries.find? (·.1.key == id)
+            | throwError "missing recursive member"
+          return (c,code)
+        let providers ← Recursion.bind ns program batch prior
+        for (c,_) in batch, (key,p) in providers do
+          exportProvider (checkedName ns c.input.label) p
+          prior := (key,p) :: prior
+        continue
       let .fields client slots := item
         | let .general c := item | throwError "missing general contract"
           let providers ← inst.targets.mapM fun key => do

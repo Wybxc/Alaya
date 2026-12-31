@@ -8,18 +8,18 @@ namespace Svr.VC
 open Svr.Rust Svr.Semantics Svr.Logic Svr.Spec Svr.Link LifetimeLogic
 
 open Spatial (Scope)
-variable {scope : Scope} {loans : Schedule} {i : Image} {ps : Permissions} {ds : List Condition}
+variable {reserve : Nat} {scope : Scope} {loans : Schedule} {i : Image} {ps : Permissions} {ds : List Condition}
   {s : Values} {K : Values → Prop}
 
-private theorem direct {e : Edge} (ready : Alternatives scope loans i ps [e] ds) (h : first ds s K) :
-    Follows loans i ps e s K i.reserve scope := by
+private theorem direct {e : Edge} (ready : Alternatives reserve scope loans i ps [e] ds) (h : first ds s K) :
+    Follows loans i ps e s K reserve scope := by
   cases ready with
   | cons go _ => exact go s K h
 
 private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
-    (ready : Alternatives scope loans i ps (cases.map Prod.snd ++ other.toList) ds)
+    (ready : Alternatives reserve scope loans i ps (cases.map Prod.snd ++ other.toList) ds)
     (h : casesVC key (cases.map Prod.fst) ds s K) :
-    ∃ e, Semantics.select key cases other = some e ∧ Follows loans i ps e s K i.reserve scope := by
+    ∃ e, Semantics.select key cases other = some e ∧ Follows loans i ps e s K reserve scope := by
   induction cases generalizing ds with
   | nil =>
     cases other with
@@ -35,25 +35,25 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Optio
         exact ⟨next, by simpa [Semantics.select, equal] using chosen, after⟩
 
 private theorem delivery {d : Delivery} {out : Values} {width : Nat}
-    (ready : Alternatives scope loans i ps (continuations d.resume) ds)
+    (ready : Alternatives reserve scope loans i ps (continuations d.resume) ds)
     (h : resumeVC i.body.fields.length width d ds s K out) :
     ∃ e, continuation out d.resume = some e ∧ Follows loans i ps e
-      (resumed i.body.fields.length s d width out) K i.reserve scope := by
+      (resumed i.body.fields.length s d width out) K reserve scope := by
   rcases d with ⟨lent,dest,result,resume,bases⟩
   cases resume with
   | direct e => exact ⟨e,rfl,direct ready h⟩
   | pointer dst cases =>
-    have ready' : Alternatives scope loans i ps (cases.map Prod.snd ++ (none : Option Edge).toList) ds := by
+    have ready' : Alternatives reserve scope loans i ps (cases.map Prod.snd ++ (none : Option Edge).toList) ds := by
       simpa only [continuations, Option.toList, List.append_nil] using ready
     exact selected (key := out 0) ready' h
 
 theorem action_sound {mode : Correctness} (le : scope ≤ .full mode) {lib : Interface} {c es a qs}
-    (linked : Imports i lib) (slots : i.body.imports = lib.map PublicSpec.signature)
+    (linked : Calls i lib) (slots : i.body.imports = lib.map PublicSpec.signature)
     (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
     {view : Option Spatial.Partition} (handoff : validView i.body c a view)
-    (ready : Alternatives scope loans i qs (edges a) ds)
+    (ready : Alternatives linked.reserve scope loans i qs (edges a) ds)
     (h : actionVC lib i.body.fields.length ds s K a mode) :
-    StmtWP loans i c ps s K i.reserve privateFrame scope := by
+    StmtWP loans i c ps s K linked.reserve privateFrame scope := by
   cases a with
   | fault | loadIndex | storeIndex => exact False.elim h
   | ret xs => exact p.ret exit h
@@ -71,13 +71,13 @@ theorem action_sound {mode : Correctness} (le : scope ≤ .full mode) {lib : Int
     | none => rw [get] at h; exact False.elim h
     | some api =>
       rw [get] at h
-      obtain ⟨callee,target,capacity,provider⟩ := linked slot api get
+      obtain ⟨callee,target,provider⟩ := linked.lookup slot api get
       have sig : i.body.imports[slot]? = some callee.body.cfg.signature := by
         simp [slots,get,provider.signature]
       by_cases flat : d.bases = []
       case neg => simp [flat] at h
       simp only [flat,ite_true] at h
-      refine p.call flat target capacity sig (view := view) handoff (((provider.call (K := resumeVC i.body.fields.length
+      refine p.call flat target (Nat.le_refl _) sig (view := view) handoff (((provider.call (K := resumeVC i.body.fields.length
         api.signature.resultWidth d ds s K) h.2).restrict
           (Scope.trans scope.earlier (Scope.trans le (Scope.covers h.1)))).mono ?_)
       rintro r ⟨valid,len,resume⟩
@@ -102,20 +102,29 @@ theorem Proves.row (u : Source) (lib : Interface) (mode : Correctness) (bound : 
   · rw [body]; exact p.valid
   · rw [body]; exact performed
 
-theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condition}
+theorem checkBody {u : Source} {lib : Interface} {api : PublicSpec} {need : Condition}
     (checked : u.validate = .ok ()) (abi : u.body.cfg.signature = api.signature)
     (slots : u.body.imports = lib.map PublicSpec.signature)
     (initial : replay [] (acquire u.body) = .ok (roots u.body))
     (p : Proves u lib api.mode (.full api.mode) (entry u.body) need) (h : Discharged api need) :
-    CFGCorrect u.body lib api := by
-  intro i body linked space
+    CheckedBody u.body lib api := by
   have valid := Source.checkedLayout checked
-  refine ⟨by rw [body,abi],by rw [body]; exact valid,space,?_⟩
+  refine ⟨abi,valid,?_⟩
+  intro i body linked
+  refine ⟨by rw [body,abi],?_⟩
   intro s pre
   have stmt := p _ (Scope.refl _) (Scope.refl _) i body linked slots _ _ (h s pre)
   rw [← abi,← body] at stmt
   exact StmtWP.invoke (by rw [body]; exact valid) (by rw [body,abi]; exact pre.1)
     (by rw [body]; exact Source.checkedSchedule checked) (by rw [body]; exact replay_sound initial) stmt
+
+theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condition}
+    (checked : u.validate = .ok ()) (abi : u.body.cfg.signature = api.signature)
+    (slots : u.body.imports = lib.map PublicSpec.signature)
+    (initial : replay [] (acquire u.body) = .ok (roots u.body))
+    (p : Proves u lib api.mode (.full api.mode) (entry u.body) need) (h : Discharged api need) :
+    CFGCorrect u.body lib api :=
+  (checkBody checked abi slots initial p h).close
 
 run_meta Alaya.Language.audit [``Svr.Logic.Memory.assign_exact, ``Proves.row, ``action_sound, ``certify,
   ``inspect_sound, ``arrive_sound, ``Source.scriptAt, ``reservation_sound, ``replayEvents_sound,

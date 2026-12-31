@@ -49,7 +49,7 @@ theorem reuseCFG (old current : Source) (lib : Interface) (api : PublicSpec)
     CFGCorrect current.body lib api :=
   same ▸ checked
 
-private def publicAPI (mode : Correctness) (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr) : MetaM API := do
+def publicAPI (mode : Correctness) (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr) : MetaM API := do
   let inferred := if f.ensures.isEmpty then some post else none
   let .ok desc := publicDescription f.contract inferred | throwError "cannot reify postcondition"
   return ⟨mode, spec, f.cfg.signature, post, guarantee desc mode⟩

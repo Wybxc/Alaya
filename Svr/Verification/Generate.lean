@@ -52,13 +52,17 @@ private def withHeaders (source lib mode bound : Expr) (ctx : Headers) (k : Head
           (mkApp (mkConst ``Scope.prior) bound) (toExpr site) next) fun proof =>
         withHeaders source lib mode bound (ctx.push ⟨index,toExpr site,0,next,proof⟩) k rest
 
-private def closeDef (ctx : Headers) (name : Name) (body : Expr) : MetaM Expr := do
-  let args := (ctx.map (·.back.need)).filter fun x => body.containsFVar x.fvarId!
+/-- A recursive client is generic in the invocation bound of its slots.
+Only these interface parameters and checked loop assumptions may escape a row. -/
+private def parameters (lib : Expr) := (collectFVars {} lib).fvarIds.map mkFVar
+
+private def closeDef (lib : Expr) (ctx : Headers) (name : Name) (body : Expr) : MetaM Expr := do
+  let args := ((parameters lib) ++ ctx.map (·.back.need)).filter fun x => body.containsFVar x.fvarId!
   let decl ← defineChecked name (← Meta.mkLambdaFVars args body)
   return mkAppN decl args
 
-private def closeProof (bound : Expr) (ctx : Headers) (name : Name) (type value : Expr) : MetaM Expr := do
-  let mut args := #[bound]
+private def closeProof (lib bound : Expr) (ctx : Headers) (name : Name) (type value : Expr) : MetaM Expr := do
+  let mut args := (parameters lib).push bound
   for h in ctx do
     let x := h.back.need
     let p := h.back.proof
@@ -97,12 +101,12 @@ private def checkedRow (imports : Imports) (base : Name) (source lib mode bound 
   unless row.rank == rank + 1 do throwError "incorrect row rank"
   let conditions ← Meta.mkListLit (mkConst ``Condition) ds
   let pc := toExpr row.site.control.pc
-  let need ← closeDef ctx (base ++ `vc) (mkApp6 (mkConst ``condition) mode lib (toExpr size) pc info conditions)
+  let need ← closeDef lib ctx (base ++ `vc) (mkApp6 (mkConst ``condition) mode lib (toExpr size) pc info conditions)
   let witness := mkAppN (mkConst ``Proves.row)
     #[source, lib, mode, bound, site, info, conditions, ← okRefl info,
       ← markerEvidence imports row.site.control.pc row.info.marks.steps, proof]
   let type := mkApp6 (mkConst ``Proves) source lib mode bound site need
-  let checked ← closeProof bound ctx (base ++ `valid) type witness
+  let checked ← closeProof lib bound ctx (base ++ `valid) type witness
   return ⟨site, row.rank, need, checked⟩
 
 private def closeHeader (base : Name) (source lib mode bound : Expr) (ctx : Headers) (index : Nat)
@@ -127,10 +131,10 @@ private def closeHeader (base : Name) (source lib mode bound : Expr) (ctx : Head
   let rank := mkApp (mkConst ``LoopHint.variant) (toExpr hint)
   let view := toExpr hint.view
   let fit ← Meta.mkDecideProof (mkApp3 (mkConst ``Invariant.Fits) source body.site view)
-  let need ← closeDef ctx (base ++ `invariant) (mkApp5 (mkConst ``cycleCondition) mode view inv rank f)
+  let need ← closeDef lib ctx (base ++ `invariant) (mkApp5 (mkConst ``cycleCondition) mode view inv rank f)
   let witness := mkAppN (mkConst ``Proves.loop) #[source,lib,mode,bound,body.site,view,fit,inv,rank,f,proof]
   let type := mkApp6 (mkConst ``Proves) source lib mode bound body.site need
-  let checked ← closeProof bound ctx (base ++ `induction) type witness
+  let checked ← closeProof lib bound ctx (base ++ `induction) type witness
   return {body with need,proof := checked}
 
 /-- Closed computations over a signature do not depend on observations.
@@ -180,13 +184,15 @@ def generate (imports : Imports) (base : Name) (source lib : Expr) (body : Body)
     let some root := prior.back? | throwError "empty plan"
     let full := mkApp (mkConst ``Scope.full) mode
     let root := {root with proof := root.proof.replaceFVar bound full}
-    if root.proof.hasFVar || root.need.hasFVar then
+    let params := parameters lib
+    let closed ← Meta.mkLambdaFVars params root.proof
+    if closed.hasFVar || (← Meta.mkLambdaFVars params root.need).hasFVar then
       throwError "cyclic MIR has an undischarged loop entry"
     -- A checked suffix is insufficient. Discharge all loop hypotheses
     -- and identify this proof with the actual entry site.
     let start := mkApp (mkConst ``entry) (mkApp (mkConst ``Source.body) source)
     let planType := mkApp6 (mkConst ``Proves) source lib mode full start root.need
-    let proof ← proveChecked (base ++ `plan) planType root.proof
-    return ⟨{root with proof}, equations ++ (← layoutFacts base (body.cfg.signature :: body.imports) body.fields)⟩) headers
+    let proof ← proveChecked (base ++ `plan) (← Meta.mkForallFVars params planType) closed
+    return ⟨{root with proof := mkAppN proof params}, equations ++ (← layoutFacts base (body.cfg.signature :: body.imports) body.fields)⟩) headers
 
 end Svr.Verification

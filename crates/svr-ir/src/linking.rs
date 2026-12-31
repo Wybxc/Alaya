@@ -8,7 +8,7 @@ use crate::{
 };
 use alaya_ir::{archive::Archive, program::Law, source::Associated};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -135,6 +135,62 @@ impl ExtractedProcedure {
 
 pub type Library = (String, Archive);
 
+/// The driver visits providers before their callers in DFS finish order.
+/// Traverse the transpose in reverse finish order to group cycles, then
+/// check reachability in the original direction as well. This rejects a
+/// forward edge that only *claims* to belong to a recursive component.
+fn component_ends(items: &[LinkedFunction]) -> Result<BTreeMap<DefinitionId, usize>, String> {
+    let positions: BTreeMap<_, _> = items
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.identity, i))
+        .collect();
+    let mut callers = vec![Vec::new(); items.len()];
+    let mut callees = vec![Vec::new(); items.len()];
+    for (i, item) in items.iter().enumerate() {
+        for key in item.imports.iter().flat_map(Callee::dependencies) {
+            let Some(&j) = positions.get(&key) else {
+                return Err(format!("{}: unresolved import", item.function.name));
+            };
+            callers[j].push(i);
+            callees[i].push(j);
+        }
+    }
+    let mut ends = BTreeMap::new();
+    for last in (0..items.len()).rev() {
+        if ends.contains_key(&items[last].identity) {
+            continue;
+        }
+        let mut work = vec![last];
+        let mut count = 0;
+        while let Some(i) = work.pop() {
+            if let std::collections::btree_map::Entry::Vacant(slot) = ends.entry(items[i].identity)
+            {
+                slot.insert(last);
+                count += 1;
+                work.extend(&callers[i]);
+            }
+        }
+        if count == 1 {
+            continue;
+        }
+        let mut reached = BTreeSet::new();
+        work.push(last);
+        while let Some(i) = work.pop() {
+            if ends.get(&items[i].identity) == Some(&last) && reached.insert(i) {
+                work.extend(&callees[i]);
+            }
+        }
+        if reached.len() != count {
+            return Err(format!(
+                "{}: out-of-order import",
+                items[last].function.name
+            ));
+        }
+    }
+    Ok(ends)
+}
+
 /// A closed, dependency-ordered graph. Only the selected proof archives
 /// travel with it. Verification plans and proof candidates enter later.
 #[derive(Debug)]
@@ -144,7 +200,10 @@ pub struct LinkedProgram {
 }
 
 impl LinkedProgram {
-    pub fn new(libraries: Vec<Library>, functions: Vec<LinkedFunction>) -> Result<Self, String> {
+    pub fn new(
+        libraries: Vec<Library>,
+        mut functions: Vec<LinkedFunction>,
+    ) -> Result<Self, String> {
         if functions.is_empty() {
             return Err("empty program".into());
         }
@@ -162,9 +221,7 @@ impl LinkedProgram {
                     .imports
                     .get(i)
                     .ok_or_else(|| format!("{}: invalid import slot {i}", f.name))?;
-                if !id.dependencies().all(|key| available.contains(&key))
-                    || (used.insert(id) && i + 1 != used.len())
-                {
+                if used.insert(id) && i + 1 != used.len() {
                     return Err(format!("{}: unresolved or out-of-order import {i}", f.name));
                 }
             }
@@ -182,6 +239,8 @@ impl LinkedProgram {
         if let Some(owner) = needed.first() {
             return Err(format!("missing proof module {owner}"));
         }
+        let ends = component_ends(&functions)?;
+        functions.sort_by_key(|item| ends[&item.identity]);
         Ok(Self {
             functions,
             libraries,
@@ -195,27 +254,35 @@ impl LinkedProgram {
     /// Drop a rejected provider and only its transitive clients. Remaining
     /// calls keep their original local slot numbers.
     pub fn without_provider(&mut self, name: &str) -> Result<Vec<String>, String> {
-        if !self.functions.iter().any(|item| item.function.name == name) {
+        let Some(rejected) = self
+            .functions
+            .iter()
+            .find(|item| item.function.name == name)
+        else {
             return Err(format!("unknown rejected provider {name}"));
+        };
+        let mut callers = BTreeMap::<_, Vec<_>>::new();
+        for item in &self.functions {
+            for dep in item.imports.iter().flat_map(Callee::dependencies) {
+                callers.entry(dep).or_default().push(item.identity);
+            }
         }
-        let mut available = BTreeSet::new();
+        let mut work = vec![rejected.identity];
+        let mut removed = BTreeSet::new();
+        while let Some(id) = work.pop() {
+            if removed.insert(id) {
+                work.extend(callers.remove(&id).unwrap_or_default());
+            }
+        }
         let mut blocked = Vec::new();
         self.functions.retain(|item| {
-            if item.function.name == name {
-                return false;
+            if !removed.contains(&item.identity) {
+                return true;
             }
-            if item
-                .imports
-                .iter()
-                .flat_map(Callee::dependencies)
-                .all(|dep| available.contains(&dep))
-            {
-                available.insert(item.identity);
-                true
-            } else {
+            if item.function.name != name {
                 blocked.push(item.function.name.clone());
-                false
             }
+            false
         });
         self.libraries.retain(|(owner, _)| {
             self.functions

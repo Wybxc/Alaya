@@ -101,7 +101,13 @@ impl<'a> VerificationInput<'a> {
         if result.evidence.len() != functions.len() {
             return Err("Lean did not certify every CFG".into());
         }
-        let mut exports = BTreeMap::new();
+        // Slots inside a recursive component may point forward. The
+        // identity and body of every entry are checked below.
+        let exports: BTreeMap<_, _> = result
+            .evidence
+            .iter()
+            .map(|proof| (proof.identity, &proof.public))
+            .collect();
         let mut clients = BTreeSet::new();
         let mut certified = Vec::with_capacity(functions.len());
         for (submission, proof) in functions.into_iter().zip(&result.evidence) {
@@ -150,7 +156,6 @@ impl<'a> VerificationInput<'a> {
                     return Err(format!("invalid client proof binding for {}", f.name));
                 }
             }
-            exports.insert(item.identity, &proof.public);
             certified.push(Submission {
                 item,
                 evidence: proof,

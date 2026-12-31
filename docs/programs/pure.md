@@ -315,7 +315,7 @@ its loan and receives the final contents alongside the result.
   The [planner](../../Svr/VC/Plan.lean) handles loops when it can find
   a stable header and an invariant. A total proof also needs a decrease
   on each reachable back edge.
-  Recursive Rust calls, unrestricted pointer operations, shared loans and
+  Unrestricted pointer operations, shared loans and
   generic bodies remain outside this automated path.
 - For indexed memory, [predicate contracts](predicates.md) add a
   user-defined spatial assertion to the ABI conditions. They can use a
@@ -383,6 +383,27 @@ omitted the [planner](../../Svr/VC/Plan.lean) can propose bounds,
 unconditional header assertions and a counter. See the
 [unannotated loops](../../tests/differential/programs/loops.rs).
 The runtime interpreter's fuel is separate from the termination proof.
+
+## Recursive functions
+
+[Three recursive functions](../../examples/getting-started/examples/recursion.rs)
+illustrate self-calls under a mutable loan and a pair of mutually recursive
+contracts. Give each function a contract that suffices for its callers.
+The proof checks every body against those contracts before making the
+group available to other code.
+
+For a component of direct calls with field contracts, SVR tries integer
+input positions as natural-valued ranks. The rank must decrease on every
+reachable internal call. It must fit the proposed stack reservation,
+which currently supports up to `2^32` activations. A wider integer can
+use a precondition to bound the input. These are bounds in the SVR memory
+model. They do not estimate a native thread's stack size.
+
+A function can finish its recursive descent and loop forever. That
+behavior can still satisfy WP. An unbounded chain of stack allocations
+cannot pass this check. Linking rechecks the induction, including the
+actual import identities, even when it reuses a separately compiled
+caller. See the [replay test](../../tests/differential/programs/Recursion.lean).
 
 ## Replay from Lean
 

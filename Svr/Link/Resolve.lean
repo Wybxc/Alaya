@@ -4,6 +4,38 @@ import Svr.Semantics
 namespace Svr.Link
 open Svr.Rust Svr.Semantics Svr.Protocol
 
+/-- A recursion component ends as soon as every outstanding reference
+has an actual declaration. The proof still checks every member, target
+identity and capacity. No SCC algorithm is trusted by the kernel. -/
+structure Component where
+  functions : List Input.Item
+  cyclic : Bool
+
+def components (functions : List Input.Item) : Except String (List Component) := do
+  let mut seen : Std.HashSet String := {}
+  let mut pending : Std.HashSet String := {}
+  let mut group := []
+  let mut result := []
+  for f in functions do
+    if seen.contains f.identity then throw "duplicate rustc definition identity"
+    group := f :: group
+    let mut self := false
+    for target in f.imports do
+      let deps := match target with
+        | .direct id => [id]
+        | .apply id args => id :: args.map Prod.snd
+        | .formal _ => []
+      for key in deps do
+        if key == f.identity then self := true
+        unless seen.contains key do pending := pending.insert key
+    seen := seen.insert f.identity
+    pending := pending.erase f.identity
+    if pending.isEmpty then
+      result := Component.mk group.reverse (self || group.length > 1) :: result
+      group := []
+  unless pending.isEmpty do throw "unknown, recursive or forward call"
+  return result.reverse
+
 def checkSlots (f : Input.Procedure) (count : Nat) : Except String Unit := do
   let used := f.cfg.blocks.filterMap fun b => match b.terminator with
     | .call i .. => some i

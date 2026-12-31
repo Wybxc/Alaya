@@ -40,15 +40,18 @@ def Supplied (R : Image → α → Prop) (i : Image) (lib : List α) : Prop :=
 
 variable {i : Image} {lib : List α} {images : List Image}
 
-theorem SlotBinding.target (b : SlotBinding R i lib images) (slot : Nat) :
+theorem resolvedTarget (b : i.entry.imports.mapM i.program.image = some images) (slot : Nat) :
     i.target slot = images[slot]? := by
-  obtain ⟨len,lookup⟩ := traverse.mp b.resolved
+  obtain ⟨len,lookup⟩ := traverse.mp b
   unfold Image.target
   cases atSlot : i.entry.imports[slot]? with
   | some id => exact lookup slot id atSlot
   | none =>
     have bound := List.getElem?_eq_none_iff.mp atSlot
     exact (List.getElem?_eq_none (show images.length ≤ slot by omega)).symm
+
+theorem SlotBinding.target (b : SlotBinding R i lib images) (slot : Nat) :
+    i.target slot = images[slot]? := resolvedTarget b.resolved slot
 
 theorem SlotBinding.identity (b : SlotBinding R i lib images) :
     images.map Image.id = i.entry.imports := by

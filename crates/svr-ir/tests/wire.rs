@@ -321,6 +321,35 @@ fn graphs_are_closed_and_first_use_determines_slots() {
     );
 }
 
+#[test]
+fn components_are_closed_and_fail_as_a_unit() {
+    // DFS may finish half the cycle before visiting its external dependency.
+    let items = vec![
+        linked(2, "odd", "logic", &[1]),
+        linked(3, "base", "logic", &[]),
+        linked(1, "even", "logic", &[2, 3]),
+        linked(4, "caller", "logic", &[1]),
+        linked(5, "self", "logic", &[5]),
+    ];
+    let mut program = LinkedProgram::new(vec![library("logic")], items).unwrap();
+    let names = |p: &LinkedProgram| {
+        p.functions()
+            .iter()
+            .map(|f| f.function.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&program), ["base", "odd", "even", "caller", "self"]);
+    assert_eq!(program.without_provider("even").unwrap(), ["odd", "caller"]);
+    assert_eq!(names(&program), ["base", "self"]);
+    assert!(
+        LinkedProgram::new(
+            vec![library("logic")],
+            vec![linked(1, "bad", "logic", &[1, 9])]
+        )
+        .is_err()
+    );
+}
+
 fn signature() -> Value {
     json!({"signature":abi(),
            "correctness":"partial", "requires": [], "ensures": []})

@@ -75,10 +75,12 @@ MODULES = {
     "Svr/Logic/Program/Recursion": ("Svr.Logic.Program.Call", "Svr.Logic.Program.Spec"),
     "Svr/Logic/Program/Provides": ("Svr.Logic.Program.Call",),
     "Svr/Link/Binding": ("Svr.Logic.Program.Provides",),
+    "Svr/Link/Recursive": ("Svr.Link.Calls", "Alaya.Language.Audit"),
+    "Svr/Link/Calls": ("Svr.Link.Binding", "Svr.Logic.Program.Recursion"),
     "Svr/Logic/Program/Implementation": ("Svr.Logic.Program.Adequacy", "Svr.Semantics.ABI"),
     "Svr/Logic/MutRef": ("Svr.Logic.MutRef", "Svr.Logic.Program", "Svr.Spec.ReturnedView",
                          "Svr.Logic.Typing.Ownership", "LifetimeLogic.Noel.Borrow"),
-    "Svr/VC": ("Svr.VC", "Svr.Logic", "Svr.Spec", "Svr.Link.Binding", "Alaya.Language.Audit"),
+    "Svr/VC": ("Svr.VC", "Svr.Logic", "Svr.Spec", "Svr.Link.Binding", "Svr.Link.Calls", "Alaya.Language.Audit"),
     "Checker": ("Alaya", "Svr"),
 }
 IMPORTS = re.compile(r"^\s*(?:(?:public|meta) )*import\s+(\S+)", re.M)

@@ -109,7 +109,9 @@ struct Linker<'a, 'r> {
 
 impl Linker<'_, '_> {
     fn add(&mut self, id: DefinitionId) -> Check<()> {
-        if self.linked.contains(&id) {
+        // Keep the back edge in the MIR. SVR closes the component only
+        // after checking a bounded call rule for every member.
+        if self.linked.contains(&id) || self.active.contains(&id) {
             return Ok(());
         }
         let &Definition { report, item } = self
@@ -121,9 +123,7 @@ impl Linker<'_, '_> {
         if self.active.len() >= 256 {
             return Err(format!("{name}: excessively deep contract dependency"));
         }
-        if !self.active.insert(id) {
-            return Err(format!("{name}: recursive calls need a termination proof"));
-        }
+        self.active.insert(id);
         for key in item.function.body.calls().flat_map(|c| c.dependencies()) {
             let callee = &key;
             let target = report.external_functions.get(callee);

@@ -1,0 +1,35 @@
+import Svr.Verification.Check
+import Svr.DependencyAudit
+
+/-! Test recursive code from a public build, including call sites in
+both directions and a nonrecursive client of the resulting provider. -/
+namespace RecursiveChecks
+open Svr.Semantics
+set_option maxHeartbeats 200000000
+set_option maxRecDepth 24000
+
+namespace Clients
+#svr_clients "../../../examples/target/alaya/clients/recursion/example.json"
+end Clients
+
+#svr_link "../../../examples/target/alaya/contracts/recursion/example.json" using RecursiveChecks.Clients
+
+#guard checked.«recursion::add_units».run 1000 (ofFields [8,7]) == .returned (ofFields [15])
+#guard checked.«recursion::lower».run 1000 (ofFields [5]) == .returned (ofFields [2])
+#guard checked.«recursion::upper».run 1000 (ofFields [5]) == .returned (ofFields [3])
+#guard checked.«recursion::upper».run 0 (ofFields [5]) == .timeout
+
+run_meta do
+  for name in [``checked.«recursion::lower».total, ``checked.«recursion::upper».implements] do
+    Svr.DependencyAudit.check [name]
+      [``Svr.Link.Recursive.provide, ``Svr.Link.Recursive.ready,
+       ``checked.«recursion::lower».ranked, ``checked.«recursion::upper».ranked,
+       ``checked.«recursion::lower».bounded, ``checked.«recursion::upper».bounded,
+       ``Svr.Logic.Instruction.call] [``checked.«recursion::add_units».ranked]
+  Svr.DependencyAudit.check [``checked.«recursion::split_maximum».total]
+    [``Clients.checked.«recursion::split_maximum».cfg, ``Svr.Verification.reuseCFG,
+     ``checked.«recursion::upper».provides] []
+  Alaya.Language.audit [``checked.«recursion::add_units».runSafe, ``checked.«recursion::add_units».total,
+    ``checked.«recursion::upper».total, ``checked.«recursion::split_maximum».total]
+
+end RecursiveChecks

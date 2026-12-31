@@ -259,11 +259,11 @@ def focus (pc : Point) (s : Values) (rest : Prop) : Steps → Prop
   | .via p q _ :: more =>
     p.formula.holds s ∧ (q.holds s → focus pc s rest more)
 
-theorem focus_next {scope : Spatial.Scope} {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
+theorem focus_next {reserve : Nat} {scope : Spatial.Scope} {pc : Point} {s : Values} {rest : Prop} {steps : Steps}
     {i : Image} {c : Control} {loans : Svr.Spec.Schedule} {ps : LifetimeLogic.Permissions}
     {K : Values → Prop} (ok : Supported i.body c steps)
-    (rules : Derivable steps) (checked : focus pc s rest steps) (next : rest → StmtWP loans i c ps s K i.reserve privateFrame scope) :
-    StmtWP loans i c ps s K i.reserve privateFrame scope := by
+    (rules : Derivable steps) (checked : focus pc s rest steps) (next : rest → StmtWP loans i c ps s K reserve privateFrame scope) :
+    StmtWP loans i c ps s K reserve privateFrame scope := by
   induction steps with
   | nil => exact next checked
   | cons step more ih =>

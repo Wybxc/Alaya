@@ -12,6 +12,21 @@ structure Provides (image : Image) (api : PublicSpec) : Prop where
   enough : Enough image
   invoke : ∀ s, api.contract.pre s → Invoke image s (api.contract.post s) image.cost (.full api.mode)
 
+structure Available (image : Image) (api : PublicSpec) (n : Nat) : Prop where
+  signature : image.body.cfg.signature = api.signature
+  invoke : ∀ s, api.contract.pre s → Invoke image s (api.contract.post s) n (.full api.mode)
+
+variable {i : Image} {n : Nat}
+
+theorem Available.call {api : PublicSpec} (p : Available i api n) {s : Values} {K : Values → Prop}
+    (h : api.contract.call s K) :
+    Invoke i s (fun r => fits r 0 i.body.cfg.signature.outputs ∧
+      r.data.length = i.body.cfg.signature.outputs.length ∧ K r) n (.full api.mode) := by
+  refine (p.invoke s h.1).mono ?_
+  intro r post
+  rw [p.signature]
+  exact ⟨post.1,post.2.1,h.2 r post⟩
+
 namespace Provides
 variable {image : Image} {api : PublicSpec}
 
@@ -25,11 +40,8 @@ theorem outputs (p : Provides image api) : Representable api.signature.outputs :
 
 theorem call (p : Provides image api) {s : Values} {K : Values → Prop} (h : api.contract.call s K) :
     Invoke image s (fun r => fits r 0 image.body.cfg.signature.outputs ∧
-      r.data.length = image.body.cfg.signature.outputs.length ∧ K r) image.cost (.full api.mode) := by
-  refine (p.invoke s h.1).mono ?_
-  intro r post
-  rw [p.signature]
-  exact ⟨post.1,post.2.1,h.2 r post⟩
+      r.data.length = image.body.cfg.signature.outputs.length ∧ K r) image.cost (.full api.mode) :=
+  (Available.mk p.signature p.invoke).call h
 
 theorem refine {impl : PublicSpec} (p : Provides image impl) (h : Refines impl api) :
     Provides image api := by

@@ -3,6 +3,7 @@ import Svr.Verification.Inline
 import Svr.Protocol
 import Svr.Verification.Evidence
 import Svr.Link.Resolve
+import Svr.Link.Recursive
 import Svr.VC.Infer
 
 namespace Svr.Verification
@@ -90,7 +91,7 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
     intro s facts h
     simp [$[$defs:ident],*, condition, focus, VC.premises, Svr.Spec.Formula.holds, actionVC, requireThen, Svr.VC.first, casesVC, resumeVC,
       Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses, PublicSpec.withViews,
-      allowedResult,
+      allowedResult, Svr.Link.Recursive.below,
       exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, resumed, get_patch,
       get_snapshot, get_gather, read_drop, read_take, read_list, data_list,
       cycleCondition, decreases, Correctness.covers, Svr.VC.Invariant.facts, LoopHint.invariant, LoopHint.bounded, LoopHint.stable, LoopHint.holds, LoopHint.reached, LoopHint.variant,

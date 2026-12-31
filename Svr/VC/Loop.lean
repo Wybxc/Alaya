@@ -28,18 +28,18 @@ def input (s : Values) : Invariant → LocalAssertion
   | some p => p.input s
 
 variable {u : Source} {site : Site} {i : Image} {s : Values} {K : Values → Prop}
-  {view : Invariant} {scope : Scope}
+  {view : Invariant} {scope : Scope} {reserve : Nat}
 
 theorem close (fit : Fits u site view) (same : i.body = u.body) (ok : facts s view)
-    (next : StmtWP u.loans i site.control site.live s K i.reserve (input s view) scope) :
-    StmtWP u.loans i site.control site.live s K i.reserve privateFrame scope := by
+    (next : StmtWP u.loans i site.control site.live s K reserve (input s view) scope) :
+    StmtWP u.loans i site.control site.live s K reserve privateFrame scope := by
   cases view with
   | none => exact next
   | some p => exact p.establish (same.symm ▸ fit) ok next
 
 theorem expose (fit : Fits u site view) (same : i.body = u.body)
-    (next : facts s view → StmtWP u.loans i site.control site.live s K i.reserve privateFrame scope) :
-    StmtWP u.loans i site.control site.live s K i.reserve (input s view) scope := by
+    (next : facts s view → StmtWP u.loans i site.control site.live s K reserve privateFrame scope) :
+    StmtWP u.loans i site.control site.live s K reserve (input s view) scope := by
   cases view with
   | none => exact next trivial
   | some p => exact p.use (same.symm ▸ fit) next
@@ -69,8 +69,8 @@ theorem Proves.loop (u : Source) (lib : Interface) (mode : Correctness) (bound :
       Proves u lib mode C.prior site next → Proves u lib mode C site (body next)) :
     Proves u lib mode bound site (cycleCondition mode view inv variant body) := by
   rintro scope sub le i code linked slots seed K ⟨init,first,preserve⟩
-  let valid (C : Scope) (s : Values) := inv seed s → ∀ j : Image, j.body = u.body → Imports j lib →
-    StmtWP u.loans j site.control site.live s K j.reserve (Invariant.input s view) C
+  let valid (C : Scope) (s : Values) := inv seed s → ∀ j : Image, j.body = u.body → ∀ calls : Calls j lib,
+    StmtWP u.loans j site.control site.live s K calls.reserve (Invariant.input s view) C
   have iteration (C : Scope) (small : C ≤ scope) (s : Values)
       (ih : ∀ t, decreases mode variant t s → valid C.prior t) : valid C s := by
     intro held j current providers

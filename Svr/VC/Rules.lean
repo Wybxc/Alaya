@@ -1,5 +1,5 @@
 import Svr.VC.Inspect
-import Svr.Link.Binding
+import Svr.Link.Calls
 
 /-! Pure side conditions for the spatial instruction rules. Each row
 is certified directly as a sufficient premise of the statement rule, with
@@ -61,25 +61,25 @@ smaller collection of observations, in the same public mode. -/
 def Proves (u : Source) (lib : Interface) (mode : Correctness) (bound : Scope)
     (site : Site) (need : Condition) : Prop :=
   ∀ scope : Scope, scope ≤ bound → scope ≤ .full mode →
-    ∀ i : Image, i.body = u.body → Imports i lib → u.body.imports = lib.map PublicSpec.signature →
-      ∀ s K, need s K → StmtWP u.loans i site.control site.live s K i.reserve privateFrame scope
+    ∀ i : Image, i.body = u.body → ∀ calls : Calls i lib, u.body.imports = lib.map PublicSpec.signature →
+      ∀ s K, need s K → StmtWP u.loans i site.control site.live s K calls.reserve privateFrame scope
 
 theorem Proves.restrict {u lib mode bound site need} (p : Proves u lib mode bound site need)
     {smaller : Scope} (sub : smaller ≤ bound) : Proves u lib mode smaller site need :=
   fun scope h => p scope (Scope.trans h sub)
 
-inductive Alternatives (scope : Scope) (loans : Schedule) (i : Image) (ps : Permissions) :
+inductive Alternatives (reserve : Nat) (scope : Scope) (loans : Schedule) (i : Image) (ps : Permissions) :
     List Edge → List Condition → Prop where
-  | nil : Alternatives scope loans i ps [] []
+  | nil : Alternatives reserve scope loans i ps [] []
   | cons {e es d ds} :
-      (∀ s K, d s K → Follows loans i ps e s K i.reserve scope) →
-      Alternatives scope loans i ps es ds → Alternatives scope loans i ps (e :: es) (d :: ds)
+      (∀ s K, d s K → Follows loans i ps e s K reserve scope) →
+      Alternatives reserve scope loans i ps es ds → Alternatives reserve scope loans i ps (e :: es) (d :: ds)
 
 def Successors (u : Source) (lib : Interface) (mode : Correctness) (bound : Scope)
     (ps : Permissions) (es : List Edge) (ds : List Condition) : Prop :=
   ∀ scope : Scope, scope ≤ bound → scope ≤ .full mode →
-    ∀ i : Image, i.body = u.body → Imports i lib → u.body.imports = lib.map PublicSpec.signature →
-      Alternatives scope u.loans i ps es ds
+    ∀ i : Image, i.body = u.body → ∀ calls : Calls i lib, u.body.imports = lib.map PublicSpec.signature →
+      Alternatives calls.reserve scope u.loans i ps es ds
 
 theorem Successors.nil (u : Source) (lib : Interface) (mode : Correctness) (bound : Scope)
     (f : Permissions) : Successors u lib mode bound f [] [] := fun _ _ _ _ _ _ _ => .nil
