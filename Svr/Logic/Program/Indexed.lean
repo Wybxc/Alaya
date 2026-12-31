@@ -9,15 +9,15 @@ namespace Svr.Logic.Spatial
 open Svr.Semantics Svr.Rust Memory Noel Ghost Jingle.Std
 open scoped Noel.Logic
 
-def outside (f : Frame) : Footprint := fun a => Older f.first a ∧ Outside f.fields a
+def outside (f : Frame) (h : Radium.Heap) : Footprint := fun a => Survives h f.first a ∧ Outside f.fields a
 
 namespace Indexed
 
 variable {h t : Radium.Heap} {f : Frame} {x : Field} {v z : Int}
 
-theorem transition {g : Frame} (keep : ∀ a, outside f a → a.holds h → a.holds t ∧ outside g a) :
-    Changes ((Piece.auth h).join (executing h (outside f)))
-      ((Piece.auth t).join (executing t (outside g))) := by
+theorem transition {g : Frame} (keep : ∀ a, outside f h a → a.holds h → a.holds t ∧ outside g t a) :
+    Changes ((Piece.auth h).join (executing h (outside f h)))
+      ((Piece.auth t).join (executing t (outside g t))) := by
   refine Piece.update (Piece.valid_single.mpr rfl) (Piece.single_allows.mpr trivial) ?_
   intro c ok free old
   have allow := Piece.single_allows.mp free
@@ -28,15 +28,15 @@ theorem transition {g : Frame} (keep : ∀ a, outside f a → a.holds h → a.ho
     obtain ⟨kept,still⟩ := keep a allow old
     exact ⟨kept,Piece.single_allows.mpr still⟩
 
-theorem preserve (keep : ∀ a, outside f a → a.holds h → a.holds t) :
-    Changes ((Piece.auth h).join (executing h (outside f)))
-      ((Piece.auth t).join (executing t (outside f))) :=
-  transition fun a admit live => ⟨keep a admit live,admit⟩
+theorem preserve (same : t.active = h.active) (keep : ∀ a, outside f h a → a.holds h → a.holds t) :
+    Changes ((Piece.auth h).join (executing h (outside f h)))
+      ((Piece.auth t).join (executing t (outside f t))) :=
+  transition fun a admit live => ⟨keep a admit live,admit.1.change same,admit.2⟩
 
 /-- A separated cell cannot alias a private scalar slot of this activation. -/
 theorem locate [Model] (f : Frame) (h : Radium.Heap) (x : Field) (v : Int) :
-    Memory.owns resources (executing h (outside f)) ∗ₙ field resources x v ⊢ₙ
-      Connectives.pure (Available h x ∧ x.load h = some v ∧ outside f (typed x v)) := by
+    Memory.owns resources (executing h (outside f h)) ∗ₙ field resources x v ⊢ₙ
+      Connectives.pure (Available h x ∧ x.load h = some v ∧ outside f h (typed x v)) := by
   rw [field,Memory.owns_join]
   refine Complete.trans (own_valid _ _) (BI.pure_mono ?_)
   rintro ⟨u,ok⟩
@@ -45,12 +45,12 @@ theorem locate [Model] (f : Frame) (h : Radium.Heap) (x : Field) (v : Int) :
   exact ⟨(valid_cell.mp live).1,(valid_cell.mp live).2,dis _ rfl _ rfl⟩
 
 def withCell (f : Frame) (h : Radium.Heap) (x : Field) (v : Int) : Piece :=
-  (executing h (outside f)).join (.cell x v)
+  (executing h (outside f h)).join (.cell x v)
 
-theorem writeChange (admitted : outside f (typed x v)) (live : Available t x)
+theorem writeChange (admitted : outside f h (typed x v)) (live : Available t x)
     (stored : x.load t = some z) (kept : Keeps h t [x]) (active : t.active = h.active) :
     Changes ((Piece.auth h).join (withCell f h x v)) ((Piece.auth t).join (withCell f t x z)) := by
-  have next : outside f (typed x z) := admitted
+  have next : outside f t (typed x z) := ⟨admitted.1.change active,admitted.2⟩
   have ok : Piece.Valid t (withCell f t x z) :=
     Piece.valid_join.mpr ⟨Piece.valid_single.mpr rfl,valid_cell.mpr ⟨live,stored⟩,
       Piece.disjoint_single.mpr (Piece.single_allows.mpr next)⟩
@@ -66,7 +66,7 @@ theorem writeChange (admitted : outside f (typed x v)) (live : Available t x)
     have access : Outside [x] a := (fields_allow (xs := [x]) (zs := [v]) rfl a).mp
       (by rw [Piece.fields,Piece.fields,Piece.join_unit]; exact apart)
     refine ⟨kept.asset active access value,Piece.join_allows.mpr
-      ⟨Piece.single_allows.mpr condition,?_⟩⟩
+      ⟨Piece.single_allows.mpr (show outside f t a from ⟨condition.1.change active,condition.2⟩),?_⟩⟩
     have aux := (fields_allow (xs := [x]) (zs := [z]) rfl a).mpr access
     rwa [Piece.fields,Piece.fields,Piece.join_unit] at aux
 

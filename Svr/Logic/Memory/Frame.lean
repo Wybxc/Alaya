@@ -1,4 +1,4 @@
-import Svr.Logic.Typing.Ownership
+import Svr.Logic.Memory.Survival
 
 /-! A frame may contain any number of independent claims. We check
 preservation on every step, including entry, private writes and return. -/
@@ -11,14 +11,10 @@ def Intact (F : Footprint) (h : Heap) := ∀ a, F a → a.holds h
 
 def External (F : Footprint) (xs : Fields) := ∀ a, F a → Outside xs a
 
-def Older (n : Nat) : Asset → Prop
-  | .bytes a _ => Before n a
-  | .allocation id .. => id < n
-
 structure Framed (F : Footprint) (h : Heap) (f : Frame) : Prop where
   intact : Intact F h
   free : External F f.fields
-  older : ∀ a, F a → Older f.first a
+  survives : ∀ a, F a → Survives h f.first a
 
 variable {h t : Heap} {f : Frame} {F : Footprint}
 
@@ -33,22 +29,18 @@ theorem Asset.before {a : Asset} (ok : a.holds h) : Older h.blocks.length a := b
 
 theorem Framed.step (frame : Framed F h f) (kept : Keeps h t f.fields)
     (same : t.active = h.active) : Framed F t f :=
-  { frame with intact := fun a ha => kept.asset same (frame.free _ ha) (frame.intact a ha) }
+  { frame with
+    intact := fun a ha => kept.asset same (frame.free _ ha) (frame.intact a ha)
+    survives := fun a ha => (frame.survives a ha).change same }
 
 theorem Framed.close (frame : Framed F h f) : Intact F (h.close f.first) := by
   intro a ha
-  have ok := frame.intact a ha
-  have prior := frame.older a ha
-  cases a with
-  | bytes =>
-    obtain ⟨v,p,q⟩ := ok
-    exact ⟨v,p.close prior,q⟩
-  | allocation i => simpa only [Asset.holds,Heap.active,Heap.close_old (show i < f.first from prior)] using ok
+  exact (frame.survives a ha).kept (frame.intact a ha)
 
 theorem Entered.protect {b s xs} (entry : Entered b s h xs f t)
     (intact : Intact F h) (free : External F xs) : Framed F t f := by
   have prior : ∀ a, F a → Older f.first a := fun a ha => by rw [entry.first]; exact Asset.before (intact a ha)
-  refine ⟨?_,?_,prior⟩
+  refine ⟨?_,?_,fun a ha => .inl (prior a ha)⟩
   · intro a ha
     have ok := intact a ha
     cases a with

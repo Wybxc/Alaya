@@ -58,28 +58,28 @@ private theorem beginChange {h t : Radium.Heap} {f : Frame} {loans : Fields}
     {v : Values} {b : Body} (ready : Entered b v h loans f t)
     {vs : List Int} (read : loadFields h loans = some vs) :
     Changes ((Piece.auth h).join (.bundle G loans vs))
-      ((Piece.auth t).join (executing t (outside f))) := by
+      ((Piece.auth t).join (executing t (outside f t))) := by
   refine Piece.update (Piece.valid_single.mpr rfl) (Piece.single_allows.mpr trivial) ?_
   intro c dis allowed hc
   obtain ⟨asset,rfl,admitted⟩ := Piece.admits (Memory.traverse.mp read).1.symm c allowed dis
   have free := (admitted hc).2
   have frame : Framed (· = asset) t f :=
     ready.protect (by rintro _ rfl; exact hc) (by rintro _ rfl; exact free)
-  exact ⟨frame.intact _ rfl,Piece.single_allows.mpr ⟨frame.older _ rfl,frame.free _ rfl⟩⟩
+  exact ⟨frame.intact _ rfl,Piece.single_allows.mpr ⟨frame.survives _ rfl,frame.free _ rfl⟩⟩
 
 private theorem finish {E : CoPset} {r : Output} {t : Radium.Heap} {f : Frame}
     (room : Room t n) (trace : Trace i a G r)
     (eq : borrowed i.body f = fixed i.body.cfg.signature a)
     (retained : Retained i.body.cfg.signature (borrowed i.body f) t r.observation)
     (ptr : ReturnsValue i.body.cfg.signature (borrowed i.body f) r) :
-    owns (outside f) t [] ∗ₙ api.post (cells (bases i.body.cfg.signature a)) a.input r.observation ⊢ₙ
+    owns (outside f t) t [] ∗ₙ api.post (cells (bases i.body.cfg.signature a)) a.input r.observation ⊢ₙ
       twp world E (.active (.returning r [])) ((api.traced i n G).post a) := by
   rw [owns,ownedAccounts,BI.sep_emp.to_eq]
   rw [eq] at retained ptr
   let P := fun v : Output => Memory.owns resources
     (.bundle (Room · n) (fixed i.body.cfg.signature a)
       (v.observation.data.drop i.body.cfg.signature.resultWidth))
-  have done : Memory.owns resources (executing t (outside f)) ⊢ₙ
+  have done : Memory.owns resources (executing t (outside f t)) ⊢ₙ
       twp world E (.active (.returning r [])) (fun v => Connectives.pure (v = r) ∗ₙ P v) := by
     refine twp_primitive world (· = t) rfl (fun env => current t env _) ?_ ?_
     · rintro _ rfl

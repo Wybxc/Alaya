@@ -136,7 +136,7 @@ theorem fieldAt {p : Checkpoint} {q : SpatialFormula} (fit : p.Fits i.body c)
     (next : Executes loans i c ps xs s P K scope) :
     Executes loans i c ps xs s (Connectives.pure (q.holds s) →ₙ P) K scope := by
   intro f h k gs hold roots types room limit saved stack extra start accounts E Φ stage member kont
-  have free : Memory.External (outside limit) f.fields := by
+  have free : Memory.External (outside limit h) f.fields := by
     intro a ha
     exact ha.2.smaller stack.visible
   obtain ⟨expose,collect⟩ := Checkpoint.access fit ok hold free start.config accounts m

@@ -36,14 +36,9 @@ private theorem guardChange {F G : Footprint} {h : Radium.Heap} {gs : Accounts}
 
 omit m in
 private theorem actualFrame {f limit : Frame} {saved h} (stack : Suspended f limit saved h) :
-    Framed (fun a => outside limit a ∧ a.holds h) h f := by
+    Framed (fun a => outside limit h a ∧ a.holds h) h f := by
   refine ⟨fun _ ha => ha.2,fun _ ha => ha.1.2.smaller stack.visible,?_⟩
-  intro a ha
-  cases a with
-  | bytes =>
-    obtain ⟨j,lt,r⟩ := ha.1.1
-    exact ⟨j,Nat.lt_of_lt_of_le lt stack.below,r⟩
-  | allocation => exact Nat.lt_of_lt_of_le ha.1.1 stack.below
+  exact fun _ ha => ha.1.1.later stack.below
 
 theorem Conditions.ofFields {image : Image} {api : PublicSpec}
     (provider : Provides image api) :
@@ -69,7 +64,8 @@ theorem Conditions.ofFields {image : Image} {api : PublicSpec}
     rw [provider.signature]
     exact ⟨post.1,post.2.1⟩
   refine before (Complete.trans (BI.sep_mono_left
-    (guardChange (G := outside limit) (fun _ ha _ => ha.1))) BasicUpdate.frame_right) ?_
+    (guardChange (G := outside limit t) (fun _ ha _ =>
+      ⟨(ha.1.1.close f.first).change out.restored,ha.1.2⟩))) BasicUpdate.frame_right) ?_
   exact Complete.trans (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
     (BI.sep_mono_left (Alaya.BI.emptyIntro inferInstance _ post.2.2.2))))
     (kont r t trace out.restored kept obs out.retained ptr)

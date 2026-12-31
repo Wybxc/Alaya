@@ -42,8 +42,8 @@ def Executes (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
         Observed i.body.cfg.signature r.observation →
         Retained i.body.cfg.signature (borrowed i.body f) t r.observation →
         ReturnsValue i.body.cfg.signature (borrowed i.body f) r →
-        owns (outside limit) t gs ∗ₙ K r.observation ∗ₙ R ⊢ₙ stage.check E (.active (.returning r k)) Φ) →
-      owns (outside limit) h stack ∗ₙ P ∗ₙ R ⊢ₙ stage.check E (.active start.config) Φ
+        owns (outside limit t) t gs ∗ₙ K r.observation ∗ₙ R ⊢ₙ stage.check E (.active (.returning r k)) Φ) →
+      owns (outside limit h) h stack ∗ₙ P ∗ₙ R ⊢ₙ stage.check E (.active start.config) Φ
 
 def Continues (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge)
     (bases : Fields) (s : Values) (P : SpatialProp) (K : Values → SpatialProp)
@@ -112,15 +112,15 @@ theorem ret {xs : List Scalar} (p : TypedStatement loans i c ps (.ret xs) es qs)
 
 private theorem group (f : Frame) (h : Radium.Heap) (gs : Accounts) (x : Field) (v : Int)
     (rest : SpatialProp) :
-    (owns (outside f) h gs ∗ₙ field resources x v ∗ₙ rest) =
+    (owns (outside f h) h gs ∗ₙ field resources x v ∗ₙ rest) =
     ((Memory.owns resources (Indexed.withCell f h x v) ∗ₙ ownedAccounts resources gs) ∗ₙ rest) := by
   rw [owns,Indexed.withCell,← Memory.owns_join,field,← BI.sep_assoc.to_eq]
   exact congrArg (fun q : SpatialProp => q ∗ₙ rest) BI.sep_right_comm.to_eq
 
 private theorem access {f : Frame} {h : Radium.Heap} {gs : Accounts} {x : Field} {v : Int}
     (rest : SpatialProp) :
-    owns (outside f) h gs ∗ₙ field resources x v ∗ₙ rest ⊢ₙ
-      Connectives.pure (Available h x ∧ x.load h = some v ∧ outside f (typed x v)) :=
+    owns (outside f h) h gs ∗ₙ field resources x v ∗ₙ rest ⊢ₙ
+      Connectives.pure (Available h x ∧ x.load h = some v ∧ outside f h (typed x v)) :=
   Complete.trans (BI.sep_mono (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)
     (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp)) (Indexed.locate f h x v)
 

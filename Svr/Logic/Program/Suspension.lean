@@ -107,72 +107,50 @@ theorem Suspended.push {b s lent} (stack : Suspended f limit xs h)
 
 theorem Suspended.localChange (stack : Suspended f limit xs h)
     (kept : Keeps h t f.fields) (stable : t.active = h.active) :
-    Changes ((Piece.auth h).join (executing h (outside limit)))
-      ((Piece.auth t).join (executing t (outside limit))) :=
-  Indexed.preserve fun _ free prior => kept.asset stable
+    Changes ((Piece.auth h).join (executing h (outside limit h)))
+      ((Piece.auth t).join (executing t (outside limit t))) :=
+  Indexed.preserve stable fun _ free prior => kept.asset stable
     (free.2.smaller stack.visible) prior
 
 theorem Suspended.closeChange (stack : Suspended f limit xs h) :
-    Changes ((Piece.auth h).join (executing h (outside limit)))
-      ((Piece.auth (h.close f.first)).join (executing (h.close f.first) (outside limit))) := by
-  refine Indexed.preserve ?_
+    Changes ((Piece.auth h).join (executing h (outside limit h)))
+      ((Piece.auth (h.close f.first)).join (executing (h.close f.first) (outside limit (h.close f.first)))) := by
+  refine Indexed.transition ?_
   intro a allowed ok
-  cases a with
-  | bytes =>
-    obtain ⟨v,p,q⟩ := ok
-    obtain ⟨i,lt,eq⟩ := allowed.1
-    exact ⟨v,p.close ⟨i,Nat.lt_of_lt_of_le lt stack.below,eq⟩,q⟩
-  | allocation i =>
-    have lt := Nat.lt_of_lt_of_le (show i < limit.first from allowed.1) stack.below
-    simpa only [Asset.holds,Radium.Heap.active,Radium.Heap.close_old lt] using ok
+  exact ⟨(allowed.1.later stack.below).kept ok,allowed.1.close _,allowed.2⟩
 
-private theorem combine {a : Asset} (outer : outside limit a) (inner : outside g a) :
-    outside (extendFrame limit g) a := by
-  constructor
-  · cases a with
-    | bytes r =>
-      obtain ⟨i,h,p⟩ := outer.1
-      obtain ⟨j,k,q⟩ := inner.1
-      have e : i = j := by simpa using p.symm.trans q
-      subst j
-      exact ⟨i,show i < min limit.first g.first by omega,p⟩
-    | allocation i =>
-      have l : i < limit.first := outer.1
-      have r : i < g.first := inner.1
-      exact show i < min limit.first g.first by omega
-  · cases a with
-    | allocation | bytes =>
-      intro x mem
-      exact (List.mem_append.mp mem).elim (inner.2 x) (outer.2 x)
-
-private theorem enclosing {a : Asset} (outer : outside (extendFrame limit g) a) :
-    outside limit a := by
-  refine ⟨?_,outer.2.smaller (List.subset_append_right ..)⟩
+private theorem combine {a : Asset} (outer : outside limit h a) (inner : outside g h a) :
+    outside (extendFrame limit g) h a := by
+  refine ⟨outer.1.both inner.1,?_⟩
   cases a with
-  | bytes =>
-    obtain ⟨i,lt,p⟩ := outer.1
-    exact ⟨i,Nat.lt_of_lt_of_le lt (Nat.min_le_left ..),p⟩
-  | allocation => exact Nat.lt_of_lt_of_le outer.1 (Nat.min_le_left ..)
+  | allocation | bytes =>
+    intro x mem
+    exact (List.mem_append.mp mem).elim (inner.2 x) (outer.2 x)
+
+private theorem enclosing {a : Asset} (outer : outside (extendFrame limit g) h a) :
+    outside limit h a :=
+  ⟨outer.1.later (Nat.min_le_left ..),outer.2.smaller (List.subset_append_right ..)⟩
 
 theorem enterChange {b s lent} (limit : Frame) (sub : lent ⊆ limit.fields)
     (entry : Entered b s h lent g t) :
-    Changes ((Piece.auth h).join (executing h (outside limit)))
-      ((Piece.auth t).join (executing t (outside (extendFrame limit g)))) := by
+    Changes ((Piece.auth h).join (executing h (outside limit h)))
+      ((Piece.auth t).join (executing t (outside (extendFrame limit g) t))) := by
   refine Indexed.transition ?_
   intro a outer live
   have frame : Framed (· = a) t g :=
     entry.protect (by rintro _ rfl; exact live)
       (by rintro _ rfl; exact outer.2.smaller sub)
-  exact ⟨frame.intact a rfl,combine outer ⟨frame.older a rfl,frame.free a rfl⟩⟩
+  exact ⟨frame.intact a rfl,combine (limit := limit) (g := g) (h := t)
+    ⟨outer.1.enter entry.restore,outer.2⟩ ⟨frame.survives a rfl,frame.free a rfl⟩⟩
 
 theorem Suspended.resumeChange (stack : Suspended f limit xs h) (g : Frame)
     (kept : Keeps t u f.fields) (active : u.active = t.active) :
-    Changes ((Piece.auth t).join (executing t (outside (extendFrame limit g))))
-      ((Piece.auth u).join (executing u (outside limit))) := by
+    Changes ((Piece.auth t).join (executing t (outside (extendFrame limit g) t)))
+      ((Piece.auth u).join (executing u (outside limit u))) := by
   refine Indexed.transition ?_
   intro a frame live
   have outer := enclosing frame
   exact ⟨kept.asset active (outer.2.smaller stack.visible)
-    live,outer⟩
+    live,outer.1.change active,outer.2⟩
 
 end Svr.Logic.Spatial
