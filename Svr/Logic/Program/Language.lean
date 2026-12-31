@@ -17,6 +17,23 @@ abbrev lang : Noel.Language where
   of_to := by intro e r h; cases e <;> simp_all [toVal]
   no_value_step := by intro _ _ _ _ _ h; cases h <;> rfl
 
+instance readAtomic (x) : lang.Atomic (.read x) where
+  nonvalue := rfl
+  returns := by intro _ _ _ _ h; cases h; exact ⟨_,rfl⟩
+
+instance writeAtomic (x z) : lang.Atomic (.write x z) where
+  nonvalue := rfl
+  returns := by intro _ _ _ _ h; cases h; exact ⟨_,rfl⟩
+
+instance rmwAtomic (op x arg) : lang.Atomic (.rmw op x arg) where
+  nonvalue := rfl
+  returns := by intro _ _ _ _ h; cases h; exact ⟨_,rfl⟩
+
+theorem forkStep (child : Expr) : lang.ForkStep (.fork child) child ⟨Svr.Semantics.ofFields [],none⟩ where
+  nonvalue := rfl
+  progress _ := Physical.fork
+  unique := by intro _ _ _ _ step; cases step; exact ⟨rfl,rfl,rfl⟩
+
 instance sequencing : lang.HasSeq where
   seq := Expr.seq
   ctx k := {

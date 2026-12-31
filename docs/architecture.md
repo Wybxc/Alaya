@@ -263,6 +263,22 @@ step finishes the operation and releases the locks. A competing writer
 cannot enter between those steps. [Memory tests](../tests/lean/SvrTest/Radium.lean)
 cover conflicting operations, stale aliases and invalid encodings.
 
+[Sequentially consistent read-modify-write](../Svr/Semantics/Atomic.lean)
+returns the old integer and writes the replacement in one physical step.
+Addition and subtraction wrap at the width of the cell. The same physical
+heap and Noel language support [fork and shared invariants](../Svr/Logic/Program/Concurrent.lean).
+A persistent handle grants access for one atomic step. The step must return
+a complete protected state before the thread continues. Its state index can
+describe more than the stored word. The single stack reservation belongs to
+the invariant for this primitive protocol.
+
+The [concurrent counter](../tests/lean/SvrTest/Concurrent.lean) uses Noel
+adequacy to prove safety and termination for every scheduling choice.
+The parent and child increment an even byte by two. The parent's result
+is even regardless of ordering. This theorem concerns the shared primitive
+and explicit fork at the program boundary. Arbitrary concurrent Rust calls
+would also need separate stack frames and interference rules.
+
 The [compiler adapter](../crates/svr-rustc/src/layout.rs) asks rustc for
 sizes, alignments, physical field offsets and enum representations on
 supported 64-bit little-endian targets. [Places](../Svr/Semantics/Place.lean)

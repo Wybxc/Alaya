@@ -1,4 +1,5 @@
 import Svr.Semantics.Run
+import Svr.Semantics.Atomic
 
 /-! The program language starts functions in an existing physical heap.
 Each internal transition uses the same small step as the executable CFG.
@@ -17,6 +18,8 @@ inductive Expr where
   | active (c : Config)
   | read (x : Field)
   | write (x : Field) (z : Int)
+  | rmw (op : Rmw) (x : Field) (arg : Int)
+  | fork (child : Expr)
   | observe (xs : Fields)
   | allocate (layout : Radium.Layout) (contents : Radium.Value)
   | release (ptr : Radium.Loc) (layout : Radium.Layout)
@@ -38,6 +41,10 @@ inductive Physical : Expr → Radium.Heap → Expr → Radium.Heap → List Expr
       x.load h = some z → Physical (.read x) h (.value ⟨ofFields [z],none⟩) h []
   | write {x : Field} {h z t} :
       x.store h z = some t → Physical (.write x z) h (.value ⟨ofFields [z],none⟩) t []
+  | rmw {op : Rmw} {x arg h old t} :
+      op.run x arg h = some (old,t) →
+      Physical (.rmw op x arg) h (.value ⟨ofFields [old],none⟩) t []
+  | fork {child h} : Physical (.fork child) h (.value ⟨ofFields [],none⟩) h [child]
   | observe {xs h vs} : loadFields h xs = some vs →
       Physical (.observe xs) h (.value ⟨ofFields vs,none⟩) h []
   | allocate {h : Radium.Heap} {l v p t} : h.allocate .heap l v = some (p,t) →

@@ -12,6 +12,7 @@ import SvrTest.Types
 import SvrTest.Chain
 import SvrTest.Dynamic
 import SvrTest.Buffer
+import SvrTest.Concurrent
 import SvrTest.Pointers
 import SvrTest.Radium
 import SvrTest.Arithmetic

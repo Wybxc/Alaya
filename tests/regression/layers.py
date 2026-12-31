@@ -78,7 +78,13 @@ MODULES = {
     "Svr/Logic/Program/Funding": ("Svr.Spec.HeapEffect", "Svr.Logic.Typing.Entry", "Svr.Logic.Memory.Dynamic"),
     "Svr/Logic/Program/Dynamic": ("Svr.Logic.Memory.Dynamic", "Svr.Logic.Program.World"),
     "Svr/Logic/Program/Heap": ("Svr.Logic.Program.Suspension", "Svr.Logic.Program.Dynamic", "Svr.Logic.Places.Box"),
-    "Svr/Logic/Program/Box": ("Svr.Logic.Program.Assertion",),
+    "Svr/Logic/Program/Assertion": ("Svr.Logic.Program.Funding", "Svr.Logic.Program.Heap",
+                                    "Svr.Logic.Memory.Buffer", "Svr.Logic.Program.Spec", "Alaya.Language.Audit"),
+    "Svr/Logic/Program/Buffer": ("Svr.Logic.Program.Allocation", "Alaya.Language.Audit"),
+    "Svr/Logic/Program/Copy": ("Svr.Logic.Program.Buffer", "Svr.Logic.Memory.Copy", "Alaya.Language.Audit"),
+    "Svr/Logic/Program/Concurrent": ("Svr.Logic.Program.Access", "Noel.Vault.Invariant"),
+    "Svr/Logic/Program/Allocation": ("Svr.Logic.Program.Assertion",),
+    "Svr/Logic/Program/Box": ("Svr.Logic.Program.Allocation",),
     "Svr/Logic/Program/Scope": ("Svr.Logic.Program.Correctness",),
     "Svr/Logic/Program/Rules": ("Svr.Logic.Program.Scope",),
     "Svr/Logic/Program/Progress": ("Svr.Logic.Program.Adequacy", "Svr.Semantics.ABI"),
@@ -136,7 +142,7 @@ def lean():
             require(not re.search(r"\binclude_(?:str|bytes)\b", text) and not FORBIDDEN.search(text),
                     f"downstream data in {source}")
             # A leaf with its own dependency budget is checked below.
-            # Keep heap-specific imports local to funding and allocation.
+            # Keep heap-specific imports local to their rules and assertion interpretation.
             leaf = source.relative_to(ROOT).with_suffix("").as_posix()
             imports = MODULES.get(leaf, allowed) if folder == "Svr/Logic/Program" else allowed
             for name in IMPORTS.findall(text):
