@@ -67,23 +67,41 @@ def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
     return (List.range' x.base x.type.scalars.length).map Scalar.slot
   | e => do return [← operand b refs e]
 
-/-- The same non-null handle represents Box and Some. Extracting it
-from an option still has to establish the destination's nonzero bound. -/
-def readFor (b : Body) (refs : Refs) (ty : RustType) (args : List Operand) : Decode (List Scalar) := do
-  let .boxed _ name nullable payload := ty | do
-    if ty.scalars.any ScalarType.isAddress then throw "assign individual owner fields separately"
-    return (← args.mapM (readValue b refs)).flatten
-  let [value] := args | throw "expected one owner operand"
+/-- An aggregate move preserves the full nominal type. A single box can
+also change nullability via Some or its checked elimination. -/
+private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand) :
+    Decode (List Scalar) := do
+  unless ty.scalars.any ScalarType.isAddress do
+    let fields ← readValue b refs value
+    unless fields.length == ty.scalars.length do throw "incompatible field width"
+    return fields
   match value with
   | .num 0 =>
-    unless nullable do throw "null Box"
+    let .boxed _ _ true _ := ty | throw "null Box"
     return [.num 0]
   | .read (.move p) =>
     let x ← locate b refs .move p
+    if x.type == ty then return (List.range' x.base x.type.scalars.length).map Scalar.slot
+    let .boxed _ name _ payload := ty | throw "incompatible aggregate owner"
     let .boxed _ other _ content := x.type | throw "expected an owned pointer"
     unless name == other && content == payload do throw "different owned pointee types"
     return [.slot x.base]
   | _ => throw "expected a moved owner or None"
+
+/-- Constructors consume one operand per declared field, in order, so a
+second move of a field observes the first move's initialization change. -/
+def readFor (b : Body) (refs : Refs) (ty : RustType) (args : List Operand) : Decode (List Scalar) := do
+  unless ty.scalars.any ScalarType.isAddress do
+    return (← args.mapM (readValue b refs)).flatten
+  if let .product _ _ fs := ty then
+    if let [.read (.move p)] := args then
+      let x ← resolve b (← get).storage refs p
+      if x.type == ty then return ← component b refs ty (.read (.move p))
+    unless fs.length == args.length do throw "expected one operand per field"
+    let parts ← (fs.zip args).mapM fun ((_,field),a) => component b refs field a
+    return parts.flatten
+  let [value] := args | throw "expected one owner operand"
+  component b refs ty value
 
 def register (b : Body) (h : Nat) (kind : PointerKind) : Decode RustType := do
   (← get).storage.require h true

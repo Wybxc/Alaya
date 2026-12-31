@@ -276,6 +276,8 @@ pub fn fresh(x:u32) -> Box<u32> { Box::new(x) }
 pub fn read(b:Box<u32>) -> u32 { *b }
 pub fn pass(b:Box<bool>) -> Box<bool> { b }
 pub fn release(b:Box<bool>) { drop(b); }
+pub fn pack(a:Box<bool>,b:Box<bool>) -> (Box<bool>,Box<bool>) { (a,b) }
+pub fn unpack(pair:(Box<bool>,Box<bool>)) -> Box<bool> { pair.1 }
 #[alaya::ensures(result == y)]
 pub fn replace(x:u32,y:u32) -> u32 { let mut b = Box::new(x); *b = y; *b }
 pub fn relay(x:u32, other:Box<bool>) -> u32 {
@@ -289,6 +291,12 @@ pub fn indirect(x:u32) -> u32 { outer(x) }
     checked = driver(root, owned, "build", *strict, "--release", "--no-search")
     require("consumer::indirect [TWP inferred]" in checked.stderr, checked.stderr)
     data = json.loads(path.read_bytes())
+    altered = deepcopy(data)
+    pack = next(f for f in altered["functions"] if f["name"] == "consumer::pack")
+    args = next(s[2] for b in pack["body"]["blocks"] for s in b["statements"]
+                if s[0] == "assign" and len(s[2]) == 2)
+    args[1] = args[0]
+    replay(root, altered, "uninitialized field")
     make = next(f for f in data["functions"] if f["name"] == "consumer::fresh")
     api = make["evidence"]["public"]
     require(api["heap_budget"] > 0 and api["implicit_resources"], api)

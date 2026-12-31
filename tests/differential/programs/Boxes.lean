@@ -47,12 +47,25 @@ theorem roundtrip : Realizes checked.«boxes::roundtrip».image (result 0) .tota
 theorem replace : Realizes checked.«boxes::replace».image (result 1) .total (.heap 115) :=
   checked.«boxes::replace».spatial
 
+def exchangeSpec (x y : Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => Alaya.BI.sep b (blockCells b cell ty (s 0) x) (blockCells b cell ty (s 1) y),
+   fun cell _ r => Alaya.BI.existsOf b fun a => Alaya.BI.existsOf b fun c =>
+     Alaya.BI.sep b (blockCells b cell ty (r 0) a) (blockCells b cell ty (r 1) c)⟩
+
+theorem exchange (x y : Int) : Realizes checked.«boxes::exchange».image (exchangeSpec x y) :=
+  checked.«boxes::exchange».spatial x y
+
+theorem pick : Realizes checked.«boxes::pick».image
+    (fun _ b => ⟨fun _ _ => Alaya.BI.emp b,fun _ _ _ => Alaya.BI.emp b⟩) .total (.heap 152) :=
+  checked.«boxes::pick».spatial
+
 run_meta do
   Svr.DependencyAudit.check [``roundtrip, ``replace]
     [``Executes.call, ``Executes.allocate, ``Executes.store, ``Executes.load, ``Executes.release,
      ``Memory.HeapSlot.create, ``Memory.HeapSlot.Owns.release, ``Funds.create,
      ``Resource.creating, ``Resource.disposing, ``Conditions.Checked.tracedSpec] []
-  Alaya.Language.audit [``create, ``consume, ``roundtrip, ``replace]
+  Svr.DependencyAudit.check [``pick] [``Resource.unpackFrame, ``Alaya.BI.witness, ``Executes.release] []
+  Alaya.Language.audit [``pick, ``exchange, ``create, ``consume, ``roundtrip, ``replace]
 
 private def live (h : Radium.Heap) := h.blocks.countP (·.contents.isSome)
 
@@ -73,5 +86,11 @@ private def framed : Option (Int × Int × Nat × Int) := do
   return (a 0,b 0,live u,← Field.load ⟨old,ty⟩ u)
 
 #guard framed == some (13,29,1,38)
+
+private def moved : Option (Int × Nat) := do
+  let (.returned r,t) := checked.«boxes::pick».image.runIn 300 .empty [] (ofFields [19,42]) | none
+  return (r 0,live t)
+
+#guard moved == some (19,0)
 
 end Boxes

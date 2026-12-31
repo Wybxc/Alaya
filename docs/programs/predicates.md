@@ -244,7 +244,9 @@ With no named predicate, integer and boolean boxes transfer one ticket
 and the matching typed bytes each. The proof quantifies over each input
 value and provides a witness for each output value. Calling the function
 introduces fresh, arbitrary output values while retaining the caller's
-other resources. Ordinary `requires` and `ensures` clauses can further
+other resources. Tuples and structs transfer one occurrence per owned
+field. A partial move removes just that field. Automatic drop visits the
+remaining owners in declaration order. Ordinary `requires` and `ensures` clauses can further
 constrain the scalar observations. A named predicate supplies the whole
 spatial footprint, so a client can rely on a specific payload relation.
 

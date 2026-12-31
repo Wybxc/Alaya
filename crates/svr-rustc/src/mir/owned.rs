@@ -3,7 +3,7 @@
 //! Load, overwrite, and conditional drop remain distinct checked steps.
 //! Append expansion blocks so no original location is renumbered.
 use super::{
-    Block, Callee, Check, Frame, Location, MirOperand, Place, ProjectionElem, R, S, Shape,
+    Address, Block, Callee, Check, Frame, Location, MirOperand, Place, ProjectionElem, R, S, Shape,
     Statement, T, Terminator, address, mir, number, rust_type_in, ty,
 };
 use rustc_hir::def::DefKind;
@@ -41,6 +41,35 @@ impl<'a> Expansion<'a> {
             terminator,
         });
         n
+    }
+    /// MIR still contains structural drop glue before drop elaboration.
+    /// Preserve declaration order, including partially moved aggregates.
+    /// The semantics checks initialization at each individual drop.
+    fn drop_glue(
+        &mut self,
+        place: Address,
+        shape: &Shape,
+        target: usize,
+    ) -> Option<Terminator<Callee>> {
+        fn leaves(place: Address, shape: &Shape, out: &mut Vec<Address>) {
+            match shape {
+                Shape::Boxed { .. } => out.push(place),
+                Shape::Tuple(fields) | Shape::Struct(_, fields) => {
+                    for (i, field) in fields.iter().enumerate() {
+                        leaves(place.field(i), field, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut owners = Vec::new();
+        leaves(place, shape, &mut owners);
+        let (first, rest) = owners.split_first()?;
+        let mut next = target;
+        for field in rest.iter().rev() {
+            next = self.append(Vec::new(), Terminator::Drop(field.clone(), next));
+        }
+        Some(Terminator::Drop(first.clone(), next))
     }
     fn scratch(&mut self, ty: RustType) -> usize {
         let n = self.local + self.locals.len();
@@ -280,9 +309,10 @@ impl<'tcx> Frame<'_, 'tcx> {
             }
             if self.tcx.is_diagnostic_item(rustc_span::sym::mem_drop, def)
                 && let MirOperand::Move(place) = arg.node
-                && matches!(self.shapes[place.local.index()], Shape::Boxed { .. })
+                && !self.reference(place.local)
             {
-                return Ok(Some(Terminator::Drop(self.place(place)?.0, target.index())));
+                let (place, shape) = self.place(place)?;
+                return Ok(extra.drop_glue(place, shape, target.index()));
             }
         }
         if let T::Drop { place, target, .. } = t {
@@ -297,12 +327,8 @@ impl<'tcx> Frame<'_, 'tcx> {
                     next,
                 )));
             }
-            if matches!(self.shapes[place.local.index()], Shape::Boxed { .. }) {
-                return Ok(Some(Terminator::Drop(
-                    self.place(*place)?.0,
-                    target.index(),
-                )));
-            }
+            let (place, shape) = self.place(*place)?;
+            return Ok(extra.drop_glue(place, shape, target.index()));
         }
         Ok(None)
     }

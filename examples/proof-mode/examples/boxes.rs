@@ -62,4 +62,21 @@ pub fn replace(x: u32, y: u32) -> u32 {
     *second
 }
 
+// The ABI transfers both owners. No explicit resource predicates are
+// needed for moving, taking a field and dropping the rest of a pair.
+pub fn exchange(a: Box<u32>, b: Box<u32>) -> (Box<u32>, Box<u32>) {
+    (b, a)
+}
+
+pub fn second(pair: (Box<u32>, Box<u32>)) -> Box<u32> {
+    pair.1
+}
+
+#[alaya::total]
+pub fn pick(x: u32, y: u32) -> u32 {
+    let pair = exchange(Box::new(x), Box::new(y));
+    let kept = second(pair);
+    *kept
+}
+
 fn main() {}
