@@ -63,6 +63,7 @@ fn pretty(t: &Term, names: &[String], min: u8) -> String {
         ("List.append", "++", 5),
         ("Nat.add", "+", 6),
         ("Int.add", "+", 6),
+        ("Int.sub", "-", 6),
         ("Nat.mul", "*", 7),
         ("Int.mul", "*", 7),
     ] {

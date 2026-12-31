@@ -19,6 +19,7 @@ def entries : List (Entry model) := [
   ⟨⟨"Int.ofNat", "ofNat", "Int.ofNat", 0, nat ⇒ᵀ int⟩, fun _ => Int.ofNat⟩,
   ⟨⟨"Int.negSucc", "negSucc", "Int.negSucc", 0, nat ⇒ᵀ int⟩, fun _ => Int.negSucc⟩,
   ⟨⟨"Int.add", "add", "Int.add", 0, int ⇒ᵀ int ⇒ᵀ int⟩, fun _ => Int.add⟩,
+  ⟨⟨"Int.sub", "sub", "Int.sub", 0, int ⇒ᵀ int ⇒ᵀ int⟩, fun _ => Int.sub⟩,
   ⟨⟨"Int.mul", "mul", "Int.mul", 0, int ⇒ᵀ int ⇒ᵀ int⟩, fun _ => Int.mul⟩
 ]
 

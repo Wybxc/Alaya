@@ -380,7 +380,7 @@ impl Scope<'_> {
             E::Call(c) => self.call_hint(c, vars),
             E::Paren(p) => self.hint(&p.expr, vars),
             E::Block(b) => self.hint(single_expression(b)?, vars),
-            E::Binary(b) if matches!(b.op, BinOp::Add(_) | BinOp::Mul(_)) => self
+            E::Binary(b) if matches!(b.op, BinOp::Add(_) | BinOp::Sub(_) | BinOp::Mul(_)) => self
                 .hint(&b.left, vars)
                 .or_else(|| self.hint(&b.right, vars)),
             E::Binary(_) => Some(Ty::Prop),
@@ -538,6 +538,7 @@ impl Scope<'_> {
                         };
                         let op = match b.op {
                             BinOp::Add(_) => "add",
+                            BinOp::Sub(_) if t == "Int" => "sub",
                             BinOp::Mul(_) => "mul",
                             BinOp::Le(_) | BinOp::Ge(_) => "le",
                             BinOp::Lt(_) | BinOp::Gt(_) => "lt",

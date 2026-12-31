@@ -51,3 +51,14 @@ fn abstract_members_typecheck_without_supplying_evidence() {
         .unwrap();
     verifier.declare(&d).unwrap();
 }
+
+#[test]
+fn integer_difference_uses_the_integer_operation() {
+    let p = Profile::new(Catalog::standard());
+    let infix = p.definition("d", "fn d(x: Int) -> Int { x - 1 }").unwrap();
+    let named = p
+        .definition("d", "fn d(x: Int) -> Int { Int::sub(x, 1) }")
+        .unwrap();
+    assert_eq!(infix, named);
+    assert!(p.definition("d", "fn d(x: Nat) -> Nat { x - 1 }").is_err());
+}
