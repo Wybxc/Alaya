@@ -315,7 +315,9 @@ its loan and receives the final contents alongside the result.
   The [planner](../../Svr/VC/Plan.lean) handles loops when it can find
   a stable header and an invariant. A total proof also needs a decrease
   on each reachable back edge.
-  Unrestricted pointer operations and generic bodies remain outside this automated path.
+  A generic body can move thin `Box<T>` and `Option<Box<T>>` handles.
+  An operation on a [boxed field](predicates.md#reverse-an-owned-chain) needs
+  a known layout for that field. General pointer arithmetic remains unsupported.
 - For indexed memory, [predicate contracts](predicates.md) add a
   user-defined spatial assertion to the ABI conditions. They can use a
   recursively defined invariant and a mathematical natural-valued rank.
@@ -361,8 +363,8 @@ It accepts the [same assertions](../proof-mode.md#use-one-assertion-at-a-contrac
 as `requires`, `ensures` and `proof!`. Multiple invariants combine by
 separating conjunction. Use `#[alaya::decreases(expr)]` to choose a
 measure. The verifier interprets the integer expression as a natural
-number, mapping negative values to zero. The current attributes do
-not support `for` or `while let`.
+number, mapping negative values to zero. The attributes support `while let`.
+The marker precedes the match and its pattern bindings. `for` is unsupported.
 
 An enclosing `#[alaya::requires(...)]`, `#[alaya::ensures(...)]`,
 `#[alaya::total]` or `#[alaya::using(...)]` macro reads these attributes when it expands

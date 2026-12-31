@@ -66,4 +66,39 @@ run_cmd Lean.Elab.Command.liftTermElabM do
   expect imports "no evidence of entry" "from the spatial precondition"
     (changeEntry (.contract ghosts pre post) [])
 
+private def alterOwner (f : Input.Procedure) (edit : Statement → Statement) : Input.Procedure :=
+  {f with cfg := {f.cfg with blocks := f.cfg.blocks.map fun b =>
+    {b with statements := b.statements.map edit}}}
+
+run_cmd Lean.Elab.Command.liftTermElabM do
+  let data ← Lean.ofExcept (Input.decode (include_str
+    "../../../examples/target/alaya/contracts/owned/example.json"))
+  let imports ← checkImports Alaya.BI.profile `RejectedPredicates.Links data.libraries
+  let some item := data.functions.find? (·.label == "owned::reverse")
+    | throwError "missing owned reverse"
+  let f := item.toProcedure
+  let [entry,head] := f.proofs | throwError "missing ownership assertions"
+  let some ⟨.invariant locals inv (some rank),rules⟩ := head.predicate | throwError "missing rank"
+  let wrong := PredicateClaim.invariant locals inv (some {rank with args := [.ghost "done"]})
+  expect imports "unbounded owned iteration" "preservation or exit failed"
+    {f with proofs := [entry,{head with predicate := some ⟨wrong,rules⟩}]}
+  expect imports "duplicate the next link" "an owned field must be taken"
+    (alterOwner f fun
+      | .storeMember _ _ _ (.num 0) => .nop
+      | s => s)
+  expect imports "copy the previous node" "expected a moved owner"
+    (alterOwner f fun
+      | .storeMember p off ty (.read (.move src)) => .storeMember p off ty (.read (.copy src))
+      | s => s)
+  expect imports "lose the previous node" "preservation or exit failed"
+    (alterOwner f fun
+      | .storeMember p off ty (.read (.move _)) => .storeMember p off ty (.num 0)
+      | s => s)
+  let some (_,i) := f.cfg.blocks.zipIdx.find? (fun (b,_) => b.statements.any fun
+    | .storeMember _ _ _ (.num 0) => true
+    | _ => false)
+    | throwError "missing take"
+  expect imports "enter in the middle of a field transfer" "requires a preceding take or drop"
+    {f with cfg := {f.cfg with blocks := f.cfg.blocks ++ [⟨[],.jump i⟩]}}
+
 end RejectedPredicates

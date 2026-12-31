@@ -215,12 +215,14 @@ Alaya 继续完善结构归纳、良基归纳、字典序、互递归定义和�
 
 ### B. 真实所有权链表
 
-从[切片 arena 反转](../examples/proof-mode/examples/reverse.rs)推进到以下 Rust 数据结构。
+[切片 arena 反转](../examples/proof-mode/examples/reverse.rs)和[所有权链表反转](../examples/proof-mode/examples/owned.rs)
+共用[同一组证明](../examples/proof-mode/src/chain.rs)。下例省略了契约与循环属性。
 
 ```rust
+#[repr(C)]
 struct Node<T> {
-    value: T,
     next: Option<Box<Node<T>>>,
+    value: T,
 }
 
 type Link<T> = Option<Box<Node<T>>>;
@@ -307,6 +309,14 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 显式或自动推导的整数度量与谓词度量共享良基归纳规则。函数指针参数支持同样的混合契约。
 混合契约的调用者也能直接复用普通字段契约和已验证的递归函数。
 调用时暂停未借出的私有字段，返回时在原位置核对每个借出字段并更新其观察。[独立检查](../tests/differential/programs/Mixed.lean)重建完整规约并核对内存执行。
+
+阶段 8 已接通薄指针 `Box<T>`、`Option<Box<T>>`、`while let`、`Some` 模式、
+`None`、已知布局的字段投影和对可选指针字段的 `take`。编译器在函数的泛型环境中查询布局。
+反转例子把 `next` 放在 `#[repr(C)]` 的第一个字段，移动链接时无需知道 `T` 的布局。
+[独立检验](../tests/differential/programs/Owned.lean)把分配凭据和每个元素的类型资源
+与节点身份配对，证明反转后的完整序列保留这些资源。
+[跨包客户端](../tests/differential/programs/roundtrip.rs)调用两次反转，并使用另一个包中的列表定理。
+当前所有权链表使用已存在的堆节点。创建新分配、释放非空 Box 及运行任意析构函数仍需扩展程序逻辑。
 
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |

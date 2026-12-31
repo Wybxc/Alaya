@@ -5,8 +5,8 @@ next node. Index zero terminates the chain. The chain can have any finite
 length, skip entries and visit indices in any order. Reversal should
 preserve every node identity and leave the caller's other cells alone.
 
-Read the [Rust implementation and its proofs](../../examples/proof-mode/examples/reverse.rs)
-together. Check them from the repository root with
+Read the [Rust implementation](../../examples/proof-mode/examples/reverse.rs)
+and [shared proof module](../../examples/proof-mode/src/chain.rs) together. Check them from the repository root with
 
 ```sh
 cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example reverse --no-search --deny-unverified
@@ -206,18 +206,46 @@ It must find a simultaneous assignment for the whole input. An
 It supplies no new cell. A call with only empty facts can leave the
 caller's entire spatial frame intact.
 
+## Reverse an owned chain
+
+The [owned version](../../examples/proof-mode/examples/owned.rs) uses
+`Option<Box<Node<T>>>` and exactly the same `chain` module. Run it with
+
+```sh
+cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example owned --no-search --deny-unverified
+```
+
+Here `cells(head.next)` obtains the *field interpretation* from the type.
+It needs no live node at the head. Given a nonzero key, that interpretation
+owns the next pointer at the corresponding base plus the field offset.
+A key records both the allocation identity and the byte address. Zero
+denotes `None`. `address_limit()` is the exclusive upper bound for keys,
+including provenance. The bytes in memory still occupy one thin pointer.
+
+We put `next` first in a `#[repr(C)]` record. Its offset is then fixed for
+every sized `T`. The procedure can change the links without knowing the
+size, contents, copy rules or destructor of the payload. `while let` tests
+the discriminant, `Some` moves out the non-null owner and `take` leaves a
+checked `None` before the next assignment. The length of the untouched
+suffix decreases. The [independent check](../../tests/differential/programs/Owned.lean)
+attaches a separate allocation ticket and typed payload to each node,
+then reorders those assertions by the same permutation as the links.
+An unrelated allocation remains framed. A stale pointer to a reused
+address cannot access the new node.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and
 return resources. The Rust interface currently specializes it to scalar
-observations and mutable slices of supported integer types. It handles
-indexed access and whole-slice arguments, with ghost types inferred from
+observations, borrowed fields, mutable integer slices and thin owned pointers.
+It handles indexed accesses and whole-slice arguments, with ghost types inferred from
 exported definitions. The caller must provide enough spatial information
 to infer each ghost. For operation refinement the index map must depend
 only on the promised ghost parameters and work for all actual inputs.
-Capturing closures, arbitrary allocations such as a
-chain of `Box` values, and combining fixed field loans and indexed cells
-in one imported predicate contract need further execution rules.
+Imported predicates may combine fixed field loans and indexed cells.
+The owned example moves previously allocated nodes. Creating a fresh
+allocation, dropping a nonempty chain and invoking a capturing closure
+require further execution rules.
 
 For ordinary mutable fields use [field assertions](../proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement).
 For numeric contracts and functions with no written specification see

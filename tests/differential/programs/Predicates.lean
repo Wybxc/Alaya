@@ -1,3 +1,4 @@
+import SvrTest.Chain
 import Svr.Verification.Check
 import Svr.DependencyAudit
 import Alaya.BI.Basis
@@ -16,15 +17,7 @@ run_cmd do
   Svr.Verification.checkFile Alaya.BI.profile
     "../../../examples/target/alaya/contracts/reverse/example.json"
 
-def nodes {A : Type} (b : BI A) (atIndex : Int → Int → A) (n h : Int) (xs : List Int) : A :=
-  Alaya.Collections.recurse Int (BI A → (Int → Int → A) → Int → Int → A)
-    (fun B _ _ p => Alaya.BI.emptyFact B (p = 0))
-    (fun i _ rest B link len p =>
-      Alaya.BI.sep B (Alaya.BI.emptyFact B (p = i))
-        (Alaya.BI.sep B (Alaya.BI.emptyFact B (0 < p))
-          (Alaya.BI.sep B (Alaya.BI.emptyFact B (p < len))
-            (Alaya.BI.existsOf B fun q => Alaya.BI.sep B (link p q) (rest B link len q)))))
-    xs b atIndex n h
+open ChainChecks
 
 def reverseSpec (xs : List Int) : Resource.Contract :=
   fun _ b =>

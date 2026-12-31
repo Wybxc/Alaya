@@ -1,4 +1,5 @@
 import Svr.Verification.Check
+import SvrTest.Chain
 import Svr.DependencyAudit
 import Alaya.BI.Basis
 
@@ -10,11 +11,17 @@ set_option maxRecDepth 24000
 namespace Roundtrip
 open Noel Svr.Semantics Svr.Rust Svr.Logic.Spatial Svr.VC
 
-run_cmd Svr.Verification.checkFile Alaya.BI.profile "target/alaya/contracts/consumer/lib.json"
+namespace Client
+run_cmd Svr.Verification.clientsFile Alaya.BI.profile "target/alaya/clients/consumer/lib.json"
+end Client
+
+run_cmd do
+  Svr.Verification.checkFile Alaya.BI.profile "target/alaya/contracts/consumer/lib.json"
+    (some `Roundtrip.Client)
 
 run_meta do
   let arena := Lean.Name.num `Roundtrip.AlayaProof 0
-  let client := Lean.Name.num `Roundtrip.AlayaProof 1
+  let client := Lean.Name.num `Roundtrip.Client.AlayaProof 1
   let repeated := (client ++ `Imported).num 0
   let laws := (client ++ `Imported).num 1
   if (← Lean.getEnv).contains (repeated ++ `advance) then
@@ -39,5 +46,30 @@ private def execute (head : Int) : Option (Int × List Int) := do
 #guard execute 2 == some (2,[77,60,0,4,50,1,88])
 #guard execute 0 == some (0,[77,60,0,4,50,1,88])
 #guard execute 5 == none
+
+open ChainChecks Svr.Logic
+
+theorem restore [Model] (T : SemanticType SpatialProp) (ty : RustType)
+    (shape : ty.scalars = T.shape) (size offset : Nat) (xs : Chain T.Refinement)
+    {n} (enough : checked.«consumer::restore_owned».image.cost ≤ n) :
+    Satisfies checked.«consumer::restore_owned».image
+      (owned T ty shape size offset checked.«consumer::restore_owned».image n xs xs) .total :=
+  preserve T ty shape size offset (List.Perm.refl xs)
+    (checked.«consumer::restore_owned».spatial (keys xs)) enough
+
+run_meta do
+  let env ← Lean.getEnv
+  if env.contains `Roundtrip.Client.checked.«arena::owned::reverse».source then
+    throwError "provider body in client proof"
+  Svr.DependencyAudit.check [``Client.checked.«consumer::restore_owned».cfg]
+    [``Resource.calling, ``Executes.call] [``checked.«arena::owned::reverse».provides]
+  Svr.DependencyAudit.check [``restore]
+    [``Client.checked.«consumer::restore_owned».cfg, ``checked.«arena::owned::reverse».provides,
+     ``ChainChecks.perm, ``Memory.allocation, ``TypedPlace.owns] []
+  Alaya.Language.audit [``restore]
+
+#guard ChainChecks.execute checked.«consumer::restore_owned».image == some (1,[2,3,0,2],[44,55,66,77])
+#guard ChainChecks.execute checked.«consumer::restore_owned».image true == some (0,[2,3,0,2],[44,55,66,77])
+#guard stale checked.«consumer::restore_owned».image
 
 end Roundtrip

@@ -35,3 +35,16 @@ pub fn roundtrip(nodes: &mut [usize], head: usize, k: usize) -> usize {
     }
     out
 }
+
+#[alaya::total]
+#[alaya::spatial(xs)]
+#[requires(arena::chain::list(cells(head.next), address_limit(), head, xs))]
+#[ensures(arena::chain::list(cells(head.next), address_limit(), result, xs))]
+pub fn restore_owned<T>(head: arena::owned::Link<T>) -> arena::owned::Link<T> {
+    let changed = arena::owned::reverse(head);
+    let out = arena::owned::reverse(changed);
+    alaya::proof! {
+        checkpoint!(arena::chain::list(cells(out.next), address_limit(), out, xs), policy::restore);
+    }
+    out
+}

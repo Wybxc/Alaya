@@ -56,6 +56,8 @@ proofs() (
     tests_env lean tests/differential/programs/MixedLoop.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example reverse --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Predicates.lean
+    cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example owned --release --deny-unverified --no-search --locked
+    tests_env lean tests/differential/programs/Owned.lean
     tests_env lean tests/differential/programs/BadPredicates.lean
     tests_env python3 -u -m tests.differential.programs.predicates
     tests_env python3 -u -m tests.differential.programs.spatial_calls
@@ -133,6 +135,7 @@ extended() (
     python3 -u -m tests.differential.programs.verify --differential
     tests_env python3 -u -m tests.integration.language.language
     lake build Svr.DependencyAudit
+    lake -d tests build SvrTest.Chain
     tests_env python3 -u -m tests.differential.programs.roundtrip
 )
 

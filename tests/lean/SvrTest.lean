@@ -9,6 +9,7 @@ import SvrTest.Recursion
 import SvrTest.Schedule
 import SvrTest.Storage
 import SvrTest.Types
+import SvrTest.Chain
 import SvrTest.Pointers
 import SvrTest.Radium
 import SvrTest.Arithmetic

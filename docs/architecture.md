@@ -325,6 +325,17 @@ its resource and a continuation which can restore the containing fields
 at the final value. The ordinary [access rules](../Svr/Logic/Program/Access.lean)
 perform reads and writes.
 
+A thin [box](../Svr/Logic/Places/Box.lean) has separate assertions for the
+allocation ticket, the addressed payload and the place holding the pointer.
+[Pointer observations](../Svr/Semantics/Radium/Handle.lean) retain provenance.
+A `CellPath` selects either a slice element or a statically laid-out member
+of a heap object. Both projections use the same physical cells and spatial
+load and store rules. The [extractor](../crates/svr-rustc/src/mir/owned.rs)
+expands a field take into a borrowed read followed by a clear. The
+[graph](../Svr/Rust/CFG.lean) and [decoder](../Svr/Semantics/Step.lean)
+check transfer order in both directions and reject a copy or an unchecked
+overwrite. A nonempty owner still needs a destructor on a reachable drop.
+
 The automated fragment still restricts pointer-containing data, general
 pointer arithmetic, allocation and concurrency. The lower-level memory
 model supports more operations than the compiler and typed automation.

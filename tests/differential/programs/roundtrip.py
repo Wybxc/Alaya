@@ -12,7 +12,11 @@ def check(root):
         '[workspace]\nresolver="3"\nmembers=["arena","laws","consumer"]\n')
     examples = ROOT / "examples"
     arena = (examples / "proof-mode/examples/reverse.rs").read_text()
-    package(root, "arena", arena.split("fn main()")[0])
+    chain = (examples / "proof-mode/src/chain.rs").read_text()
+    provider = arena.split("fn main()")[0].replace('include!("../src/chain.rs");', chain)
+    owned = (examples / "proof-mode/examples/owned.rs").read_text().split("fn main()")[0]
+    package(root, "arena", provider + "\npub mod owned;\n")
+    (root / "arena/src/owned.rs").write_text(owned.replace('include!("../src/chain.rs");', "use crate::chain;"))
     package(root, "laws", (examples / "proofs/src/structural.rs").read_text())
     package(root, "consumer", Path(__file__).with_suffix(".rs").read_text(),
             'arena = { path="../arena" }\nlaws = { path="../laws" }')
@@ -28,4 +32,4 @@ def check(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         check(Path(tmp))
-    print("Checked two linked reversals, a framed cell and independent list laws.")
+    print("Checked double reversal on a slice and a generic owned chain using independent list laws.")
