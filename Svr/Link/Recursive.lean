@@ -76,8 +76,9 @@ structure Step (group : List Member) (outside frame cap : Nat) (x : Member) : Pr
   enough : Enough x.image
   bounded : Bounded x.api x.rank cap
   fits : budget outside frame cap ≤ x.image.cost
-  advance : ∀ k, Ready group outside frame k →
-    Available x.image (below x.api x.rank (k+1)) (budget outside frame (k+1))
+  localCost : objectCost x.image.body.cfg.objects ≤ frame
+  entry : ∀ k, Ready group outside frame k →
+    CheckedEntry x.image (below x.api x.rank (k+1)) (budget outside frame k)
 
 theorem step (group : List Member) (outside frame cap : Nat) (x : Member)
     (slots : List Request) (images : List Image)
@@ -88,10 +89,14 @@ theorem step (group : List Member) (outside frame cap : Nat) (x : Member)
     (localCost : objectCost x.image.body.cfg.objects ≤ frame)
     (capacity : budget outside frame cap ≤ x.image.cost)
     (enough : Enough x.image) : Step group outside frame cap x := by
-  refine ⟨(proof 0).signature,(proof 0).checked,enough,bounded,capacity,?_⟩
-  intro k ih
-  have call := (proof k).invoke x.image rfl (calls resolved linked ih)
-  refine ⟨call.signature,fun s pre => (call.invoke s pre).weaken ?_⟩
+  refine ⟨(proof 0).signature,(proof 0).checked,enough,bounded,capacity,localCost,?_⟩
+  exact fun k ih => (proof k).entry x.image rfl (calls resolved linked ih)
+
+theorem Step.advance (p : Step group outside frame cap x) (k : Nat)
+    (ih : Ready group outside frame k) :
+    Available x.image (below x.api x.rank (k+1)) (budget outside frame (k+1)) := by
+  have localCost := p.localCost
+  refine ⟨p.signature, fun s pre => ((p.entry k ih).invoke p.signature p.checked s pre).weaken ?_⟩
   change objectCost x.image.body.cfg.objects + budget outside frame k ≤ budget outside frame (k+1)
   unfold budget
   rw [Nat.succ_mul]
@@ -125,10 +130,20 @@ theorem contains (group : List Member) (index : Nat) (x : Member)
 theorem provide (steps : Steps group outside frame cap group) (mem : x ∈ group) :
     Provides x.image x.api := by
   have p := steps.get mem
-  refine ⟨p.signature,p.checked,p.enough,?_⟩
-  intro s pre
-  have claim := (pre_below ..).mpr ⟨pre,p.bounded s pre⟩
-  exact ((ready steps cap x mem).invoke s claim).weaken p.fits
+  obtain ⟨loans,valid,init,body⟩ := p.entry (cap-1) (ready steps _)
+  refine ⟨p.signature,p.checked,p.enough,loans,valid,init,?_⟩
+  intro s pre f h k gs F hold room framed
+  have lt := p.bounded s pre
+  have claim : (below x.api x.rank (cap-1+1)).contract.pre s :=
+    (pre_below ..).mpr ⟨pre,by omega⟩
+  have enough : budget outside frame (cap-1) ≤ x.image.reserve := by
+    have fits := p.fits
+    have localCost := p.localCost
+    rw [show cap = cap-1+1 by omega] at fits
+    unfold budget Image.cost at *
+    rw [Nat.succ_mul] at fits
+    omega
+  exact body s claim f h k gs F hold (room.mono enough) framed
 
 run_meta Alaya.Language.audit [``step, ``ready, ``provide]
 end Svr.Link.Recursive

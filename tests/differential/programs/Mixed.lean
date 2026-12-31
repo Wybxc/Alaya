@@ -35,7 +35,10 @@ run_meta do
   Svr.DependencyAudit.check [``replace]
     [``Resource.certify, ``Resource.reading, ``Resource.writing,
      ``Executes.load, ``Executes.store, ``Conditions.Checked.tracedSpec,
+     ``Resource.Implements.fields, ``Conditions.ofFields, ``Clients.checked.«mixed::replace».cfg,
      ``Resource.fieldAt, ``Checkpoint.localRule, ``Svr.Verification.Assertions.fieldCut] []
+  Svr.DependencyAudit.check [``Clients.checked.«mixed::replace».cfg]
+    [``Resource.calling] [``checked.«mixed::advance».provides]
   Svr.DependencyAudit.check [``Clients.checked.«mixed::twice_by».spatial]
     [``Resource.calling, ``Svr.Verification.Assertions.openSpatial]
     [``checked.«mixed::replace».provides]

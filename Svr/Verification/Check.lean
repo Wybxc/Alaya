@@ -29,6 +29,40 @@ private def Client.body : Client → Lean.Expr
   | .general c => c.body
   | .recursive c => c.body
 
+private def Client.api? : Client → Option API
+  | .fields c _ => some c.api
+  | .recursive c => some c.api
+  | .general _ => none
+
+private def API.asProcedure (a : API) (bindings : Clause.Bindings) : MetaM Expr :=
+  Assertions.fieldInterface bindings a.signature a.assumptions a.equations a.spec
+
+private def Client.slot (bindings : Clause.Bindings) : Client → MetaM Assertions.Slot
+  | .general c => pure c.slot
+  | .fields c _ => lift c.api
+  | .recursive c => lift c.api
+where
+  lift (a : API) : MetaM Assertions.Slot := do
+    return ⟨a.mode,a.signature,← a.asProcedure bindings,a.description⟩
+
+/-- One provider table for the entire linked program. A general client
+can use either proof strategy. A field-only proof must account for every
+extra spatial premise before it could consume a general interface. -/
+private inductive Implementation where
+  | fields (p : Provider)
+  | general (p : Target)
+
+private def Implementation.target (bindings : Clause.Bindings) : Implementation → MetaM Target
+  | .general p => pure p
+  | .fields p => do
+    return ⟨p.image,← p.api.asProcedure bindings,
+     mkApp3 (mkConst ``Svr.VC.Resource.Implements.fields) p.image p.api.spec p.provides⟩
+
+private def fixedProviders (prior : List (String × Implementation)) : List (String × Provider) :=
+  prior.filterMap fun (id,p) => match p with
+    | .fields a => some (id,a)
+    | .general _ => none
+
 private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : Option Name)
     (cache : Option Json) :
     Term.TermElabM VerificationReceipt := do
@@ -40,15 +74,14 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
   let bindings ← Clause.bind basis (ns ++ `AlayaPredicate)
     (bundle.functions.flatMap fun f => f.requires ++ f.ensures ++
       f.operations.flatMap (fun (_,s) => s.requires ++ s.ensures))
-  let mut interfaces : List (String × API) := []
-  let mut general : List (String × Assertions.Slot) := []
-  let mut clients : Array (String × Client) := #[]
+  let mut clients : List (String × Client) := []
   let mut evidence := #[]
   let mut saved := []
   let mut reused := #[]
   let components ← Lean.ofExcept (Svr.Link.components bundle.functions)
   for group in components do
     let f :: _ := group.functions | throwError "empty component"
+    let interfaces := clients.filterMap fun (id,p) => p.api?.map (id,·)
     if group.cyclic then
       try
         let proofs ← Recursion.certify basis imports bindings ns interfaces group.functions
@@ -61,9 +94,8 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
           let record := receipt item c.plan.rows c.api.description desc
           unless item.evidence.all (· == record) do
             throwError "stale or altered CFG plan, public interface or compiler binding"
-          interfaces := (item.identity,c.api) :: interfaces
           evidence := evidence.push record
-          clients := clients.push (item.identity,.recursive c)
+          clients := (item.identity,.recursive c) :: clients
         continue
       catch e => throwError "contract verification failed for {f.label}\n{e.toMessageData}"
     -- Treat the diagnostic path as a single component. It never selects
@@ -72,19 +104,18 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     try
       if f.proofs.any (·.predicate.isSome) then
         let params ← f.operations.mapM fun (i,s) => do
-          return (i,← Assertions.publicSlot basis imports ((base ++ `operation).num i) s bindings)
-        let slots ← match Svr.Link.resolve f general params with
-          | .ok ps => pure ps
+          return (i,Assertions.publicSlot basis imports ((base ++ `operation).num i) s bindings)
+        let slots ← match Svr.Link.resolve f (clients.map fun (id,c) => (id,c.slot bindings)) params with
+          | .ok ps => liftM (ps.mapM id)
           | .error err => throwError "missing spatial import contract\n{err}"
         let descriptions := slots.map Assertions.Slot.description
         let existing ← reuseFor compiled f.toProcedure descriptions bundle.libraries
         let client ← Assertions.certify basis imports base f.toProcedure slots existing bindings
-        general := (f.identity,client.slot) :: general
         let record := receipt f client.rows client.slot.description descriptions
         unless f.evidence.all (· == record) do
           throwError "stale or altered CFG plan, public interface or compiler binding"
         evidence := evidence.push record
-        clients := clients.push (f.identity,.general client)
+        clients := (f.identity,.general client) :: clients
         continue
       let params ← f.operations.mapM fun (i,s) => do return (i,← API.ofSlot bindings s)
       let slots ← match Svr.Link.resolve f interfaces params with
@@ -101,8 +132,7 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
       let record := receipt f client.plan.rows client.api.description (slots.map API.description)
       unless f.evidence.all (· == record) do
         throwError "stale or altered CFG plan, public interface or compiler binding"
-      interfaces := (f.identity,client.api) :: interfaces
-      clients := clients.push (f.identity,.fields client slots)
+      clients := (f.identity,.fields client slots) :: clients
       evidence := evidence.push record
     catch e =>
       throwError "contract verification failed for {f.label}\n{e.toMessageData}"
@@ -116,8 +146,7 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
       | throwError "missing certified client"
     return (inst,client,definition inst client.body)
   let program ← defineProgram ns (entries.map (·.2.2))
-  let mut prior : List (String × Provider) := []
-  let mut supplied : List (String × Target) := []
+  let mut prior : List (String × Implementation) := []
   for (inst,item,entry) in entries do
     try
       let base := if inst.code.operations.isEmpty then checkedName ns inst.code.label
@@ -128,30 +157,30 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
           let some (_,.recursive c,code) := entries.find? (·.1.key == id)
             | throwError "missing recursive member"
           return (c,code)
-        let providers ← Recursion.bind ns program batch prior
+        let providers ← Recursion.bind ns program batch (fixedProviders prior)
         for (c,_) in batch, (key,p) in providers do
           exportProvider (checkedName ns c.input.label) p
-          prior := (key,p) :: prior
+          prior := (key,.fields p) :: prior
         continue
       let .fields client slots := item
         | let .general c := item | throwError "missing general contract"
           let providers ← inst.targets.mapM fun key => do
-            let some (_,p) := supplied.find? (·.1 == key)
-              | throwError "unknown, recursive or non-spatial target"
-            return p
+            let some (_,p) := prior.find? (·.1 == key)
+              | throwError "unknown, recursive or forward call"
+            return ← p.target bindings
           let checked ← Assertions.publish base program entry c providers
-          supplied := (inst.key,checked) :: supplied
+          prior := (inst.key,.general checked) :: prior
           continue
       if !inst.code.operations.isEmpty then
         discard <| defineChecked (base ++ `spec) client.api.spec
       let mut providers := #[]
       for key in inst.targets, expected in slots do
-        let some (_,actual) := prior.find? (·.1 == key)
+        let some (_,.fields actual) := prior.find? (·.1 == key)
           | throwError "unknown, recursive or forward call"
         providers := providers.push (← actual.asOperation expected ((base ++ `slot).num providers.size))
       let linked ← linkClient base program entry client providers.toList
       exportProvider base linked
-      prior := (inst.key,linked) :: prior
+      prior := (inst.key,.fields linked) :: prior
     catch e =>
       throwError "contract verification failed for {inst.requester}\n{e.toMessageData}"
   return ⟨bundle.functions.map (·.label), evidence, cache.map fun _ => saved, reused⟩

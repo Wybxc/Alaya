@@ -148,16 +148,20 @@ private def claims (bindings : Svr.Spec.Clause.Bindings) (cs : List Svr.Spec.Cla
   if let some f := view then p := mkAnd p (formula s f)
   return p
 
-def fieldsFor (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signature)
-    (pre post : List Svr.Spec.Clause) (mode : Svr.Spec.Correctness) : MetaM (Option Constraints) := do
-  if pre.isEmpty && post.isEmpty && sg.frozen.isEmpty then return none
-  let spec ← specification bindings sg pre post mode
+def projectFields (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signature)
+    (pre post : List Svr.Spec.Clause) (spec : Expr) : MetaM Constraints :=
   Meta.withLocalDeclD `s (mkConst ``Values) fun s =>
   Meta.withLocalDeclD `r (mkConst ``Values) fun r => do
     let input ← Meta.mkLambdaFVars #[s] (← claims bindings pre (vals s))
     let slots := fun i => if i < sg.inputs.length then vals s i else vals r (i-sg.inputs.length)
-    let output ← Meta.mkLambdaFVars #[s,r] (← claims bindings (postconditions sg post) slots)
-    return some ⟨spec,input,output⟩
+    let output ← Meta.mkLambdaFVars #[s,r] (← claims bindings post slots)
+    return ⟨spec,input,output⟩
+
+def fieldsFor (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signature)
+    (pre post : List Svr.Spec.Clause) (mode : Svr.Spec.Correctness) : MetaM (Option Constraints) := do
+  if pre.isEmpty && post.isEmpty && sg.frozen.isEmpty then return none
+  let spec ← specification bindings sg pre post mode
+  return some (← projectFields bindings sg pre (postconditions sg post) spec)
 
 def Context.restrict (ctx : Context) (fields : Option Constraints) (goal : Expr)
     (out : Option Expr := none) (normalized := true) : Expr := Id.run do

@@ -6,11 +6,28 @@ The functional correctness theorem is derived later by adequacy. -/
 namespace Svr.Logic
 open Svr.Semantics Svr.Spec Memory
 
+/-- Keep the checked entry judgment alongside its unique loan schedule.
+It can serve a field caller or a caller with arbitrary additional BI
+resources, without another verification of the code. -/
+def CheckedEntry (i : Image) (api : PublicSpec) (reserve : Nat) :=
+  ∃ loans, validateSchedule i.body loans = .ok () ∧
+    LifetimeLogic.Trace [] (acquire i.body) (roots i.body) ∧
+    ∀ s, api.contract.pre s →
+      StmtWP loans i i.body.entry (roots i.body) (gather s i.body.cfg.signature.order)
+        (api.contract.post s) reserve privateFrame (.full api.mode)
+
+theorem CheckedEntry.invoke {i : Image} {api : PublicSpec} {reserve : Nat}
+    (run : CheckedEntry i api reserve) (sig : i.body.cfg.signature = api.signature)
+    (wf : WellFormed i.body) (s : Values) (h : api.contract.pre s) :
+    Invoke i s (api.contract.post s) (objectCost i.body.cfg.objects + reserve) (.full api.mode) := by
+  obtain ⟨_,valid,initial,body⟩ := run
+  exact StmtWP.invoke wf (by rw [sig]; exact h.1) valid initial (body s h)
+
 structure Provides (image : Image) (api : PublicSpec) : Prop where
   signature : image.body.cfg.signature = api.signature
   checked : WellFormed image.body
   enough : Enough image
-  invoke : ∀ s, api.contract.pre s → Invoke image s (api.contract.post s) image.cost (.full api.mode)
+  entry : CheckedEntry image api image.reserve
 
 structure Available (image : Image) (api : PublicSpec) (n : Nat) : Prop where
   signature : image.body.cfg.signature = api.signature
@@ -30,6 +47,10 @@ theorem Available.call {api : PublicSpec} (p : Available i api n) {s : Values} {
 namespace Provides
 variable {image : Image} {api : PublicSpec}
 
+theorem invoke (p : Provides image api) (s : Values) (pre : api.contract.pre s) :
+    Invoke image s (api.contract.post s) image.cost (.full api.mode) :=
+  p.entry.invoke p.signature p.checked s pre
+
 theorem inputs (p : Provides image api) : Representable api.signature.inputs := by
   rw [← p.signature]
   exact p.checked.2.2.2.2.1
@@ -46,8 +67,13 @@ theorem call (p : Provides image api) {s : Values} {K : Values → Prop} (h : ap
 theorem refine {impl : PublicSpec} (p : Provides image impl) (h : Refines impl api) :
     Provides image api := by
   refine ⟨p.signature.trans h.signature,p.checked,p.enough,?_⟩
-  intro s pre
-  exact ((p.invoke s (h.pre s pre)).restrict (Spatial.Scope.covers h.guarantee)).mono fun r post => h.post s r pre post
+  obtain ⟨loans,valid,init,body⟩ := p.entry
+  refine ⟨loans,valid,init,?_⟩
+  intro s pre f t k gs F ready room frame
+  have run := (body s (h.pre s pre)).restrict (Spatial.Scope.covers h.guarantee)
+  refine (run f t k gs F ready room frame).mono ?_
+  rintro _ _ ⟨r,eq,same,ret,ptr,post⟩
+  exact ⟨r,eq,same,ret,ptr,h.post s _ pre post⟩
 
 end Provides
 

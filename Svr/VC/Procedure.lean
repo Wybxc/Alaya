@@ -1,6 +1,7 @@
 import Svr.VC.Inspect
 import Svr.Link.Binding
 import Svr.Logic.Program.Invoke
+import Svr.Logic.Program.Fields
 
 /-! The client sees a Rust signature and a family of contracts indexed
 by mathematical data. Its proof is open in the implementation of each
@@ -19,6 +20,15 @@ structure Procedure where
 def Implements (i : Image) (p : Procedure) : Prop :=
   i.body.cfg.signature = p.signature ∧
   ∀ g, ∀ [_m : Model], Conditions.Checked i (p.family g SpatialProp inferInstance) p.mode
+
+/-- A public field contract is a procedure with no ghost arguments.
+Its loans are already part of the ABI and require no extra BI cell. -/
+def Procedure.fields (api : PublicSpec) : Procedure :=
+  ⟨api.signature,Unit,fun _ _ b => Conditions.fields b api,api.mode⟩
+
+theorem Implements.fields (i : Image) (api : PublicSpec) (p : Provides i api) :
+    Implements i (.fields api) :=
+  ⟨p.signature,fun _ [_] => Conditions.ofFields p⟩
 
 structure OpenSource extends Source where
   slots : List Procedure

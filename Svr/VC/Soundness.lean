@@ -111,12 +111,12 @@ theorem checkBody {u : Source} {lib : Interface} {api : PublicSpec} {need : Cond
   have valid := Source.checkedLayout checked
   refine ⟨abi,valid,?_⟩
   intro i body linked
-  refine ⟨by rw [body,abi],?_⟩
+  refine ⟨u.loans,by rw [body]; exact Source.checkedSchedule checked,
+    by rw [body]; exact replay_sound initial,?_⟩
   intro s pre
   have stmt := p _ (Scope.refl _) (Scope.refl _) i body linked slots _ _ (h s pre)
   rw [← abi,← body] at stmt
-  exact StmtWP.invoke (by rw [body]; exact valid) (by rw [body,abi]; exact pre.1)
-    (by rw [body]; exact Source.checkedSchedule checked) (by rw [body]; exact replay_sound initial) stmt
+  exact stmt
 
 theorem certify {u : Source} {lib : Interface} {api : PublicSpec} {need : Condition}
     (checked : u.validate = .ok ()) (abi : u.body.cfg.signature = api.signature)

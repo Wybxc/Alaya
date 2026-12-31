@@ -31,13 +31,13 @@ scheduling premises are checked once, independently of the import proofs. -/
 structure CheckedBody (body : Body) (lib : Interface) (api : PublicSpec) : Prop where
   signature : body.cfg.signature = api.signature
   checked : WellFormed body
-  invoke : ∀ i : Image, i.body = body → ∀ calls : Calls i lib,
-    Available i api (objectCost i.body.cfg.objects + calls.reserve)
+  entry : ∀ i : Image, i.body = body → ∀ calls : Calls i lib,
+    CheckedEntry i api calls.reserve
 
 theorem CheckedBody.close {body : Body} (c : CheckedBody body lib api) :
     CFGCorrect body lib api := by
   intro image code linked space
-  have invoke := c.invoke image code (Calls.ofImports linked)
-  exact ⟨invoke.signature,code.symm ▸ c.checked,space,invoke.invoke⟩
+  exact ⟨by rw [code,c.signature],code.symm ▸ c.checked,space,
+    c.entry image code (Calls.ofImports linked)⟩
 
 end Svr.Link

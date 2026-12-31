@@ -15,6 +15,14 @@ pub mod contents {
     }
 }
 
+/// A field-only contract. No knowledge of the slice or the caller's
+/// predicate is available when checking this helper.
+#[alaya::requires(*cur < u16::MAX)]
+#[alaya::ensures(*cur == old(*cur) + 1)]
+pub fn advance(cur: &mut u16) {
+    *cur += 1;
+}
+
 #[alaya::total]
 #[alaya::spatial(previous)]
 #[requires(contents::slot(cells(data), i, previous))]
@@ -28,7 +36,7 @@ pub fn replace(data: &mut [u16], i: usize, count: &mut u16, value: u16) -> u16 {
     data[i] = value;
     #[allow(unused_variables)]
     let before = *count;
-    *count += 1;
+    advance(count);
     alaya::proof! {
         assert!(points_to(*count, before + 1), auto());
         checkpoint!(contents::slot(cells(data), i, value));

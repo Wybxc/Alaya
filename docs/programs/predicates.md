@@ -82,6 +82,13 @@ equalities become facts alongside the user predicate. The proof checks the
 whole contract, including the signature, on replay. Unselected fields and
 unrelated slice entries stay in the frame.
 
+`replace` calls the ordinary helper `advance` on the counter. The helper
+requires a bound and promises one increment. Its published contract
+lifts to a procedure with no ghost parameters. The caller proves the
+bound and keeps the slice cell throughout the call. A kernel-checked
+rule uses the helper's entry proof and preserves the suspended fields
+and the rest of the heap. This also works for recursive providers.
+
 A local `proof!` can interleave a field assertion, a predicate checkpoint,
 a BI entailment and an arithmetic claim. The field assertion exposes
 initialized cells at that location. A BI rule must return exactly the

@@ -67,6 +67,20 @@ ABI is checked once when the procedure family enters the environment. -/
 def compact (declared projected : Resource.Contract) (_ : declared = projected) :
     Resource.Contract := projected
 
+/-- The abbreviated terms used for inference must reduce to the same
+input/output claims as the original interface, including frozen fields. -/
+def projectedFields (api : Svr.Spec.PublicSpec) (pre : Values → Prop)
+    (post : Values → Values → Prop) (_ : api.inputClaims = pre) (_ : api.outputClaims = post) :
+    Resource.Procedure :=
+  ⟨api.signature,Unit,fun _ _ b =>
+    ⟨fun _ s => Alaya.BI.emptyFact b (pre s),fun _ s r => Alaya.BI.emptyFact b (post s r)⟩,api.mode⟩
+
+def fieldInterface (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signature)
+    (pre post : List Svr.Spec.Clause) (spec : Expr) : MetaM Expr := do
+  let c ← projectFields bindings sg pre post spec
+  return mkApp5 (mkConst ``projectedFields) spec c.pre c.post
+    (← Meta.mkEqRefl c.pre) (← Meta.mkEqRefl c.post)
+
 private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
     (pre post : Application) (vars : Bindings) (fields : Option Constraints) : MetaM (Expr × Expr) := do
   let api ← withBindings vars fun args => do
@@ -90,11 +104,14 @@ private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg :
 provider body, including the ABI projection and the ghost telescope. -/
 def publicSlot (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (s : Input.Slot) (bindings : Svr.Spec.Clause.Bindings) : MetaM Slot := do
-  let some claim := s.predicate | throwError "expected a spatial import contract"
+  let some claim := s.predicate
+    | do
+      let api ← specification bindings s.signature s.requires s.ensures s.mode
+      let term ← fieldInterface bindings s.signature s.requires (postconditions s.signature s.ensures) api
+      return ⟨s.mode,s.signature,term,s.description⟩
   let site ← match publicPredicate s.signature claim with
     | .ok site => pure site
-    | .error msg => throwError "invalid spatial interface
-{msg}"
+    | .error msg => throwError "invalid spatial interface\n{msg}"
   let .contract names pre post := site.claim | throwError "expected a function contract"
   let lib ← declarations basis imports base [site]
   let vars ← lib.binders names pre

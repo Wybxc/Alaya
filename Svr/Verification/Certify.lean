@@ -12,13 +12,14 @@ structure API where
   mode : Correctness
   spec : Lean.Expr
   signature : Svr.Rust.Signature
+  assumptions : List Clause
   equations : List Clause
   description : Json
 
 def API.ofSlot (bindings : Clause.Bindings) (slot : Input.Slot) : MetaM API := do
   if slot.predicate.isSome then throwError "expected a field contract"
   let spec ← specification bindings slot.signature slot.requires slot.ensures slot.mode
-  return ⟨slot.mode, spec, slot.signature, postconditions slot.signature slot.ensures, slot.description⟩
+  return ⟨slot.mode, spec, slot.signature, slot.requires, postconditions slot.signature slot.ensures, slot.description⟩
 
 /-- Open clients have conditional spatial theorems for every image whose
 actual call targets implement the declared slots. No function address,
@@ -52,7 +53,7 @@ theorem reuseCFG (old current : Source) (lib : Interface) (api : PublicSpec)
 def publicAPI (mode : Correctness) (f : Input.Procedure) (post : List Clause) (spec : Lean.Expr) : MetaM API := do
   let inferred := if f.ensures.isEmpty then some post else none
   let .ok desc := publicDescription f.contract inferred | throwError "cannot reify postcondition"
-  return ⟨mode, spec, f.cfg.signature, postconditions f.cfg.signature post, guarantee desc mode⟩
+  return ⟨mode, spec, f.cfg.signature, f.requires, postconditions f.cfg.signature post, guarantee desc mode⟩
 
 /-- Certify a *client* under public slots. No Image, compiler identity
 or proof of a callee is available to the prover in this stage. -/
