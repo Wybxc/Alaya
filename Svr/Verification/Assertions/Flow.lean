@@ -59,6 +59,11 @@ private def testCases (key : Expr) (keys : List Int) (branches : List Expr) : Me
     term ← Meta.mkAppM ``ite #[mkIntEq key (toExpr n),next,term]
   return term
 
+/-- Resource.action requires False for an insufficient call guarantee.
+Keep the location until the path assumptions have been checked. -/
+def missingTotal (A : Type) (b : Noel.BI A) (_site : String) : A :=
+  Alaya.BI.pureFact b False
+
 def flow (t : Task) (ctx : Context) (fuel : Option Expr)
     (index : Nat) (s : Scope) : Nat → MetaM Expr
   | 0 => throwError "cyclic proof without an invariant"
@@ -99,7 +104,7 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
       | .call i args d => do
         let some slot := t.graph.slots[i]? | throwError "missing spatial import at {row.site.control.pc}"
         unless slot.mode.covers t.graph.mode do
-          throwError "call at {row.site.control.pc} only guarantees partial correctness"
+          return ctx.law ``missingTotal #[mkStrLit s!"{row.site.control.pc}"]
         let .direct _ := d.resume | throwError "spatial calls require a by-value return"
         let vs := args.map (math s)
         let input := mkApp (mkConst ``ofFields) (← Meta.mkListLit (mkConst ``Int) vs)

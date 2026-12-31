@@ -385,7 +385,11 @@ pointer parameter can require a total operation with `#[total]`, as in
 The caller must supply a provider with the required guarantee.
 
 SVR first tries to prove TWP using the program graph, loop measures and
-callee guarantees. A default request may fall back to a fresh WP proof.
+callee guarantees. Every reachable call in a TWP proof must itself
+guarantee termination. Both ordinary and spatial preconditions can
+exclude a call. For instance, owning the first cell of a nonempty slice
+can rule out a WP-only callback guarded by `xs.is_empty()`.
+A default request may fall back to a fresh WP proof.
 An explicit total request fails if the stronger proof fails. Look for
 `[WP]`, `[TWP]` or `[TWP inferred]` in Cargo output. The JSON event
 `svr-function` separates `requested` from `established`. A previously

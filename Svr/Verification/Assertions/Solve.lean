@@ -33,6 +33,9 @@ private def selected (c : Context) (p : Expr) (r : Rule) :
   return some (result,c.trans p (c.sep r.input split.frame) result split.proof step)
 
 private def missing (p q : Expr) : MetaM Answer := do
+  if q.isAppOfArity ``missingTotal 3 then
+    if let .lit (.strVal site) := q.appArg! then
+      throwError "call at {site} only guarantees partial correctness"
   if q.isAppOfArity ``Resource.require 4 then
     throwError "unproved bound, invariant or decrease: {q.appFn!.appArg!}"
   if q.isAppOfArity ``Resource.read 5 || q.isAppOfArity ``Resource.write 5 then

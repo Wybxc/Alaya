@@ -106,6 +106,51 @@ profile = "bi"
             proc.returncode == 101 and reject in output), (reject, output[-1600:]))
 
     artifact = work / "target/alaya/contracts/independent/lib.json"
+    # A spatial precondition rules out both a direct and an abstract
+    # WP-only call. Both calls become reachable if the branch is inverted.
+    guarded = """
+#[alaya::module]
+pub mod check {
+    #[logic]
+    pub fn first(at:fn(Int,Int)->IProp, len:Int, v:Int) -> IProp {
+        sep(empty(0 < len), at(0,v))
+    }
+}
+pub fn stall() { loop {} }
+
+#[alaya::total]
+#[alaya::spatial(value)]
+#[requires(check::first(cells(xs), xs.len(), value))]
+#[ensures(check::first(cells(xs), xs.len(), value))]
+#[ensures(result == 1)]
+pub fn skip(xs:&mut [u16]) -> u16 {
+    if xs.is_empty() { stall(); }
+    1
+}
+#[alaya::spatial(value)]
+#[requires(check::first(cells(xs), xs.len(), value))]
+#[ensures(check::first(cells(xs), xs.len(), value))]
+#[ensures(result == 1)]
+pub fn via(xs:&mut [u16], #[requires(true)] #[ensures(true)] op:fn()) -> u16 {
+    if xs.is_empty() { op(); }
+    1
+}
+"""
+    verify(guarded, name="skip")
+
+    def guarantees():
+        return {f["name"]: f["evidence"]["public"]["correctness"]
+                for f in json.loads(artifact.read_bytes())["functions"]}
+
+    modes = guarantees()
+    require(modes == {"independent::stall": "partial", "independent::skip": "total",
+                      "independent::via": "total"}, modes)
+    verify(guarded.replace("if xs.is_empty()", "if !xs.is_empty()", 1),
+           "only guarantees partial correctness")
+    verify(guarded.replace("if xs.is_empty() { op(); }", "if !xs.is_empty() { op(); }"), name="via")
+    modes = guarantees()
+    require(modes["independent::via"] == "partial", modes)
+
     mixed = (ROOT / "examples/proof-mode/examples/mixed.rs").read_text().split("fn main()")[0]
     definitions, provider, callback, _ = mixed.split("#[alaya::total]")
     operation = definitions + "#[alaya::total]" + callback
