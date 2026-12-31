@@ -341,6 +341,7 @@ The program must be able to take every required step. If it returns,
 its result and resources must satisfy the postcondition. A safe loop may
 run forever. An overflow inside it still fails verification.
 
+Compare [two counters](../../examples/getting-started/examples/correctness.rs) with the same result condition.
 Use `#[alaya::total]` on a function to require termination (`TWP`).
 An enclosing Alaya attribute can also read `#[total]`. A function
 pointer parameter can require a total operation with `#[total]`, as in
@@ -478,6 +479,10 @@ also supports linking the exact same compiled client theorem to two providers.
    Its postcondition can supply another call on the same heap. `.framed`
    carries the execution evidence used by [Noel adequacy](../../Svr/Logic/Program/Adequacy.lean).
    Both modes export `.safe` for compatible initial heaps. TWP adds `.total`.
+5. [`.runSafe` and `.runBytesSafe`](../../Svr/Logic/Program/Progress.lean)
+   rule out a fault at every fuel bound for inputs satisfying the contract,
+   including valid decoding for byte calls. A returned result carries the
+   audited execution and postcondition. A timeout makes no termination claim.
 
 The theorem begins at the decoded graph. Extraction of Rust clauses,
 operations and layouts depends on the driver and rustc. Replaying a saved

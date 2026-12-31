@@ -10,8 +10,8 @@ namespace RejectedPredicates
 open Lean Svr.Verification Svr.Protocol Svr.Spec Svr.Rust
 
 private def expect (imports : Imports) (label why : String) (f : Input.Procedure) :
-    MetaM Unit := do
-  let saved ← saveState
+    Lean.Elab.Term.TermElabM Unit := do
+  let saved ← Lean.Elab.Term.saveState
   let message ← try
     discard <| Assertions.certify Alaya.BI.profile imports `RejectedPredicates.Attempt f
     pure ""
@@ -25,7 +25,7 @@ private def breakWrite (stmt : Statement) : Statement :=
   | .storeIndex holder index _ => .storeIndex holder index (.num 0)
   | _ => stmt
 
-run_meta do
+run_cmd Lean.Elab.Command.liftTermElabM do
   let data ← Lean.ofExcept (Input.decode (include_str
     "../../../examples/target/alaya/contracts/reverse/example.json"))
   let imports ← checkImports Alaya.BI.profile `RejectedPredicates.Book data.libraries
@@ -35,6 +35,7 @@ run_meta do
   let [entry,head] := f.proofs | throwError "missing assertions"
   let some ⟨.contract ghosts pre post,entryRules⟩ := entry.predicate | throwError "missing contract"
   let some ⟨.invariant locals inv measure,stepRules⟩ := head.predicate | throwError "missing invariant"
+  let some rank := measure | throwError "missing rank"
   let changeHead := fun claim rules =>
     { f with proofs := [entry,{head with predicate := some ⟨claim,rules⟩}] }
   let changeEntry := fun claim rules =>
@@ -43,13 +44,13 @@ run_meta do
   expect imports "store a constant" "preservation or exit failed"
     {f with cfg := {f.cfg with blocks}}
   expect imports "nondecreasing rank" "preservation or exit failed"
-    (changeHead (.invariant locals inv {measure with args := [.ghost "done"]}) stepRules)
+    (changeHead (.invariant locals inv (some {rank with args := [.ghost "done"]})) stepRules)
   expect imports "loop variable in the wrong slot" "from the spatial precondition"
     (changeHead (.invariant locals {inv with args := inv.args.set 3 (.value (.num 0))} measure) stepRules)
   expect imports "false postcondition" "preservation or exit failed"
     (changeEntry (.contract ghosts pre {post with fn := pre.fn}) entryRules)
   expect imports "missing mathematical argument" "unbound ghost"
-    (changeHead (.invariant locals inv {measure with args := [.ghost "absent"]}) stepRules)
+    (changeHead (.invariant locals inv (some {rank with args := [.ghost "absent"]})) stepRules)
   expect imports "duplicated rule" "duplicate rule"
     (changeHead (.invariant locals inv measure) (stepRules ++ stepRules))
   expect imports "wrong explicit application" "cannot instantiate"

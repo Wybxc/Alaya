@@ -1,5 +1,6 @@
 import Svr.Verification.Link
 import Svr.Logic.Program.Implementation
+import Svr.Logic.Program.Progress
 import Svr.Logic.MutRef.View
 
 namespace Svr.Verification
@@ -20,7 +21,13 @@ def exportProvider (base : Name) (p : Provider) : MetaM Unit := do
   let safety ← proveChecked (base ++ `safe)
     (mkApp2 (mkConst ``Safe) p.image api)
     (mkApp3 (mkConst ``safe) p.image api frame)
-  Language.audit [spatial.constName!,frame.constName!,safety.constName!]
+  let runSafe ← proveChecked (base ++ `runSafe)
+    (mkApp2 (mkConst ``RunsSafely) p.image api)
+    (mkApp4 (mkConst ``runsSafely) p.image api safety frame)
+  let bytesSafe ← proveChecked (base ++ `runBytesSafe)
+    (mkApp2 (mkConst ``RunsBytesSafely) p.image api)
+    (mkApp4 (mkConst ``Provides.runsBytesSafely) p.image api p.provides runSafe)
+  Language.audit [spatial.constName!,frame.constName!,safety.constName!,runSafe.constName!,bytesSafe.constName!]
   if p.api.mode = .partial then return
   let proved ← Meta.mkEqRefl (toExpr Correctness.total)
   let valid ← proveChecked (base ++ `valid)

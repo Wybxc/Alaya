@@ -20,7 +20,7 @@ cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --
 
 | Project | What to look at |
 | --- | --- |
-| [Getting started](getting-started) | Ordinary functions, [inline verification conditions](getting-started/examples/inline.rs), [models](getting-started/examples/counter.rs), [associated laws](getting-started/examples/ordered.rs) and [calls](getting-started/examples/peak.rs) |
+| [Getting started](getting-started) | Ordinary functions, [partial and total correctness](getting-started/examples/correctness.rs), [inline verification conditions](getting-started/examples/inline.rs), [models](getting-started/examples/counter.rs), [associated laws](getting-started/examples/ordered.rs) and [calls](getting-started/examples/peak.rs) |
 | [Borrowing](borrowing/src) | The same client with safe and raw-pointer implementations of a returned borrow |
 | [Contracts](contracts/src/selectors.rs) | Trait methods forwarding to verified functions in local dependencies |
 | [Proof mode](proof-mode) | [Spatial proofs](proof-mode/src/lib.rs) for framing, restoration and reborrowing, [inline field calls](proof-mode/examples/fields.rs) and a [spatial loop invariant](proof-mode/examples/transfer.rs) |

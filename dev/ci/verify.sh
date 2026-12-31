@@ -34,6 +34,8 @@ proofs() (
     cargo build --locked -p alaya -p cargo-alaya
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example inline --release --deny-unverified --locked
     tests_env lean tests/differential/programs/Inline.lean
+    cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example correctness --release --deny-unverified --locked
+    tests_env lean tests/differential/programs/Correctness.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example transfer --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Spatial.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example inline_proofs --release --deny-unverified --no-search --locked

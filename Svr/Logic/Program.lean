@@ -12,4 +12,5 @@ import Svr.Logic.Program.Recursion
 import Svr.Logic.Program.Provides
 import Svr.Logic.Program.Contract
 import Svr.Logic.Program.Adequacy
+import Svr.Logic.Program.Progress
 import Svr.Logic.Program.Implementation
