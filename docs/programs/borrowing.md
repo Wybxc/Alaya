@@ -205,6 +205,13 @@ observe the mathematical contents with `cell.model()` and compare them
 with `old(cell.model())`. A write through a second reader changes that
 observation. A shared atomic argument does not imply value preservation.
 
+`swap`, `fetch_add` and `fetch_sub` return the old integer and update
+the cell in one step. Both arithmetic operations wrap at the actual
+word width, including for signed types. The
+[independent replay](../../tests/differential/programs/Atomics.lean)
+derives the modulo equation from the public contract and checks the
+compiled program at the wrap boundaries.
+
 The extractor requires a literal `Ordering::SeqCst` and the inherent
 operation on the compiler's atomic type. The checker distinguishes these
 accesses from both an ordinary dereference and a write through `&T`.

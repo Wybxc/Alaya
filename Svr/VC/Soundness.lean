@@ -59,6 +59,7 @@ theorem action_sound {mode : Correctness} (le : scope ≤ .full mode) {lib : Int
   | ret xs => exact p.ret exit h
   | jump e => exact p.jump (direct ready h)
   | clear base width e => exact p.clear (direct ready h)
+  | rmw => exact p.rmw h.1 (direct ready (h.2 h.1))
   | assign base ts rhs e => exact p.assign h.1 (direct ready (h.2 h.1))
   | guard test e => exact p.guard h.1 (direct ready (h.2 h.1))
   | switch test cases other =>

@@ -7,7 +7,8 @@ retains the handle and must restore the protected assertion on every
 possible result. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics.Boundary
-open Svr.Semantics (Field Rmw)
+open Svr.Semantics (Field)
+open Svr.Rust (Rmw)
 open Noel Ghost Jingle.Std Connectives MaskedUpdate
 open scoped Noel.Logic
 

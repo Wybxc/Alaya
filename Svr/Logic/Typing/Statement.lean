@@ -61,6 +61,47 @@ theorem TypedStatement.moveAssign {base ts rhs} (p : TypedStatement loans i c ps
   obtain ⟨r,eval,store⟩ := Option.bind_eq_some_iff.mp write
   exact ⟨t,by simp [advance,eval,store], rest⟩
 
+/-- Both stores are internal to the same machine step. The atomic update
+uses the physical instruction shared with the concurrent boundary. The
+second store delivers its result to the thread's destination. -/
+theorem TypedStatement.moveRmw {op base ty arg dest}
+    (p : TypedStatement loans i c ps (.rmw op base ty arg dest e) es qs)
+    (ok : rmwSafe ty (s base) (arg.eval s)) :
+    Moves i c s es (.rmw op base ty arg dest e) e
+      (rmwState i.body.fields.length s op base ty arg dest) := by
+  intro f h k hold
+  obtain ⟨used,init,supported,src,dst,_,after⟩ := p.checked
+  have val := Knows.eval hold.known (e := arg) (fun j hj => used j hj)
+  obtain ⟨x,atX,read⟩ := Knows.field hold.known init
+  have one : (f.fields.drop base).take 1 = [x] := by
+    obtain ⟨inFrame,rfl⟩ := List.getElem?_eq_some_iff.mp atX
+    rw [List.drop_eq_getElem_cons inFrame]
+    rfl
+  have tag : x.type = ty := by
+    have types := src.2
+    rw [← hold.types, ← List.map_drop, ← List.map_take] at types
+    change ((f.fields.drop base).take 1).map Field.type = [ty] at types
+    simpa only [one,List.map_cons,List.map_nil,List.cons.injEq,and_true] using types
+  let next := op.next ty (s base) (arg.eval s)
+  have valid := op.fits supported (s base) ok.2
+  let update : TypedValue [ty] := ⟨[next],rfl,valid.1,valid.2,trivial⟩
+  obtain ⟨t,write,mid,kept,shape⟩ := hold.store (e := ⟨c,[]⟩) src update
+    (fun _ h => Or.inl h)
+  change storeFields h ((f.fields.drop base).take 1) [next] = some t at write
+  rw [one] at write
+  have put : x.store h next = some t := by
+    simpa [storeFields] using write
+  have step : op.run x (arg.eval s) h = some (s base,t) := by
+    apply Rmw.run_of _ _ read
+    · rw [tag]; exact put
+    · rw [tag]; exact supported
+    · rw [tag]; exact ok.2
+  let result : TypedValue [ty] := ⟨[s base],rfl,ok.1.1,ok.1.2,trivial⟩
+  obtain ⟨u,save,rest,kept',shape'⟩ := mid.store dst result after
+  change storeFields t ((f.fields.drop dest).take 1) [s base] = some u at save
+  exact ⟨u,by simp [advance,val,atX,step,save],rest,
+    fun a apart => kept' (kept a apart) apart,shape'.trans shape⟩
+
 theorem TypedStatement.moveNone {key ty}
     (p : TypedStatement loans i c ps (.release true ty key e) es qs) (absent : key.eval s = 0) :
     Moves i c s es (.release true ty key e) e s := by

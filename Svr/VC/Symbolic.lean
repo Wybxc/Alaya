@@ -23,12 +23,16 @@ def replace (env : Env) (base : Nat) (xs : List (Option (Scalar × Nat))) : Env 
 def writes : Action → List Nat
   | .clear base width _ => List.range' base width
   | .formIndex base .. | .allocArray base .. | .allocate base .. | .loadIndex base .. => [base]
+  | .rmw _ base _ _ dest _ => [base,dest]
   | .assign base types .. => List.range' base types.length
   | .call _ _ d => d.loans ++ List.range' d.dest d.result.length
   | _ => []
 
 def update (env : Env) (a : Action) : Env :=
   match a with
+  | .rmw op base _ arg dest _ =>
+    let next := if op == .swap then subst env arg else none
+    replace (replace env base [next]) dest [env base]
   | .assign base _ rhs _ => replace env base ((exactFields rhs).map (subst env))
   | _ => fun i => if (writes a).contains i then none else env i
 

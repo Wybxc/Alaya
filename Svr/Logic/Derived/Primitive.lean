@@ -50,6 +50,10 @@ def Checked (b : Body) (c : Control) : Action → Prop
   | .assign base ts rhs e =>
     (∀ i ∈ (exactFields rhs).flatMap reads, i ∈ c.storage.initialized) ∧
     Writes b base ts ∧ ts.length = (exactFields rhs).length ∧ InitializedAfter c base ts.length e
+  | .rmw _ base ty arg dest e =>
+    (∀ i ∈ reads arg, i ∈ c.storage.initialized) ∧ base ∈ c.storage.initialized ∧
+    Rmw.Supported ty ∧ Writes b base [ty] ∧ Writes b dest [ty] ∧ base ≠ dest ∧
+    InitializedAfter c dest 1 e
   | .allocArray base ty count e =>
     (∀ i ∈ reads count, i ∈ c.storage.initialized) ∧
     Writes b base [.rawAddress] ∧ InitializedAfter c base 1 e ∧
@@ -87,6 +91,14 @@ instance (b c a) : Decidable (Checked b c a) := by
   cases a <;> simp only [Checked,NoNewFields,Writes,InitializedAfter]
   all_goals try split
   all_goals infer_instance
+
+def rmwSafe (ty : ScalarType) (old arg : Int) : Prop :=
+  (ty.lo ≤ old ∧ old ≤ ty.hi) ∧ (ty.lo ≤ arg ∧ arg ≤ ty.hi)
+
+def rmwState (size : Nat) (s : Values) (op : Rmw) (base : Nat) (ty : ScalarType)
+    (arg : Scalar) (dest : Nat) : Values :=
+  let next := op.next ty (s base) (arg.eval s)
+  patch size (patch size s [base] [next]) [dest] [s base]
 
 namespace Memory
 variable {h t : Radium.Heap} {xs : Fields} {init : List Nat} {s : Values} {b : Body} {c : Control} {f : Frame}

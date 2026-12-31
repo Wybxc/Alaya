@@ -171,6 +171,8 @@ def action (cap : Nat) (mode : Correctness) (slots : List Procedure) (sig : Svr.
       else Connectives.pure False
     | _, _ => Connectives.pure False
   | .jump _ | .clear .. => first ds s
+  | .rmw op base ty arg dest _ =>
+    require (rmwSafe ty (s base) (arg.eval s)) (first ds (rmwState size s op base ty arg dest))
   | .assign base ts rhs _ =>
     let r := values s (exactFields rhs)
     require (fits r 0 ts) (first ds (patch size s (List.range' base ts.length) r.data))
@@ -408,6 +410,7 @@ theorem sound (cap : Nat) {mode : Correctness} (le : scope ≤ .full mode) {es a
   | ret => exact learn (Executes.ret p exit)
   | jump => exact Executes.advance p p.moveJump (direct ready s)
   | clear => exact Executes.advance p p.moveClear (direct ready s)
+  | rmw => exact learn fun valid => Executes.advance p (p.moveRmw valid) (direct ready _)
   | assign => exact learn fun valid => Executes.advance p (p.moveAssign valid) (direct ready _)
   | guard => exact learn fun valid => Executes.advance p (p.moveGuard valid) (direct ready _)
   | switch test cases other =>

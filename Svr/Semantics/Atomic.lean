@@ -4,14 +4,8 @@ import Svr.Semantics.Radium.Arithmetic
 /-! Sequentially consistent operations on integer fields. The two memory
 accesses of a read-modify-write are a single reduction. No intermediate
 heap can be observed by a concurrent step. -/
-namespace Svr.Semantics
-open Svr.Rust
-
-inductive Rmw where
-  | swap | add | sub
-  deriving DecidableEq, Repr, Lean.ToExpr
-
-namespace Rmw
+namespace Svr.Rust.Rmw
+open Svr.Semantics
 
 def Supported (t : ScalarType) : Prop :=
   t.validity = .integer ∧ t.layout.size ∈ [1,2,4,8] ∧ t.layout.align = t.layout.size
@@ -49,5 +43,4 @@ theorem run_of {op : Rmw} {x : Field} {h t : Radium.Heap} {old arg : Int}
     op.run x arg h = some (old,t) := by
   simp [run,guard,ok,valid,read,write]
 
-end Rmw
-end Svr.Semantics
+end Svr.Rust.Rmw

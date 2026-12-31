@@ -385,7 +385,9 @@ wand 中，每轮必须归还源单元和更新后的目标单元。[独立检�
 [计数器](../tests/lean/SvrTest/Concurrent.lean)证明父子线程在所有调度下满足 TWP，
 并保持偶数不变量。当前共享协议将唯一的栈空间凭据放入不变量。
 [Rust 原子读写](../examples/getting-started/examples/atomics.rs)已接通共享重借用、
-`Ordering::SeqCst` 与 `.model()` 数学观察。固定字段规约在调用期间持有该单元，
+`Ordering::SeqCst` 与 `.model()` 数学观察。交换、回绕加减与并发规则共用同一个
+物理更新。[独立检查](../tests/differential/programs/Atomics.lean)从公开规约导出模运算定理，
+并检查有符号和无符号边界。固定字段规约在调用期间持有该单元，
 不提供跨线程干扰下的值保持保证。任意 Rust 函数并发调用尚未接通。
 
 | 阶段 | 工作 | 验收里程碑 |

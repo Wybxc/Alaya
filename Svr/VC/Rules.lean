@@ -36,6 +36,8 @@ def actionVC (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
   -- Scalar facts alone cannot supply an indexed ownership assertion.
   | .fault | .allocArray .. | .freeArray .. | .copyArray .. | .formIndex .. | .allocate .. | .release .. | .loadIndex .. | .storeIndex .. => False
   | .jump _ | .clear .. => first ds s K
+  | .rmw op base ty arg dest _ =>
+    requireThen (rmwSafe ty (s base) (arg.eval s)) (rmwState size s op base ty arg dest) ds K
   | .assign base ts rhs _ =>
     let r := values s (exactFields rhs)
     requireThen (fits r 0 ts) (patch size s (List.range' base ts.length) r.data) ds K

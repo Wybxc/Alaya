@@ -64,6 +64,8 @@ def prove (basis : Language.Basis) (imports : Imports) (f : Input.Procedure) (ap
     simp [$[$defs:ident],*, condition, focus, VC.premises, Svr.Spec.Formula.holds, actionVC, requireThen, Svr.VC.first, casesVC, resumeVC,
       Alaya.Logic.implies, le_iff, lt_iff, PublicSpec.contract, PublicSpec.clauses, PublicSpec.withViews,
       allowedResult, Svr.Link.Recursive.below,
+      rmwSafe, rmwState, Rmw.next, Radium.IntType.wrap, Radium.IntType.interpret,
+      ScalarType.word, ScalarType.isAddress, Radium.IntType.modulus, Radium.Width.bytes, Radium.Width.log,
       exactFields, Arithmetic.op, Scalar.eval, Op.apply, fits, bit, resumed, get_patch,
       get_snapshot, get_gather, read_drop, read_take, read_list, data_list,
       cycleCondition, decreases, Correctness.covers, Svr.VC.Invariant.facts, LoopHint.invariant, LoopHint.bounded, LoopHint.stable, LoopHint.holds, LoopHint.reached, LoopHint.variant,

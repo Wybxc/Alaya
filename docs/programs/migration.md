@@ -16,8 +16,9 @@ word and optionally a boolean overflow flag. Supported operators are
 
 Version 23 represents an atomic integer as `["atomic", kind]` behind a
 shared reference. `atomic_load` and `atomic_store` use the holder of a
-live shared loan. These instructions denote sequentially consistent
-accesses. The old field-preservation guarantee excludes atomic cells.
+live shared loan. `atomic_rmw` additionally selects `swap`, `add` or `sub`
+and returns the old value. All three instructions denote sequentially
+consistent accesses. The old field-preservation guarantee excludes atomic cells.
 
 Version 14 adds a scalar payload layout to a thin box when known. `new_box`
 allocates and initializes that payload. `read_member` copies a non-owning

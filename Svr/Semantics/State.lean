@@ -213,6 +213,7 @@ inductive Action where
   | jump (edge : Edge)
   | clear (base width : Nat) (edge : Edge)
   | assign (base : Nat) (types : List ScalarType) (rhs : Rvalue) (edge : Edge)
+  | rmw (op : Rmw) (base : Nat) (ty : ScalarType) (arg : Scalar) (dest : Nat) (edge : Edge)
   | allocArray (base : Nat) (element : ScalarType) (count : Scalar) (edge : Edge)
   | copyArray (element : ScalarType) (src dst count : Scalar) (edge : Edge)
   | freeArray (element : ScalarType) (pointer count : Scalar) (edge : Edge)

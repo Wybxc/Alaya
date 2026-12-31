@@ -52,6 +52,7 @@ private def collect (plan : Plan) (posts : List (Signature × List Clause)) (inp
         let eq := Clause.scalar (.bin .eq (.slot (inputs+i)) e)
         return path.foldl (fun c p => .either (.neg p) c) eq
       | .clear base width _, [j] => next j (replace env base (List.replicate width none)) path
+      | a@(.rmw ..), [j] => next j (update env a) path
       | .assign base _ rhs _, [j] =>
         next j (replace env base ((Svr.Logic.exactFields rhs).map (subst env))) path
       | .switch p cases _, js =>

@@ -63,6 +63,14 @@ alaya_ir::tagged! {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum Rmw {
+    Swap,
+    Add,
+    Sub,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Arithmetic {
     Add,
     Sub,
@@ -144,6 +152,7 @@ alaya_ir::tagged! {
         "unreachable" => Unreachable,
         "goto" => Goto(target: usize),
         "alloc_array" => AllocArray(element: RustType, count: Operand, dest: Place, next: usize),
+        "atomic_rmw" => AtomicRmw(op: Rmw, holder: usize, value: Operand, destination: Place, next: usize),
         "atomic_load" => AtomicLoad(holder: usize, destination: Place, next: usize),
         "atomic_store" => AtomicStore(holder: usize, value: Operand, next: usize),
         "copy_array" => CopyArray(source: Place, destination: Place, count: Operand, next: usize),
@@ -271,6 +280,7 @@ impl<Callee> Body<Callee> {
                 Unreachable => Unreachable,
                 Goto(to) => Goto(to),
                 AllocArray(t, n, p, to) => AllocArray(t, n, p, to),
+                AtomicRmw(op, h, v, p, to) => AtomicRmw(op, h, v, p, to),
                 AtomicLoad(h, p, to) => AtomicLoad(h, p, to),
                 AtomicStore(h, v, to) => AtomicStore(h, v, to),
                 CopyArray(p, q, n, to) => CopyArray(p, q, n, to),

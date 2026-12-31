@@ -263,6 +263,10 @@ pub fn save(a: &AtomicU16, x: u16) {
 }
 #[alaya::ensures(a.model() == old(a.model()) && result.model() == a.model())]
 pub fn get(a: &AtomicU16) -> u16 { a.load(Ordering::SeqCst) }
+#[alaya::ensures(result.model() == old(a.model()))]
+#[alaya::ensures(a.model() == result.model() + x.model() ||
+                 a.model() == result.model() + x.model() - 65536)]
+pub fn bump(a: &AtomicU16, x: u16) -> u16 { a.fetch_add(x, Ordering::SeqCst) }
 pub fn peek(x: &u16) -> u16 { *x }
 """
     driver(root, source, "build", *strict)
@@ -287,6 +291,15 @@ pub fn peek(x: &u16) -> u16 { *x }
     require(b["terminator"][0] == "atomic_store", b)
     b["terminator"][2] = ["int", "0"]
     replay(root, d, "contract verification failed for consumer::save")
+    d, b = entry("bump")
+    require(b["terminator"][:2] == ["atomic_rmw", "add"], b)
+    b["terminator"][1] = "sub"
+    replay(root, d, "contract verification failed for consumer::bump")
+    d, b = entry("bump")
+    b["terminator"][4] = {"local": 1, "projection": ["deref"]}
+    replay(root, d, "ordinary access to an atomic field")
+    driver(root, source.replace("result.model() == old(a.model())", "result.model() == a.model()"),
+           "check", *strict, reject="contract verification failed for consumer::bump")
     driver(root, source.replace("Ordering::SeqCst", "Ordering::Relaxed"),
            "check", *strict, reject="expected literal Ordering::SeqCst")
     driver(root, source.replace("a.model() == x.model()", "a.model() == old(a.model())"),

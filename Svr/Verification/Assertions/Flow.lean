@@ -112,6 +112,12 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let goal := ctx.law ``Resource.invoke #[slot.term,views,input,k]
         pure (guard (bounds (slot.signature.inputs.zip vs)) goal)
       | .jump _ | .clear .. => next s
+      | .rmw op base ty arg dest _ => do
+        let old := s base
+        let input := math s arg
+        let z := mkApp4 (mkConst ``Rmw.next) (toExpr op) (toExpr ty) old input
+        let out := writeFields (writeFields s base [z]) dest [old]
+        pure (guard (mkAnd (valid old ty) (valid input ty)) (← next out))
       | .assign base ts rhs _ => do
         let vs := (exactFields rhs).map (math s)
         pure (guard (bounds (ts.zip vs)) (← next (writeFields s base vs)))

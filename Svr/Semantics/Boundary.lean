@@ -1,10 +1,10 @@
 import Svr.Semantics.Run
-import Svr.Semantics.Atomic
 
 /-! The program language starts functions in an existing physical heap.
 Each internal transition uses the same small step as the executable CFG.
 A client can continue to use the supplied addresses after return. -/
 namespace Svr.Semantics.Boundary
+open Svr.Rust (Rmw)
 
 abbrev Values := Svr.Semantics.Values
 abbrev Output := Svr.Semantics.Output

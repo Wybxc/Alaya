@@ -42,6 +42,8 @@ proofs() (
     tests_env lean tests/differential/programs/PartialMove.lean
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example shared --release --deny-unverified --locked
     tests_env lean tests/differential/programs/Shared.lean
+    cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example atomics --release --deny-unverified --locked
+    tests_env lean tests/differential/programs/Atomics.lean
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example captures --release --deny-unverified --locked
     tests_env lean tests/differential/programs/Captures.lean
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example map --release --deny-unverified --locked

@@ -1,4 +1,5 @@
 import Svr.Semantics.Call
+import Svr.Semantics.Atomic
 import Svr.Semantics.Radium.Copy
 
 /-! Fetch a typed place operation from one MIR point. Executing it
@@ -299,6 +300,13 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     let y ← locate b refs .write dest
     unless y.type == .int layout k do throw "invalid atomic load type"
     return .assign y.base y.type.scalars (.fields [.slot x.base]) (← nextEdge ⟨i,0⟩ refs)
+  | .atomicRmw op h value dest i =>
+    let v ← operand b refs value
+    let x ← locate b refs .atomic (.indirect h)
+    let .atomic layout k := x.type | throw "expected an atomic receiver"
+    let y ← locate b refs .write dest
+    unless y.type == .int layout k && y.base != x.base do throw "invalid atomic update destination"
+    return .rmw op x.base ⟨layout,k.signed,.integer⟩ v y.base (← nextEdge ⟨i,0⟩ refs)
   | .atomicStore h value i =>
     let v ← operand b refs value
     let x ← locate b refs .atomic (.indirect h)
@@ -380,6 +388,12 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
     let r ← rhs.eval h addresses types
     let t ← storeFields h ((addresses.drop base).take types.length) r.data
     follow es image f t k e next
+  | .rmw op base _ arg dest e => do
+    let v ← evaluate h addresses arg
+    let x ← addresses[base]?
+    let (old,t) ← op.run x v h
+    let u ← storeFields t ((addresses.drop dest).take 1) [old]
+    follow es image f u k e next
   | .allocArray base ty count e => do
     let n ← evaluate h addresses count
     guard (0 < n ∧ n.toNat * ty.layout.size < 2^63)

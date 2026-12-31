@@ -274,6 +274,13 @@ private def terminator (j : Json) : Except String Terminator := do
     return .copyArray (← place src) (← place dst) (← operand n) (← next.getNat?)
   | [.str "free_array",ty,p,n,next] =>
     return .freeArray (← bufferElement ty) (← place p) (← operand n) (← next.getNat?)
+  | [.str "atomic_rmw",.str name,h,v,p,n] =>
+    let op : Rmw ← match name with
+      | "swap" => pure .swap
+      | "add" => pure .add
+      | "sub" => pure .sub
+      | _ => throw "unknown atomic update"
+    return .atomicRmw op (← h.getNat?) (← operand v) (← place p) (← n.getNat?)
   | [.str "atomic_load",h,p,n] => return .atomicLoad (← h.getNat?) (← place p) (← n.getNat?)
   | [.str "atomic_store",h,v,n] => return .atomicStore (← h.getNat?) (← operand v) (← n.getNat?)
   | [.str "new_box",v,p,n] => return .newBox (← operand v) (← place p) (← n.getNat?)

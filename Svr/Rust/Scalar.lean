@@ -4,6 +4,10 @@ import Lean.ToExpr
 namespace Svr.Rust
 open Lean
 
+inductive Rmw where
+  | swap | add | sub
+  deriving DecidableEq, Repr, Lean.ToExpr
+
 inductive Op where
   | add | sub | mul | eq | ne | lt | le | and | or | sameAddress
   deriving ToExpr, BEq, DecidableEq

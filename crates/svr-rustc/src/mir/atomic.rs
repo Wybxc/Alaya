@@ -2,6 +2,7 @@
 //! Both the inherent implementation and the order are resolved by rustc.
 use super::{AggregateKind, Callee, Check, Frame, MirOperand, R, S, T, Terminator, mir, ty};
 use rustc_span::sym;
+use svr_ir::cfg::Rmw;
 
 impl<'tcx> Frame<'_, 'tcx> {
     /// Require the literal to be the final assignment before the call.
@@ -82,6 +83,21 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok(Some(match (tcx.item_name(id).as_str(), values) {
             ("load", []) => Terminator::AtomicLoad(h, self.place(*destination)?.0, to),
             ("store", [v]) => Terminator::AtomicStore(h, self.operand(&v.node)?, to),
+            (name, [v]) => {
+                let op = match name {
+                    "swap" => Rmw::Swap,
+                    "fetch_add" => Rmw::Add,
+                    "fetch_sub" => Rmw::Sub,
+                    _ => return Err(format!("unsupported atomic method {name}")),
+                };
+                Terminator::AtomicRmw(
+                    op,
+                    h,
+                    self.operand(&v.node)?,
+                    self.place(*destination)?.0,
+                    to,
+                )
+            }
             (method, _) => return Err(format!("unsupported atomic method {method}")),
         }))
     }

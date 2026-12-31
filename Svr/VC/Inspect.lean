@@ -93,7 +93,7 @@ def edges : Action → List Edge
   | .allocArray _ _ _ e | .freeArray _ _ _ e | .copyArray _ _ _ _ e => [e]
   | .formIndex _ _ _ _ e => [e]
   | .allocate _ _ _ e | .release _ _ _ e | .loadIndex _ _ e | .storeIndex _ _ e => [e]
-  | .assign _ _ _ e | .clear _ _ e | .guard _ e | .jump e => [e]
+  | .rmw _ _ _ _ _ e | .assign _ _ _ e | .clear _ _ e | .guard _ e | .jump e => [e]
   | .switch _ cases other => cases.map Prod.snd ++ [other]
   | .call _ _ d => continuations d.resume
 

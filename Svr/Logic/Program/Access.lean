@@ -102,14 +102,14 @@ theorem write (z : Int) (valid : x.type.lo ≤ z ∧ z ≤ x.type.hi) :
   · rintro ⟨rfl,rfl,rfl⟩
     exact Physical.write w
 
-theorem rmw (op : Svr.Semantics.Rmw) (arg : Int)
-    (supported : Svr.Semantics.Rmw.Supported x.type) (valid : x.type.lo ≤ arg ∧ arg ≤ x.type.hi) :
+theorem rmw (op : Svr.Rust.Rmw) (arg : Int)
+    (supported : Svr.Rust.Rmw.Supported x.type) (valid : x.type.lo ≤ arg ∧ arg ≤ x.type.hi) :
     space n ∗ₙ field resources x v ⊢ₙ twp world E (.rmw op x arg) (fun r =>
       Connectives.pure (Svr.Semantics.Values.get r.observation 0 = v) ∗ₙ
         space n ∗ₙ field resources x (op.next x.type v arg)) := by
   refine mutate _ _ _ (op.fits supported v valid) rfl ?_
   intro h t old w d u fs
-  have exec := Svr.Semantics.Rmw.run_of supported valid old w
+  have exec := Svr.Rust.Rmw.run_of supported valid old w
   constructor
   · intro step
     cases step with

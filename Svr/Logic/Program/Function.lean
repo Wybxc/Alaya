@@ -140,6 +140,14 @@ theorem TypedStatement.assign {base ts rhs} (p : TypedStatement loans i c ps (.a
     StmtWP loans i c ps s K n privateFrame scope :=
   p.localStep (p.moveAssign ok) after
 
+theorem TypedStatement.rmw {op base ty arg dest}
+    (p : TypedStatement loans i c ps (.rmw op base ty arg dest e) es qs)
+    (ok : rmwSafe ty (s base) (arg.eval s))
+    (after : Follows loans i qs e
+      (rmwState i.body.fields.length s op base ty arg dest) K n scope) :
+    StmtWP loans i c ps s K n privateFrame scope :=
+  p.localStep (p.moveRmw ok) after
+
 theorem TypedStatement.guard {test} (p : TypedStatement loans i c ps (.guard test e) es qs)
     (ok : test.eval s = 1)
     (after : Follows loans i qs e s K n scope) : StmtWP loans i c ps s K n privateFrame scope :=
