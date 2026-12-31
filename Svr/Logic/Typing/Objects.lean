@@ -23,16 +23,6 @@ instance (ty : RustType) : Decidable (Native ty) := by
 
 variable {h t u : Radium.Heap} {p : Radium.Loc} {ty : RustType} {xs : Fields}
 
-theorem aligned_shift {l : Radium.Layout} (base : p.aligned l)
-    {i : Nat} {d : Radium.Layout} (offset : d.align ∣ i) (align : d.align ∣ l.align) :
-    (p.shift i).aligned d := by
-  have baseAligned : (l.align : Int) ∣ p.addr := Int.dvd_of_emod_eq_zero
-    (by simpa [Radium.Loc.aligned] using base)
-  have off : (d.align : Int) ∣ (i : Int) := by exact_mod_cast offset
-  have al : (d.align : Int) ∣ (l.align : Int) := by exact_mod_cast align
-  have div := Int.dvd_add (Int.dvd_trans al baseAligned) off
-  simpa [Radium.Loc.aligned,Radium.Loc.shift] using Int.emod_eq_zero_of_dvd div
-
 private theorem subregion {l : Radium.Layout} {v : Radium.Value} (own : At h ⟨p,l⟩ v)
     (i : Nat) (d : Radium.Layout) (bound : i + d.size ≤ l.size)
     (offset : d.align ∣ i) (align : d.align ∣ l.align) :

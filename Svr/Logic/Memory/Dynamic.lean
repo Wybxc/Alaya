@@ -123,6 +123,17 @@ theorem Freed.frame (f : x.Freed h t) (o : x.Owns h v) {a : Asset} {P : Value �
     obtain ⟨w,live,value⟩ := old
     exact ⟨w,f.keeps live (o.disjoint live ticket bytes),value⟩
 
+/-- Preserving all bytes outside the owned allocation is enough to
+preserve every disjoint claim when the set of live blocks is fixed. -/
+theorem preserve {a : Asset} {P : Value → Prop} (free : (x.data P).apart a)
+    (keep : Preserves h t x.region) (active : t.active = h.active) (old : a.holds h) :
+    a.holds t := by
+  cases a with
+  | allocation => rwa [Asset.holds,active]
+  | bytes =>
+    obtain ⟨w,live,value⟩ := old
+    exact ⟨w,keep free live,value⟩
+
 structure Created (x : HeapSlot) (h t : Heap) (v : Value) : Prop where
   fresh : Fresh h t x.loc x.layout .heap v
   index : x.id = h.blocks.length

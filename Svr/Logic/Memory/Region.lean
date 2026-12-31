@@ -113,16 +113,31 @@ private theorem preserve {id base k pre post} (ha : At h a v)
   rw [← built, ← List.append_assoc]
   exact List.getElem?_set_self (List.getElem?_eq_some_iff.mp block).choose
 
-theorem At.write (ha : At h a v) (width : u.length = a.layout.size) :
-    ∃ t, a.write h u = some t ∧ At t a u ∧ Preserves h t a ∧ Shape t = Shape h := by
-  obtain ⟨id, base, k, pre, post, tag, pos, ok⟩ := ha.backing
+open Svr.Semantics in
+theorem aligned_shift {p : Radium.Loc} {l : Radium.Layout} (base : p.aligned l)
+    {i : Nat} {d : Radium.Layout} (offset : d.align ∣ i) (align : d.align ∣ l.align) :
+    (p.shift i).aligned d := by
+  have baseAligned : (l.align : Int) ∣ p.addr := Int.dvd_of_emod_eq_zero
+    (by simpa [Radium.Loc.aligned] using base)
+  have off : (d.align : Int) ∣ (i : Int) := by exact_mod_cast offset
+  have al : (d.align : Int) ∣ (l.align : Int) := by exact_mod_cast align
+  have div := Int.dvd_add (Int.dvd_trans al baseAligned) off
+  simpa [Radium.Loc.aligned,Radium.Loc.shift] using Int.emod_eq_zero_of_dvd div
+
+/-- A store at a known offset replaces exactly the named subrange of
+the concrete allocation, including when the old bytes are poison. -/
+theorem At.writeIn {id base k pre post} (ha : At h a v) (width : u.length = a.layout.size)
+    (tag : a.loc.provenance = .alloc id) (pos : a.loc.addr = base + (pre : Value).length)
+    (ok : Block h id base k (pre ++ v ++ post)) :
+    ∃ t, a.write h u = some t ∧ Block t id base k (pre ++ u ++ post) ∧
+      Preserves h t a ∧ Shape t = Shape h := by
   have fits := bounds ha tag pos ok
   have index : (a.loc.addr - base).toNat = (bytes pre).length := by rw [bytes_length]; omega
   have same := width.trans ha.size.symm
   have store := store_at (bytes pre) (bytes post) v u same
   have valid := (List.getElem?_eq_some_iff.mp ok).choose
   refine ⟨⟨h.blocks.set id (record base k (pre ++ u ++ post))⟩, ?_,
-    ⟨ha.aligned, width, id,base,k,pre,post,tag,pos,List.getElem?_set_self valid⟩,
+    List.getElem?_set_self valid,
     preserve ha tag pos ok same, ?_⟩
   · unfold Block at ok
     simp only [bytes_length, List.append_assoc] at store index
@@ -136,5 +151,11 @@ theorem At.write (ha : At h a v) (width : u.length = a.layout.size) :
       subst i
       unfold Block at ok
       simp [Shape, valid, record, same, (List.getElem?_eq_some_iff.mp ok).choose_spec]
+
+theorem At.write (ha : At h a v) (width : u.length = a.layout.size) :
+    ∃ t, a.write h u = some t ∧ At t a u ∧ Preserves h t a ∧ Shape t = Shape h := by
+  obtain ⟨id,base,k,pre,post,tag,pos,ok⟩ := ha.backing
+  obtain ⟨t,w,block,keep,shape⟩ := ha.writeIn width tag pos ok
+  exact ⟨t,w,⟨ha.aligned,width,id,base,k,pre,post,tag,pos,block⟩,keep,shape⟩
 
 end Svr.Logic.Memory
