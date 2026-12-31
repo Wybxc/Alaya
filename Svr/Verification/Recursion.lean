@@ -1,5 +1,6 @@
 import Svr.Verification.Clients
 import Svr.Verification.Link
+import Svr.VC.Rank
 
 /-! A recursive body uses the same instruction VCs as an ordinary
 client, parameterized by its entry rank. Only the link step can
@@ -79,29 +80,40 @@ private def checkMember (basis : Language.Basis) (imports : Imports) (ns : Name)
   Language.audit [proof.constName!,bounded.constName!]
   return ⟨f,api,peers.map Prod.fst,slots,rank,body,requests,proof,bounded,plan⟩
 
-/-- Search integer projections. The bound is a proof parameter, never
-passed in a Rust argument. A failed guess discards its entire component. -/
+private def candidates (prior : List (String × API)) (items : List Input.Item) :
+    Term.TermElabM (List (List Scalar)) := do
+  let group ← items.mapM fun f => do
+    let slots ← f.imports.mapM fun target => do
+      let .direct id := target | throwError "recursion requires direct calls"
+      if let some i := items.findIdx? (·.identity == id) then
+        if let some g := items[i]? then return (g.cfg.signature,some i)
+      let some (_,a) := prior.find? (·.1 == id) | throwError "missing external provider"
+      return (a.signature,none)
+    let src : Source := ⟨⟨f.cfg,slots.map Prod.fst⟩,f.loans,f.proofs⟩
+    return Rank.Member.mk src (slots.map Prod.snd)
+  return Rank.propose group
+
+/-- Try each family of ranks with a single correctness mode. The bound is a
+proof parameter, never passed in a Rust argument. A failed guess discards
+its entire component. -/
 def certify (basis : Language.Basis) (imports : Imports) (bindings : Clause.Bindings)
     (ns : Name) (prior : List (String × API)) (items : List Input.Item) :
     Term.TermElabM (List Client) := do
-  let mut width := 1
   for f in items do
     unless f.operations.isEmpty && f.proofs.all (·.predicate.isNone) do
       throwError "recursion currently requires first-order field contracts"
     if let .error err := Svr.Link.checkSlots f.toProcedure f.imports.length then throwError "{err}"
-    width := max width f.cfg.signature.inputs.length
+  let ranks ← candidates prior items
   let required := items.any (·.requested == .total)
   let mut failure := ""
   for mode in (if required then [Correctness.total] else [.total,.partial]) do
-    for index in [:width] do
+    for proposal in ranks do
       let saved ← Term.saveState
       try
-        let peers ← items.mapM fun f => do
+        let peers ← (items.zip proposal).mapM fun (f,rank) => do
           let sg := f.cfg.signature
           let spec ← specification bindings sg f.requires f.ensures mode
           let api ← publicAPI mode f.toProcedure f.ensures spec
-          let rank := if sg.inputs.isEmpty then Scalar.num 0 else
-            Scalar.slot (if index < sg.inputs.length then index else 0)
           return (f.identity,api,rank)
         return ← items.mapM (checkMember basis imports ns prior peers)
       catch e =>

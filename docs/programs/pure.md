@@ -438,17 +438,25 @@ The runtime interpreter's fuel is separate from the termination proof.
 
 ## Recursive functions
 
-[Three recursive functions](../../examples/getting-started/examples/recursion.rs)
-illustrate self-calls under a mutable loan and a pair of mutually recursive
-contracts. Give each function a contract that suffices for its callers.
+The [recursion examples](../../examples/getting-started/examples/recursion.rs)
+include a self-call under a mutable loan, two mutually recursive
+contracts and a counter that resets. Give each function a contract that suffices for its callers.
 The proof checks every body against those contracts before making the
 group available to other code.
 
-For a component of direct calls with field contracts, SVR tries integer
-input positions as natural-valued ranks. The rank must decrease on every
-reachable internal call. It must fit the proposed stack reservation,
-which currently supports up to `2^32` activations. A wider integer can
-use a precondition to bound the input. These are bounds in the SVR memory
+For direct calls with field contracts the [planner](../../Svr/VC/Rank.lean)
+looks for a counter, a distance to a bound, or two counters ordered
+lexicographically. In `advance` the rank is `limit - start`. In `units`
+it can be `256 * pairs + pending` because `pending` is a byte. These
+expressions use mathematical integers. Negative results count as zero.
+
+Mutual recursion can use a phase to distinguish calls that pass the
+counter unchanged. For example, if `left(n)` calls `right(n - 1)` and
+`right(n)` calls `left(n)`, ranks `2 * n` and `2 * n + 1` work.
+Lean checks strict decrease on every reachable internal call. The rank
+must fit the proposed stack reservation, which currently supports up to
+`2^32` activations. A wider integer can use a precondition to bound the
+distance. These are bounds in the SVR memory
 model. They do not estimate a native thread's stack size.
 
 A function can finish its recursive descent and loop forever. That

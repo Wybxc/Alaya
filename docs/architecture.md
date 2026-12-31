@@ -668,7 +668,9 @@ outside it. The automated path verifies a subset of loops. The
 [general recursion rules](../Svr/Logic/Program/Recursion.lean) support
 [Lean proofs](../tests/lean/SvrTest/Recursion.lean) with input-dependent
 stack budgets. Cargo closes [recursive components](../Svr/Link/Recursive.lean)
-over direct calls with a bounded input rank. Each body is checked against
+over direct calls with a bounded input rank. The [rank planner](../Svr/VC/Rank.lean)
+samples argument changes and orders calls that preserve a counter by phase.
+All sampled and unsampled paths must pass the same check. Each body is checked against
 [invocation rules](../Svr/Link/Calls.lean) for the actual reserve available
 on entry. An external slot supplies a verified provider. An internal slot
 supplies the induction hypothesis restricted to smaller ranks. Independent

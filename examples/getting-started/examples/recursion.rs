@@ -28,4 +28,29 @@ pub fn split_maximum() -> u8 {
     upper(u8::MAX)
 }
 
+/// A small distance is enough, even when both endpoints are near u64::MAX.
+#[alaya::requires(start <= limit && limit - start <= 1000)]
+#[alaya::ensures(result == limit)]
+pub fn advance(start: u64, limit: u64) -> u64 {
+    if start < limit {
+        advance(start + 1, limit)
+    } else {
+        start
+    }
+}
+
+/// Opening a pair resets the inner counter. The number of unopened
+/// pairs decreases on that edge, so the two counters decrease in order.
+#[alaya::requires(2 * pairs + pending <= u8::MAX)]
+#[alaya::ensures(result == 2 * pairs + pending)]
+pub fn units(pairs: u8, pending: u8) -> u8 {
+    if pending != 0 {
+        units(pairs, pending - 1) + 1
+    } else if pairs != 0 {
+        units(pairs - 1, 2)
+    } else {
+        0
+    }
+}
+
 fn main() {}

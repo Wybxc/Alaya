@@ -166,6 +166,14 @@ pub fn count(n: u8) -> u8 {
     i
 }
 pub fn inferred(n: u8) -> u8 { count(n) }
+#[alaya::requires(n > 0)]
+#[alaya::ensures(result == n)]
+#[alaya::total]
+pub fn skip(n: u8) -> u8 { if n == 0 { spin() } n }
+#[alaya::requires(n > 0)]
+pub fn skip_loop(n: u8) -> u8 { if n == 0 { loop {} } n }
+#[alaya::requires(n > 0)]
+pub fn skip_call(n: u8) -> u8 { if n == 0 { spin() } n }
 """
     proc = driver(root, ok, "build", *strict, "--message-format=json")
     got = {m["name"].split("::")[-1]: (m["requested"], m["established"])
@@ -174,7 +182,8 @@ pub fn inferred(n: u8) -> u8 { count(n) }
                     "listen": ("partial", "partial"), "delegate": ("partial", "partial"),
                     "nonzero": ("partial", "partial"),
                     "hold_forever": ("partial", "partial"), "count": ("total", "total"),
-                    "inferred": ("partial", "total")}, got)
+                    "inferred": ("partial", "total"), "skip": ("total", "total"),
+                    "skip_loop": ("partial", "total"), "skip_call": ("partial", "total")}, got)
     data = json.loads((ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json").read_bytes())
     for mutate_field in ["requested", "public"]:
         forged = deepcopy(data)
@@ -725,18 +734,43 @@ pub fn wait(n: u8) -> u8 {
            reject="contract verification failed for consumer::down")
     driver(root, "#[alaya::requires(n<=100)] #[alaya::total] "
            "pub fn down(n:u64) { if n>0 {down(n-1);} }", "check", *strict)
-    # Only one back edge stalls. No member can use its peer unconditionally.
-    bad = """
+    # The mathematical rank may count up to zero, up to a field limit,
+    # or down through negative values. Include both signed endpoints.
+    signed = """
+#[alaya::requires(-100 <= x && x <= 0)]
+#[alaya::ensures(result == 0)]
+pub fn rise(x:i64) -> i64 { if x<0 {rise(x+1)} else {x} }
+#[alaya::ensures(result == i8::MIN)]
+pub fn fall(x:i8) -> i8 { if x>i8::MIN {fall(x-1)} else {x} }
+#[alaya::ensures(result == u8::MAX)]
+pub fn fill(x:u8) -> u8 { if x<u8::MAX {fill(x+1)} else {x} }
+"""
+    passed = driver(root, signed, "check", *strict)
+    for f in ("rise", "fall", "fill"):
+        require(f"consumer::{f} [TWP inferred]" in passed.stderr, passed.stderr)
+    # A valid sample cannot discharge a reachable call on a different path.
+    driver(root, "pub fn stuck(x:u8){ if x<10 {let n=if x==4 {x} else {x+1}; stuck(n);} }",
+           "check", *strict, reject="recursive calls")
+    # One edge preserves the counter. A phase breaks ties within the component.
+    alternating = """
 pub fn left(x:u8) -> u8 { if x==0 {0} else {right(x-1)} }
 pub fn right(x:u8) -> u8 { if x==0 {0} else {left(x)} }
 pub fn caller(x:u8) -> u8 { left(x) }
 pub fn other(x:u8) -> u8 { x }
 """
-    p = driver(root, bad, "build", *strict, "--message-format=json", "--keep-going",
-               reject="recursive calls")
-    verified = [m["name"] for m in map(json.loads, p.stdout.splitlines())
-                if m["reason"] == "svr-function" and m["status"] == "Verified"]
-    require(verified == ["consumer::other"], verified)
+    passed = driver(root, alternating, "build", *strict)
+    for f in ("left", "right", "caller"):
+        require(f"consumer::{f} [TWP inferred]" in passed.stderr, passed.stderr)
+    # A cycle of ties has no phase ordering. An increasing edge can also
+    # cancel the decrease on its peer, despite one edge making progress.
+    stalled = alternating.replace("right(x-1)", "right(x)")
+    cancelled = alternating.replace("else {left(x)}", "else if x<255 {left(x+1)} else {0}")
+    for bad in (stalled, cancelled):
+        p = driver(root, bad, "build", *strict, "--message-format=json", "--keep-going",
+                   reject="recursive calls")
+        verified = [m["name"] for m in map(json.loads, p.stdout.splitlines())
+                    if m["reason"] == "svr-function" and m["status"] == "Verified"]
+        require(verified == ["consumer::other"], verified)
     print("Checked recursive components, stack bounds and independent WP obligations", flush=True)
 
 
