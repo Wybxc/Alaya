@@ -83,8 +83,8 @@ private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand)
     | _ => throw "null Box"
   | .read (.copy p) =>
     let x ← locate b refs .read p
-    unless x.type == ty && !ty.scalars.any ScalarType.isOwner do
-      throw "cannot copy an owner or change the raw pointer type"
+    if ty.scalars.any ScalarType.isOwner then throw "expected a moved owner or None"
+    unless x.type == ty do throw "cannot change the raw pointer type on copy"
     return (List.range' x.base x.type.scalars.length).map Scalar.slot
   | .read (.move p) =>
     let x ← locate b refs .move p
