@@ -24,14 +24,15 @@ def Accepts (sg : Svr.Rust.Signature) (a : Arguments) :=
 
 /-- Audit of the actual execution, including entry and discharge of all
 lifetime accounts. The spatial conclusion describes the changed bytes. -/
-structure Trace (i : Image) (a : Arguments) (G : Radium.Heap → Prop) (r : Output) : Prop where
+structure Trace (i : Image) (a : Arguments) (G : Radium.Heap → Prop) (r : Output)
+    (effect : HeapEffect := .stable) : Prop where
   initial : LifetimeLogic.Trace [] (acquire i.body) (roots i.body)
   run : ∃ h loans m t, G h ∧ validateSchedule i.body loans = .ok () ∧
     start i h a.lent a.input = some m ∧
-    Audited m [⟨loans,roots i.body⟩] ⟨.returning r [],t⟩ [] ∧ t.active = h.active
+    Audited m [⟨loans,roots i.body⟩] ⟨.returning r [],t⟩ [] ∧ EffectBound effect h h t
 
 variable [m : Model] {i : Image} {sg : Svr.Rust.Signature} {a : Arguments}
-  {n : Nat} {G : Radium.Heap → Prop} {api : Conditions SpatialProp}
+  {n : Nat} {G : Radium.Heap → Prop} {api : Conditions SpatialProp} {effect : HeapEffect}
 
 def entry (api : Conditions SpatialProp) (sg : Svr.Rust.Signature)
     (G : Radium.Heap → Prop) (a : Arguments) : SpatialProp :=
@@ -45,13 +46,19 @@ def exit (api : Conditions SpatialProp) (sg : Svr.Rust.Signature)
     Memory.owns resources (.bundle (Room · n) (fixed sg a) (r.observation.data.drop sg.resultWidth)) ∗ₙ
     api.post (cells (bases sg a)) a.input r.observation
 
-def spec (api : Conditions SpatialProp) (sg : Svr.Rust.Signature) (n : Nat) : FunctionSpec :=
-  ⟨sg,api.entry sg (Room · n),api.exit sg n⟩
+def funding (effect : HeapEffect) (n : Nat) : Radium.Heap → Prop :=
+  match effect with
+  | .stable => (Room · n)
+  | .heap k => (Funds (.heap k) · n)
 
-def traced (api : Conditions SpatialProp) (i : Image) (n : Nat) (G : Radium.Heap → Prop) :
-    FunctionSpec :=
+def spec (api : Conditions SpatialProp) (sg : Svr.Rust.Signature) (n : Nat)
+    (effect : HeapEffect := .stable) : FunctionSpec :=
+  ⟨sg,api.entry sg (funding effect n),api.exit sg n⟩
+
+def traced (api : Conditions SpatialProp) (i : Image) (n : Nat) (G : Radium.Heap → Prop)
+    (effect : HeapEffect := .stable) : FunctionSpec :=
   ⟨i.body.cfg.signature,api.entry i.body.cfg.signature G,fun a r =>
-    Connectives.pure (Trace i a G r) ∗ₙ api.exit i.body.cfg.signature n a r⟩
+    Connectives.pure (Trace i a G r effect) ∗ₙ api.exit i.body.cfg.signature n a r⟩
 
 omit m in
 private theorem beginChange {h t : Radium.Heap} {f : Frame} {loans : Fields}
@@ -68,12 +75,12 @@ private theorem beginChange {h t : Radium.Heap} {f : Frame} {loans : Fields}
   exact ⟨frame.intact _ rfl,Piece.single_allows.mpr ⟨frame.survives _ rfl,frame.free _ rfl⟩⟩
 
 private theorem finish {E : CoPset} {r : Output} {t : Radium.Heap} {f : Frame}
-    (room : Room t n) (trace : Trace i a G r)
+    (room : Room t n) (trace : Trace i a G r effect)
     (eq : borrowed i.body f = fixed i.body.cfg.signature a)
     (retained : Retained i.body.cfg.signature (borrowed i.body f) t r.observation)
     (ptr : ReturnsValue i.body.cfg.signature (borrowed i.body f) r) :
     owns (outside f t) t [] ∗ₙ api.post (cells (bases i.body.cfg.signature a)) a.input r.observation ⊢ₙ
-      twp world E (.active (.returning r [])) ((api.traced i n G).post a) := by
+      twp world E (.active (.returning r [])) ((api.traced i n G effect).post a) := by
   rw [owns,ownedAccounts,BI.sep_emp.to_eq]
   rw [eq] at retained ptr
   let P := fun v : Output => Memory.owns resources
@@ -114,21 +121,23 @@ private theorem finish {E : CoPset} {r : Output} {t : Radium.Heap} {f : Frame}
 
 /-- The only way a user assertion enters a verified spec is through a
 statement derivation on the same physical function and the same arguments. -/
-structure Checked (i : Image) (api : Conditions SpatialProp) (mode : Correctness := .total) : Prop where
+structure Checked (i : Image) (api : Conditions SpatialProp) (mode : Correctness := .total)
+    (effect : HeapEffect := .stable) : Prop where
   layout : WellFormed i.body
   runs : ∃ loans, validateSchedule i.body loans = .ok () ∧
     LifetimeLogic.Trace [] (acquire i.body) (roots i.body) ∧
+    ∃ fee : HeapEffect, effect.covers (fee.external (objectCost i.body.cfg.objects)) ∧
     ∀ a : Arguments, Accepts i.body.cfg.signature a →
       let xs := bases i.body.cfg.signature a
       Executes loans i i.body.entry (roots i.body) xs (gather a.input i.body.cfg.signature.order)
-        (api.pre (cells xs) a.input) (api.post (cells xs) a.input) (.full mode)
+        (api.pre (cells xs) a.input) (api.post (cells xs) a.input) (.full mode) fee
 
 variable {mode : Correctness}
 
-theorem Checked.tracedSpec (ok : Checked i api mode)
-    (bound : ∀ h, G h → Room h n) (enough : i.cost ≤ n) :
-    Satisfies i (api.traced i n G) mode := by
-  obtain ⟨loans,valid,initial,run⟩ := ok.runs
+theorem Checked.tracedSpec (ok : Checked i api mode effect)
+    (bound : ∀ h, G h → Funds effect h n) (enough : i.cost ≤ n) :
+    Satisfies i (api.traced i n G effect) mode := by
+  obtain ⟨loans,valid,initial,fee,budget,run⟩ := ok.runs
   refine ⟨rfl,?_⟩
   intro a E
   let sg := i.body.cfg.signature
@@ -140,7 +149,7 @@ theorem Checked.tracedSpec (ok : Checked i api mode)
     obtain ⟨guard,live,read⟩ := Piece.valid_bundle.mp good
     have supplies : Supplies sg h (fixed sg a) a.input :=
       ⟨live,accepted.2.2.1,read,accepted.2.2.2.1⟩
-    exact Memory.enterWith (bases sg a) ok.layout ((bound h guard).mono
+    exact Memory.enterWith (bases sg a) ok.layout ((bound h guard).room.mono
       (Nat.le_trans (Nat.le_add_right _ i.reserve) enough)) supplies accepted.1
   have startEq {h f t}
       (beginExec : enterFrame i.body h (fixed sg a ++ bases sg a) a.input = some (f,t)) :
@@ -172,20 +181,24 @@ theorem Checked.tracedSpec (ok : Checked i api mode)
           (Complete.trans (BI.sep_mono_left (acquireAccount initial loans []))
             (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm)))))
         BasicUpdate.frame_right) ?_
-      have space := ((bound h guard).mono enough).after ready.spent
+      have space := (bound h guard).enter enough budget ready
       refine Complete.trans (BI.sep_mono_right BI.sep_emp.mpr)
         (run a accepted f u [] [] ready.holds slots accepted.2.2.2.2 space f []
           (.initial ..) (Alaya.BI.emp inferInstance) E _ child ((Scope.full mode).down atStage earlier) ?_)
       intro r v path close _ _ result ptr
-      have restored := close.trans ready.restore
-      have trace : Trace i a G r := ⟨initial,h,loans,_,v,guard,valid,started,path,restored⟩
+      have restored := Completed.exit close budget ready
+      have trace : Trace i a G r effect := ⟨initial,h,loans,_,v,guard,valid,started,path,restored⟩
       exact Complete.trans (BI.sep_mono_right BI.sep_emp.mp)
-        (Complete.trans (finish ((bound h guard).restore restored) trace ready.borrowed result ptr)
+        (Complete.trans (finish ((bound h guard).remaining restored) trace ready.borrowed result ptr)
           Stage.of_total)
 
-theorem Checked.satisfies (ok : Checked i api mode) (enough : i.cost ≤ n) :
-    Satisfies i (api.spec i.body.cfg.signature n) mode := by
-  refine (ok.tracedSpec (G := (Room · n)) (fun _ h => h) enough).consequence rfl
+theorem Checked.satisfies (ok : Checked i api mode effect) (enough : i.cost ≤ n) :
+    Satisfies i (api.spec i.body.cfg.signature n effect) mode := by
+  have pay : ∀ h, funding effect n h → Funds effect h n := by
+    cases effect
+    · exact fun _ => Funds.stable
+    · exact fun _ h => h
+  refine (ok.tracedSpec pay enough).consequence rfl
     (fun _ => Complete.refl) ?_
   exact fun _ _ => Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp
 

@@ -44,14 +44,14 @@ theorem Conditions.ofFields {image : Image} {api : PublicSpec}
     (provider : Provides image api) :
     Conditions.Checked image (Conditions.fields inferInstance api) api.mode := by
   obtain ⟨loans,valid,init,body⟩ := provider.entry
-  refine ⟨provider.checked,loans,valid,init,?_⟩
+  refine ⟨provider.checked,loans,valid,init,.stable,HeapEffect.refl _,?_⟩
   intro a accepted bases f h k gs hold _ _ room limit saved stack extra start accounts E Φ stage ok kont
   refine Complete.trans BI.sep_left_comm.mp ?_
   refine Alaya.BI.emptyElim inferInstance (api.inputClaims a.input) _ _ fun input => ?_
   have pre : api.contract.pre a.input :=
     ⟨by rw [← provider.signature]; exact accepted.1,
      by rw [← provider.signature]; exact accepted.2.1,input⟩
-  have execute := body a.input pre f h k gs _ hold room (actualFrame stack)
+  have execute := body a.input pre f h k gs _ hold room.room (actualFrame stack)
   refine before (Complete.trans (BI.sep_mono_left
     (guardChange (fun a free live => And.intro free live))) BasicUpdate.frame_right) ?_
   refine execute.run E Φ extra stage ok ?_
@@ -68,7 +68,7 @@ theorem Conditions.ofFields {image : Image} {api : PublicSpec}
       ⟨(ha.1.1.close f.first).change out.restored,ha.1.2⟩))) BasicUpdate.frame_right) ?_
   exact Complete.trans (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
     (BI.sep_mono_left (Alaya.BI.emptyIntro inferInstance _ post.2.2.2))))
-    (kont r t trace out.restored kept obs out.retained ptr)
+    (kont r t trace (Completed.of_eq out.restored) kept obs out.retained ptr)
 
 run_meta Alaya.Language.audit [``Conditions.ofFields]
 end Svr.Logic.Spatial

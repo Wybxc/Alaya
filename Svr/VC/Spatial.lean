@@ -249,8 +249,8 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
           refine learn fun valid => ?_
           unfold invoke pending
           simp only [← same]
-          refine choose fun g => Executes.call (api := slot.family g SpatialProp inferInstance)
-            p target capacity sig ok.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2)) ?_
+          refine choose fun g => Executes.call (fee := .stable) (api := slot.family g SpatialProp inferInstance)
+            p target capacity sig ok.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2)) rfl ?_
           · simpa [values,ofFields] using ok.2.1
           · intro r obs
             refine ⟨e,by rw [route]; rfl,?_⟩

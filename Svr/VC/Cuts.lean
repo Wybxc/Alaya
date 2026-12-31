@@ -159,7 +159,7 @@ theorem certify (u : OpenSource) (p : Derivation u) (api : Contract)
   intro i code bound m
   refine ⟨by rw [code]; exact Source.checkedLayout checked,
     u.loans,by rw [code]; exact Source.checkedSchedule checked,
-    by rw [code]; exact replay_sound initial,?_⟩
+    by rw [code]; exact replay_sound initial,.stable,HeapEffect.refl _,?_⟩
   intro a accepted
   rw [code] at accepted
   dsimp only

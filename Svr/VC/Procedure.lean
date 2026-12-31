@@ -62,8 +62,8 @@ theorem Implements.adapt {i : Image} {p q : Procedure} {index : q.Ghost → p.Gh
   refine ⟨provider.1.trans ok.1,?_⟩
   intro g m
   have checked := provider.2 (index g) (_m := m)
-  obtain ⟨loans,valid,active,exec⟩ := checked.runs
-  refine ⟨checked.layout,loans,valid,active,?_⟩
+  obtain ⟨loans,valid,active,fee,budget,exec⟩ := checked.runs
+  refine ⟨checked.layout,loans,valid,active,fee,budget,?_⟩
   intro a accepted
   let view := cells (Conditions.bases i.body.cfg.signature a)
   have adapt := ok.2.2 g SpatialProp inferInstance view a.input (by rw [← provider.1]; exact accepted.1)
