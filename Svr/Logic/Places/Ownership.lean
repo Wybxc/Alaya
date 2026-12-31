@@ -69,8 +69,13 @@ theorem scalar_owns (f : Field) (v : SemanticType.Bounded f.type) :
 theorem bounds {x : Field} {h : Radium.Heap} {v : Int} (read : x.load h = some v) :
     x.type.lo ≤ v ∧ v ≤ x.type.hi := by
   obtain ⟨_,_,decode⟩ := Option.bind_eq_some_iff.mp read
-  simp [ScalarType.decode,guard] at decode
-  split at decode <;> simp_all [Option.bind_eq_some_iff] <;> grind
+  unfold ScalarType.decode at decode
+  obtain ⟨z,_,result⟩ := Option.bind_eq_some_iff.mp decode
+  by_cases fits : x.type.lo ≤ z ∧ z ≤ x.type.hi
+  · simp [guard,fits] at result
+    exact result ▸ fits
+  · simp [guard,fits] at result
+    contradiction
 
 /-- A client requests an integer. A valid field supplies the missing
 range proof. This is the same interpretation for fixed fields and for

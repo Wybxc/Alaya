@@ -1,5 +1,6 @@
 import Svr.Semantics.Representation
 import Svr.Semantics.Radium.Region
+import Svr.Semantics.Radium.Handle
 
 /-! A frame records addresses, never scalar contents. Its declaration
 order is convenient for enumeration, but the offsets and alignment used
@@ -8,11 +9,16 @@ namespace Svr.Rust.ScalarType
 open Svr.Semantics
 
 def encode (ty : ScalarType) (v : Int) : Radium.Value :=
-  if ty.layout.size = 0 then [] else ty.word.encode v
+  if ty.isAddress then Radium.pointerBytes (Radium.Handle.location v)
+  else if ty.layout.size = 0 then [] else ty.word.encode v
+
+def readBytes (ty : ScalarType) (v : Radium.Value) : Option Int :=
+  if ty.isAddress then Radium.Handle.decode v
+  else if ty.layout.size = 0 then (if v.isEmpty then some 0 else none)
+  else Radium.decodeInt ty.word v
 
 def decode (ty : ScalarType) (v : Radium.Value) : Option Int := do
-  let z ← if ty.layout.size = 0 then (if v.isEmpty then some 0 else none)
-    else Radium.decodeInt ty.word v
+  let z ← ty.readBytes v
   guard (ty.lo ≤ z ∧ z ≤ ty.hi)
   return z
 

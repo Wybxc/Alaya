@@ -22,6 +22,35 @@ private def first : Permissions := [⟨.loan 0,none,4,⟨0,1⟩,⟨0,1⟩,true,f
 #guard LocationType.rights first ⟨some 4,0⟩ ⟨0,1⟩ == .exclusive
 #guard LocationType.rights (first.map fun p => {p with ready := false}) ⟨none,0⟩ two == .readOnly
 
+-- The external vector carries allocation identity, while the actual
+-- field occupies one machine word of pointer fragments.
+private def pointer := ScalarType.address true
+private def address : HeapAddress := ⟨12,4096,by decide,by decide,by decide⟩
+#guard (pointer.encode address.key).length == 8
+#guard pointer.decode (pointer.encode address.key) == some address.key
+#guard pointer.decode (pointer.encode 0) == some 0
+#guard (ScalarType.address false).decode (pointer.encode 0) == none
+#guard pointer.decode (Radium.IntType.usize.encode 4096) == none
+#guard Radium.decodeInt .usize (pointer.encode address.key) == none
+#guard pointer.decode ((pointer.encode address.key).set 1 .poison) == none
+
+private def reuseAddress : Option Bool := do
+  let layout : Radium.Layout := ⟨8,3⟩
+  let (first,h) ← Radium.Heap.empty.reserve .heap layout
+  let f : Field := ⟨first,pointer⟩
+  let key := Radium.Handle.observe first
+  let h ← f.store h key
+  guard ((← f.load h) = key)
+  let t ← h.free .heap first layout
+  let (second,u) ← t.reserve .heap layout
+  let g : Field := ⟨second,pointer⟩
+  let other := Radium.Handle.observe second
+  let u ← g.store u other
+  return first.addr == second.addr && key != other && f.load u == none &&
+    g.load u == some other && (u.free .heap first layout).isNone
+
+#guard reuseAddress == some true
+
 variable [Model]
 
 private def pair : SemanticType SpatialProp :=
@@ -43,7 +72,14 @@ example (f : Field) (a : SemanticType.Bounded f.type) :
     (TypedPlace.scalar resources f).owns a = Memory.field resources f a.val :=
   TypedPlace.scalar_owns f a
 
-run_meta Alaya.Language.audit [``TypedRvalue.value,``TypedStatement.preserve,
+private def payloadType := RustType.int ⟨1,1⟩ .u8
+private def item : SemanticType SpatialProp := SemanticType.scalar byte
+example : ¬ (item.optionalBox payloadType rfl).TrivialDrop :=
+  item.box_needs_drop payloadType rfl address ⟨0,by decide⟩
+
+run_meta Alaya.Language.audit [``SemanticType.box_distinct,``SemanticType.option_some,
+  ``SemanticType.box_needs_drop,``Radium.Handle.injective,``Radium.Handle.roundtrip,
+  ``HeapAddress.location,``Memory.roundtrip,``TypedRvalue.value,``TypedStatement.preserve,
   ``TypedBlock.execute,``TypedBlock.append,``TypedBlock.stmt,``Executes.block,
   ``TypedFunction.weaken,``TypedFunction.frame,``TypedFunction.consequence,
   ``TypedValue.append,``SemanticType.Copy.product,

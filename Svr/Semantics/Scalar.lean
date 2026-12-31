@@ -3,7 +3,7 @@ import Svr.Rust.Scalar
 import Svr.Semantics.Radium.Layout
 
 /-! A finite sequence of observations for contracts and the external ABI.
-An observation has no allocation identity and cannot serve as a machine state. -/
+An address observation carries provenance, but grants no access to a heap. -/
 namespace Svr.Semantics
 open Svr.Rust
 
@@ -58,6 +58,7 @@ namespace ScalarType
 /-- The size is supplied by rustc. A single-variant ZST has an implicit
 zero discriminant, represented by one byte only in the external value ABI. -/
 def word (t : ScalarType) : IntType :=
+  if t.isAddress then ⟨.w128,false⟩ else
   let width := match t.layout.size with
     | 2 => Width.w16
     | 4 => .w32
@@ -68,18 +69,20 @@ def word (t : ScalarType) : IntType :=
 
 def lo (t : ScalarType) : Int :=
   match t.validity with
+  | .address false => 1
   | .integer => t.word.min
   | _ => 0
 
 def hi (t : ScalarType) : Int :=
   match t.validity with
-  | .integer => t.word.max
+  | .address _ | .integer => t.word.max
   | .boolean => 1
   | .tag n => (n : Int) - 1
 
 def Representable (t : ScalarType) : Prop :=
   t.word.min ≤ t.lo ∧ t.lo ≤ t.hi ∧ t.hi ≤ t.word.max ∧
-    (t.layout.size = t.word.width.bytes ∨ (t.layout.size = 0 ∧ t.validity = .tag 1))
+    (if t.isAddress then t.layout = ⟨8,8⟩ ∧ t.signed = false
+     else t.layout.size = t.word.width.bytes ∨ (t.layout.size = 0 ∧ t.validity = .tag 1))
 
 instance (t : ScalarType) : Decidable t.Representable := by
   unfold Representable

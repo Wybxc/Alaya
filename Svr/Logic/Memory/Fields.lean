@@ -101,17 +101,26 @@ theorem Keeps.loads (k : Keeps h t xs) (d : Disjoint xs ys) (a : Ready h ys) :
 
 theorem roundtrip {ty : ScalarType} (native : ty.Representable) (ok : ty.lo ≤ v ∧ v ≤ ty.hi) :
     (ty.encode v).length = ty.layout.size ∧ ty.decode (ty.encode v) = some v := by
-  rcases native.2.2.2 with width | ⟨empty,tag⟩
+  have shape := native.2.2.2
+  by_cases pointer : ty.isAddress = true
+  · rw [ite_eq_left pointer] at shape
+    have lo := (native.encoded ok)
+    simp [ScalarType.word,pointer,Radium.IntType.contains,Radium.IntType.min] at lo
+    simp only [ScalarType.encode,ScalarType.decode,ScalarType.readBytes,pointer,ite_true,shape.1,
+      Radium.Handle.roundtrip lo.1]
+    exact ⟨rfl,by simp [guard,ok]⟩
+  rw [ite_eq_right pointer] at shape
+  rcases shape with width | ⟨empty,tag⟩
   · have pos : ty.layout.size ≠ 0 := by
       rw [width]
       exact Nat.ne_of_gt (Nat.pow_pos (by decide))
     have dec := (Radium.int_roundtrip (Radium.IntType.encode_ok (native.encoded ok))).2
-    simp [ScalarType.encode,ScalarType.decode,pos,dec,guard,ok,width.symm]
+    simp [ScalarType.encode,ScalarType.decode,ScalarType.readBytes,pointer,pos,dec,guard,ok,width.symm]
   · have z : v = 0 := by
       simp [ScalarType.lo, ScalarType.hi, tag] at ok
       omega
     subst v
-    simp [ScalarType.decode, ScalarType.encode,empty,guard,ok]
+    simp [ScalarType.decode,ScalarType.readBytes, ScalarType.encode,pointer,empty,guard,ok]
 
 theorem store (a : Available h x) (ok : x.type.lo ≤ v ∧ v ≤ x.type.hi) :
     ∃ t, x.store h v = some t ∧ Available t x ∧ x.load t = some v ∧
