@@ -103,6 +103,11 @@ end Against
         cache.write_text(json.dumps(bad))
         require(not replayed(other), "trusted an invalid client proof")
         require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
+    stale = deepcopy(saved)
+    require(stale[label]["key"]["signature"].pop("format") == "svr/program/24", "unversioned proof")
+    cache.write_text(json.dumps(stale))
+    require(not replayed(other), "reused a proof from the previous observation layout")
+    require(json.loads(cache.read_bytes()) == saved, "stale observation layout persisted")
     changed_facts = deepcopy(saved)
     source_key = changed_facts[label]["key"]["source"]
     require(source_key == {k: clients[0][k] for k in ("body", "loans", "proofs")},
@@ -326,6 +331,47 @@ pub fn get(a: &Atomic) -> u16 { a.load(Ordering::SeqCst) }
     data = json.loads(path.read_bytes())
     _, b = entry("get")
     require(b["terminator"][0] == "call", b)
+
+
+def check_exit_observations(root):
+    """The tag, result and final fields are distinct contract observations."""
+    strict = ("--lib", "--deny-unverified", "--no-search")
+    wrong = """
+#[alaya::may_unwind]
+#[alaya::ensures(*x == 0)]
+pub fn wrong(x: &mut u8) { *x = 42; }
+"""
+    for flags in [(), ("--release",)]:
+        driver(root, wrong, "build", *strict, *flags,
+               reject="contract verification failed for consumer::wrong")
+    source = """
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::ensures(*x == 42)]
+#[alaya::ensures(pair.0 == old(*x))]
+#[alaya::ensures(pair.1 == old(pair.1))]
+#[alaya::ensures((ok && unwound() == 0) || (!ok && unwound() == 1))]
+pub fn update(x: &mut u8, ok: bool, pair: &mut (u8, u8)) {
+    pair.0 = *x;
+    *x = 42;
+    assert!(ok);
+}
+"""
+    driver(root, source, "build", *strict, "--release")
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    f = json.loads(path.read_bytes())["functions"][0]
+    # Four input fields, tag, final x, then both fields of the pair.
+    require(f["ensures"][0] == ["eq", ["slot", 5], ["int", "42"]], f["ensures"])
+    for bad in [source.replace("== 42", "== 1"),
+                source.replace("pair.0 == old(*x)", "pair.0 == 42"),
+                source.replace("unwound() == 1", "unwound() == 0")]:
+        driver(root, bad, "build", *strict, "--release",
+               reject="contract verification failed for consumer::update")
+    for item in ["#[alaya::ensures(unwound() == 0)]",
+                 "#[alaya::may_unwind] #[alaya::requires(unwound() == 0)]",
+                 "#[alaya::may_unwind] #[alaya::ensures(old(unwound()) == 0)]"]:
+        driver(root, item + " pub fn bad() {}", "build", *strict,
+               reject="unwound() requires a may_unwind postcondition")
 
 
 def check_nested_drop(root):
@@ -704,7 +750,7 @@ def mutate(root, data):
 
     result = {"local": 0, "projection": []}
     old, _ = item("one")
-    for version in (f"svr/program/{n}" for n in range(1, 14)):
+    for version in (f"svr/program/{n}" for n in range(1, 24)):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
@@ -912,6 +958,7 @@ pub fn ordinary() {
     check_shared(root)
     check_atomics(root)
     check_owners(root)
+    check_exit_observations(root)
     check_nested_drop(root)
     check_projections(root)
     check_captures(root)
@@ -1006,7 +1053,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/23", data["format"])
+    require(data["format"] == "svr/program/24", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

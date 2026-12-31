@@ -52,6 +52,12 @@ pub fn refers_to<T>(_: &T, _: T) -> bool {
     unreachable!("returned fields are only available in specifications")
 }
 
+/// Zero for a normal return, one when unwinding leaves the function.
+#[doc(hidden)]
+pub fn unwound() -> u8 {
+    unreachable!("the exit tag is only available in postconditions")
+}
+
 /// Refer to the entry state from a postcondition.
 #[doc(hidden)]
 pub fn old<T>(_: T) -> T {

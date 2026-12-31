@@ -308,19 +308,17 @@ pub(crate) fn operations(
             .iter()
             .map(|t| rust_type(tcx, *t))
             .collect::<Check<_>>()?;
-        let result = rust_type(tcx, output)?;
+        let signature = Signature {
+            parameters,
+            result: rust_type(tcx, output)?,
+            may_unwind: false,
+        };
         let (requires, ensures) = if let Some(helper) = source {
             let args = inputs
                 .iter()
                 .map(|t| shape_of(tcx, *t))
                 .collect::<Check<Vec<_>>>()?;
-            let c = read(
-                tcx,
-                helper.id,
-                &args,
-                &shape_of(tcx, output)?,
-                result.is_reference(),
-            )?;
+            let c = read(tcx, helper.id, &args, &shape_of(tcx, output)?, &signature)?;
             (c.requires, c.ensures)
         } else {
             (vec![], vec![])
@@ -331,11 +329,7 @@ pub(crate) fn operations(
                 heap_budget: None,
                 allocation_bound: None,
                 implicit_resources: false,
-                signature: Signature {
-                    parameters,
-                    result,
-                    may_unwind: false,
-                },
+                signature,
                 predicate: source.and_then(|s| s.predicate.clone()),
                 contract: svr_ir::contract::Contract {
                     correctness: if source.is_some_and(|s| s.total) {
@@ -413,6 +407,7 @@ fn shape_of<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
 struct Clauses<'tcx> {
     finals: HashMap<HirId, usize>,
     post: bool,
+    outcome: Option<usize>,
     result: Option<HirId>,
     // A returned loan exposes an index followed by the final owner cells.
     // Dereference reads the selected cell, never the index itself.
@@ -708,6 +703,15 @@ impl<'tcx> Clauses<'tcx> {
             {
                 self.refers_to(reference, field)?
             }
+            E::Call(callee, [])
+                if let ty::FnDef(id, _) = self.types.expr_ty(callee).kind()
+                    && path(self.tcx, id) == "alaya::spec::contract::unwound" =>
+            {
+                let Some(tag) = self.outcome.filter(|_| self.post) else {
+                    return Err("unwound() requires a may_unwind postcondition".into());
+                };
+                slot(tag)
+            }
             E::Call(callee, [x])
                 if let ty::FnDef(id, _) = self.types.expr_ty(callee).kind()
                     && path(self.tcx, id) == "alaya::spec::contract::old" =>
@@ -854,7 +858,7 @@ pub(crate) fn read<'tcx>(
     id: LocalDefId,
     args: &[Shape],
     result: &Shape,
-    returns_ref: bool,
+    signature: &Signature,
 ) -> Check<Contract> {
     let body = tcx.hir_body_owned_by(id);
     let E::Block(block, _) = body.value.kind else {
@@ -870,17 +874,24 @@ pub(crate) fn read<'tcx>(
     if body.params.len() != args.len() + 1 {
         return Err("wrong contract arity".into());
     }
+    let returns_ref = signature.result.is_reference();
+    // The logical output has an additional tag in front of the Rust
+    // return place when both exits are observable. Keep the exact order
+    // of Svr.Rust.Signature.outputs, including zero-width Rust results.
+    let inputs = args.iter().map(Shape::width).sum::<usize>();
+    let result_start = inputs + usize::from(signature.may_unwind);
     let mut ctx = Clauses {
         tcx,
         types: tcx.typeck(id),
         bindings: HashMap::new(),
         finals: HashMap::new(),
         post: true,
+        outcome: signature.may_unwind.then_some(inputs),
         result: None,
         returned: None,
     };
     let mut base = 0;
-    let mut tail = args.iter().map(Shape::width).sum::<usize>() + result.width();
+    let mut tail = result_start + result.width();
     let mut out = None;
     let mut names = Vec::new();
     for (index, (param, shape)) in body
@@ -904,6 +915,7 @@ pub(crate) fn read<'tcx>(
             if ty.is_ref() != returns_ref {
                 return Err("return mode differs from executable".into());
             }
+            base = result_start;
             ctx.result = out;
         } else {
             if ty.is_ref() && !slice_input(ty) {

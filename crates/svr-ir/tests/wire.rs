@@ -368,7 +368,7 @@ fn pair() -> (LinkedProgram, VerificationReceipt) {
         "proofs":{"c":{
             "key":{
                 "source":{"body":c.function.body,"loans":[],"proofs":[]},
-                "signature":{"contract":signature(),"using":c.function.annotations.using,
+                "signature":{"format":FORMAT,"contract":signature(),"using":c.function.annotations.using,
                              "libraries":[library("logic")],"slots":[signature()]}
             },
             "proof":[["n","340282366920938463463374607431768211456"]]
@@ -397,6 +397,17 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
         |r| r.evidence[1].public.signature.may_unwind = true,
         |r| r.evidence[1].slots[0].signature.may_unwind = true,
         |r| r.evidence[1].plan.clear(),
+        |r| {
+            r.proofs
+                .as_mut()
+                .unwrap()
+                .get_mut("c")
+                .unwrap()
+                .key
+                .signature
+                .format
+                .clear()
+        },
         |r| r.reused.push("c".into()),
         |r| r.reused[0] = "p".into(),
         |r| {

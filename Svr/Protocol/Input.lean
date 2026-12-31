@@ -13,6 +13,8 @@ open Lean Lean.Elab Alaya.Language.Codec
 
 namespace Input
 
+def programFormat := "svr/program/24"
+
 private def number (j : Json) : Except String Int := do
   let some n := (← j.getStr?).toInt? | throw "expected decimal integer"
   return n
@@ -534,7 +536,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/23" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str programFormat do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

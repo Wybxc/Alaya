@@ -9,7 +9,7 @@ use crate::{
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: &str = "svr/program/23";
+pub const FORMAT: &str = "svr/program/24";
 
 #[derive(Debug, Serialize)]
 #[serde(transparent)]
@@ -153,6 +153,7 @@ impl<'a> VerificationInput<'a> {
                     || source.body != f.body
                     || source.loans != f.annotations.loans
                     || source.proofs != f.annotations.proofs
+                    || signature.format != FORMAT
                     || !signature.contract.matches(f, false)
                     || signature.using != f.annotations.using
                     || !references.eq(&signature.libraries)

@@ -414,7 +414,8 @@ def heapInputs (l : Signature) :=
 
 def heapOutputs (l : Signature) :=
   let result := if l.returnsRef then [none] else l.result.payloads
-  payloadSlots (result ++ (l.parameters.filter RustType.reference).flatMap (·.target.payloads))
+  let tag := if l.mayUnwind then [none] else []
+  payloadSlots (tag ++ result ++ (l.parameters.filter RustType.reference).flatMap (·.target.payloads))
 
 def transfersHeap (l : Signature) : Bool :=
   !l.heapInputs.isEmpty || !l.heapOutputs.isEmpty

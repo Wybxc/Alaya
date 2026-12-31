@@ -468,7 +468,10 @@ In [mini_vec.rs](../../examples/proof-mode/examples/mini_vec.rs),
 postcondition `sequence::finished(n, unwound())` specifies the exact
 outcome. The integer `unwound()` is 0 for a normal return and 1 when
 unwinding continues out of the function. It is a contract observation.
-The Rust function still returns `()`.
+The Rust function still returns `()`. Ordinary field contracts also accept
+`unwound()` in postconditions. An expression such as `*x` denotes the
+final referent on the selected exit, and `old(*x)` denotes its value at
+entry. Neither a precondition nor `old(...)` can read the exit tag.
 
 Both `require_present` and its caller `discard_checked` explicitly opt in
 with `#[alaya::may_unwind]`. When the length is zero the caller follows

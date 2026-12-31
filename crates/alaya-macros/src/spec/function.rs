@@ -20,6 +20,10 @@ impl VisitMut for GhostCalls {
                 *call.func = parse_quote!(::alaya::spec::contract::old);
                 return;
             }
+            if member.qself.is_none() && member.path.is_ident("unwound") {
+                *call.func = parse_quote!(::alaya::spec::contract::unwound);
+                return;
+            }
             if member.qself.is_none() && member.path.is_ident("refers_to") {
                 *call.func = parse_quote!(::alaya::spec::contract::refers_to);
                 return;

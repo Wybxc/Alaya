@@ -61,6 +61,7 @@ pub struct ClientSource {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientSignature {
+    pub format: String,
     pub contract: PublicInterface,
     pub using: Vec<LogicalApplication>,
     pub libraries: Vec<Library>,
