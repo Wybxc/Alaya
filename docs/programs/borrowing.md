@@ -218,7 +218,16 @@ accesses from both an ordinary dereference and a write through `&T`.
 The field contracts in this example require ownership of the cell for
 the whole call. Other threads could intervene between two operations
 on a concurrently shared cell. The [Noel rules](../../Svr/Logic/Program/Concurrent.lean)
-instead open an invariant for one atomic instruction at a time.
+open an invariant for one atomic instruction at a time.
+
+The [two-worker proofs](../../tests/differential/programs/Atomics.lean)
+instantiate this invariant with an even byte. `initialized` proves TWP
+for two calls to `increment` on an actual allocation. `withService`
+proves WP for a foreground call with `tick_forever` running in the
+background. The verifier rechecks the compiled instruction and borrow
+permissions at each step. The independent Lean replay supplies the fork
+and the shared invariant. The same replay rules out `decrement` as a
+participant because subtracting one makes the byte odd.
 
 ## Scope
 

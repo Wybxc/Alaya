@@ -304,6 +304,16 @@ pub fn peek(x: &u16) -> u16 { *x }
            "check", *strict, reject="expected literal Ordering::SeqCst")
     driver(root, source.replace("a.model() == x.model()", "a.model() == old(a.model())"),
            "check", *strict, reject="contract verification failed for consumer::save")
+    running = """
+use std::sync::atomic::{AtomicU8, Ordering};
+pub fn serve(a: &AtomicU8) -> ! {
+    loop { a.fetch_add(2, Ordering::SeqCst); }
+}
+"""
+    checked = driver(root, running, "build", *strict)
+    require("consumer::serve [WP]" in checked.stderr, checked.stderr)
+    driver(root, running.replace("pub fn", "#[alaya::total] pub fn"),
+           "check", *strict, reject="consumer::serve")
     # A user-defined type and method with the same names have ordinary bodies.
     driver(root, """
 use std::sync::atomic::Ordering;

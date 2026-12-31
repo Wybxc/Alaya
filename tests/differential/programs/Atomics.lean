@@ -64,16 +64,17 @@ private def observed (r : Values) := evenByte (r 0) ∧ evenByte (r 1)
 
 private theorem steps :
     Svr.VC.Interference.start checked.«atomics::increment».source evenByte observed
-      noCuts (ofFields [254]) 11 := by
+      noCuts (ofFields [254]) (checked.«atomics::increment».source.fragments.entryExtra+1) := by
   svr_interference
   simp [observed,evenByte,Values.get,ofFields]
   <;> (repeat' first | apply And.intro | intro) <;> omega
 
-private theorem thread (x : Field)
+private theorem thread (mode : Svr.Spec.Correctness) (x : Field)
     (ty : x.type = ⟨⟨1,1⟩,false,.integer⟩)
     (placed : Memory.Placed checked.«atomics::increment».image.body.cfg.signature.owners [x]) :
-    Worker ⟨x,evenByte⟩ .total observed checked.«atomics::increment».image (ofFields [254]) 12 := by
-  refine straight (n := 10) (u := checked.«atomics::increment».source) rfl rfl rfl ?_ steps
+    Worker ⟨x,evenByte⟩ mode observed checked.«atomics::increment».image (ofFields [254])
+      (checked.«atomics::increment».source.fragments.entryExtra+2) := by
+  refine straight (u := checked.«atomics::increment».source) rfl rfl rfl ?_ steps
   refine ⟨rfl,?_,rfl,by decide,placed,rfl,?_⟩
   · change _ = [x.type]
     rw [ty]; rfl
@@ -92,7 +93,7 @@ theorem parallel (h : Radium.Heap) (x : Field)
     let e := Boundary.Expr.call checked.«atomics::increment».image ⟨ofFields [254],[x]⟩
     Spatial.Guarantee .total (.seq (.fork e) (fun _ => e)) h
       (fun r => observed r.observation) :=
-  workers (thread x ty placed) (thread x ty placed) ⟨live,initial,by change evenByte 254; unfold evenByte; decide⟩ room
+  workers (thread .total x ty placed) (thread .total x ty placed) ⟨live,initial,by change evenByte 254; unfold evenByte; decide⟩ room
 
 /-- The preconditions have a witness in the actual allocator. Starting
 with empty memory suffices for a shared cell and both private stacks. -/
@@ -117,6 +118,54 @@ theorem initialized : ∃ x : Field, ∃ h : Radium.Heap, x.load h = some 254 �
     exact congrArg some load
   exact ⟨x,h,initial,parallel h x ty args.placed (args.ready.valid x (by simp)) initial room⟩
 
+private theorem serviceCycle :
+    preserve checked.«atomics::tick_forever».source evenByte (fun _ => False)
+      checked.«atomics::tick_forever».source.fragments (fun _ _ => True) := by
+  svr_interference
+  simp [evenByte]
+  <;> (repeat' first | apply And.intro | intro) <;> omega
+
+private theorem serviceStart :
+    Svr.VC.Interference.start checked.«atomics::tick_forever».source evenByte (fun _ => False)
+      (boundary checked.«atomics::tick_forever».source.fragments (fun _ _ => True))
+      (ofFields [254]) (checked.«atomics::tick_forever».source.fragments.entryExtra+1) := by
+  svr_interference
+  simp [evenByte]
+  <;> (repeat' first | apply And.intro | intro) <;> omega
+
+/-- A foreground increment remains safe even with a child allowed to
+run forever. No progress assumption on the scheduler is needed. -/
+theorem withService (h : Radium.Heap) (x : Field)
+    (ty : x.type = ⟨⟨1,1⟩,false,.integer⟩)
+    (placed : Memory.Placed checked.«atomics::increment».image.body.cfg.signature.owners [x])
+    (live : Memory.Available h x) (initial : x.load h = some 254)
+    (room : Memory.Room h (objectCost checked.«atomics::increment».image.body.cfg.objects +
+      objectCost checked.«atomics::tick_forever».image.body.cfg.objects)) :
+    let args : Boundary.Arguments := ⟨ofFields [254],[x]⟩
+    Spatial.Guarantee .partial
+      (.seq (.fork (.call checked.«atomics::tick_forever».image args))
+        (fun _ => .call checked.«atomics::increment».image args)) h
+      (fun r => observed r.observation) := by
+  have ticking : Worker ⟨x,evenByte⟩ .partial (fun _ => False)
+      checked.«atomics::tick_forever».image (ofFields [254])
+      (checked.«atomics::tick_forever».source.fragments.entryExtra+2) :=
+    service (u := checked.«atomics::tick_forever».source) rfl rfl rfl
+      ((thread .partial x ty placed).args.retarget rfl) serviceCycle serviceStart
+  exact workers (thread .partial x ty placed) ticking ⟨live,initial,by
+    change evenByte 254
+    unfold evenByte
+    decide⟩ room
+
+/-- A subtraction by one is valid Rust but cannot preserve this
+protocol. In particular a zero cell becomes 255. -/
+theorem incompatible :
+    ¬ Svr.VC.Interference.start checked.«atomics::decrement».source evenByte
+      (fun _ => True) noCuts (ofFields [0])
+      (checked.«atomics::decrement».source.fragments.entryExtra+1) := by
+  svr_interference
+  repeat' first | refine Exists.intro (0 : Int) ?_ | apply And.intro | intro
+  all_goals simp [evenByte] at *
+
 theorem wrapping (s r : Values)
     (post : checked.«atomics::increment».spec.contract.post s r) :
     r 0 = s 0 ∧ r 1 = (s 0 + 2) % 256 := by
@@ -133,7 +182,9 @@ run_meta do
   Svr.DependencyAudit.check [``initialized]
     [``Spatial.Parallel.guarantee, ``Svr.VC.Interference.worker,
      ``Svr.VC.inspect_sound, ``TypedStatement.moveRmw, ``Memory.prepare] []
-  Alaya.Language.audit [``initialized]
+  Svr.DependencyAudit.check [``withService]
+    [``Spatial.Parallel.guarantee, ``Svr.VC.Interference.service, ``TypedStatement.moveRmw] []
+  Alaya.Language.audit [``initialized, ``withService, ``incompatible]
   Svr.DependencyAudit.check [``checked.«atomics::increment».total]
     [``Svr.Logic.TypedStatement.moveRmw, ``Svr.Rust.Rmw.run_of] []
   Alaya.Language.audit [``wrapping, ``checked.«atomics::exchange».total,

@@ -309,6 +309,12 @@ preserves private bytes and reserves enough room for both stacks.
 `svr_interference` uses kernel-checked equalities for each program point
 and its successors. The proof for two increments starts in an empty heap
 and covers all schedules, including preemption after a read-modify-write.
+A second proof combines a foreground call with the non-returning Rust
+worker `tick_forever`. [Finite fragments](../Svr/VC/Interference.lean)
+start at the real entry or at a stable loop header. WP may continue
+at a cut only after taking a step and re-establishing the header's
+storage and permissions. The proof also refutes preservation of the
+even-byte invariant by a wrapping subtraction of one.
 The fork is explicit in Lean. The worker checker currently handles local
 instructions and branches, with no nested calls or heap allocation.
 

@@ -47,4 +47,11 @@ pub fn increment_signed(cell: &AtomicI8) -> i8 {
     cell.fetch_add(2, Ordering::SeqCst)
 }
 
+/// A persistent service updates one atomic cell on every iteration.
+pub fn tick_forever(cell: &AtomicU8) -> ! {
+    loop {
+        cell.fetch_add(2, Ordering::SeqCst);
+    }
+}
+
 fn main() {}

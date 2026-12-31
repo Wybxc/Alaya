@@ -106,6 +106,13 @@ structure Arguments (x : Cell) (sg : Signature) (s : Values) : Prop where
   arity : s.data.length = sg.inputs.length
   valid : ∀ v, x.inv v → fits (refresh s v) 0 sg.inputs
 
+theorem Arguments.retarget {sg other : Signature} (args : Arguments x sg s)
+    (same : other.parameters = sg.parameters) : Arguments x other s := by
+  cases sg
+  cases other
+  cases same
+  exact ⟨args.atomic,args.one,args.tail,args.byValue,args.placed,args.arity,args.valid⟩
+
 /-- The old input observation need not equal the cell contents when
 the thread finally starts. The interpreter copies only by-value fields. -/
 theorem Arguments.entry {sg : Signature} (args : Arguments x sg s) (live : x.Valid h v) :

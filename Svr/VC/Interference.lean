@@ -37,6 +37,10 @@ def check (u : Source) (inv : Int → Prop) (post : Values → Prop) (cut : Cut)
   | 0 => cut
   | n+1 => fun site => point u site inv post (check u inv post cut n)
 
+theorem stop (u : Source) (inv : Int → Prop) (post : Values → Prop)
+    (cut : Cut) (site : Site) (s : Values) :
+    check u inv post cut 0 site s = cut site s := rfl
+
 theorem advance (u : Source) (inv : Int → Prop) (post : Values → Prop)
     (cut : Cut) (n : Nat) (site : Site) (s : Values) :
     check u inv post cut (n+1) site s = point u site inv post (check u inv post cut n) s := rfl
@@ -151,5 +155,33 @@ theorem straight (same : i.body = u.body) (checked : u.validate = .ok ())
     (args : Arguments x i.body.cfg.signature s)
     (ok : start u x.inv post noCuts s (n+1)) : Worker x mode post i s (n+2) :=
   worker same checked initial args (fun _ _ absent => absent.elim) ok
+
+/-- Each fragment takes at least one actual step. The planner suggests
+the extra instruction count and the exact sites at which a WP proof
+can restart. An invalid hint leaves an unprovable goal. -/
+structure Fragments where
+  entryExtra : Nat
+  loops : List (Site × Nat)
+  deriving Lean.ToExpr
+
+def boundary (plan : Fragments) (invariant : Cut) : Cut :=
+  fun site s => site ∈ plan.loops.map Prod.fst ∧ invariant site s
+
+def preserve (u : Source) (inv : Int → Prop) (post : Values → Prop)
+    (plan : Fragments) (invariant : Cut) : Prop :=
+  ∀ loop ∈ plan.loops, ∀ z, invariant loop.1 z →
+    check u inv post (boundary plan invariant) (loop.2+1) loop.1 z
+
+theorem service {plan : Fragments} {invariant : Cut}
+    (same : i.body = u.body) (checked : u.validate = .ok ())
+    (initial : replay [] (acquire u.body) = .ok (roots u.body))
+    (args : Arguments x i.body.cfg.signature s)
+    (again : preserve u x.inv post plan invariant)
+    (ok : start u x.inv post (boundary plan invariant) s (plan.entryExtra+1)) :
+    Worker x .partial post i s (plan.entryExtra+2) := by
+  refine worker same checked initial args ?_ ok
+  rintro site z ⟨mem,hold⟩
+  obtain ⟨loop,member,rfl⟩ := List.mem_map.mp mem
+  exact ⟨rfl,loop.2,again loop member z hold⟩
 
 end Svr.VC.Interference
