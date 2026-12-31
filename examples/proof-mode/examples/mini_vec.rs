@@ -466,4 +466,30 @@ pub fn discard_batch(batch: Batch) {
     require_present(batch.rest.1.len);
 }
 
+/// Close the channel before Rust drops its two independent buffers.
+pub struct Channel {
+    pub incoming: MiniVec<u16>,
+    pub open: bool,
+    pub outgoing: MiniVec<u16>,
+}
+
+impl Drop for Channel {
+    #[alaya::total]
+    fn drop(&mut self) {
+        self.open = false;
+    }
+}
+
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::spatial(xs, ys)]
+#[requires(sequence::pair(
+    buffer(channel.incoming.ptr), channel.incoming.ptr, channel.incoming.cap, xs,
+    buffer(channel.outgoing.ptr), channel.outgoing.ptr, channel.outgoing.cap, ys
+))]
+#[ensures(sequence::finished(channel.outgoing.len, unwound()))]
+pub fn disconnect(channel: Channel) {
+    require_present(channel.outgoing.len);
+}
+
 fn main() {}

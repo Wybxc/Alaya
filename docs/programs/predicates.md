@@ -408,12 +408,15 @@ that a wrong capacity and a second free both fault.
 The Rust definition remains generic over `T: Copy`. The attribute
 `#[alaya::specialize(T = u16)]` limits verification of the generic operations
 and destructor to the scalar layout in the contract. Calls at a different
-type need their own checked instance. The destructor runs on a nonempty
-record whose fields need no further drop glue. After a move, the old
+type need their own checked instance. After a custom destructor returns,
+SVR checks that every owned field is destroyed in declaration order.
+A replacement can be installed once this finishes. After a move, the old
 position has no initialized value to destroy. A tuple or ordinary
 structure can hold several such records. In `discard_batch` an early
 move may consume one vector before the call. The remaining fields are
-released on either exit. The replay also checks a third, unrelated cell.
+released on either exit. In `disconnect` the outer `Channel::drop` first
+marks the channel closed. The two nested vectors then release their
+allocations. In both cases the replay checks a third, unrelated cell.
 
 For dynamic arrays SVR tries counts suggested by integer literals and
 comparisons such as `assert!(n <= 65536)`. Each allocation must prove
