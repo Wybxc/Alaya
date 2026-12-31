@@ -26,6 +26,7 @@ theorem roundtrip (h : Heap) (l : Layout) (v : Value)
   exact f.frame c.owned ticket bytes kept
 
 run_meta Alaya.Language.audit [``roundtrip, ``createChange, ``releaseChange, ``inspectBlock,
+  ``Svr.Logic.Spatial.create, ``Svr.Logic.Spatial.release,
   ``HeapSlot.Owns.whole, ``HeapSlot.Created.frame, ``HeapSlot.Freed.frame, ``HeapSlot.Freed.retired]
 
 end SvrTest.Dynamic

@@ -18,6 +18,8 @@ inductive Expr where
   | read (x : Field)
   | write (x : Field) (z : Int)
   | observe (xs : Fields)
+  | allocate (layout : Radium.Layout) (contents : Radium.Value)
+  | release (ptr : Radium.Loc) (layout : Radium.Layout)
   | seq (e : Expr) (next : Output → Expr)
   | value (r : Output)
 
@@ -38,6 +40,11 @@ inductive Physical : Expr → Radium.Heap → Expr → Radium.Heap → List Expr
       x.store h z = some t → Physical (.write x z) h (.value ⟨ofFields [z],none⟩) t []
   | observe {xs h vs} : loadFields h xs = some vs →
       Physical (.observe xs) h (.value ⟨ofFields vs,none⟩) h []
+  | allocate {h : Radium.Heap} {l v p t} : h.allocate .heap l v = some (p,t) →
+      Physical (.allocate l v) h
+        (.value ⟨ofFields [Radium.Handle.observe p],some (Radium.pointerBytes p)⟩) t []
+  | release {h : Radium.Heap} {p l t} : h.free .heap p l = some t →
+      Physical (.release p l) h (.value ⟨ofFields [],none⟩) t []
   | move {e h d t fs k} : Physical e h d t fs → Physical (.seq e k) h (.seq d k) t fs
   | resume {r h k} : Physical (.seq (.value r) k) h (k r) h []
 
