@@ -1,6 +1,7 @@
 import Svr.Semantics.Run
 import Svr.Logic.Derived.Observation
 import Svr.Logic.Borrow.Schedule
+import Svr.Logic.Places.State
 import LifetimeLogic.Realization
 
 /-! Connect the physical events of the CFG machine to the language-independent
@@ -22,7 +23,7 @@ def liveRefs (loans : Svr.Spec.Schedule) (c : Control) (ps : Permissions) : List
   (c.refs.filter fun r => ps.any (·.holder == r.holder)).map (reference loans)
 
 def Initialized (c : Control) (ps : Permissions) :=
-  ∀ p ∈ ps, ∀ i ∈ List.range p.view.width, p.view.base + i ∈ c.storage.initialized
+  ∀ p ∈ ps, LocationType.Full c.storage p.view
 
 def Covers (loans : Svr.Spec.Schedule) (b : Body) (c : Control) (ps : Permissions) :=
   Agrees b.fields.length (liveRefs loans c ps) ps ∧ Initialized c ps ∧
@@ -84,7 +85,8 @@ theorem Covers.located {loans b c ps f h} (p : Realization loans b c h f ps)
   · rw [same]; exact token
   · rw [view]; simp only [Span.Inside]; constructor <;> omega
   · intro i lt
-    have init := p.covers.2.1 perm hp (offset+i) (List.mem_range.mpr (by omega))
+    have init := p.covers.2.1 perm hp (perm.view.base + (offset+i))
+      (LocationType.mem_fields.mpr (by omega))
     rw [← Nat.add_assoc] at init
     exact ⟨init,p.contents _ init⟩
 
@@ -228,7 +230,7 @@ theorem AtPoint.reads {loans b c h f ps es qs k finals}
   intro i hi
   refine ⟨_,by rw [data]; simp [hi], a.memory.contents _ ?_⟩
   rw [eq] at hi ⊢
-  exact a.memory.covers.2.1 p hp i (List.mem_range.mpr hi)
+  exact a.memory.covers.2.1 p hp _ (LocationType.mem_fields.mpr (by omega))
 
 theorem Covers.atPoint {loans b c ps es qs f h s} (cov : Covers loans b c ps)
     (p : Permits ps (auditStep loans c.pc es) qs) (physical : Svr.Logic.Memory.Holds b f h c s) :

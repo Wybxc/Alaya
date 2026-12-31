@@ -1,5 +1,6 @@
 import Svr.Spec.Assertion
 import Svr.Logic.Program.Frame
+import Svr.Logic.Places.Ownership
 
 /-! A view gives a formula its BI meaning, with one assertion per
 occurrence. Resolution of a place and access to the actual heap are
@@ -119,7 +120,7 @@ variable [m : Model]
 below require actual fields, in the order in which the formula uses them. -/
 def atSlot (addr : Nat → Option Field) (i : Nat) (z : Int) : SpatialProp :=
   match addr i with
-  | some f => field resources f z
+  | some f => TypedPlace.cell resources f z
   | none => Connectives.pure False
 
 theorem fields_eq (addr : Nat → Option Field) (s : Values) {ids : List Nat} {xs : Fields}
@@ -138,7 +139,7 @@ theorem fields_eq (addr : Nat → Option Field) (s : Values) {ids : List Nat} {x
       have atX : addr i = some x := same 0 i rfl
       have tail := ih (xs := xs) (by simpa using len) (fun j k h => same (j+1) k h)
       rw [List.map_cons,fields_cons,tail,bundle,BI.sep_assoc.to_eq]
-      simp only [atSlot,atX]
+      simp only [atSlot,atX,TypedPlace.cell_eq]
 
 /-- A public formula groups the argument fields in the requested order.
 Its implicit frame is exactly the complement of that selection. -/

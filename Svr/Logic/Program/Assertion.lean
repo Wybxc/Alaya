@@ -16,7 +16,7 @@ variable [m : Model]
 
 def cells (bases : Fields) : Cells SpatialProp := fun j i v =>
   match bases[j]? with
-  | some root => field resources (elementAt root i) v
+  | some root => TypedPlace.cell resources (elementAt root i) v
   | none => Connectives.pure False
 
 /-- A return value has the numeric bounds and arity of the public ABI. -/
@@ -136,11 +136,11 @@ theorem load {dst : Nat} {src : Index} {v : Int}
   obtain ⟨used,slot,write,init⟩ := p.checked
   obtain ⟨x,hx,ty⟩ := root (src := src) types slot
   have loc := Indexed.resolve (src := src) hold used (by rw [roots,hx]) ty valid
-  simp only [cells,hx,BI.sep_assoc.to_eq]
+  simp only [cells,hx,TypedPlace.cell_eq,BI.sep_assoc.to_eq]
   refine BI.pure_elim _ (access _) ?_
   rintro ⟨_,read,_⟩
   have fits : fits (ofFields [v]) 0 [src.element] := by
-    have bound := Indexed.bounds read
+    have bound := TypedPlace.bounds read
     rw [← ty]; exact ⟨bound.1,bound.2,trivial⟩
   obtain ⟨t,store,ready,keep,stable⟩ := hold.store write rfl fits init
   change storeFields h ((f.fields.drop dst).take 1) [v] = some t at store
@@ -175,7 +175,7 @@ theorem store {dst : Index} {value : Scalar} {v : Int}
   obtain ⟨x,hx,ty⟩ := root (src := dst) types slot
   have loc := Indexed.resolve (src := dst) hold used (by rw [roots,hx]) ty valid
   have read := hold.known.eval (e := value) (fun j hj => source j hj)
-  simp only [cells,hx,BI.sep_assoc.to_eq]
+  simp only [cells,hx,TypedPlace.cell_eq,BI.sep_assoc.to_eq]
   refine BI.pure_elim _ (access _) ?_
   rintro ⟨live,_,free⟩
   rw [← ty] at fits

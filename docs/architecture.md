@@ -116,6 +116,8 @@ Rust types. SVR uses Noel and Lean for these layers.
 | [Semantics.Radium](../Svr/Semantics/Radium.lean) | Describe scalar layouts, bytes, pointer provenance, locks and allocation history independently of the Rust CFG and the logic. |
 | [Semantics.Boundary](../Svr/Semantics/Boundary.lean) | Define calls on a supplied heap, active machines, client reads and writes, observations and sequences. |
 | [Logic.Memory](../Svr/Logic/Memory) | Interpret authoritative heaps, allocation metadata and independent regions. Prove lookup, update, exclusivity and preservation. |
+| [Logic.Types](../Svr/Logic/Types) | Refine a value into bounded machine words and any extra resources. Copy, sharing and trivial destruction have separate laws. |
+| [Logic.Places](../Svr/Logic/Places) | Interpret storage exactly once, split products and slices, and compute initialization and access from the current frame and loan ledger. |
 | [Logic.Typing](../Svr/Logic/Typing) | Relate Rust layouts, typed fields, pointer results and observations to the supplied and returned ownership. |
 | [Program.Language](../Svr/Logic/Program/Language.lean) and [World](../Svr/Logic/Program/World.lean) | Instantiate Noel with the physical heap and combine the memory and lifetime roles. |
 | [Program.Rules](../Svr/Logic/Program/Rules.lean) | Prove open fragments by composing a physical step, authorization, frame preservation and the remaining proof. |
@@ -291,6 +293,16 @@ objects for the call. Repeated storage lifetimes within that frame do
 not each create a fresh allocation identity. A temporary holding a
 parent reference can die while its child still addresses live data.
 The separate NLL schedule determines when permissions end.
+
+[Semantic types](../Svr/Logic/Types/Basic.lean) associate a refinement with
+a vector of bounded words. The words can be projected and concatenated.
+A [typed place](../Svr/Logic/Places/Ownership.lean) owns their concrete
+fields and the refinement’s extra resources. Both the fixed-field view
+and indexed user predicates use this interpretation. `TypedPlace.cell_eq`
+proves it consumes exactly the old heap claim. `TypedPlace.focus` splits
+a slice element from a continuation that accepts its final value. A
+[location](../Svr/Logic/Places/State.lean) can be fully initialized while
+an active loan suspends access. A move leaves a hole until a write restores it.
 
 A returned reference carries actual pointer bytes in the output.
 [Resumption](../Svr/Semantics/State.lean) checks the address against

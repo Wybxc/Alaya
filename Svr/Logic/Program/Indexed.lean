@@ -1,4 +1,5 @@
 import Svr.Logic.Program.Function
+import Svr.Logic.Places.Ownership
 
 /-! Private scalar slots and arbitrary older allocations coexist. The stack
 reservation admits every older asset disjoint from these slots. Reading
@@ -68,11 +69,6 @@ theorem writeChange (admitted : outside f (typed x v)) (live : Available t x)
       ⟨Piece.single_allows.mpr condition,?_⟩⟩
     have aux := (fields_allow (xs := [x]) (zs := [z]) rfl a).mpr access
     rwa [Piece.fields,Piece.fields,Piece.join_unit] at aux
-
-theorem bounds (read : x.load h = some v) : x.type.lo ≤ v ∧ v ≤ x.type.hi := by
-  obtain ⟨_,_,decode⟩ := Option.bind_eq_some_iff.mp read
-  simp [ScalarType.decode,guard] at decode
-  split at decode <;> simp_all [Option.bind_eq_some_iff] <;> grind
 
 variable {b : Body} {c : Control} {s : Values} {e : Edge}
 

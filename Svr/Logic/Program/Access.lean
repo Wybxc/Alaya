@@ -1,4 +1,5 @@
 import Svr.Logic.Program.Spec
+import Svr.Logic.Places.Ownership
 
 /-! Client loads and stores on typed physical addresses. Reading needs
 only the field. A write consumes the field and the sequential thread's
@@ -78,6 +79,24 @@ theorem write (z : Int) (valid : x.type.lo ≤ z ∧ z ≤ x.type.hi) :
         exact ⟨kept.asset stable outside hc,(Piece.bundle_allows rfl).mpr outside⟩
       · exact MaskedUpdate.mono (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
           (BI.sep_mono_left (BI.pure_intro rfl))))
+
+/-- Observe a whole aggregate without duplicating any resources owned
+by its value. The frame consists of exactly the refinement's extra assets. -/
+theorem observeTyped {T : SemanticType SpatialProp} (p : TypedPlace T) (a : T.Refinement) :
+    p.owns a ⊢ₙ twp world E (.observe p.slots) (fun r =>
+      Connectives.pure (r.observation = Svr.Semantics.ofFields (T.repr a).data) ∗ₙ p.owns a) :=
+  Complete.trans (BI.sep_mono_left (observe p.slots (T.repr a).data))
+    (twp_post_frame world fun _ => BI.sep_assoc.mp)
+
+/-- A scalar update consumes the old typed place. The replacement
+carries its own range proof and determines the new refinement. -/
+theorem writeTyped (old new : SemanticType.Bounded x.type) :
+    space n ∗ₙ (TypedPlace.scalar resources x).owns old ⊢ₙ
+      twp world E (.write x new.val) (fun r =>
+        Connectives.pure (Svr.Semantics.Values.get r.observation 0 = new.val) ∗ₙ
+        space n ∗ₙ (TypedPlace.scalar resources x).owns new) := by
+  simp only [TypedPlace.scalar_owns]
+  exact write new.val new.property
 
 omit m in
 theorem read_iff {h : Svr.Semantics.Radium.Heap} :

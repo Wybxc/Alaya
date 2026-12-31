@@ -356,7 +356,7 @@ def mutate(root, data):
 
     result = {"local": 0, "projection": []}
     old, _ = item("one")
-    for version in ("svr/program/1", "svr/program/2", "svr/program/3", "svr/program/4", "svr/program/5", "svr/program/6", "svr/program/7", "svr/program/8"):
+    for version in (f"svr/program/{n}" for n in range(1, 10)):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")

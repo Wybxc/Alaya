@@ -26,7 +26,7 @@ theorem observed {b : Body} {s : Values} {f : Frame} {h : Radium.Heap} {c : Cont
     intro sub
     obtain ⟨x,hx,read⟩ := hold.known.field (sub (by simp : j ∈ j :: js))
     have ty : b.fields[j]? = some x.type := by rw [← hold.types,List.getElem?_map,hx]; rfl
-    have ok := Indexed.bounds read
+    have ok := TypedPlace.bounds read
     rw [bounded,ty]
     exact ⟨ok.1,ok.2,ih (fun _ mem => sub (List.mem_cons_of_mem _ mem))⟩
 

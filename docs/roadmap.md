@@ -291,6 +291,11 @@ docs/target-proofs/       目标证明与语言设计材料
 [服务循环](../examples/proof-mode/examples/serve.rs) 使用无度量的空间不变量。
 [自递归与互递归](../examples/getting-started/examples/recursion.rs) 使用有界输入度量和独立的栈预算证明，当前支持一阶字段契约。详见[用法](programs/pure.md#correctness-modes)。
 
+阶段 4 和 5 已接通[语义类型](../Svr/Logic/Types/Basic.lean)、
+[位置所有权](../Svr/Logic/Places/Ownership.lean)和[切片](../Svr/Logic/Places/Slice.lean)。
+[部分移动](../examples/getting-started/examples/partial_move.rs)覆盖字段移动、传参、读取兄弟字段和补齐整个对象。
+数组组合、复制和免析构条件已有 Lean 规则，Rust 前端支持范围仍以实际示例为准。
+
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |
 | 1 | 统一 WP/TWP 判断、接口和导出 | 默认 WP，显式 total，既有 TWP 证明可弱化 |
