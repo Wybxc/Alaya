@@ -4,7 +4,7 @@ mod operations;
 mod owned;
 mod shared;
 mod slices;
-use super::layout::{Shape, rust_type};
+use super::layout::{Shape, rust_type_in};
 use crate::{Check, identity};
 use operations::Operations;
 
@@ -81,6 +81,7 @@ fn leaves(place: &Address, ty: &Shape, out: &mut Vec<Address>) {
 
 struct Frame<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
+    env: TypingEnv<'tcx>,
     body: &'a mir::Body<'tcx>,
     shapes: Vec<Shape>,
     reservations: HashSet<Location>,
@@ -531,10 +532,10 @@ fn point(l: Location) -> [usize; 2] {
     [l.block.index(), l.statement_index]
 }
 
-fn pointee<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
+fn pointee<'tcx>(tcx: TyCtxt<'tcx>, env: TypingEnv<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
     match ty.kind() {
-        ty::Ref(_, inner, _) => Shape::of(tcx, inner),
-        _ => Shape::of(tcx, ty),
+        ty::Ref(_, inner, _) => Shape::in_env(tcx, env, inner),
+        _ => Shape::in_env(tcx, env, ty),
     }
 }
 
@@ -556,6 +557,7 @@ pub(super) fn capture<'tcx>(
     {
         return Err("unsafe functions need a separate refinement".into());
     }
+    let env = TypingEnv::post_analysis_no_rigid_aliases(tcx, id);
     let shapes = body
         .local_decls
         .iter_enumerated()
@@ -563,14 +565,14 @@ pub(super) fn capture<'tcx>(
             if slices::metadata_slot(l.ty) && local.index() > body.arg_count
                 || slices::parameter(l.ty)
             {
-                Shape::of(tcx, tcx.types.usize)
+                Shape::in_env(tcx, env, tcx.types.usize)
             } else if let ty::RawPtr(inner, m) = l.ty.kind()
                 && m.is_mut()
                 && local.index() > body.arg_count
             {
-                Shape::of(tcx, inner)
+                Shape::in_env(tcx, env, inner)
             } else {
-                pointee(tcx, l.ty)
+                pointee(tcx, env, l.ty)
             }
         })
         .collect::<Check<Vec<_>>>()?;
@@ -597,7 +599,7 @@ pub(super) fn capture<'tcx>(
         } else {
             d.ty
         };
-        rust_type(tcx, t)
+        rust_type_in(tcx, env, t)
     });
     let signature = Signature {
         result: types.next().ok_or("missing result local")??,
@@ -637,6 +639,7 @@ pub(super) fn capture<'tcx>(
     }
     let mut frame = Frame {
         tcx,
+        env,
         body,
         shapes,
         reservations,

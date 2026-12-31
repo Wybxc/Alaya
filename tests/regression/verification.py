@@ -243,6 +243,33 @@ pub fn repeated(x:&u8, n:u8) {
            reject="contract verification failed for consumer::peek")
 
 
+def check_owners(root):
+    strict = ("--lib", "--deny-unverified")
+    source = """
+pub fn keep<T>(x:Box<T>) -> Box<T> { x }
+pub fn wrap<T>(x:Box<T>) -> Option<Box<T>> { Some(x) }
+pub fn empty<T>() -> Option<Box<T>> { None }
+#[alaya::total]
+pub fn inspect<T>(x:Option<Box<T>>) -> Option<Box<T>> {
+    if let Some(value) = x { Some(value) } else { None }
+}
+"""
+    checked = driver(root, source, "build", *strict)
+    require("consumer::inspect [TWP]" in checked.stderr, checked.stderr)
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    data = json.loads(path.read_bytes())
+    keep = next(f for f in data["functions"] if f["name"] == "consumer::keep")
+    block = keep["body"]["blocks"][0]
+    use = next(s[2][0] for s in block["statements"] if s[0] == "assign")
+    require(use[0] == "move", use)
+    use[0] = "read"
+    replay(root, deepcopy(data), "expected a moved owner or None")
+    use[:] = ["int", "0"]
+    replay(root, deepcopy(data), "null Box")
+    driver(root, "pub fn lose<T>(x: Option<Box<T>>) -> Option<Box<T>> { None }",
+           "check", *strict, reject="contract verification failed for consumer::lose")
+
+
 def check_recursion(root):
     strict = ("--lib", "--deny-unverified")
     body = """#[alaya::ensures(result == 0)]
@@ -616,6 +643,7 @@ pub fn ordinary() {
     check_modes(root)
     check_recursion(root)
     check_shared(root)
+    check_owners(root)
     check_client_replay(root)
     check_increase(root)
     check_views(root)

@@ -1,6 +1,6 @@
 //! Observe a box without recursively expanding the type of its pointee.
 //! Only the owned box and Option lang items have these semantics.
-use super::{Check, DefId, Field, Ty, TyCtxt, TypingEnv, path, rust_type, ty};
+use super::{Check, DefId, Field, Ty, TyCtxt, TypingEnv, path, rust_type_in, ty};
 use rustc_middle::ty::TypeVisitableExt;
 
 pub(crate) fn boxed<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Option<(Ty<'tcx>, bool)> {
@@ -45,6 +45,7 @@ pub(super) fn nominal<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<String> {
 /// inspecting, copying or assuming any layout for the remaining fields.
 pub(super) fn fields<'tcx>(
     tcx: TyCtxt<'tcx>,
+    env: TypingEnv<'tcx>,
     inner: Ty<'tcx>,
 ) -> Check<(Option<DefId>, Vec<Option<Field>>)> {
     let ty::Adt(def, args) = inner.kind() else {
@@ -57,7 +58,7 @@ pub(super) fn fields<'tcx>(
         None
     } else {
         Some(
-            tcx.layout_of(TypingEnv::fully_monomorphized().as_query_input(inner))
+            tcx.layout_of(env.as_query_input(inner))
                 .map_err(|_| format!("unknown pointee layout {inner}"))?,
         )
     };
@@ -72,7 +73,7 @@ pub(super) fn fields<'tcx>(
             continue;
         };
         let ty = tcx
-            .try_normalize_erasing_regions(TypingEnv::fully_monomorphized(), f.ty(tcx, args))
+            .try_normalize_erasing_regions(env, f.ty(tcx, args))
             .map_err(|_| format!("cannot normalize a field of {inner}"))?;
         if boxed(tcx, ty).is_none() && !ty.is_integral() && !ty.is_bool() {
             fields.push(None);
@@ -80,7 +81,7 @@ pub(super) fn fields<'tcx>(
         }
         fields.push(Some(Field {
             offset,
-            ty: rust_type(tcx, ty)?,
+            ty: rust_type_in(tcx, env, ty)?,
         }));
     }
     Ok((Some(def.did()), fields))

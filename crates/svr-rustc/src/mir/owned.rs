@@ -4,7 +4,7 @@
 //! Append expansion blocks so no original location is renumbered.
 use super::{
     Block, Callee, Check, Frame, Location, MirOperand, Place, ProjectionElem, R, S, Shape,
-    Statement, T, Terminator, address, mir, number, rust_type, ty,
+    Statement, T, Terminator, address, mir, number, rust_type_in, ty,
 };
 use rustc_hir::def::DefKind;
 use std::collections::BTreeMap;
@@ -146,7 +146,7 @@ impl<'tcx> Frame<'_, 'tcx> {
             }
             let holder = dst.local;
             let owner = src.local;
-            let ty = rust_type(self.tcx, self.body.local_decls[owner].ty)?;
+            let ty = rust_type_in(self.tcx, self.env, self.body.local_decls[owner].ty)?;
             let slot = &mut locals[holder.index() - 1 - self.body.arg_count];
             if !matches!(&slot.kind,TypeKind::Mutable(t) if **t==field.ty) {
                 return Err("unexpected type for Option::take loan".into());

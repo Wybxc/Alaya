@@ -20,10 +20,19 @@ fn ordinal_enum<'tcx>(tcx: TyCtxt<'tcx>, def: ty::AdtDef<'tcx>) -> bool {
 
 /// A field's declaration index is independent of its offset in memory.
 pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType> {
+    rust_type_in(tcx, TypingEnv::fully_monomorphized(), ty)
+}
+
+/// Retain the function's generic bounds when asking rustc for a layout.
+/// In particular `Box<T>` is thin only when `T` is known to be sized.
+pub(crate) fn rust_type_in<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    env: TypingEnv<'tcx>,
+    ty: Ty<'tcx>,
+) -> Check<RustType> {
     if tcx.data_layout.endian != Endian::Little || tcx.data_layout.pointer_size().bits() != 64 {
         return Err("SVR currently requires a little-endian 64-bit target".into());
     }
-    let env = TypingEnv::fully_monomorphized();
     let info = tcx
         .layout_of(env.as_query_input(ty))
         .map_err(|_| format!("unknown Rust layout {ty}"))?;
@@ -33,7 +42,7 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
     };
     let field = |(i, t): (usize, Ty<'tcx>)| -> Check<Field> {
         let offset = info.fields.offset(i).bytes();
-        let child = rust_type(tcx, t)?;
+        let child = rust_type_in(tcx, env, t)?;
         if offset % child.layout.align != 0 || layout.align < child.layout.align {
             return Err(format!("{ty}: unaligned packed fields are unsupported"));
         }
@@ -107,11 +116,15 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
             TypeKind::Enum(path(tcx, def.did()), def.variants().len(), signed)
         }
         ty::Ref(_, inner, m) if m.is_mut() => match inner.kind() {
-            ty::Slice(t) if t.is_integral() => TypeKind::Slice(Box::new(rust_type(tcx, t)?)),
-            _ => TypeKind::Mutable(Box::new(rust_type(tcx, inner)?)),
+            ty::Slice(t) if t.is_integral() => {
+                TypeKind::Slice(Box::new(rust_type_in(tcx, env, t)?))
+            }
+            _ => TypeKind::Mutable(Box::new(rust_type_in(tcx, env, inner)?)),
         },
-        ty::Ref(_, inner, _) => TypeKind::Shared(Box::new(rust_type(tcx, inner)?)),
-        ty::RawPtr(inner, m) if m.is_mut() => TypeKind::Raw(Box::new(rust_type(tcx, inner)?)),
+        ty::Ref(_, inner, _) => TypeKind::Shared(Box::new(rust_type_in(tcx, env, inner)?)),
+        ty::RawPtr(inner, m) if m.is_mut() => {
+            TypeKind::Raw(Box::new(rust_type_in(tcx, env, inner)?))
+        }
         _ => return Err(format!("unsupported Rust type {ty}")),
     };
     Ok(RustType { kind, layout })
@@ -137,9 +150,17 @@ pub(crate) enum Shape {
 
 impl Shape {
     pub fn of<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<Self> {
+        Self::in_env(tcx, TypingEnv::fully_monomorphized(), ty)
+    }
+
+    pub(crate) fn in_env<'tcx>(
+        tcx: TyCtxt<'tcx>,
+        env: TypingEnv<'tcx>,
+        ty: Ty<'tcx>,
+    ) -> Check<Self> {
         Ok(match ty.kind() {
             _ if let Some((inner, nullable)) = boxed(tcx, ty) => {
-                let (record, fields) = owned::fields(tcx, inner)?;
+                let (record, fields) = owned::fields(tcx, env, inner)?;
                 Self::Boxed {
                     nullable,
                     record,
@@ -151,16 +172,18 @@ impl Shape {
             ty::Never | ty::FnPtr(..) => Self::Tuple(vec![]),
             ty::Int(_) | ty::Uint(_) => {
                 let layout = tcx
-                    .layout_of(TypingEnv::fully_monomorphized().as_query_input(ty))
+                    .layout_of(env.as_query_input(ty))
                     .map_err(|_| format!("unknown integer layout {ty}"))?;
                 Self::Int {
                     bits: layout.size.bits(),
                     signed: matches!(ty.kind(), ty::Int(_)),
                 }
             }
-            ty::Tuple(xs) => {
-                Self::Tuple(xs.iter().map(|x| Self::of(tcx, x)).collect::<Check<_>>()?)
-            }
+            ty::Tuple(xs) => Self::Tuple(
+                xs.iter()
+                    .map(|x| Self::in_env(tcx, env, x))
+                    .collect::<Check<_>>()?,
+            ),
             ty::Adt(def, args) if def.is_struct() && args.is_empty() && !def.has_dtor(tcx) => {
                 let fs = def
                     .non_enum_variant()
@@ -168,12 +191,9 @@ impl Shape {
                     .iter()
                     .map(|f| {
                         let field = tcx
-                            .try_normalize_erasing_regions(
-                                TypingEnv::fully_monomorphized(),
-                                f.ty(tcx, args),
-                            )
+                            .try_normalize_erasing_regions(env, f.ty(tcx, args))
                             .map_err(|_| format!("{ty}: cannot resolve field type"))?;
-                        Self::of(tcx, field)
+                        Self::in_env(tcx, env, field)
                     })
                     .collect::<Check<Vec<_>>>()?;
                 match fs.as_slice() {
