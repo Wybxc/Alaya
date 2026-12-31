@@ -460,7 +460,10 @@ distance. These are bounds in the SVR memory
 model. They do not estimate a native thread's stack size.
 
 A function can finish its recursive descent and loop forever. That
-behavior can still satisfy WP. An unbounded chain of stack allocations
+behavior can still satisfy WP. Each member of a recursive group publishes
+its own guarantee. If an inferred TWP fails, the verifier checks the entire
+group again with WP for that member. A TWP caller can still rule out the
+call using its precondition. An unbounded chain of stack allocations
 cannot pass this check. Linking rechecks the induction, including the
 actual import identities, even when it reuses a separately compiled
 caller. See the [replay test](../../tests/differential/programs/Recursion.lean).

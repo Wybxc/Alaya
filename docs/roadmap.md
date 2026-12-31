@@ -304,7 +304,8 @@ docs/target-proofs/       目标证明与语言设计材料
 两种规约都检查调用点的前置条件、借用与保证，并排除 `!` 的正常返回。
 [自递归与互递归](../examples/getting-started/examples/recursion.rs) 使用有界输入度量和独立的栈预算证明，当前支持一阶字段契约。
 [度量推导](../Svr/VC/Rank.lean)覆盖计数器、到边界的距离、双计数器字典序和互递归阶段。
-所有可达的递归调用都必须严格递减。详见[用法](programs/pure.md#recursive-functions)。
+所有可达的递归调用都必须严格递减。同组函数可以分别导出 WP 和 TWP。
+某个成员的保证变弱时，验证器重新检查全组，再检查依赖它的调用者。详见[用法](programs/pure.md#recursive-functions)。
 
 阶段 4 和 5 已接通[语义类型](../Svr/Logic/Types/Basic.lean)、
 [位置所有权](../Svr/Logic/Places/Ownership.lean)和[切片](../Svr/Logic/Places/Slice.lean)。

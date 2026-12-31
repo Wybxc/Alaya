@@ -147,6 +147,11 @@ end Against
     print("Checked ordinary Cargo client proof reuse, rebinding, invalidation and repair", flush=True)
 
 
+def modes(proc):
+    return {m["name"].removeprefix("consumer::"): (m["requested"], m["established"])
+            for m in map(json.loads, proc.stdout.splitlines()) if m["reason"] == "svr-function"}
+
+
 def check_modes(root):
     strict = ("--lib", "--deny-unverified")
     ok = """
@@ -176,8 +181,7 @@ pub fn skip_loop(n: u8) -> u8 { if n == 0 { loop {} } n }
 pub fn skip_call(n: u8) -> u8 { if n == 0 { spin() } n }
 """
     proc = driver(root, ok, "build", *strict, "--message-format=json")
-    got = {m["name"].split("::")[-1]: (m["requested"], m["established"])
-           for m in map(json.loads, proc.stdout.splitlines()) if m["reason"] == "svr-function"}
+    got = modes(proc)
     require(got == {"spin": ("partial", "partial"), "follow": ("partial", "partial"),
                     "listen": ("partial", "partial"), "delegate": ("partial", "partial"),
                     "nonzero": ("partial", "partial"),
@@ -774,6 +778,34 @@ pub fn other(x:u8) -> u8 { x }
     print("Checked recursive components, stack bounds and independent WP obligations", flush=True)
 
 
+def check_recursive_modes(root):
+    strict = ("--lib", "--deny-unverified", "--message-format=json")
+    # A component need not have a single mode. The call to slow is
+    # unreachable under fast's precondition. Making it reachable must
+    # invalidate both fast's TWP and every client that relied on it.
+    mixed = """
+#[alaya::requires(n < 10)]
+#[alaya::total]
+pub fn fast(n: u8) { if n > 10 { slow(n - 1); } }
+pub fn slow(n: u8) { if n > 0 && n <= 10 { fast(n - 1); } else { loop {} } }
+#[alaya::requires(n < 10)]
+pub fn run(n: u8) { fast(n); }
+pub fn wait(n: u8) { slow(n); }
+"""
+    got = modes(driver(root, mixed, "build", *strict))
+    require(got == {"fast": ("total", "total"), "slow": ("partial", "partial"),
+                    "run": ("partial", "total"), "wait": ("partial", "partial")}, got)
+    data = json.loads((ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json").read_bytes())
+    slow = next(f for f in data["functions"] if f["name"] == "consumer::slow")
+    slow["evidence"]["public"]["correctness"] = "total"
+    replay(root, data, "stale or altered CFG plan")
+    reachable = mixed.replace("n > 10", "n > 0")
+    driver(root, reachable, "check", *strict, reject="recursive calls")
+    got = modes(driver(root, reachable.replace("#[alaya::total]", ""), "build", *strict))
+    require(got == dict.fromkeys(("fast", "slow", "run", "wait"), ("partial", "partial")), got)
+    print("Checked mixed recursive guarantees and invalidation across callers", flush=True)
+
+
 def check_increase(root):
     """Either tie-breaking policy is legal. Both choosing the smaller field
     and leaving the pair unchanged violate the same client contract."""
@@ -1115,6 +1147,7 @@ pub fn ordinary() {
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
     check_modes(root)
     check_recursion(root)
+    check_recursive_modes(root)
     check_arrays(root)
     check_shared(root)
     check_atomics(root)

@@ -93,9 +93,10 @@ private def candidates (prior : List (String × API)) (items : List Input.Item) 
     return Rank.Member.mk src (slots.map Prod.snd)
   return Rank.propose group
 
-/-- Try each family of ranks with a single correctness mode. The bound is a
-proof parameter, never passed in a Rust argument. A failed guess discards
-its entire component. -/
+/-- Start with the strongest contract for every member. Weakening a
+default request can invalidate other members' proofs, so discard the
+entire attempt and recheck every import against the new contracts.
+Each retry weakens a distinct member. A requested TWP is never weakened. -/
 def certify (basis : Language.Basis) (imports : Imports) (bindings : Clause.Bindings)
     (ns : Name) (prior : List (String × API)) (items : List Input.Item) :
     Term.TermElabM (List Client) := do
@@ -104,21 +105,30 @@ def certify (basis : Language.Basis) (imports : Imports) (bindings : Clause.Bind
       throwError "recursion currently requires first-order field contracts"
     if let .error err := Svr.Link.checkSlots f.toProcedure f.imports.length then throwError "{err}"
   let ranks ← candidates prior items
-  let required := items.any (·.requested == .total)
   let mut failure := ""
-  for mode in (if required then [Correctness.total] else [.total,.partial]) do
-    for proposal in ranks do
+  for proposal in ranks do
+    let mut weakened : List String := []
+    for _ in [:items.length+1] do
       let saved ← Term.saveState
-      try
-        let peers ← (items.zip proposal).mapM fun (f,rank) => do
-          let sg := f.cfg.signature
-          let spec ← specification bindings sg f.requires f.ensures mode
-          let api ← publicAPI mode f.toProcedure f.ensures spec
-          return (f.identity,api,rank)
-        return ← items.mapM (checkMember basis imports ns prior peers)
-      catch e =>
-        failure ← e.toMessageData.toString
-        saved.restore
+      let peers ← (items.zip proposal).mapM fun (f,rank) => do
+        let mode := if weakened.contains f.identity then Correctness.partial else .total
+        let spec ← specification bindings f.cfg.signature f.requires f.ensures mode
+        let api ← publicAPI mode f.toProcedure f.ensures spec
+        return (f.identity,api,rank)
+      let mut clients := []
+      let mut failed := none
+      for f in items do
+        try
+          let client ← checkMember basis imports ns prior peers f
+          clients := client :: clients
+        catch e =>
+          failure ← e.toMessageData.toString
+          failed := some f
+          break
+      let some f := failed | return clients.reverse
+      saved.restore
+      if f.requested == .total || weakened.contains f.identity then break
+      weakened := f.identity :: weakened
   throwError "recursive calls need a bounded decreasing rank and a safe body for every member\n{failure}"
 
 
