@@ -338,7 +338,12 @@ overwrite. [Allocation and drop](../Svr/Logic/Program/Box.lean) for a
 non-null scalar box respectively produce and consume its ticket and bytes.
 [Heap effects](../Svr/Logic/Program/Funding.lean) track changes to the live
 allocation map and bound address and identity usage independently of WP/TWP.
-The caller keeps its private fields and any unrelated resources.
+A [public effect](../Svr/Spec/HeapEffect.lean) gives separate bounds on
+growth and fresh allocation identities. Branches take the larger bound
+on each dimension. Calls add the two histories and account for retained
+stack gaps when reserving space for subsequent allocations. An absent
+identity bound cannot justify a later fresh allocation. The caller keeps
+its private fields and any unrelated resources.
 
 The automated fragment still restricts pointer-containing data, general
 pointer arithmetic, allocation and concurrency. The lower-level memory

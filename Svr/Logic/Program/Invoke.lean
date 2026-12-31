@@ -64,14 +64,14 @@ theorem Executes.call {scope : Scope} {mode : Correctness} {effect fee : HeapEff
     (valid : fits (values s args) 0 callee.body.cfg.signature.inputs)
     (arity : (values s args).data.length = callee.body.cfg.signature.inputs.length)
     (provider : Conditions.Checked callee api mode effect) (covers : scope ≤ .full mode)
-    (noAlloc : fee.units = 0)
+    (budgetOK : effect.permits fee = true)
     (next : ∀ r, Observed callee.body.cfg.signature r →
       ∃ e, continuation r d.resume = some e ∧ Continues loans i qs e xs
         (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) (after r) K scope fee) :
     Executes loans i c ps xs s
       (let view := projectCells inferInstance (cells xs) d.bases
        Alaya.BI.obligations inferInstance (api.pre view (values s args))
-         (returned inferInstance callee.body.cfg.signature (api.post view (values s args))) after) K scope (effect.join fee) := by
+         (returned inferInstance callee.body.cfg.signature (api.post view (values s args))) after) K scope (effect.sequence fee) := by
   intro f h k gs hold roots types room limit outer protectedFields extra startState accounts E Φ stage ok kont
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked
@@ -93,7 +93,7 @@ theorem Executes.call {scope : Scope} {mode : Correctness} {effect fee : HeapEff
   let saved : Saved := ⟨i,f,d,c.registers,f.pointers i.body c,f.fields⟩
   let suspended := (⟨loans,qs⟩ : Account) :: gs
   obtain ⟨schedule,checked,initial,childFee,funded,run⟩ := provider.runs
-  have available := room.mono (Nat.le_refl _) (effect.join_left fee)
+  have available := room.mono (Nat.le_refl _) (effect.sequence_left fee)
   have budget := available.room.mono capacity
   obtain ⟨g,t,entry,roots',ready⟩ := enterWith passed provider.layout
     (budget.mono (Nat.le_add_right _ _)) supplies valid
@@ -123,7 +123,7 @@ theorem Executes.call {scope : Scope} {mode : Correctness} {effect fee : HeapEff
   have returnedHeap := Completed.exit restored funded ready
   change Retained sg (borrowed callee.body g) u r.observation at retained
   rw [show borrowed callee.body g = lent from ready.borrowed] at retained ptr
-  obtain ⟨v,write,hold',unchanged,active⟩ := hold.resumeOn check (resume_member choice)
+  obtain ⟨v,write,hold',unchanged,shape⟩ := hold.resumeOn check (resume_member choice)
     fields retained same obs.1 obs.2
   have deliver : DeliveryFits i.body sg d := check.2.2.2.2.2.2.2.2.1
   obtain ⟨_,route,installed⟩ := deliver.deliver hold.placed hold.types
@@ -133,20 +133,22 @@ theorem Executes.call {scope : Scope} {mode : Correctness} {effect fee : HeapEff
   have restore := Authorized.resume (loans := loans) (k := k) (gs := gs) (i := i)
     (c := c) (delivery := d) (r := r) (h := u) (d := e.target) (more.observe (observeCells v f))
   have frozen := preserved.trans (.of_keeps unchanged protectedFields.apart)
+  have active := Memory.shape_active shape
   have memory : EffectBound effect h h v :=
     ⟨fun eq => active.trans (returnedHeap.stable eq),
      fun z => (Subactive.of_eq active).trans (returnedHeap.subset z),
-     by rw [active_high active]; exact returnedHeap.growth⟩
+     by rw [active_high active]; exact returnedHeap.growth,
+     fun z => by rw [Memory.shape_length shape]; exact returnedHeap.history z⟩
   refine authorizedStep resume restore (fun _ => Piece.valid_single.mp)
     (protectedFields.resumeChange g unchanged active) _ ?_
   intro tail resumedAt
   refine Complete.trans (BI.sep_mono_right (Complete.trans BI.sep_assoc.mpr
     (BI.sep_mono_left (resumePost sg post after r.observation obs))))
-    (go f v k gs hold' roots types (available.resume memory noAlloc) limit outer
+    (go f v k gs hold' roots types (room.resume memory budgetOK) limit outer
       (protectedFields.advance frozen) extra E Φ tail ⟨substep,scope.down ok pushed,resumedAt⟩ ?_)
   intro out z steps closed preserved' bounds result pointer
   exact Complete.trans (kont out z (.cons push auth (trace.trans (.cons resume restore steps)))
-    (Completed.call closed noAlloc memory) (frozen.trans preserved') bounds result pointer)
+    (Completed.call closed memory) (frozen.trans preserved') bounds result pointer)
     (Complete.trans (Stage.down pushed) (Stage.down resumedAt))
 
 run_meta Alaya.Language.audit [``Executes.call, ``Executes.adapt]

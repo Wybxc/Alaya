@@ -286,6 +286,11 @@ pub fn relay(x:u32, other:Box<bool>) -> u32 {
     read(b)
 }
 pub fn outer(x:u32) -> u32 { relay(x, Box::new(true)) }
+pub fn repeated(x:u32) -> Box<u32> {
+    let b = fresh(x);
+    let y = read(b);
+    fresh(y)
+}
 pub fn indirect(x:u32) -> u32 { outer(x) }
 """
     checked = driver(root, owned, "build", *strict, "--release", "--no-search")
@@ -300,6 +305,11 @@ pub fn indirect(x:u32) -> u32 { outer(x) }
     make = next(f for f in data["functions"] if f["name"] == "consumer::fresh")
     api = make["evidence"]["public"]
     require(api["heap_budget"] > 0 and api["implicit_resources"], api)
+    bound = api["allocation_bound"]
+    require(bound > 0, api)
+    api["allocation_bound"] = 0
+    replay(root, deepcopy(data), "stale or altered CFG plan")
+    api["allocation_bound"] = bound
     api["heap_budget"] -= 1
     replay(root, deepcopy(data), "stale or altered CFG plan")
     api["heap_budget"] += 1

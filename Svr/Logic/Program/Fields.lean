@@ -68,7 +68,7 @@ theorem Conditions.ofFields {image : Image} {api : PublicSpec}
       ⟨(ha.1.1.close f.first).change out.restored,ha.1.2⟩))) BasicUpdate.frame_right) ?_
   exact Complete.trans (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
     (BI.sep_mono_left (Alaya.BI.emptyIntro inferInstance _ post.2.2.2))))
-    (kont r t trace (Completed.of_eq out.restored) kept obs out.retained ptr)
+    (kont r t trace (Completed.of_eq out.restored (by simp [HeapEffect.stable,HeapEffect.known])) kept obs out.retained ptr)
 
 run_meta Alaya.Language.audit [``Conditions.ofFields]
 end Svr.Logic.Spatial

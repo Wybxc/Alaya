@@ -192,6 +192,7 @@ pub(crate) fn operations(
             idx,
             PublicInterface {
                 heap_budget: None,
+                allocation_bound: None,
                 implicit_resources: false,
                 signature: Signature { parameters, result },
                 predicate: source.and_then(|s| s.predicate.clone()),

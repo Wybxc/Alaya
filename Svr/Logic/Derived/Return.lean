@@ -116,7 +116,7 @@ theorem Memory.Holds.resumeOn {b c f h s} (a : Holds b f h c s)
     ∃ u, storeFields t ((f.fields.drop d.dest).take d.result.length)
         (r.data.take d.result.length) = some u ∧
       Holds b f u e.target (resumed b.fields.length s d image.body.cfg.signature.resultWidth r) ∧
-      Keeps t u f.fields ∧ u.active = t.active := by
+      Keeps t u f.fields ∧ Shape u = Shape t := by
   obtain ⟨_,_,_,_,_,_,wt,layout,_,arms⟩ := check
   have sel := choose_iff.mp fields
   have ready := sel.restore a.ready retained.ready kept
@@ -129,7 +129,7 @@ theorem Memory.Holds.resumeOn {b c f h s} (a : Holds b f h c s)
     omega
   obtain ⟨u,store,holds,frame,sz⟩ := after.store wt
     ⟨_,count,fits_take valid layout⟩ (arms e choice)
-  exact ⟨u,store,holds,frame,shape_active sz⟩
+  exact ⟨u,store,holds,frame,sz⟩
 
 theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
     {image : Image} {args : List Scalar} {d : Delivery} {lent : Fields}
@@ -145,7 +145,7 @@ theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
   obtain ⟨u,store,holds,frame,sz⟩ := a.resumeOn check choice fields result.retained
     (Keeps.onFields result.kept) valid arity
   have sel := choose_iff.mp fields
-  refine ⟨u,store,holds,?_,sz.trans result.restored⟩
+  refine ⟨u,store,holds,?_,(shape_active sz).trans result.restored⟩
   intro reg v atH apart
   exact frame (result.kept atH (fun x hx => apart x (sel.subset hx))) apart
 

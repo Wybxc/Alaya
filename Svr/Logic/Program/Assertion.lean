@@ -92,7 +92,7 @@ theorem localStep {src dst trace} (p : TypedStep loans i src s trace dst z)
     (protectedFields.localChange frame stable) _ (fun child earlier => next f t k gs ready roots types
       (room.change shape) limit saved (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
   intro r u trace active keeps bounded retained ptr
-  exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active stable)
+  exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active shape)
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
 theorem block {src dst trace} (p : TypedBlock loans i src s trace dst z)
@@ -120,7 +120,7 @@ theorem ret {xs : List Scalar} (p : TypedStatement loans i c ps (.ret xs) es qs)
   have auth := Authorized.pop (i := i) (gs := gs) (k := k)
     (r := r) (p.covers.atPoint p.permits hold) allowed
   exact authorizedStep step auth (fun _ => Piece.valid_single.mp)
-    protectedFields.closeChange _ (fun _ earlier => Complete.trans (kont r _ (.cons step auth (.refl _ _)) (Completed.of_eq rfl)
+    protectedFields.closeChange _ (fun _ earlier => Complete.trans (kont r _ (.cons step auth (.refl _ _)) (Completed.of_eq rfl (fun _ => by rw [Radium.Heap.close_length]; omega))
       protectedFields.pop observed out.retained ptr) (Stage.down earlier))
 
 private theorem group (f : Frame) (h : Radium.Heap) (gs : Accounts) (x : Field) (v : Int)
@@ -189,7 +189,7 @@ theorem load {dst : Nat} {src : Index} {v : Int}
     (go f t k gs ready roots types (room.change shape) limit saved
       (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
   intro r u trace active keeps bounded retained ptr
-  exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active stable)
+  exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active shape)
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
 theorem store {dst : Index} {value : Scalar} {v : Int}
@@ -236,7 +236,7 @@ theorem store {dst : Index} {value : Scalar} {v : Int}
     (go f t k gs ready roots types (room.change shape) limit saved
       (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
   intro r u trace active keeps bounded retained ptr
-  exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active stable)
+  exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active shape)
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
 end Executes

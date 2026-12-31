@@ -262,9 +262,13 @@ a second read with the old pointer.
 The published heap budget includes padding and any space skipped when
 the allocator places a new object above a live stack frame. The proof
 requires enough address space and fresh identities on entry. The same
-bound applies to WP and TWP. The current caller rule permits more reads,
-writes and releases after a call. Further allocation needs a bound on
-the number of allocation identities used by that callee.
+bound applies to WP and TWP. The separate `allocation_bound` covers
+new identities, including stack objects and blocks already retired on
+return. SVR derives this bound along acyclic spatial paths. In
+`successive` the second factory call uses the remaining budget while
+the first owner stays in the frame. When a callee has no identity bound,
+the caller can still read, write and release, but a later allocation
+requires a stronger callee guarantee.
 
 ## Current boundary
 

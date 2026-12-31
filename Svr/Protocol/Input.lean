@@ -355,14 +355,16 @@ def slot (j : Json) : Except String Slot := do
   if let some aut := generated then
     unless aut == .bool true && claim.isNone do throw "invalid implicit resource interface"
   let budget := (j.getObjVal? "heap_budget").toOption
+  let count := (j.getObjVal? "allocation_bound").toOption
+  if budget.isSome || count.isSome then
+    unless claim.isSome || generated.isSome do throw "heap effects require a resource contract"
   fields j (["signature","requires","ensures","correctness"] ++
-    generated.toList.map (fun _ => "implicit_resources") ++
+    generated.toList.map (fun _ => "implicit_resources") ++ count.toList.map (fun _ => "allocation_bound") ++
     claim.toList.map (fun _ => "predicate") ++ budget.toList.map (fun _ => "heap_budget"))
-  let effect ← match budget with
-    | none => pure HeapEffect.stable
-    | some value => do
-      unless claim.isSome || generated.isSome do throw "heap effects require a resource contract"
-      pure (.heap (← value.getNat?))
+  let rank ← match budget with
+    | none => pure 0
+    | some value => do pure ((← value.getNat?) + 1)
+  let effect : HeapEffect := ⟨rank,← count.mapM Json.getNat?⟩
   let layout ← abi (← j.getObjVal? "signature")
   let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
   let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")

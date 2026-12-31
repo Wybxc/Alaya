@@ -47,9 +47,9 @@ def exit (api : Conditions SpatialProp) (sg : Svr.Rust.Signature)
     api.post (cells (bases sg a)) a.input r.observation
 
 def funding (effect : HeapEffect) (n : Nat) : Radium.Heap → Prop :=
-  match effect with
-  | .stable => (Room · n)
-  | .heap k => (Funds (.heap k) · n)
+  match effect.rank with
+  | 0 => (Room · n)
+  | k+1 => (Funds (.heap k) · n)
 
 def spec (api : Conditions SpatialProp) (sg : Svr.Rust.Signature) (n : Nat)
     (effect : HeapEffect := .stable) : FunctionSpec :=
@@ -195,9 +195,10 @@ theorem Checked.tracedSpec (ok : Checked i api mode effect)
 theorem Checked.satisfies (ok : Checked i api mode effect) (enough : i.cost ≤ n) :
     Satisfies i (api.spec i.body.cfg.signature n effect) mode := by
   have pay : ∀ h, funding effect n h → Funds effect h n := by
-    cases effect
-    · exact fun _ => Funds.stable
-    · exact fun _ h => h
+    rcases effect with ⟨_|k,bound⟩
+    · exact fun _ space => ⟨space,fun pos => False.elim ((Nat.lt_irrefl 0) pos)⟩
+    · exact fun _ h => ⟨(show Funds (.heap k) _ _ from h).space,
+        (show Funds (.heap k) _ _ from h).ids⟩
   refine (ok.tracedSpec pay enough).consequence rfl
     (fun _ => Complete.refl) ?_
   exact fun _ _ => Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp

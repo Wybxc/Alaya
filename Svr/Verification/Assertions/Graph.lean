@@ -108,12 +108,12 @@ private def estimate (slots : List Slot) (rows : Array Row) (cuts : Array Nat) :
     let mut prior : Array HeapEffect := #[]
     let mut needed := HeapEffect.stable
     for row in rows, j in [:rows.size] do
-      let mut tail := HeapEffect.stable
+      let mut tail := HeapEffect.empty
       for k in row.children.reverse do
         let some child := if cuts.contains k then some restart else prior[k]?
           | throwError "missing spatial successor {k}"
         tail := child.join tail
-      unless Resource.compatible tail row.info.action do
+      unless Resource.compatible fees tail row.info.action do
         throwError "fresh allocation after a call at {row.site.control.pc} needs a bound on the callee's allocation history"
       let effect := Resource.charge fees tail row.info.action
       if cuts.contains j then needed := needed.join effect

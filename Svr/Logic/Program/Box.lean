@@ -83,7 +83,7 @@ theorem allocate {dst : Nat} {next : Int → SpatialProp}
     (go f u k gs ready roots types (budget.change shape) limit saved
       (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
   intro r v trace completed keeps bounded retained ptr
-  have effect := Completed.create (Completed.before completed active) made
+  have effect := Completed.create (Completed.before completed shape) made
   rw [layout] at effect
   exact Complete.trans (kont r v (.cons step auth trace) effect (frozen.trans keeps)
     bounded retained ptr) (Stage.down earlier)

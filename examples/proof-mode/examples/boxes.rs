@@ -62,6 +62,17 @@ pub fn replace(x: u32, y: u32) -> u32 {
     *second
 }
 
+// The first call returns a live owner. The second call must preserve
+// it and still have enough fresh identities for its own allocation.
+#[alaya::total]
+#[alaya::ensures(result == y)]
+pub fn successive(x: u32, y: u32) -> u32 {
+    let first = create(x);
+    let second = create(y);
+    consume(first);
+    consume(second)
+}
+
 // The ABI transfers both owners. No explicit resource predicates are
 // needed for moving, taking a field and dropping the rest of a pair.
 pub fn exchange(a: Box<u32>, b: Box<u32>) -> (Box<u32>, Box<u32>) {

@@ -171,6 +171,10 @@ pub struct PublicInterface<P = Predicate> {
     /// Positive bounds account for heap growth and fresh identities.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heap_budget: Option<usize>,
+    /// Upper bound on fresh allocation identities, including stack and
+    /// retired blocks. Absence makes no promise about identity usage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allocation_bound: Option<usize>,
     /// Reconstruct the resource family from the ABI even when no
     /// predicate is named and all allocations are private.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

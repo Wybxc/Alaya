@@ -65,7 +65,9 @@ impl PublicInterface {
     fn matches(&self, f: &LinkedProcedure, inferred: bool) -> bool {
         let predicate = f.annotations.predicate_contract();
         (!self.implicit_resources || (inferred && predicate.is_none()))
-            && (self.heap_budget.is_none() || self.implicit_resources || predicate.is_some())
+            && ((self.heap_budget.is_none() && self.allocation_bound.is_none())
+                || self.implicit_resources
+                || predicate.is_some())
             && self.predicate.as_ref() == predicate
             && if inferred {
                 self.contract.correctness.covers(f.contract.correctness)

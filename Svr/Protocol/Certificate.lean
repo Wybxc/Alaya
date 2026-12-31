@@ -58,9 +58,12 @@ def correctness (j : Json) (field := "correctness") : Except String Correctness 
 
 def guarantee (j : Json) (mode : Correctness) (effect : HeapEffect := .stable) :=
   let result := j.setObjVal! "correctness" (modeJson mode)
-  match effect with
-  | .stable => result
-  | .heap n => result.setObjVal! "heap_budget" (toJson n)
+  let result := match effect.history with
+    | some n => result.setObjVal! "allocation_bound" (toJson n)
+    | none => result
+  match effect.rank with
+  | 0 => result
+  | n+1 => result.setObjVal! "heap_budget" (toJson n)
 
 structure Certificate where
   requested : Correctness

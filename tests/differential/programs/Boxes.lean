@@ -59,13 +59,24 @@ theorem pick : Realizes checked.«boxes::pick».image
     (fun _ b => ⟨fun _ _ => Alaya.BI.emp b,fun _ _ _ => Alaya.BI.emp b⟩) .total (.heap 152) :=
   checked.«boxes::pick».spatial
 
+def successiveSpec : Resource.Contract := fun _ b =>
+  ⟨fun _ _ => Alaya.BI.sep b (Alaya.BI.emptyFact b True) (Alaya.BI.emp b),
+   fun _ s r => Alaya.BI.sep b (Alaya.BI.emptyFact b (bit (r 0 = s 1) = 1 ∧ True)) (Alaya.BI.emp b)⟩
+
+theorem successive : Realizes checked.«boxes::successive».image successiveSpec .total (.heap 197) :=
+  checked.«boxes::successive».spatial
+
+theorem history : checked.«boxes::successive».interface.effect.history = some 249 := rfl
+
 run_meta do
+  Svr.DependencyAudit.check [``successive]
+    [``Funds.resume, ``Completed.call, ``Completed.exit, ``Executes.call] []
   Svr.DependencyAudit.check [``roundtrip, ``replace]
     [``Executes.call, ``Executes.allocate, ``Executes.store, ``Executes.load, ``Executes.release,
      ``Memory.HeapSlot.create, ``Memory.HeapSlot.Owns.release, ``Funds.create,
      ``Resource.creating, ``Resource.disposing, ``Conditions.Checked.tracedSpec] []
   Svr.DependencyAudit.check [``pick] [``Resource.unpackFrame, ``Alaya.BI.witness, ``Executes.release] []
-  Alaya.Language.audit [``pick, ``exchange, ``create, ``consume, ``roundtrip, ``replace]
+  Alaya.Language.audit [``history, ``successive, ``pick, ``exchange, ``create, ``consume, ``roundtrip, ``replace]
 
 private def live (h : Radium.Heap) := h.blocks.countP (·.contents.isSome)
 
@@ -92,5 +103,11 @@ private def moved : Option (Int × Nat) := do
   return (r 0,live t)
 
 #guard moved == some (19,0)
+
+private def repeated : Option (Int × Nat) := do
+  let (.returned r,t) := checked.«boxes::successive».image.runIn 500 .empty [] (ofFields [33,57]) | none
+  return (r 0,live t)
+
+#guard repeated == some (57,0)
 
 end Boxes

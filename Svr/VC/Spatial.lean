@@ -13,19 +13,19 @@ structure Demand where
   effect : HeapEffect
   run : (A : Type) → BI A → Cells A → (Values → A) → Back A → Values → A
 
-def alternatives (ds : List Demand) := (ds.map Demand.effect).foldr HeapEffect.join .stable
+def alternatives (ds : List Demand) := (ds.map Demand.effect).foldr HeapEffect.join .empty
 
 def charge (slots : List HeapEffect) (remaining : HeapEffect) : Action → HeapEffect
   | .allocate _ ty .. => remaining.spend (Radium.Heap.LayoutCost ty.layout.physical)
   | .release .. => remaining.spend 0
-  | .call k .. => (slots[k]?.getD .stable).join remaining
+  | .call k .. => (slots[k]?.getD .stable).sequence remaining
   | _ => remaining
 
 /-- A linked provider may leave an arbitrarily long history of retired
 stack identities. Reusing its address space is safe, assuming a fresh
 finite identity for another allocation requires additional evidence. -/
-def compatible (remaining : HeapEffect) : Action → Bool
-  | .call .. => remaining.units == 0
+def compatible (slots : List HeapEffect) (remaining : HeapEffect) : Action → Bool
+  | .call k .. => (slots[k]?.getD .stable).permits remaining
   | _ => true
 
 section
@@ -261,7 +261,7 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Edge}
 
 theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : List Procedure} (bound : Link.Supplied Implements i slots)
     (typed : i.body.imports = slots.map Procedure.signature) (p : TypedStatement loans i c ps a es qs) (exit : exitOK i.body qs a)
-    (ready : Paths fee scope loans i qs xs K (edges a) ds) (can : compatible fee a = true) :
+    (ready : Paths fee scope loans i qs xs K (edges a) ds) (can : compatible (slots.map Procedure.effect) fee a = true) :
     Executes loans i c ps xs s (action mode slots i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K scope
       (charge (slots.map Procedure.effect) fee a) := by
   cases a with
@@ -285,7 +285,7 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
           unfold invoke pending
           simp only [← same]
           refine choose fun g => Executes.call (fee := fee) (api := slot.family g SpatialProp inferInstance)
-            p target capacity sig ok.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2)) (by simpa [compatible] using can) ?_
+            p target capacity sig ok.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2)) (by simpa [compatible,atSlot] using can) ?_
           · simpa [values,ofFields] using ok.2.1
           · intro r obs
             refine ⟨e,by rw [route]; rfl,?_⟩
@@ -316,7 +316,7 @@ end
 theorem Proves.row (u : OpenSource) (site : Site) (row : Inspection) (ds : List Demand)
     (check : inspect u.toSource site = .ok row)
     (successors : Successors u row.after (edges row.action) ds)
-    (can : compatible (alternatives ds) row.action = true) :
+    (can : compatible (u.slots.map Procedure.effect) (alternatives ds) row.action = true) :
     Proves u site (condition u.mode u.slots u.body.cfg.signature u.body.fields.length row.action ds row.marks.steps) := by
   intro i code bound m xs K back scope le ih s
   have p := inspect_sound check

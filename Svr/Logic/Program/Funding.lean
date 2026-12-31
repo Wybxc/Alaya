@@ -19,9 +19,10 @@ structure Funds (q : HeapEffect) (h : Heap) (reserve : Nat) : Prop where
 /-- `base` is the heap obtained by closing the current frame or, for
 an external observation, the heap at the call boundary. -/
 structure EffectBound (q : HeapEffect) (h base t : Heap) : Prop where
-  stable : q = .stable → t.active = base.active
+  stable : q.rank = 0 → t.active = base.active
   subset : q.units = 0 → Subactive t base
   growth : t.high ≤ h.high + q.units
+  history : q.known → t.blocks.length ≤ h.blocks.length + q.count
 
 abbrev Completed (q : HeapEffect) (first : Nat) (h t : Heap) :=
   EffectBound q h (h.close first) t
@@ -84,25 +85,31 @@ theorem Funds.enter {i : Image} {s : Values} {xs : Fields} {frame : Frame}
   rw [entry.count]
   omega
 
-theorem Completed.of_eq (same : t.active = (h.close first).active) :
+theorem Completed.of_eq (same : t.active = (h.close first).active)
+    (ids : q.known → t.blocks.length ≤ h.blocks.length + q.count) :
     Completed q first h t := by
   have sub := Subactive.of_eq same
   exact ⟨fun _ => same,fun _ => sub,Nat.le_trans
-    (high_mono (sub.trans (Subactive.closing _ _))) (Nat.le_add_right ..)⟩
+    (high_mono (sub.trans (Subactive.closing _ _))) (Nat.le_add_right ..),ids⟩
 
 theorem EffectBound.weaken {base : Heap} (e : EffectBound q h base t) (ok : p.covers q) :
     EffectBound p h base t := by
   have le := ok.units_le
-  exact ⟨fun eq => e.stable ((eq ▸ ok : HeapEffect.stable.covers q).stable),
-    fun z => e.subset (by omega),Nat.le_trans e.growth (Nat.add_le_add_left le _)⟩
+  refine ⟨fun eq => e.stable (ok.stable eq),fun z => e.subset (by omega),
+    Nat.le_trans e.growth (Nat.add_le_add_left le _),fun k => ?_⟩
+  obtain ⟨known,count⟩ := ok.2 k
+  exact Nat.le_trans (e.history known) (Nat.add_le_add_left count _)
 
-theorem Completed.before (e : Completed q first t u) (same : t.active = h.active) :
+theorem Completed.before (e : Completed q first t u) (shape : Shape t = Shape h) :
     Completed q first h u := by
+  have same := shape_active shape
   have close := Heap.close_congr same first
   refine ⟨fun eq => (e.stable eq).trans close,
-    fun z => (e.subset z).trans (.of_eq close),?_⟩
-  rw [← active_high same]
-  exact e.growth
+    fun z => (e.subset z).trans (.of_eq close),?_,?_⟩
+  · rw [← active_high same]
+    exact e.growth
+  · rw [← shape_length shape]
+    exact e.history
 
 theorem Completed.exit {b : Body} {s : Values} {xs : Fields} {frame : Frame}
     (e : Completed q frame.first t u)
@@ -110,7 +117,15 @@ theorem Completed.exit {b : Body} {s : Values} {xs : Fields} {frame : Frame}
     EffectBound p h h u := by
   have bound := e.weaken (ok.trans (q.external_covers _))
   have small := fun z => (bound.subset z).trans (Subactive.of_eq entry.restore)
-  refine ⟨fun eq => (bound.stable eq).trans entry.restore,small,?_⟩
+  have history : p.known → u.blocks.length ≤ h.blocks.length + p.count := by
+    intro k
+    obtain ⟨known,cap⟩ := ok.2 k
+    obtain ⟨inside,eq⟩ := HeapEffect.external_history _ _ known
+    have seen := e.history inside
+    have count := count_le b.cfg.objects
+    rw [entry.count] at seen
+    omega
+  refine ⟨fun eq => (bound.stable eq).trans entry.restore,small,?_,history⟩
   by_cases z : q.units = 0
   · exact Nat.le_trans (high_mono ((e.subset z).trans (Subactive.of_eq entry.restore)))
       (Nat.le_add_right ..)
@@ -123,24 +138,42 @@ theorem Completed.exit {b : Body} {s : Values} {xs : Fields} {frame : Frame}
 theorem Funds.remaining (f : Funds p h n) (e : EffectBound p h h t) : Room t n :=
   Room.after (f.space.mono (by omega)) e.growth
 
-theorem Funds.resume (f : Funds p h n) (e : EffectBound p h h t) (z : q.units = 0) :
-    Funds q t n :=
-  ⟨by rw [z,Nat.add_zero]; exact f.remaining e,fun pos => by omega⟩
+theorem Funds.resume (f : Funds (p.sequence q) h n) (e : EffectBound p h h t)
+    (can : p.permits q = true) : Funds q t n := by
+  have room := f.space
+  have ids := f.ids
+  rw [HeapEffect.sequence_units] at room ids
+  have lower := p.prefix_left q
+  refine ⟨Room.after (room.mono (by omega)) e.growth,fun pos => ?_⟩
+  have known : p.known := by
+    simpa [HeapEffect.permits,Nat.ne_of_gt pos] using can
+  have spent := e.history known
+  specialize ids (by omega)
+  rw [HeapEffect.prefixCost,ite_eq_right (Nat.ne_of_gt pos)] at ids
+  omega
 
-theorem Completed.call (e : Completed q first t u) (z : q.units = 0)
-    (child : EffectBound p h h t) : Completed (p.join q) first h u := by
-  have left := HeapEffect.join_left p q
-  have right := HeapEffect.join_right p q
-  have sub := e.subset z
-  refine ⟨?_,?_,?_⟩
+theorem Completed.call (e : Completed q first t u)
+    (child : EffectBound p h h t) : Completed (p.sequence q) first h u := by
+  have left := HeapEffect.sequence_left p q
+  have right := HeapEffect.sequence_right p q
+  refine ⟨?_,?_,?_,?_⟩
   · intro stable
-    exact (e.stable ((stable ▸ right : HeapEffect.stable.covers q).stable)).trans
-      (Heap.close_congr (child.stable ((stable ▸ left : HeapEffect.stable.covers p).stable)) _)
+    exact (e.stable (right.stable stable)).trans
+      (Heap.close_congr (child.stable (left.stable stable)) _)
   · intro zero
     have := left.units_le
-    exact sub.trans ((child.subset (by omega)).close _)
-  · have hi := high_mono (sub.trans (.closing _ _))
-    exact Nat.le_trans hi (Nat.le_trans child.growth (Nat.add_le_add_left left.units_le _))
+    have := right.units_le
+    exact (e.subset (by omega)).trans ((child.subset (by omega)).close _)
+  · rw [HeapEffect.sequence_units]
+    have := p.prefix_left q
+    have := child.growth
+    have := e.growth
+    omega
+  · intro k
+    obtain ⟨a,b,total⟩ := HeapEffect.sequence_history _ _ k
+    have := e.history b
+    have := child.history a
+    omega
 
 variable {x : HeapSlot} {bytes : Radium.Value}
 
@@ -164,10 +197,17 @@ theorem Completed.create (e : Completed q first t u) (made : x.Created h t bytes
   have pos : 0 < x.layout.align := Nat.pow_pos (by decide)
   have room := made.fresh.room
   have grow := e.growth
-  refine ⟨by simp [HeapEffect.spend],?_,?_⟩
+  refine ⟨by simp [HeapEffect.spend],?_,?_,?_⟩
   · simp only [HeapEffect.spend_units,Heap.LayoutCost]
     intro z; omega
   · simp only [HeapEffect.spend_units]
+    omega
+  · intro k
+    obtain ⟨known,eq⟩ := HeapEffect.spend_history _ _ k
+    have := e.history known
+    rw [made.fresh.length] at this
+    rw [eq]
+    unfold Heap.LayoutCost
     omega
 
 theorem Funds.release (f : Funds (q.spend 0) h n) (gone : x.Freed h t) : Funds q t n := by
@@ -186,10 +226,14 @@ theorem Completed.release (e : Completed q first t u) (gone : x.Freed h t) :
     by_cases same : i = x.id
     · rw [same,gone.gone] at seen; contradiction
     · rwa [Heap.active,gone.others _ same] at seen
-  refine ⟨by simp [HeapEffect.spend],?_,?_⟩
+  refine ⟨by simp [HeapEffect.spend],?_,?_,?_⟩
   · simp only [HeapEffect.spend_units,Nat.zero_add]
     exact fun z => (e.subset z).trans (smaller.close _)
   · simp only [HeapEffect.spend_units,Nat.zero_add]
     exact Nat.le_trans e.growth (Nat.add_le_add_right gone.high _)
+  · intro k
+    obtain ⟨known,eq⟩ := HeapEffect.spend_history _ _ k
+    rw [eq,Nat.zero_add,← gone.length]
+    exact e.history known
 
 end Svr.Logic.Spatial
