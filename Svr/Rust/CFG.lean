@@ -61,6 +61,8 @@ inductive Statement where
   | dead (id : Nat)
   | nop
   | assign (dest : Place) (values : List Operand)
+  | isSome (dest source : Place)
+  | storeMember (owner : Place) (offset : Nat) (field : RustType) (value : Operand)
   | sliceLen (dest : Place) (holder : Nat)
   | loadIndex (dest : Place) (holder : Nat) (index : Operand)
   | storeIndex (holder : Nat) (index value : Operand)
@@ -76,6 +78,8 @@ inductive Terminator where
   | ret
   | unreachable
   | jump (target : Nat)
+  | drop (place : Place) (target : Nat)
+  | loadMember (owner : Place) (offset : Nat) (field : RustType) (dest : Place) (target : Nat)
   | assert (test : Operand) (target : Nat)
   | switch (value : Operand) (cases : List (Int × Nat)) (fallback : Nat)
   | call (target : Nat) (args : List Argument) (dest : Destination) (next : Nat)
@@ -83,7 +87,7 @@ inductive Terminator where
 
 def Terminator.successors : Terminator → List Nat
   | .ret | .unreachable => []
-  | .jump n | .assert _ n | .call _ _ _ n => [n]
+  | .drop _ n | .loadMember _ _ _ _ n | .jump n | .assert _ n | .call _ _ _ n => [n]
   | .switch _ cases fallback => fallback :: cases.map Prod.snd
 
 structure BasicBlock where
@@ -113,5 +117,36 @@ def CFG.pointValid (t : CFG) (p : Point) : Bool :=
 def CFG.statementAt (t : CFG) (p : Point) : Option Statement := do
   let b ← t.blocks[p.block]?
   b.statements[p.statement]?
+
+/-- Only allow the temporary duplicate between the two steps of a
+field transfer. A take clears the source immediately. A drop checks the
+old value before the write. No other instruction can see both owners. -/
+def CFG.ownerRead (t : CFG) (owner : Place) (off : Nat) (field : RustType)
+    (dest : Place) (next : Nat) : Bool :=
+  match t.blocks[next]? with
+  | some ⟨[.storeMember p k ty (.num 0)],.jump _⟩ =>
+    p == owner && k == off && ty == field
+  | some ⟨[],.drop dst _⟩ => dst == dest
+  | _ => false
+
+/-- Check the reverse edge too. A branch cannot enter midway through
+a transfer, skip its null check or clear a different field. -/
+private def CFG.previous? (t : CFG) (block : Nat) : Option (BasicBlock × Nat) := do
+  guard (block != 0)
+  let [prev] := t.blocks.zipIdx.filter (fun (b,_) => b.terminator.successors.contains block)
+    | none
+  return prev
+
+def CFG.ownerWrite (t : CFG) (block : Nat) (owner : Place) (off : Nat)
+    (field : RustType) : Bool := Id.run do
+  let some (prev,i) := t.previous? block | return false
+  let paired := fun (p : Place) (k : Nat) (ty : RustType) => p == owner && k == off && ty == field
+  match prev.terminator with
+  | .loadMember p k ty _ _ => return paired p k ty
+  | .drop dst _ =>
+    let some (src,_) := t.previous? i | return false
+    let .loadMember p k ty d _ := src.terminator | return false
+    return prev.statements.isEmpty && paired p k ty && dst == d
+  | _ => return false
 
 end Svr.Rust

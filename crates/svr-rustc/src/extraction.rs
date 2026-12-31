@@ -144,13 +144,13 @@ pub(crate) fn collect(
             proof: has_proof,
             status,
         };
-        let snapshot = if tcx.generics_of(id).count() != 0 {
-            Err("generic Rust bodies require monomorphization".to_string())
-        } else {
-            bodies
-                .remove(&id)
-                .unwrap_or_else(|| Err("missing borrow-checked MIR".into()))
-        };
+        let snapshot = bodies.remove(&id).unwrap_or_else(|| {
+            if tcx.generics_of(id).count() == 0 {
+                Err("missing borrow-checked MIR".into())
+            } else {
+                Err("generic Rust bodies require a supported type interpretation".into())
+            }
+        });
         let mut body = match snapshot {
             Ok(body) => body,
             Err(why) => {

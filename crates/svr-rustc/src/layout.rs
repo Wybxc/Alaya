@@ -1,6 +1,8 @@
 //! Rust types are read from rustc's layout query. Shape is the separate
 //! view used by mathematical clauses, source bindings and literal checking.
+mod owned;
 use crate::{Check, path};
+pub(crate) use owned::boxed;
 use rustc_abi::{Endian, Primitive, TagEncoding, Variants};
 use rustc_hir::def_id::DefId;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypingEnv};
@@ -38,6 +40,12 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
         Ok(Field { offset, ty: child })
     };
     let kind = match ty.kind() {
+        _ if let Some((inner, nullable)) = boxed(tcx, ty) => {
+            if layout.size != 8 || layout.align != 8 {
+                return Err("expected a thin owned pointer".into());
+            }
+            TypeKind::Boxed(owned::nominal(tcx, inner)?, nullable)
+        }
         ty::Bool => TypeKind::Bool,
         ty::Never => TypeKind::Never,
         ty::FnPtr(..) => TypeKind::Operation,
@@ -111,9 +119,17 @@ pub(crate) fn rust_type<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<RustType
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Shape {
-    Int { bits: u64, signed: bool },
+    Int {
+        bits: u64,
+        signed: bool,
+    },
     Bool,
     Enum(DefId, usize),
+    Boxed {
+        nullable: bool,
+        record: Option<DefId>,
+        fields: Vec<Option<Field>>,
+    },
     Newtype(DefId, Box<Self>),
     Tuple(Vec<Self>),
     Struct(DefId, Vec<Self>),
@@ -122,6 +138,14 @@ pub(crate) enum Shape {
 impl Shape {
     pub fn of<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<Self> {
         Ok(match ty.kind() {
+            _ if let Some((inner, nullable)) = boxed(tcx, ty) => {
+                let (record, fields) = owned::fields(tcx, inner)?;
+                Self::Boxed {
+                    nullable,
+                    record,
+                    fields,
+                }
+            }
             ty::Bool => Self::Bool,
             // A diverging terminator never initializes this local.
             ty::Never | ty::FnPtr(..) => Self::Tuple(vec![]),
@@ -206,7 +230,9 @@ impl Shape {
             }
             Self::Int { signed: false, .. } | Self::Bool | Self::Enum(..) => Ok(v.to_string()),
             Self::Newtype(_, inner) => inner.literal(v),
-            Self::Tuple(_) | Self::Struct(..) => Err("expected a scalar literal".into()),
+            Self::Boxed { .. } | Self::Tuple(_) | Self::Struct(..) => {
+                Err("expected a scalar literal".into())
+            }
         }
     }
 

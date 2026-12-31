@@ -13,6 +13,7 @@ structure Member where
 
 inductive Observation (L E : Type) where
   | cells (slice : L)
+  | member (offset : Nat) (field : ScalarType)
   | length (slice : L)
   | ghost (name : String)
   | result
@@ -54,6 +55,7 @@ def Use.resolve (app : Use Place (PlaceExpr Op))
     Except String (Use Nat Scalar) := do
   let args ← app.args.mapM fun a => do
     match a with
+    | .member off ty => return Observation.member off ty
     | .cells i => return Observation.cells (← slice i).1
     | .length i => return .length (← slice i).2
     | .ghost name => return .ghost name

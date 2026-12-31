@@ -12,6 +12,9 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   unless b.cfg.signature.parameters.length < id do throw "storage marker outside the local frame"
   let base := b.cfg.base id
   let width := t.scalars.length
+  let old := (← get).storage
+  if t.scalars.zipIdx.any (fun (ty,i) => ty.isAddress && old.initialized.contains (base+i)) then
+    throw "retiring a live owner without a checked drop"
   modify fun f => {f with storage := f.storage.change id base width live}
   if t.pointee?.isSome || t.element?.isSome then
     let kept := if live then refs.filter (·.holder != id) else refs
@@ -30,6 +33,18 @@ private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) 
   storage.check x.base x.type.scalars.length
   return x
 
+/-- Projecting an owned field requires access to the box root and a
+separate cell at the computed address. The latter is checked on the
+physical heap and accounted for by the spatial load/store rule. -/
+private def memberIndex (b : Body) (refs : Refs) (p : Place) (off : Nat)
+    (field : RustType) (access : Access) : Decode Index := do
+  let x ← locate b refs access p
+  let .boxed _ _ false := x.type | throw "expected a nonnull box"
+  let some ty := field.scalar? | throw "expected a scalar box field"
+  unless field.valid && ty.layout.size > 0 && off % ty.layout.align == 0 &&
+      off + ty.layout.size < 2^63 do throw "invalid box field layout"
+  return ⟨.member off ty,ty,.num ((ScalarType.address false).hi + 1),.slot x.base⟩
+
 private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Decode Action := do
   let pc : Point := ⟨p.block,p.statement + 1⟩
   match s with
@@ -37,11 +52,25 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
   | .live id => changeStorage b pc refs id true
   | .dead id => changeStorage b pc refs id false
   | .assign dest es =>
-    let xs := (← es.mapM (readValue b refs)).flatten
+    let place ← resolve b (← get).storage refs dest
+    let xs ← readFor b refs place.type es
     let dst ← locate b refs .write dest
     let types := dst.type.scalars
     unless xs.length == types.length do throw "incompatible assignment width"
     return .assign dst.base types (.fields xs) (← nextEdge pc refs)
+  | .isSome dest source =>
+    let x ← locate b refs .read source
+    let .boxed _ _ true := x.type | throw "expected an optional box"
+    let dst ← locate b refs .write dest
+    unless dst.type == .int ⟨8,8⟩ .isize do throw "expected an isize discriminant"
+    return .assign dst.base dst.type.scalars (.fields [.bin .ne (.slot x.base) (.num 0)]) (← nextEdge pc refs)
+  | .storeMember owner off field value =>
+    if field.scalar?.any ScalarType.isAddress &&
+        !(p.statement == 0 && b.cfg.ownerWrite p.block owner off field) then
+      throw "overwriting an owned field requires a preceding take or drop"
+    let [v] ← readFor b refs field [value] | throw "expected a single field"
+    let dst ← memberIndex b refs owner off field .lend
+    return .storeIndex dst v (← nextEdge pc refs)
   | .sliceLen dest h =>
     let src ← slice b refs h (.num 0)
     let dst ← locate b refs .write dest
@@ -97,6 +126,23 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
   | .ret => finish b refs
   | .unreachable => return .fault
   | .jump i => return .jump (← nextEdge ⟨i,0⟩ refs)
+  | .drop place i =>
+    let storage := (← get).storage
+    let x ← resolve b storage refs place
+    let .boxed .. := x.type | throw "unsupported destructor"
+    if !storage.initialized.contains x.base then return .jump (← nextEdge ⟨i,0⟩ refs)
+    -- An initialized None is the only trivial drop for these owners.
+    -- A live non-null owner must run its destructor.
+    let value ← locate b refs .move place
+    return .guard (.bin .eq (.slot value.base) (.num 0)) (← nextEdge ⟨i,0⟩ refs)
+  | .loadMember owner off field dest i =>
+    if field.scalar?.any ScalarType.isAddress &&
+        !b.cfg.ownerRead owner off field dest i then
+      throw "an owned field must be taken or checked for drop"
+    let src ← memberIndex b refs owner off field .read
+    let dst ← locate b refs .write dest
+    unless dst.type == field do throw "wrong destination type for box field"
+    return .loadIndex dst.base src (← nextEdge ⟨i,0⟩ refs)
   | .assert test i => return .guard (← operand b refs test) (← nextEdge ⟨i,0⟩ refs)
   | .switch test cases other =>
     let value ← operand b refs test

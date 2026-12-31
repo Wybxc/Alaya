@@ -81,13 +81,23 @@ fn instrument(e: &mut Expr, general: bool) -> Result<()> {
     match e {
         Expr::While(w) => {
             let cond = &w.cond;
-            if matches!(**cond, Expr::Let(_)) {
-                return Err(Error::new_spanned(
-                    cond,
-                    "expected a boolean while condition",
-                ));
+            if let Expr::Let(test) = &**cond {
+                // Keep the scrutinee in place. Wrapping it in a block
+                // would move its value before a by-reference pattern.
+                let (attrs, label, body) = (&w.attrs, &w.label, &w.body);
+                let (pat, expr) = (&test.pat, &test.expr);
+                *e = parse_quote! {
+                    #(#attrs)* #label loop {
+                        #marker
+                        match #expr {
+                            #pat => #body,
+                            _ => break,
+                        }
+                    }
+                };
+            } else {
+                w.cond = parse_quote!({ #marker #cond });
             }
-            w.cond = parse_quote!({ #marker #cond });
         }
         Expr::Loop(l) => l.body.stmts.insert(0, marker),
         _ => unreachable!(),

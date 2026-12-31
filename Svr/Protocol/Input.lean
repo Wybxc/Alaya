@@ -50,6 +50,7 @@ private def rustType : Nat → Json → Except String RustType
       | [.str "slice", el] => do
         let .int element k ← rustType fuel el | throw "expected an integer slice element"
         pure (.slice l element k)
+      | [.str "box",.str path,.bool nullable] => pure (.boxed l path nullable)
       | [.str "enum",.str path,n,.bool s] => pure (.enumeration l path (← n.getNat?) s)
       | [.str "tuple",fs] => pure (.product l none (← many field fs))
       | [.str "struct",.str path,fs] => pure (.product l (some path) (← many field fs))
@@ -174,6 +175,10 @@ private def destination (j : Json) : Except String Destination := do
   if let .ok [.str "ref", h] := arr j then return .reference (← h.getNat?)
   return .value (← place j)
 
+private def memberField (j : Json) : Except String (Nat × RustType) := do
+  fields j ["offset","ty"]
+  return (← (← j.getObjVal? "offset").getNat?, ← rustType 64 (← j.getObjVal? "ty"))
+
 private def statement (j : Json) : Except String Statement := do
   match ← arr j with
   | [.str "live", p] => return .live (← p.getNat?)
@@ -181,6 +186,10 @@ private def statement (j : Json) : Except String Statement := do
   | [.str "nop"] => return .nop
   | [.str "marker"] => return .marker
   | [.str "assign", dst, values] => return .assign (← place dst) (← many operand values)
+  | [.str "is_some",dst,src] => return .isSome (← place dst) (← place src)
+  | [.str "store_member",owner,f,v] =>
+    let (off,ty) ← memberField f
+    return .storeMember (← place owner) off ty (← operand v)
   | [.str "slice_len", dst, h] => return .sliceLen (← place dst) (← h.getNat?)
   | [.str "load_index", dst, h, i] => return .loadIndex (← place dst) (← h.getNat?) (← operand i)
   | [.str "store_index", h, i, v] => return .storeIndex (← h.getNat?) (← operand i) (← operand v)
@@ -206,6 +215,10 @@ private def terminator (j : Json) : Except String Terminator := do
   match ← arr j with
   | [.str "return"] => return .ret
   | [.str "unreachable"] => return .unreachable
+  | [.str "drop",p,n] => return .drop (← place p) (← n.getNat?)
+  | [.str "load_member",owner,f,dst,n] =>
+    let (off,ty) ← memberField f
+    return .loadMember (← place owner) off ty (← place dst) (← n.getNat?)
   | [.str "goto", target] => return .jump (← target.getNat?)
   | [.str "assert", p, target] => return .assert (← operand p) (← target.getNat?)
   | [.str "switch", v, cases, fallback] =>
@@ -236,6 +249,12 @@ private def member (j : Json) : Except String Svr.Spec.Member := do
 
 private def observation (j : Json) : Except String (Observation Place ProofTerm) := do
   match ← arr j with
+  | [.str "member",off,f] =>
+    let ty ← rustType 64 f
+    let some el := ty.scalar? | throw "expected a scalar box field"
+    unless ty.valid && el.layout.size > 0 do throw "invalid box field"
+    return .member (← off.getNat?) el
+  | [.str "address_limit"] => return .value (.num ((ScalarType.address false).hi + 1))
   | [.str "cells",p] => return .cells (← place p)
   | [.str "length",p] => return .length (← place p)
   | [.str "ghost",.str name] => return .ghost name
@@ -408,7 +427,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/12" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/13" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

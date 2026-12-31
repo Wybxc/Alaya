@@ -22,6 +22,8 @@ def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located
     throw "exclusive access through a shared reference"
   let width := x.type.scalars.length
   if kind == .write then
+    if x.type.scalars.zipIdx.any (fun (t,i) => t.isAddress && storage.initialized.contains (x.base+i)) then
+      throw "overwriting an owner requires a checked drop or a move"
     modify fun f => {f with storage := storage.written b.fields.length x.base width}
   else
     storage.check x.base width
@@ -46,8 +48,14 @@ def readExpr {α : Type} (lower : α → Op) (b : Body) (refs : Refs) : PlaceExp
   expression lower (locate b refs .read)
 
 def useOperand (b : Body) (refs : Refs) : OperandPlace → Decode Located
-  | .copy p => locate b refs .read p
-  | .move p => locate b refs .move p
+  | .copy p => do
+    let x ← locate b refs .read p
+    if x.type.scalars.any ScalarType.isAddress then throw "cannot copy an owned pointer"
+    return x
+  | .move p => do
+    let x ← locate b refs .move p
+    if x.type.scalars.any ScalarType.isAddress then throw "an owner requires an owning destination"
+    return x
 
 def operand (b : Body) (refs : Refs) : Operand → Decode Scalar :=
   expression TestOp.toOp (useOperand b refs)
@@ -58,6 +66,24 @@ def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
     let x ← useOperand b refs p
     return (List.range' x.base x.type.scalars.length).map Scalar.slot
   | e => do return [← operand b refs e]
+
+/-- The same non-null handle represents Box and Some. Extracting it
+from an option still has to establish the destination's nonzero bound. -/
+def readFor (b : Body) (refs : Refs) (ty : RustType) (args : List Operand) : Decode (List Scalar) := do
+  let .boxed _ name nullable := ty | do
+    if ty.scalars.any ScalarType.isAddress then throw "assign individual owner fields separately"
+    return (← args.mapM (readValue b refs)).flatten
+  let [value] := args | throw "expected one owner operand"
+  match value with
+  | .num 0 =>
+    unless nullable do throw "null Box"
+    return [.num 0]
+  | .read (.move p) =>
+    let x ← locate b refs .move p
+    let .boxed _ other _ := x.type | throw "expected an owned pointer"
+    unless name == other do throw "different owned pointee types"
+    return [.slot x.base]
+  | _ => throw "expected a moved owner or None"
 
 def register (b : Body) (h : Nat) (kind : PointerKind) : Decode RustType := do
   (← get).storage.require h true
@@ -103,7 +129,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     match arg with
     | .value a =>
       if ty.pointee?.isSome || ty.element?.isSome then throw "expected a loan argument"
-      let values ← readValue b refs a
+      let values ← readFor b refs ty [a]
       unless values.length == ty.scalars.length do throw "incompatible value argument"
       if let .read p := a then
         let x ← resolve b (← get).storage refs p.place
@@ -159,7 +185,13 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
   else
     let x ← locate b refs .read (.direct 0)
     result := (List.range' x.base x.type.scalars.length).map Scalar.slot
-  (← get).storage.check 0 sig.ownedTypes.length
+  let storage := (← get).storage
+  let out := b.cfg.base 0
+  if b.fields.any ScalarType.isAddress then
+    for i in storage.initialized do
+      if sig.ownedTypes.length ≤ i && (i < out || out + sig.resultWidth ≤ i) &&
+          b.fields[i]?.any ScalarType.isAddress then throw "live owner at return"
+  storage.check 0 sig.ownedTypes.length
   return .ret (result ++ (List.range sig.ownedTypes.length).map Scalar.slot)
 
 end Svr.Semantics

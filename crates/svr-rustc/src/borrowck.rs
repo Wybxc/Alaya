@@ -26,7 +26,14 @@ pub(crate) fn install(config: &mut Config) {
             rustc_borrowck::provide(&mut original);
             let checked = (original.mir_borrowck)(tcx, root)?;
             if matches!(tcx.def_kind(root), DefKind::Fn | DefKind::AssocFn)
-                && tcx.generics_of(root).count() == 0
+                && (tcx.generics_of(root).count() == 0
+                    || tcx
+                        .fn_sig(root)
+                        .instantiate_identity()
+                        .skip_binder()
+                        .inputs_and_output
+                        .iter()
+                        .any(|ty| crate::layout::boxed(tcx, ty.peel_refs()).is_some()))
             {
                 let mut snapshots = get_bodies_with_borrowck_facts(
                     tcx,

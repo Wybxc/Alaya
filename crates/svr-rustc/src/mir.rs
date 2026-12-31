@@ -1,6 +1,7 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
 mod operations;
+mod owned;
 mod shared;
 mod slices;
 use super::layout::{Shape, rust_type};
@@ -84,6 +85,7 @@ struct Frame<'a, 'tcx> {
     shapes: Vec<Shape>,
     reservations: HashSet<Location>,
     operations: Operations,
+    takes: owned::Takes,
 }
 
 impl<'tcx> Frame<'_, 'tcx> {
@@ -126,6 +128,9 @@ impl<'tcx> Frame<'_, 'tcx> {
     fn operand(&self, op: &MirOperand<'tcx>) -> Check<Operand> {
         match op {
             MirOperand::Copy(p) => Ok(Operand::Read(self.place(*p)?.0)),
+            MirOperand::Move(p) if self.some_payload(*p) => {
+                Ok(Operand::Move(address(p.local.index(), false)))
+            }
             MirOperand::Move(p) => Ok(Operand::Move(self.place(*p)?.0)),
             MirOperand::Constant(c) => {
                 let shape = Shape::of(self.tcx, c.const_.ty())?;
@@ -170,6 +175,16 @@ impl<'tcx> Frame<'_, 'tcx> {
             }
             R::Aggregate(kind, ops) => match &**kind {
                 AggregateKind::Tuple => return ops.iter().map(one).collect(),
+                AggregateKind::Adt(id, variant, ..)
+                    if self.tcx.lang_items().option_type() == Some(*id)
+                        && matches!(dest, Shape::Boxed { nullable: true, .. }) =>
+                {
+                    match (variant.index(), ops.raw.as_slice()) {
+                        (0, []) => number(0),
+                        (1, [op]) => one(op)?,
+                        _ => return Err("invalid Option constructor".into()),
+                    }
+                }
                 AggregateKind::Adt(id, ..) if matches!(dest, Shape::Newtype(owner,_) | Shape::Struct(owner,_) if id==owner) =>
                 {
                     return ops.iter().map(one).collect();
@@ -295,6 +310,9 @@ impl<'tcx> Frame<'_, 'tcx> {
             };
         };
         let (dest, r) = &**pair;
+        if let Some(stmt) = self.owned_assignment(loc, *dest, r)? {
+            return Ok(stmt);
+        }
         if let Some(stmt) = self.slice_assignment(*dest, r)? {
             return Ok(stmt);
         }
@@ -585,7 +603,7 @@ pub(super) fn capture<'tcx>(
         result: types.next().ok_or("missing result local")??,
         parameters: types.by_ref().take(body.arg_count).collect::<Check<_>>()?,
     };
-    let locals = types.collect::<Check<_>>()?;
+    let mut locals = types.collect::<Check<Vec<_>>>()?;
     let ends = calculate_borrows_out_of_scope_at_location(
         body,
         &facts.region_inference_context,
@@ -617,13 +635,16 @@ pub(super) fn capture<'tcx>(
             ends: deaths,
         });
     }
-    let frame = Frame {
+    let mut frame = Frame {
         tcx,
         body,
         shapes,
         reservations,
         operations: Operations::check(body)?,
+        takes: Default::default(),
     };
+    frame.register_takes(&mut locals)?;
+    let mut expansion = owned::Expansion::new(body, &mut locals);
     let mut calls = vec![];
     let mut markers = vec![];
     let mut blocks = vec![];
@@ -640,7 +661,10 @@ pub(super) fn capture<'tcx>(
                     .map_err(|e| format!("{loc:?}: {e}"))?,
             );
         }
-        let terminator = frame.terminator(&data.terminator.kind, &mut calls)?;
+        let terminator = match frame.owned_terminator(bb, &data.terminator.kind, &mut expansion)? {
+            Some(t) => t,
+            None => frame.terminator(&data.terminator.kind, &mut calls)?,
+        };
         blocks.push(Block {
             statements,
             terminator,
@@ -650,6 +674,7 @@ pub(super) fn capture<'tcx>(
     // belong to the verifier, after place and permission resolution.
     frame.visible_places(&mut markers)?;
     frame.derived_loans(&blocks, &mut events);
+    blocks.extend(expansion.blocks);
     let function = ExtractedProcedure {
         name: super::label(tcx, id.to_def_id()),
         operations: Vec::new(),

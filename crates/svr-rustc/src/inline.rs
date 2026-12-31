@@ -156,7 +156,14 @@ impl Scope<'_, '_> {
     fn field(&self, shape: &Shape, member: &Member) -> Check<usize> {
         match (shape, member) {
             (Shape::Tuple(_), Member::Unnamed(index)) => Ok(index.index as usize),
-            (Shape::Struct(id, _) | Shape::Newtype(id, _), _) => {
+            (
+                Shape::Struct(id, _)
+                | Shape::Newtype(id, _)
+                | Shape::Boxed {
+                    record: Some(id), ..
+                },
+                _,
+            ) => {
                 let name = match member {
                     Member::Named(ident) => ident.unraw().to_string(),
                     Member::Unnamed(index) => index.index.to_string(),
@@ -291,7 +298,7 @@ fn term(site: &Scope<'_, '_>, e: &Expr) -> Check<(Sort, ProofTerm)> {
                 return Err("dereference a loan to read its value".into());
             }
             let kind = match shape {
-                Shape::Int { .. } => Int,
+                Shape::Int { .. } | Shape::Boxed { .. } => Int,
                 Shape::Bool => Bool,
                 _ => return Err("expected an integer or boolean proof operand".into()),
             };

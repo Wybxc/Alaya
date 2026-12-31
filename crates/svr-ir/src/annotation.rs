@@ -77,7 +77,9 @@ alaya_ir::tagged! {
     /// Alaya definition. The assertion language lives in the proof module.
     pub enum Argument {
         "cells" => Cells(place: Place),
+        "member" => Member(offset: u64, element: crate::types::RustType),
         "length" => Length(place: Place),
+        "address_limit" => AddressLimit,
         "ghost" => Ghost(name: String),
         "result" => Result,
         "value" => Value(term: ProofTerm),

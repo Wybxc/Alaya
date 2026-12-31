@@ -2,7 +2,7 @@
 //! statement in its block. Proof scripts and region facts live in annotations.
 use crate::{
     extraction::DefinitionId,
-    types::{RustType, Signature},
+    types::{Field, RustType, Signature},
 };
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +75,8 @@ alaya_ir::tagged! {
         "dead" => StorageDead(local: usize),
         "nop" => Nop,
         "assign" => Assign(destination: Place, values: Vec<Operand>),
+        "is_some" => IsSome(destination: Place, source: Place),
+        "store_member" => StoreMember(owner: Place, field: Field, value: Operand),
         "slice_len" => SliceLen(destination: Place, holder: usize),
         "load_index" => LoadIndex(destination: Place, holder: usize, index: Operand),
         "store_index" => StoreIndex(holder: usize, index: Operand, value: Operand),
@@ -124,6 +126,8 @@ alaya_ir::tagged! {
         "return" => Return,
         "unreachable" => Unreachable,
         "goto" => Goto(target: usize),
+        "drop" => Drop(place: Place, target: usize),
+        "load_member" => LoadMember(owner: Place, field: Field, destination: Place, next: usize),
         "assert" => Assert(test: Operand, target: usize),
         "switch" => Switch(key: Operand, cases: Vec<(Constant, usize)>, otherwise: usize),
         "call" => Call(callee: Callee, arguments: Vec<Argument>, dest: Destination, next: usize),
@@ -222,6 +226,8 @@ impl<Callee> Body<Callee> {
                 Return => Return,
                 Unreachable => Unreachable,
                 Goto(to) => Goto(to),
+                Drop(p, to) => Drop(p, to),
+                LoadMember(r, f, d, to) => LoadMember(r, f, d, to),
                 Assert(test, to) => Assert(test, to),
                 Switch(key, cases, to) => Switch(key, cases, to),
                 Call(callee, args, dest, to) => Call(resolve(callee)?, args, dest, to),

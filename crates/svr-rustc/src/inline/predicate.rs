@@ -21,9 +21,26 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
         }
         Expr::Call(c)
             if c.attrs.is_empty()
+                && c.args.is_empty()
+                && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("address_limit")) =>
+        {
+            return Ok(Argument::AddressLimit);
+        }
+        Expr::Call(c)
+            if c.attrs.is_empty()
                 && c.args.len() == 1
                 && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("cells")) =>
         {
+            if let Expr::Field(f) = &c.args[0] {
+                let (_, shape, _) = local(site, &f.base)?;
+                if let crate::layout::Shape::Boxed { fields, .. } = shape {
+                    let i = site.field(shape, &f.member)?;
+                    let field = fields[i]
+                        .as_ref()
+                        .ok_or("box field requires a known scalar layout and offset")?;
+                    return Ok(Argument::Member(field.offset, field.ty.clone()));
+                }
+            }
             return Ok(Argument::Cells(local(site, &c.args[0])?.0));
         }
         Expr::MethodCall(c)

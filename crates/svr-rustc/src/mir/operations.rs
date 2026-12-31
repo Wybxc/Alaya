@@ -91,8 +91,11 @@ impl Operations {
         calls: &mut Vec<DefId>,
     ) -> Check<Callee> {
         let item = if let Some((callee, params)) = f.const_fn_def() {
-            if !params.is_empty() {
-                return Err("expected a direct call to a monomorphic function".into());
+            if !params.iter().enumerate().all(|(i, a)| {
+                a.as_type()
+                    .is_some_and(|t| matches!(t.kind(),ty::Param(p) if p.index as usize == i))
+            }) {
+                return Err("a generic call must preserve the type parameters in order".into());
             }
             callee
         } else {
