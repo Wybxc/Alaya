@@ -38,6 +38,26 @@ private def missing (p q : Expr) : MetaM Answer := do
     throwError "no matching cell for {q.getAppArgs[2]!} in the selected spatial resources"
   throwError "cannot establish the spatial conclusion\n  {p}\n⊢ {q}"
 
+/-- Try to recover the witnesses of a spatial product from its actual
+occurrences. Only the inferred terms escape this search. Introduction
+and the proof of the full conclusion are replayed separately. -/
+private partial def firstWitness (c : Context) (p q : Expr) : MetaM (Option Expr) := do
+  let state ← saveState
+  try
+    let (zs,body) ← openAll q #[]
+    if zs.isEmpty then return none
+    let some _ ← c.select p (c.footprint body) | return none
+    let z ← instantiateMVars zs[0]!
+    return if z.hasMVar then none else some z
+  finally
+    state.restore
+where
+  openAll (goal : Expr) (zs : Array Expr) : MetaM (Array Expr × Expr) := do
+    let goal := expose goal
+    unless goal.isAppOfArity ``Alaya.BI.existsOf 4 do return (zs,goal)
+    let z ← Meta.mkFreshExprMVar goal.getAppArgs[1]!
+    openAll (mkApp goal.appArg! z) (zs.push z)
+
 private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule)
     (before goal : Expr) : MetaM Answer := do
   let q := expose goal
@@ -74,6 +94,10 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
       let (x,y) := (ty.appFn!.appArg!,ty.appArg!)
       let next ← step p (← pairTarget c x y f)
       return {next with proof := c.law ``Resource.both #[p,x,y,f,next.proof]}
+    if let some z ← firstWitness c p q then
+      let next ← step p (mkApp f z)
+      let use := c.quantified ``Alaya.BI.witness ty #[f,z]
+      return {next with proof := c.trans p (mkApp f z) q next.proof use}
     if p.isAppOfArity ``Alaya.BI.existsOf 4 && (← Meta.isDefEq p.getAppArgs[1]! ty) then
       let next ← abstractOver `witness ty fun x => do
         let h ← step (mkApp p.appArg! x) (mkApp f x)
@@ -84,6 +108,11 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     let ty := p.getAppArgs[1]!
     let next ← abstractOver `witness ty (fun x => step (mkApp p.appArg! x) q)
     return {next with proof := c.quantified ``Alaya.BI.unpack ty #[p.appArg!,q,next.proof]}
+  if let some ⟨ex,r,split⟩ ← c.focus (fun x => pure (x.isAppOfArity ``Alaya.BI.existsOf 4)) p then
+    let ty := ex.getAppArgs[1]!
+    let f := ex.appArg!
+    let next ← abstractOver `witness ty (fun x => step (c.sep (mkApp f x) r) q)
+    return {next with proof := c.law ``Resource.unpackFrame #[p,q,r,ty,f,split,next.proof]}
   if let some ⟨fact,r,split⟩ ← c.focus (fun x => pure (x.isAppOfArity ``Alaya.BI.emptyFact 3)) p then
     let φ := fact.appArg!
     let next ← abstractOver `learned φ (fun _ => step r q)
@@ -156,11 +185,14 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     return ⟨c.law ``Resource.absurd #[p,q,h],[]⟩
   missing p q
 
-def discharge (t : Task) (ctx : Context) (s : Scope) (index : Nat) (input : Application)
+def discharge (t : Task) (ctx : Context) (s : Scope) (index : Nat) (input : Option Application)
     (names : List Svr.Spec.Member) (fuel : Option Expr) (entry := false) : MetaM Expr := do
-  let args ← ctx.arguments t.sig s input
+  let (args,p) ← match input with
+    | some input => do
+      let args ← ctx.arguments t.sig s input
+      pure (args,← predicate t.lib ctx input args)
+    | none => do pure (#[],← inputClaim ctx t.sig)
   let rules ← instantiate t ctx args names
-  let p ← predicate t.lib ctx input args
   let p := if entry then ctx.restrict t.fields p else p
   let q ← flow t ctx fuel index s t.graph.rows.size
   let ans ← derive (.body t) ctx rules p q

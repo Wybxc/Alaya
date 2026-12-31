@@ -36,17 +36,16 @@ structure Task where
   lib : Library
   sig : Svr.Rust.Signature
   vars : Bindings
-  pre : Application
-  post : Application
+  pre : Option Application
+  post : Option Application
   headers : Array Header
   fields : Option Constraints
   facts : Option (Expr × Expr)
 
 def bind (g : Graph) (lib : Library) (fields : Option Constraints := none)
     (facts : Option (Expr × Expr) := none) : MetaM Task := do
-  let .contract names pre post := g.contract.claim | throwError "missing contract"
-  let vars ← lib.binders names pre
   let sig := g.code.body.cfg.signature
+  let (vars,pre,post) ← parameters lib sig g.contract
   let changed := g.rows.toList.flatMap (fun r => Symbolic.writes r.info.action)
   -- This only proposes equalities. The initial and step proofs must
   -- establish them at every incoming edge, just like the user invariant.

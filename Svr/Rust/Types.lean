@@ -185,6 +185,21 @@ mutual
       projections wanted f ++ (projectionsOf wanted fs).map (f.leaves.length + ·)
 end
 
+/- One entry per ABI scalar. A by-value scalar box also transfers a
+ticket and the initialized pointee at its current pointer observation. -/
+mutual
+  def payloads : RustType → List (Option ScalarType)
+    | .boxed _ _ false v => [v]
+    | .product _ _ fs => fieldPayloads fs
+    | t => List.replicate t.scalars.length none
+
+  def fieldPayloads : List (Nat × RustType) → List (Option ScalarType)
+    | [] => []
+    | (_,ty) :: rest => ty.payloads ++ fieldPayloads rest
+end
+
+def ownsHeap (ty : RustType) : Bool := ty.target.payloads.any Option.isSome
+
 def field? (t : RustType) (index : Nat) : Option (Nat × Nat × RustType) := do
   let .product _ _ fields := t | none
   let (offset,field) ← fields[index]?
@@ -304,6 +319,19 @@ def resultTypes (l : Signature) :=
 
 def outputs (l : Signature) :=
   l.resultTypes ++ (l.parameters.filter RustType.reference).flatMap (·.target.scalars)
+
+private def payloadSlots (ts : List (Option ScalarType)) :=
+  ts.zipIdx.filterMap fun (t,i) => t.map (i,·)
+
+def heapInputs (l : Signature) :=
+  payloadSlots (l.parameters.flatMap (·.target.payloads))
+
+def heapOutputs (l : Signature) :=
+  let result := if l.returnsRef then [none] else l.result.payloads
+  payloadSlots (result ++ (l.parameters.filter RustType.reference).flatMap (·.target.payloads))
+
+def transfersHeap (l : Signature) : Bool :=
+  !l.heapInputs.isEmpty || !l.heapOutputs.isEmpty
 
 def resultWidth (l : Signature) := l.resultTypes.length
 

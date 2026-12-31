@@ -269,6 +269,39 @@ pub fn inspect<T>(x:Option<Box<T>>) -> Option<Box<T>> {
     driver(root, "pub fn lose<T>(x: Option<Box<T>>) -> Option<Box<T>> { None }",
            "check", *strict, reject="contract verification failed for consumer::lose")
 
+    # No named predicate and no proof module. A public hidden result is
+    # unpacked under the caller's frame and then passed through two calls.
+    owned = """
+pub fn fresh(x:u32) -> Box<u32> { Box::new(x) }
+pub fn read(b:Box<u32>) -> u32 { *b }
+pub fn pass(b:Box<bool>) -> Box<bool> { b }
+pub fn release(b:Box<bool>) { drop(b); }
+#[alaya::ensures(result == y)]
+pub fn replace(x:u32,y:u32) -> u32 { let mut b = Box::new(x); *b = y; *b }
+pub fn relay(x:u32, other:Box<bool>) -> u32 {
+    let b = fresh(x);
+    release(pass(other));
+    read(b)
+}
+pub fn outer(x:u32) -> u32 { relay(x, Box::new(true)) }
+pub fn indirect(x:u32) -> u32 { outer(x) }
+"""
+    checked = driver(root, owned, "build", *strict, "--release", "--no-search")
+    require("consumer::indirect [TWP inferred]" in checked.stderr, checked.stderr)
+    data = json.loads(path.read_bytes())
+    make = next(f for f in data["functions"] if f["name"] == "consumer::fresh")
+    api = make["evidence"]["public"]
+    require(api["heap_budget"] > 0 and api["implicit_resources"], api)
+    api["heap_budget"] -= 1
+    replay(root, deepcopy(data), "stale or altered CFG plan")
+    api["heap_budget"] += 1
+    api.pop("implicit_resources")
+    replay(root, deepcopy(data), "stale or altered CFG plan")
+    # The slot transfers ownership, but deliberately hides the final
+    # contents. Only an explicit stronger contract could prove this.
+    driver(root, owned.replace("pub fn indirect", "#[alaya::ensures(result == x)] pub fn indirect"),
+           "check", *strict, reject="contract verification failed for consumer::indirect")
+
 
 def check_recursion(root):
     strict = ("--lib", "--deny-unverified")

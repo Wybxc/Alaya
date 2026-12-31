@@ -317,7 +317,8 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 与节点身份配对，证明反转后的完整序列保留这些资源。
 [跨包客户端](../tests/differential/programs/roundtrip.rs)调用两次反转，并使用另一个包中的列表定理。
 [动态分配](../examples/proof-mode/examples/boxes.rs)覆盖整数与布尔值的 `Box::new`、
-读取、覆盖、跨函数转移、隐式析构和显式 `drop`。分配需要足够的地址和编号，
+读取、覆盖、跨函数转移、隐式析构和显式 `drop`。未写空间契约时，
+根据类型传递凭据和字节，返回值中的载荷由存在量词封装。分配需要足够的地址和编号，
 释放必须同时交回凭据和完整字节。[独立重放](../tests/differential/programs/Boxes.lean)
 还检查释放后再次读取失败及旁侧分配保持原值。泛型链表仍使用已存在的堆节点，
 递归析构和任意用户析构函数尚未接通。

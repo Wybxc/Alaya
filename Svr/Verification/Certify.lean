@@ -17,7 +17,7 @@ structure API where
   description : Json
 
 def API.ofSlot (bindings : Clause.Bindings) (slot : Input.Slot) : MetaM API := do
-  if slot.predicate.isSome then throwError "expected a field contract"
+  if slot.spatial then throwError "expected a field contract"
   let spec ← specification bindings slot.signature slot.requires slot.ensures slot.mode
   return ⟨slot.mode, spec, slot.signature, slot.requires, postconditions slot.signature slot.ensures, slot.description⟩
 

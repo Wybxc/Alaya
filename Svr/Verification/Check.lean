@@ -102,7 +102,9 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     -- an implementation, a Lean declaration or a solver tactic.
     let base := checkedName ns f.label
     try
-      if f.proofs.any (·.predicate.isSome) then
+      let resourceSlots ← Lean.ofExcept <| Svr.Link.resolve f
+        (clients.map fun (id,c) => (id,c.api?.isNone)) (f.operations.map fun (i,s) => (i,s.spatial))
+      if f.toProcedure.spatial || resourceSlots.any id then
         let params ← f.operations.mapM fun (i,s) => do
           return (i,Assertions.publicSlot basis imports ((base ++ `operation).num i) s bindings)
         let slots ← match Svr.Link.resolve f (clients.map fun (id,c) => (id,c.slot bindings)) params with

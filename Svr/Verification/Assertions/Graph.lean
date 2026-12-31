@@ -32,7 +32,7 @@ structure Graph where
   slots : List Slot
   lib : Expr
   rows : Array Row
-  contract : Annotation
+  contract : Option Annotation
   headers : Array Nat
   markers : List (Nat × Expr)
 
@@ -155,7 +155,6 @@ def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : S
           (mkApp (mkConst ``VC.Derivable) (toExpr steps)) evidence
         markers := (index,checked) :: markers
       headers := headers.push index
-  let some contract := entrySpec | throwError "missing predicate contract"
   unless loops.all headers.contains do
     throwError "a spatial loop needs an invariant"
   -- A peeled entry and the stable back edge share the same source-level
@@ -171,7 +170,7 @@ def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : S
     (← Meta.mkListLit (mkConst ``Resource.Procedure) (slots.map Slot.term))
   let source ← defineChecked (base ++ `client)
     (mkApp5 (mkConst ``Resource.OpenSource.mk) code lib (toExpr mode) (toExpr restart) (← Meta.mkEqRefl (toExpr u.body.imports)))
-  return ⟨mode,fee.external (objectCost u.body.cfg.objects),u,source,body,slots,lib,rows,contract,headers,markers⟩
+  return ⟨mode,fee.external (objectCost u.body.cfg.objects),u,source,body,slots,lib,rows,entrySpec,headers,markers⟩
 
 structure Reified where
   nodes : Array Node

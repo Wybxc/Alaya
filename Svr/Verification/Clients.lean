@@ -31,7 +31,7 @@ def compileClients (basis : Language.Basis) (data : Input.Clients) : Term.TermEl
     let f := c.code
     if let .error err := Svr.Link.checkSlots f c.slots.length then throwError "{err}"
     let base := checkedName ns f.label
-    let result ← if f.proofs.any (·.predicate.isSome) then do
+    let result ← if f.spatial || c.slots.any Input.Slot.spatial then do
         let slots ← c.slots.zipIdx.mapM fun (s,i) =>
           Assertions.publicSlot basis imports ((base ++ `slot).num i) s bindings
         let proof ← Assertions.certify basis imports base f slots none bindings

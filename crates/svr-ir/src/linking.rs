@@ -75,6 +75,7 @@ impl ExtractedProcedure {
                 PublicInterface {
                     signature: interface.signature,
                     heap_budget: interface.heap_budget,
+                    implicit_resources: interface.implicit_resources,
                     predicate: interface.predicate,
                     contract: interface.contract.try_map_predicates(&mut predicate)?,
                 },

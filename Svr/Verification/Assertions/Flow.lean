@@ -73,9 +73,11 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
     let goal ← match row.info.action with
       | .ret xs => do
         let out := (xs.head?.map (math s)).getD (mkIntLit 0)
-        let claim ← predicate t.lib ctx t.post (← ctx.arguments t.sig (ctx.input t.sig) t.post (some out))
         let values := xs.map (math s)
         let result := mkApp (mkConst ``ofFields) (← Meta.mkListLit (mkConst ``Int) values)
+        let claim ← match t.post with
+          | some p => do predicate t.lib ctx p (← ctx.arguments t.sig (ctx.input t.sig) p (some out))
+          | none => outputClaim ctx t.sig result
         let claim := ctx.restrict t.fields claim (some result)
         let typed := bounds (t.sig.outputs.zip values)
         let arity := mkNatEq (mkNatLit xs.length) (mkNatLit t.sig.outputs.length)

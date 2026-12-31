@@ -175,14 +175,51 @@ def Context.restrict (ctx : Context) (fields : Option Constraints) (goal : Expr)
     | some r,false => mkApp3 (mkConst ``Svr.Spec.PublicSpec.outputClaims) fields.publicSpec ctx.seed r
   return ctx.sep (ctx.law ``Alaya.BI.emptyFact #[claim]) goal
 
-def contract (lib : Library) (sg : Svr.Rust.Signature) (pre post : Application)
+def parameters (lib : Library) (sg : Svr.Rust.Signature) (claim : Option Annotation) :
+    MetaM (Bindings × Option Application × Option Application) := do
+  if let some a := claim then
+    let .contract names pre post := a.claim | throwError "expected a function contract"
+    return (← lib.binders names pre, some pre, some post)
+  return (sg.heapInputs.map fun (i,_) => (s!"payload{i}",mkConst ``Int), none, none)
+
+private def owners (ctx : Context) (s : Scope) (slots : List (Nat × ScalarType))
+    (values : List Expr) : MetaM Expr := do
+  unless slots.length == values.length do throwError "missing ownership parameter"
+  let mut chunks := []
+  for ((i,ty),z) in slots.zip values do
+    let key := s i
+    let token := mkApp3 ctx.cells (toExpr (CellPath.allocation ty)) key (mkIntLit 0)
+    let bytes := mkApp3 ctx.cells (toExpr (CellPath.member 0 ty)) key z
+    chunks := ctx.sep token bytes :: chunks
+  let first :: rest := chunks | return ctx.emp
+  return rest.foldl (fun r p => ctx.sep p r) first
+
+def inputClaim (ctx : Context) (sg : Svr.Rust.Signature) : MetaM Expr :=
+  owners ctx (vals ctx.seed) sg.heapInputs (ctx.ghosts.map Prod.snd)
+
+/-- Hide the final payload values while transferring all ownership.
+The witnesses are still required at each actual return. -/
+def outputClaim (ctx : Context) (sg : Svr.Rust.Signature) (out : Expr) : MetaM Expr := do
+  let vars := sg.heapOutputs.toArray.map fun (j,_) =>
+    (Name.mkSimple s!"final{j}",fun _ => pure (mkConst ``Int))
+  Meta.withLocalDeclsD vars fun zs => do
+    let mut body ← owners ctx (vals out) sg.heapOutputs zs.toList
+    for z in zs.reverse do
+      body := ctx.quantified ``Alaya.BI.existsOf (mkConst ``Int) #[← Meta.mkLambdaFVars #[z] body]
+    return body
+
+def contract (lib : Library) (sg : Svr.Rust.Signature) (pre post : Option Application)
     (args : Bindings) (fields : Option Constraints := none) (normalized := false) : MetaM Expr :=
   withContext args fun ctx => do
     let input := ctx.input sg
     let ps := #[ctx.cells,ctx.seed]
-    let pre ← predicate lib ctx pre (← ctx.arguments sg input pre)
+    let pre ← match pre with
+      | some p => do predicate lib ctx p (← ctx.arguments sg input p)
+      | none => inputClaim ctx sg
     let post ← Meta.withLocalDeclD `out (mkConst ``Values) fun out => do
-      let term ← predicate lib ctx post (← ctx.arguments sg input post (some (vals out 0)))
+      let term ← match post with
+        | some p => do predicate lib ctx p (← ctx.arguments sg input p (some (vals out 0)))
+        | none => outputClaim ctx sg out
       Meta.mkLambdaFVars (ps.push out) (ctx.restrict fields term (some out) normalized)
     let conditions := mkApp3 (mkConst ``Conditions.mk) ctx.carrier (← Meta.mkLambdaFVars ps (ctx.restrict fields pre none normalized)) post
     Meta.mkLambdaFVars #[ctx.carrier,ctx.bi] conditions

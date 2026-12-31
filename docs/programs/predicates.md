@@ -240,6 +240,14 @@ factory, a consuming read, a client and two simultaneous allocations.
 Run it from the repository with
 `cargo alaya build -m examples/proof-mode/Cargo.toml --example boxes --no-search --deny-unverified`.
 
+With no named predicate, integer and boolean boxes transfer one ticket
+and the matching typed bytes each. The proof quantifies over each input
+value and provides a witness for each output value. Calling the function
+introduces fresh, arbitrary output values while retaining the caller's
+other resources. Ordinary `requires` and `ensures` clauses can further
+constrain the scalar observations. A named predicate supplies the whole
+spatial footprint, so a client can rely on a specific payload relation.
+
 For an integer or boolean `Box`, `allocation(result)` denotes a function
 from a pointer observation and zero to the exclusive allocation ticket.
 `cells(*result)` denotes the typed bytes at that address. A returned

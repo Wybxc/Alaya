@@ -315,6 +315,13 @@ its loan and receives the final contents alongside the result.
   The [planner](../../Svr/VC/Plan.lean) handles loops when it can find
   a stable header and an invariant. A total proof also needs a decrease
   on each reachable back edge.
+  For integer and boolean boxes, SVR automatically passes the allocation
+  ticket and the typed contents with each owned pointer. For example,
+  `fn new(x: u32) -> Box<u32> { Box::new(x) }` and
+  `fn read(b: Box<u32>) -> u32 { *b }` both verify without annotations.
+  The default contract hides the returned contents. To prove that
+  `read(new(x)) == x` from the two contracts, state the value in their
+  [resource predicates](predicates.md#allocate-and-release-a-box).
   A generic body can move thin `Box<T>` and `Option<Box<T>>` handles.
   An operation on a [boxed field](predicates.md#reverse-an-owned-chain) needs
   a known layout for that field. General pointer arithmetic remains unsupported.

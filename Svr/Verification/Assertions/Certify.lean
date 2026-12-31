@@ -42,7 +42,7 @@ private def solution (t : Task) (vars : Bindings) : MetaM Expr :=
     Meta.withLocalDeclD `accepted (bounds inputs) fun h => do
       let body ← withFacts t c.seed do
         let entry ← try
-          discharge t c (c.input t.sig) (t.graph.rows.size-1) t.pre t.graph.contract.rules none true
+          discharge t c (c.input t.sig) (t.graph.rows.size-1) t.pre (t.graph.contract.toList.flatMap (·.rules)) none true
         catch ex =>
           throwError "from the spatial precondition\n{ex.toMessageData}"
         let mut rest := mkConst ``True.intro
@@ -82,7 +82,7 @@ def fieldInterface (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signatur
     (← Meta.mkEqRefl c.pre) (← Meta.mkEqRefl c.post)
 
 private def declareSpec (mode : Correctness) (effect : HeapEffect) (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
-    (pre post : Application) (vars : Bindings) (fields : Option Constraints) : MetaM (Expr × Expr) := do
+    (pre post : Option Application) (vars : Bindings) (fields : Option Constraints) : MetaM (Expr × Expr) := do
   let api ← withBindings vars fun args => do
     let xs := (args.map Prod.snd).toArray
     let spec ← contract lib sg pre post args fields
@@ -104,17 +104,16 @@ private def declareSpec (mode : Correctness) (effect : HeapEffect) (base : Name)
 provider body, including the ABI projection and the ghost telescope. -/
 def publicSlot (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (s : Input.Slot) (bindings : Svr.Spec.Clause.Bindings) : MetaM Slot := do
-  let some claim := s.predicate
-    | do
+  if !s.spatial then
       let api ← specification bindings s.signature s.requires s.ensures s.mode
       let term ← fieldInterface bindings s.signature s.requires (postconditions s.signature s.ensures) api
       return ⟨s.mode,s.signature,term,s.description,.stable⟩
-  let site ← match publicPredicate s.signature claim with
+  let site ← s.predicate.mapM fun claim => do
+    match publicPredicate s.signature claim with
     | .ok site => pure site
     | .error msg => throwError "invalid spatial interface\n{msg}"
-  let .contract names pre post := site.claim | throwError "expected a function contract"
-  let lib ← declarations basis imports base [site]
-  let vars ← lib.binders names pre
+  let lib ← declarations basis imports base site.toList
+  let (vars,pre,post) ← parameters lib s.signature site
   let fields ← fieldsFor bindings s.signature s.requires s.ensures s.mode
   let (_,slot) ← declareSpec s.mode s.effect base lib s.signature pre post vars fields
   return ⟨s.mode,s.signature,slot,s.description,s.effect⟩
@@ -165,6 +164,10 @@ private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (impor
   let src : Source := ⟨⟨f.cfg,slots.map Slot.signature⟩,f.loans,f.proofs⟩
   let g ← graph mode base imports src slots
   let t ← bind g (← library basis imports base g) fields facts
+  let desc := guarantee f.contract mode g.effect
+  -- A body with private resources can still expose an empty footprint.
+  -- Reconstruct exactly the same family even if the ABI is scalar-only.
+  let desc := if g.contract.isSome then desc else desc.setObjVal! "implicit_resources" (.bool true)
   let (api,slot) ← declareSpec mode g.effect base t.lib t.sig t.pre t.post t.vars fields
   let checked ← withBindings t.vars fun vars => do
     let xs := (vars.map Prod.snd).toArray
@@ -172,7 +175,7 @@ private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (impor
     let cert ← match reuse with
       | none => establish base t vars instanceSpec
       | some (prior,expected) => do
-        unless guarantee f.contract mode g.effect == expected.description do throwError "changed client postcondition"
+        unless desc == expected.description do throwError "changed client postcondition"
         let old := mkConst (prior ++ `source)
         let source := mkConst (base ++ `source)
         let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
@@ -190,7 +193,7 @@ private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (impor
         (← Meta.mkForallFVars xs (mkAppN (mkConst ``OpenSpatial) args))
         (← Meta.mkLambdaFVars xs (mkAppN (mkConst ``openSpatial) (args.push (mkAppN checked xs))))
       Alaya.Language.audit [openProof.constName!]
-  return ⟨g.body,t.vars,api,checked,g.rows,⟨mode,t.sig,slot,guarantee f.contract mode g.effect,g.effect⟩,slots,g.lib⟩
+  return ⟨g.body,t.vars,api,checked,g.rows,⟨mode,t.sig,slot,desc,g.effect⟩,slots,g.lib⟩
 
 def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (f : Input.Procedure) (slots : List Slot := [])

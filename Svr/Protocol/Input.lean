@@ -339,6 +339,10 @@ structure Slot where
   ensures : List Clause
   description : Json
   predicate : Option (PredicateClaim Place ProofTerm)
+  implicitResources : Bool
+
+def Slot.spatial (s : Slot) : Bool :=
+  s.predicate.isSome || s.implicitResources || s.signature.transfersHeap
 
 def Slot.libraries (s : Slot) : List String :=
   s.predicate.toList.flatMap fun p => (PredicateSite.mk p []).libraries
@@ -347,13 +351,17 @@ def Slot.libraries (s : Slot) : List String :=
 closed syntax as the slot descriptions in a checked program. -/
 def slot (j : Json) : Except String Slot := do
   let claim := (j.getObjVal? "predicate").toOption
+  let generated := (j.getObjVal? "implicit_resources").toOption
+  if let some aut := generated then
+    unless aut == .bool true && claim.isNone do throw "invalid implicit resource interface"
   let budget := (j.getObjVal? "heap_budget").toOption
   fields j (["signature","requires","ensures","correctness"] ++
+    generated.toList.map (fun _ => "implicit_resources") ++
     claim.toList.map (fun _ => "predicate") ++ budget.toList.map (fun _ => "heap_budget"))
   let effect ← match budget with
     | none => pure HeapEffect.stable
     | some value => do
-      unless claim.isSome do throw "heap effects require a spatial contract"
+      unless claim.isSome || generated.isSome do throw "heap effects require a resource contract"
       pure (.heap (← value.getNat?))
   let layout ← abi (← j.getObjVal? "signature")
   let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
@@ -361,7 +369,7 @@ def slot (j : Json) : Except String Slot := do
   let predicate ← claim.mapM assertion
   if let some c := predicate then
     let .contract .. := c | throw "a public slot requires a function contract"
-  return ⟨← correctness j, effect, layout, pre, post, j, predicate⟩
+  return ⟨← correctness j, effect, layout, pre, post, j, predicate, generated.isSome⟩
 
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/
@@ -378,6 +386,9 @@ structure Procedure where
   applications : Json
   source : Json
   operations : List (Nat × Slot)
+
+def Procedure.spatial (f : Procedure) : Bool :=
+  f.proofs.any (·.predicate.isSome) || f.cfg.declarations.any RustType.ownsHeap
 
 structure Item extends Procedure where
   identity : String

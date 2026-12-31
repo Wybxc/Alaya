@@ -70,6 +70,11 @@ theorem calling (proc : Procedure) (views : Cells A) (input : Values) (k : Value
   exact Complete.trans (preparing proc views input k g split next)
     (Alaya.BI.witness b (pending b proc views input k) g)
 
+theorem unpackFrame {X : Type} (f : X → A)
+    (split : P ⊢ₙ Alaya.BI.existsOf b f ∗ₙ R)
+    (after : ∀ x, f x ∗ₙ R ⊢ₙ Q) : P ⊢ₙ Q :=
+  Complete.trans split (Complete.trans BI.sep_exists_right.mp (BI.exists_elim after))
+
 theorem both {X Y : Type} (F : X × Y → A)
     (proof : P ⊢ₙ Alaya.BI.existsOf b fun x => Alaya.BI.existsOf b fun y => F (x,y)) :
     P ⊢ₙ Alaya.BI.existsOf b F :=
@@ -79,5 +84,5 @@ theorem unit (F : Unit → A) (proof : P ⊢ₙ F ()) :
     P ⊢ₙ Alaya.BI.existsOf b F := Complete.trans proof (BI.exists_intro ())
 
 end
-run_meta Alaya.Language.audit [``creating, ``disposing, ``reading, ``writing, ``calling, ``both, ``byCondition]
+run_meta Alaya.Language.audit [``creating, ``disposing, ``reading, ``writing, ``calling, ``unpackFrame, ``both, ``byCondition]
 end Svr.VC.Resource
