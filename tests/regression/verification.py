@@ -110,8 +110,14 @@ end Against
     require(json.loads(cache.read_bytes()) == saved, "stale observation layout persisted")
     changed_facts = deepcopy(saved)
     source_key = changed_facts[label]["key"]["source"]
-    require(source_key == {k: clients[0][k] for k in ("body", "loans", "proofs")},
+    require(source_key == {k: clients[0][k] for k in ("body", "loans", "proofs", "decreases")},
             "incomplete replay source")
+    require(source_key["decreases"] is None, "invented an explicit measure")
+    ranked = deepcopy(saved)
+    ranked[label]["key"]["source"]["decreases"] = ["slot", 0]
+    cache.write_text(json.dumps(ranked))
+    require(not replayed(other), "reused a candidate with a different entry rank")
+    require(json.loads(cache.read_bytes()) == saved, "stale entry rank persisted")
     source_key["loans"].append({"id": 0, "region": 1, "issued": [0, 0], "activation": None, "ends": []})
     cache.write_text(json.dumps(changed_facts))
     require(not replayed(other), "reused a candidate with a different loan schedule")

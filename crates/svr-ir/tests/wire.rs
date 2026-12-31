@@ -220,7 +220,7 @@ fn procedure(name: &str, owner: &str, calls: &[u64]) -> ExtractedProcedure {
     from_value(json!({
         "name":name,
         "correctness":"partial", "requires":[], "ensures":[], "using":[[owner,"law",[],null]], "proofs":[],
-        "loans":[], "body":{"blocks":blocks,"signature":abi(),"locals":[]}
+        "loans":[], "decreases":null, "body":{"blocks":blocks,"signature":abi(),"locals":[]}
     }))
     .unwrap()
 }
@@ -361,13 +361,13 @@ fn pair() -> (LinkedProgram, VerificationReceipt) {
     let receipt = from_value(json!({
         "ok":true, "checked":["p","c"], "reused":["c"],
         "evidence":[
-            {"requested":"partial","identity":id(1),"imports":[],"slots":[],"public":signature(),"plan":[[0,0,0,[]]]},
-            {"requested":"partial","identity":id(2),"imports":[id(1)],"slots":[signature()],"public":signature(),
+            {"requested":"partial","decreases":null,"identity":id(1),"imports":[],"slots":[],"public":signature(),"plan":[[0,0,0,[]]]},
+            {"requested":"partial","decreases":null,"identity":id(2),"imports":[id(1)],"slots":[signature()],"public":signature(),
              "plan":[[0,0,1,[1]],[1,0,0,[]]]}
         ],
         "proofs":{"c":{
             "key":{
-                "source":{"body":c.function.body,"loans":[],"proofs":[]},
+                "source":{"body":c.function.body,"loans":[],"proofs":[],"decreases":null},
                 "signature":{"format":FORMAT,"contract":signature(),"using":c.function.annotations.using,
                              "libraries":[library("logic")],"slots":[signature()]}
             },
@@ -397,6 +397,11 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
         |r| r.evidence[1].public.signature.may_unwind = true,
         |r| r.evidence[1].slots[0].signature.may_unwind = true,
         |r| r.evidence[1].plan.clear(),
+        |r| r.evidence[1].decreases = Some(Scalar::Int("1".into())),
+        |r| {
+            let key = &mut r.proofs.as_mut().unwrap().get_mut("c").unwrap().key;
+            key.source.decreases = Some(Scalar::Int("1".into()));
+        },
         |r| {
             r.proofs
                 .as_mut()
