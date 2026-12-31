@@ -325,6 +325,14 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 还检查释放后再次读取失败及旁侧分配保持原值。泛型链表仍使用已存在的堆节点，
 递归析构和任意用户析构函数尚未接通。
 
+案例 C 的 [first_mut](../examples/proof-mode/examples/first_mut.rs) 已接通。
+泛型函数返回 `Option<&mut T>`，出借者在投影存活期间继续受权限检查。
+调用者在非空分支写入新值，使用含有原链接和尾部的 wand 恢复序列。
+[独立重放](../tests/differential/programs/FirstMut.lean)检查空表、首元素为零、
+多个节点及无关分配。反例覆盖提前结束借用、跨包调用后用旧值恢复和实例类型不符。
+当前投影保守地借用整个根，要求 `#[repr(C)]` 首字段位于偏移零。
+薄指针的具体类型实例各自经过 Lean 检查，暂不支持需要重新计算析构布局的替换。
+
 阶段 9 已接通[直接调用闭包](../examples/getting-started/examples/captures.rs)。
 `Fn` 共享捕获环境，`FnMut` 独占借用并传回更新后的字段，`FnOnce` 可以消耗捕获的堆对象。
 每个实际闭包体都有独立的 MIR、借用事实、规约与正确性保证。[独立重放](../tests/differential/programs/Captures.lean)

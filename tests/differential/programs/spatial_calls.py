@@ -387,7 +387,77 @@ def final_fields(root):
         verify(root, "loans", reason)
 
 
+
+def optional_projection(root):
+    (root / "Cargo.toml").write_text(
+        '[workspace]\nresolver="3"\nmembers=["borrower","writer"]\n')
+    package(root, "borrower", """
+#[repr(C)]
+pub struct Pair<T> { pub first: T, pub rest: u64 }
+
+#[alaya::module]
+pub mod lending {
+    #[logic]
+    pub fn unit() -> IProp { emp() }
+    #[logic]
+    pub fn same(p: Int, q: Int, r: Int) -> IProp {
+        empty(p == q && p == r)
+    }
+}
+
+#[alaya::total]
+#[alaya::spatial]
+#[requires(lending::unit())]
+#[ensures(lending::same(*pair, result, final_value(*pair)))]
+pub fn left<T>(pair: &mut Option<Box<Pair<T>>>) -> Option<&mut T> {
+    match pair {
+        Some(p) => Some(&mut p.first),
+        None => None,
+    }
+}
+""")
+    source = """
+#[alaya::module]
+pub mod cells_at {
+    #[logic]
+    pub fn live(at:fn(Int,Int)->IProp,p:Int,x:Int) -> IProp {
+        sep(empty(0 < p), at(p,x))
+    }
+    #[logic]
+    pub fn saved(at:fn(Int,Int)->IProp,p:Int,q:Int,v:Int,x:Int,r:Int) -> IProp {
+        sep(empty(p == q && r == x), at(q,v))
+    }
+}
+#[alaya::total]
+#[alaya::spatial(old)]
+#[requires(cells_at::live(cells(x.first),*x,old))]
+#[ensures(cells_at::saved(cells(x.first),*x,final_value(*x),v,old,result))]
+pub fn set(x: &mut Option<Box<borrower::Pair<u32>>>, v: u32) -> u32 {
+    match borrower::left(x) {
+        None => 0,
+        Some(slot) => { let was = *slot; *slot = v; was }
+    }
+}
+"""
+    writer = package(root, "writer", source, 'borrower = { path = "../borrower" }')
+    verify(root, "writer")
+    client = json.loads((root / "target/alaya/clients/writer/lib.json").read_text())
+    [open_client] = client["clients"]
+    [slot] = open_client["slots"]
+    require(slot["signature"]["result"]["kind"][2:] == ["u32", True], slot)
+    require("borrower::left" not in str(client), "borrower implementation leaked into client")
+    for change in [
+        source.replace("*slot = v;", "*slot = was;"),
+        source.replace("final_value(*x),v,old", "final_value(*x),old,old"),
+        source.replace("*slot = v; was", "*slot = v; *slot"),
+    ]:
+        writer.write_text(change)
+        verify(root, "writer", "contract verification failed for writer::set")
+
+
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        optional_projection(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         final_fields(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

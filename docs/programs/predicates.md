@@ -261,6 +261,33 @@ then reorders those assertions by the same permutation as the links.
 An unrelated allocation remains framed. A stale pointer to a reused
 address cannot access the new node.
 
+## Restore a borrowed list
+
+The [first_mut example](../../examples/proof-mode/examples/first_mut.rs)
+puts the payload first in a `#[repr(C)]` node. A generic function returns
+`Option<&mut T>`. Its contract tells the caller that both the returned
+pointer and the final root equal the original root. That observation
+alone grants no access to a cell.
+
+```sh
+cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example first_mut --no-search --deny-unverified
+```
+
+The caller `update` owns a list of `u16` values. With an empty list it
+returns zero. Otherwise `present` exposes the head cell and a wand. The
+wand keeps the link and tail and requires the head cell at its new value.
+The client reads the old value, writes the replacement and returns the
+old value. Submitting the old cell to the wand would require proof that
+its contents equal the replacement. A borrow deadline supplies no such
+proof.
+
+The [independent check](../../tests/differential/programs/FirstMut.lean)
+replays the client before linking the implementation. It states the
+postcondition by cases on the original sequence and checks physical
+addresses, all links and an unrelated allocation. This projection currently
+requires a single exclusive lender and a field at byte zero with no packed
+layout. Scalar reads and writes use the concrete field type.
+
 ## Allocate and release a box
 
 The [boxes example](../../examples/proof-mode/examples/boxes.rs) verifies a

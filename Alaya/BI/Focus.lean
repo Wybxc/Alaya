@@ -39,8 +39,13 @@ open Lean
 
 /-- Expose function application without unfolding the logical operators. -/
 partial def expose (e : Lean.Expr) : Lean.Expr :=
-  let e := e.consumeMData.headBeta
-  match e with
+  let e := e.consumeMData
+  -- Applying a public postcondition can reveal another lambda (a
+  -- user predicate, then its BI arguments). Expose every such head
+  -- redex while leaving the bodies of named predicates opaque.
+  if e.isHeadBetaTarget true then
+    expose (e.getAppFn.betaRev e.getAppRevArgs true)
+  else match e with
   | .letE _ _ value body _ => expose (body.instantiate1 value)
   | .mdata _ inner => expose inner
   | _ => e
