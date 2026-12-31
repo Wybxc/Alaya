@@ -119,11 +119,12 @@ def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
       let some r := result | throwError "unwound() outside a postcondition"
       unless sg.mayUnwind do throwError "unwound() requires may_unwind"
       return r 0
-    | .resultOrZero =>
+    | .resultOrZero field =>
       let some r := result | throwError "result_or_zero() outside a postcondition"
-      unless sg.mayUnwind && sg.resultWidth == 2 do
-        throwError "result_or_zero() requires a scalar may_unwind postcondition"
-      return r 1
+      let i := field.getD 0 + 1
+      unless sg.mayUnwind && i < sg.resultWidth && (field.isSome || sg.resultWidth == 2) do
+        throwError "invalid may_unwind result field"
+      return r i
     | .resultField i =>
       let some v := result | throwError "result outside a postcondition"
       unless i < sg.resultWidth do throwError "invalid result field"

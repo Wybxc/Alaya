@@ -469,7 +469,9 @@ postcondition `sequence::measured(n, unwound(), result_or_zero())` specifies
 both the exit and the length. The integer `unwound()` is 0 for a normal
 return and 1 when unwinding continues out of the function. For a scalar
 return, `result_or_zero()` passes the normal value or a zero on the
-exceptional exit to the predicate. Check the tag to distinguish a normal
+exceptional exit to the predicate. For a returned tuple or record,
+`result_or_zero(result.1)` or `result_or_zero(result.count)` selects
+one scalar field. Check the tag to distinguish a normal
 zero from an exceptional exit. The exceptional path leaves the Rust
 destination untouched. Ordinary field contracts also accept
 `unwound()` in postconditions. An expression such as `*x` denotes the
@@ -484,8 +486,8 @@ The caller's `#[alaya::total]` requires termination on either path.
 [Independent replay](../../tests/differential/programs/MiniVec.lean)
 checks the exit tag, the returned length and physical deallocation.
 
-This rule covers unit, integer and boolean results under `panic=unwind`,
-plain assertion
+Under `panic=unwind` the rule supports unit, integers, booleans and
+aggregates of these types without destructors. It covers plain assertion
 failures, `panic!()`, literal messages, ordinary calls and non-unwinding
 destructor bodies. A literal is accepted only when the compiler's format
 constructor feeds the panic directly. A caller

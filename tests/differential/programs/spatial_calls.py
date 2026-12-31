@@ -596,6 +596,30 @@ pub fn choose(n:usize) -> usize { check(n) }
 """
     source.write_text(scalar)
     verify(root, "cleanup")
+    aggregate = """
+#[alaya::module]
+pub mod outcomes {
+    #[logic] pub fn unit() -> IProp { emp() }
+    #[logic] pub fn both(n:Int, flag:Int, a:Int, b:Int) -> IProp {
+        empty((n == 0 && flag == 1 && a == 0 && b == 0) ||
+              (0 < n && flag == 0 && a == n && b == 42))
+    }
+}
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::spatial]
+#[requires(outcomes::unit())]
+#[ensures(outcomes::both(n,unwound(),result_or_zero(result.0),result_or_zero(result.1)))]
+pub fn check(n:u16) -> (u16,u8) { assert!(n>0); (n,42) }
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::spatial]
+#[requires(outcomes::unit())]
+#[ensures(outcomes::both(n,unwound(),result_or_zero(result.0),result_or_zero(result.1)))]
+pub fn choose(n:u16) -> (u16,u8) { check(n) }
+"""
+    source.write_text(aggregate)
+    verify(root, "cleanup")
     source.write_text(program)
     verify(root, "cleanup")
     source.write_text(program.replace("#[alaya::may_unwind]", "#[alaya::total] #[alaya::may_unwind]"))
@@ -623,8 +647,14 @@ pub fn choose(n:usize) -> usize { check(n) }
             .replace("sequence::observed(b.n,unwound())", "sequence::released()"),
          "caller cannot discard an unwind outcome"),
         ("pub fn check(n:usize) { assert!(n>0) }", "contract verification failed"),
-        ("#[alaya::may_unwind] pub fn check(n:usize)->(usize,usize) { (n, n) }",
-         "requires a unit, integer or boolean return"),
+        (aggregate.replace("result_or_zero(result.1)", "result.1", 1),
+         "use result_or_zero(result.field)"),
+        (aggregate.replace("result_or_zero(result.1)", "result_or_zero(result.0)", 1),
+         "contract verification failed for cleanup::check"),
+        (aggregate.replace("result_or_zero(result.1)", "result_or_zero(n)", 1),
+         "result_or_zero expects one scalar field"),
+        (aggregate.replace("result_or_zero(result.1)", "result_or_zero()", 1),
+         "result_or_zero() requires a scalar"),
         (scalar.replace("result_or_zero()", "result", 1), "use result_or_zero()"),
         (scalar.replace("value == 0", "value == 1"), "contract verification failed for cleanup::check"),
         (scalar.replace("check(n) }", "check(1) }"), "contract verification failed for cleanup::choose"),

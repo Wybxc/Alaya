@@ -988,10 +988,8 @@ pub(crate) fn read<'tcx>(
         select_result(base - 1, clauses)?
     } else {
         let mut clauses = parse("ensures", &ctx)?;
-        if let Some(tag) = ctx.outcome
-            && result.width() == 1
-        {
-            exit::check(&mut clauses, tag);
+        if let Some(tag) = ctx.outcome {
+            exit::check(&mut clauses, tag, result.width());
         }
         clauses
     };

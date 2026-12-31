@@ -354,10 +354,12 @@ structure Signature where
 
 namespace Signature
 
+/-- On an exceptional exit the result slots are zero-filled. Only plain
+scalar fields may occupy these slots. Zero cannot stand for a loan, an
+allocation ticket, or a value with a pending destructor. -/
 def unwindResult (l : Signature) : Bool :=
-  match l.result with
-  | .int .. | .bool .. => true
-  | t => t == .product ⟨0,1⟩ none []
+  l.result.observable && !l.result.isAtomic && !l.result.containsDestructor &&
+    l.result.scalars.all fun t => t.validity == .integer || t.validity == .boolean
 
 def observable (l : Signature) : Bool :=
   (!l.mayUnwind || l.unwindResult) &&

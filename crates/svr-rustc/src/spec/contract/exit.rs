@@ -3,12 +3,13 @@
 //! Preserve the source short-circuiting of && and ||. Negation must not
 //! turn a read of a missing result into a true postcondition.
 use super::{Clause, Formula, Logical, Scalar, bin, both};
+use std::ops::Range;
 
-fn reads(x: &Scalar, result: usize) -> bool {
+fn reads(x: &Scalar, result: &Range<usize>) -> bool {
     use Scalar::*;
     match x {
         Int(_) => false,
-        Slot(i) => *i == result,
+        Slot(i) => result.contains(i),
         Add(a, b)
         | Sub(a, b)
         | Mul(a, b)
@@ -21,7 +22,7 @@ fn reads(x: &Scalar, result: usize) -> bool {
     }
 }
 
-fn spatial(x: &Formula<Scalar>, result: usize) -> bool {
+fn spatial(x: &Formula<Scalar>, result: &Range<usize>) -> bool {
     use Formula::*;
     match x {
         Emp => false,
@@ -39,18 +40,17 @@ pub(super) fn combine(a: Option<Clause>, b: Option<Clause>) -> Option<Clause> {
     }
 }
 
-fn required(x: &Clause, tag: usize) -> Option<Clause> {
+fn required(x: &Clause, tag: usize, result: &Range<usize>) -> Option<Clause> {
     use Logical::*;
     let normal = || Clause::Scalar(bin(Scalar::Eq, Scalar::Slot(tag), Scalar::Int("0".into())));
-    let result = tag + 1;
     match x {
         Clause::Scalar(s) => reads(s, result).then(normal),
         Clause::Logical(Spatial(f)) => spatial(f, result).then(normal),
         Clause::Logical(Predicate(_, args)) => args.iter().any(|s| reads(s, result)).then(normal),
-        Clause::Logical(Not(a)) => required(a, tag),
-        Clause::Logical(Iff(a, b)) => combine(required(a, tag), required(b, tag)),
+        Clause::Logical(Not(a)) => required(a, tag, result),
+        Clause::Logical(Iff(a, b)) => combine(required(a, tag, result), required(b, tag, result)),
         Clause::Logical(op @ (And(a, b) | Or(a, b))) => {
-            let right = required(b, tag).map(|r| {
+            let right = required(b, tag, result).map(|r| {
                 let skip = if matches!(op, And(..)) {
                     Clause::Logical(Not(a.clone()))
                 } else {
@@ -58,17 +58,20 @@ fn required(x: &Clause, tag: usize) -> Option<Clause> {
                 };
                 Clause::Logical(bin(Or, skip, r))
             });
-            combine(required(a, tag), right)
+            combine(required(a, tag, result), right)
         }
     }
 }
 
 /// Keep the assertions themselves intact. This also leaves the ownership
 /// boundaries of a fixed spatial formula visible to the verifier.
-pub(super) fn check(ensures: &mut Vec<Clause>, tag: usize) {
+pub(super) fn check(ensures: &mut Vec<Clause>, tag: usize, width: usize) {
+    // Final observations of borrowed arguments immediately follow this
+    // half-open interval and remain valid on either exit.
+    let result = tag + 1..tag + 1 + width;
     let conditions = ensures
         .iter()
-        .filter_map(|x| required(x, tag))
+        .filter_map(|x| required(x, tag, &result))
         .collect::<Vec<_>>();
     ensures.extend(conditions);
 }

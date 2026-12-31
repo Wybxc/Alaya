@@ -66,6 +66,20 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
             if c.attrs.is_empty()
                 && c.args.len() == 1
                 && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none()
+                    && p.path.is_ident("result_or_zero")) =>
+        {
+            if let Expr::Field(_) = &c.args[0]
+                && let Some((index, field)) = returned(site, &c.args[0])?
+                && field.width() == 1
+            {
+                return Ok(Argument::ResultFieldOrZero(index));
+            }
+            return Err("result_or_zero expects one scalar field of result".into());
+        }
+        Expr::Call(c)
+            if c.attrs.is_empty()
+                && c.args.len() == 1
+                && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none()
                     && p.path.is_ident("final_value")) =>
         {
             return Ok(Argument::FinalValue(expect(site, &c.args[0], Sort::Int)?));

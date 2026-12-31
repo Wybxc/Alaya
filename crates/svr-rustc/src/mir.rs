@@ -765,9 +765,6 @@ pub(super) fn capture<'tcx>(
         rust_type_in(tcx, env, pointers.view(tcx, local, model(t)))
     });
     let may_unwind = crate::spec::contract::may_unwind(tcx, id);
-    if may_unwind && !unwind::supported(body.return_ty()) {
-        return Err("may_unwind requires a unit, integer or boolean return".into());
-    }
     if may_unwind && !tcx.sess.panic_strategy().unwinds() {
         return Err("may_unwind requires an unwinding target and panic=unwind".into());
     }
@@ -776,6 +773,11 @@ pub(super) fn capture<'tcx>(
         result: types.next().ok_or("missing result local")??,
         parameters: types.by_ref().take(body.arg_count).collect::<Check<_>>()?,
     };
+    if may_unwind && unwind::width(&signature.result).is_none() {
+        return Err(
+            "may_unwind requires a plain result composed of integers, booleans or unit".into(),
+        );
+    }
     let mut locals = types.collect::<Check<Vec<_>>>()?;
     let ends = calculate_borrows_out_of_scope_at_location(
         body,

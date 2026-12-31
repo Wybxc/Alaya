@@ -6,13 +6,23 @@ use super::{
     Terminator, address, mir, rust_type_in,
 };
 
-use super::{DefId, MirOperand, Place, TyCtxt, ty};
+use super::{DefId, MirOperand, Place, RustType, TyCtxt, ty};
 use rustc_hir::def::DefKind;
 use rustc_middle::mir::visit::{VisitPlacesWith, Visitor};
 use std::collections::HashSet;
+use svr_ir::types::TypeKind;
 
-pub(super) fn supported(t: ty::Ty<'_>) -> bool {
-    t.is_unit() || t.is_integral() || t.is_bool()
+/// Number of plain return fields following the exit tag. A cleanup edge
+/// supplies zero padding for each field, including in nested records.
+pub(super) fn width(t: &RustType) -> Option<usize> {
+    match &t.kind {
+        TypeKind::Int(_) | TypeKind::Bool => Some(1),
+        TypeKind::Array(element, offsets) => width(element)?.checked_mul(offsets.len()),
+        TypeKind::Tuple(fields) | TypeKind::Struct(_, fields, false) => fields
+            .iter()
+            .try_fold(0usize, |n, f| n.checked_add(width(&f.ty)?)),
+        _ => None,
+    }
 }
 
 /// Only compiler-provided panic entry points with no user-defined
@@ -196,19 +206,22 @@ impl<'tcx> Frame<'_, 'tcx> {
             });
         };
         let ty = destination.ty(self.body, self.tcx).ty;
-        if !supported(ty) {
+        let Ok(result) = rust_type_in(self.tcx, self.env, ty) else {
             return Ok(term);
-        }
+        };
+        let Some(fields) = width(&result) else {
+            return Ok(term);
+        };
         let Terminator::Call(callee, args, Destination::Place(dest), normal) = term else {
             return Ok(term);
         };
         let flag = extra.scratch(rust_type_in(self.tcx, self.env, self.tcx.types.bool)?);
         // Keep the private tagged observation contiguous. In particular,
         // a panic cannot initialize or overwrite the MIR destination.
-        let delivered = if ty.is_unit() {
+        let delivered = if fields == 0 {
             normal
         } else {
-            let value = extra.scratch(rust_type_in(self.tcx, self.env, ty)?);
+            let value = extra.scratch(result);
             extra.append(
                 vec![Statement::Assign(
                     dest.clone(),

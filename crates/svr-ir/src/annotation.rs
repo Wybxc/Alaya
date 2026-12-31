@@ -87,6 +87,7 @@ alaya_ir::tagged! {
         "result" => Result,
         "unwound" => Unwound,
         "result_or_zero" => ResultOrZero,
+        "result_field_or_zero" => ResultFieldOrZero(index: usize),
         "result_field" => ResultField(index: usize),
         "final" => FinalValue(term: ProofTerm),
         "value" => Value(term: ProofTerm),

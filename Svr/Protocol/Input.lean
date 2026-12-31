@@ -13,7 +13,7 @@ open Lean Lean.Elab Alaya.Language.Codec
 
 namespace Input
 
-def programFormat := "svr/program/25"
+def programFormat := "svr/program/26"
 
 private def number (j : Json) : Except String Int := do
   let some n := (← j.getStr?).toInt? | throw "expected decimal integer"
@@ -354,7 +354,8 @@ private def observation (j : Json) : Except String (Observation Place ProofTerm)
   | [.str "final",t] => return .finalValue (← proofTerm t)
   | [.str "result"] => return .result
   | [.str "unwound"] => return .unwound
-  | [.str "result_or_zero"] => return .resultOrZero
+  | [.str "result_or_zero"] => return .resultOrZero none
+  | [.str "result_field_or_zero",i] => return .resultOrZero (some (← i.getNat?))
   | [.str "result_field",i] => return .resultField (← i.getNat?)
   | _ => throw "invalid observation of a program value"
 

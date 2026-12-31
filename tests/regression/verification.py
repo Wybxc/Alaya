@@ -104,7 +104,7 @@ end Against
         require(not replayed(other), "trusted an invalid client proof")
         require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
     stale = deepcopy(saved)
-    require(stale[label]["key"]["signature"].pop("format") == "svr/program/25", "unversioned proof")
+    require(stale[label]["key"]["signature"].pop("format") == "svr/program/26", "unversioned proof")
     cache.write_text(json.dumps(stale))
     require(not replayed(other), "reused a proof from the previous observation layout")
     require(json.loads(cache.read_bytes()) == saved, "stale observation layout persisted")
@@ -511,6 +511,48 @@ pub fn marked(x: u64) -> u64 { identity(x) }
            reject="contract verification failed for consumer::set")
     driver(root, source + "pub fn loses(ok: bool) -> i16 { maybe(ok) }", "build", *strict,
            reject="caller cannot discard an unwind outcome")
+
+
+def check_unwind_fields(root):
+    """Guard all returned fields, including the one next to the final borrow."""
+    strict = ("--lib", "--deny-unverified", "--no-search", "--release")
+    source = """
+pub struct Packet { pub valid: bool, pub data: (u16, u32) }
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::ensures((ok && unwound() == 0) || (!ok && unwound() == 1))]
+#[alaya::ensures(unwound() == 1 || (result.valid && result.data.0 == n && result.data.1 == 42))]
+pub fn packet(n:u16, ok:bool) -> Packet {
+    assert!(ok);
+    Packet { valid:true, data:(n,42) }
+}
+#[alaya::may_unwind]
+#[alaya::ensures(unwound() == 1 || (result.0 == n && result.1 == 42))]
+pub fn pair(n:u16, ok:bool) -> (u16,u32) { packet(n,ok).data }
+
+#[alaya::may_unwind]
+#[alaya::ensures(*tail == 7)]
+#[alaya::ensures(unwound() == 1 || (result[0]==a && result[1]==b))]
+pub fn sequence(a:u8, b:u8, tail:&mut u8, ok:bool) -> [u8;2] {
+    *tail = 7; assert!(ok); [a,b]
+}
+#[alaya::may_unwind]
+#[alaya::ensures(*tail == 7)]
+#[alaya::ensures(unwound() == 1 || (result[1]==a && result[0]==b))]
+pub fn swap(a:u8, b:u8, tail:&mut u8, ok:bool) -> [u8;2] { sequence(b,a,tail,ok) }
+#[alaya::may_unwind]
+#[alaya::ensures(*x == 5)]
+pub fn empty(x:&mut u8, ok:bool) -> [u8;0] { *x=5; assert!(ok); [] }
+"""
+    driver(root, source, "build", *strict)
+    for claim in ["result.1.1 == 0", "!(result.1.0 == 7)", "result.1.1 == 0 || unwound()==1"]:
+        bad = (f"#[alaya::may_unwind] #[alaya::ensures({claim})] "
+               "pub fn bad() -> (bool,(u16,u32)) { panic!() }")
+        driver(root, bad, "build", *strict, reject="contract verification failed for consumer::bad")
+    for ty in ("Box<u8>", "(u8,Box<u8>)", "&mut u8"):
+        bad = f"#[alaya::may_unwind] pub fn bad(x:{ty})->{ty} {{ x }}"
+        driver(root, bad, "build", *strict, reject="may_unwind requires a plain result")
+    print("Checked aggregate returns on normal and exceptional exits", flush=True)
 
 
 def check_nested_drop(root):
@@ -1154,6 +1196,7 @@ pub fn ordinary() {
     check_owners(root)
     check_exit_observations(root)
     check_unwind_results(root)
+    check_unwind_fields(root)
     check_nested_drop(root)
     check_projections(root)
     check_captures(root)
@@ -1248,7 +1291,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/25", data["format"])
+    require(data["format"] == "svr/program/26", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

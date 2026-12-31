@@ -224,7 +224,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     return .call slot xs ⟨lent,0,[],.pointer dst choices,bases⟩
   | .outcome dst flag dispatch cleanup =>
     unless b.cfg.signature.mayUnwind && abi.unwindResult do
-      throw "expected an unwind-aware unit or scalar call"
+      throw "expected an unwind-aware call with a plain result"
     if !abi.mayUnwind then
       let dest ← locate b refs .write dst
       unless dest.type == abi.result do throw "incompatible return type"

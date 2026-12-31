@@ -3,7 +3,7 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/25`. The full program retains the original control flow,
+`svr/program/26`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Each procedure records its requested correctness. Each
 public interface records the guarantee that clients may use. Regenerate old artifacts from Rust before replay.
@@ -13,6 +13,13 @@ determine the affected fields. The instruction
 `["arithmetic", destination, op, lhs, rhs, with_overflow]` writes one machine
 word and optionally a boolean overflow flag. Supported operators are
 `add`, `sub` and `mul`.
+
+Version 26 adds unwind results for tuples, records and fixed arrays of
+plain values. One tag precedes all fields in declaration order. An
+exceptional exit pads every result field with zero, preserving the final
+borrowed fields after the payload. A spatial `result_field_or_zero`
+selects one payload field and must be in range. Rebuild program and
+client artifacts together.
 
 Version 25 adds `["array", element, offsets]`. An array records each
 physical offset in declaration order. The decoder checks every offset
