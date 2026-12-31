@@ -536,6 +536,42 @@ pub unsafe fn fill(p:*mut u32,c:usize,i:usize,z:u32) {
         verify(root, "tail", reason)
 
 
+def interior(root):
+    """Recover the original allocation through a checked interior address."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["inside"]\n')
+    program = """
+#[alaya::module]
+pub mod storage {
+ #[logic]
+ pub fn at(a:fn(Int,Int,List<Int>)->IProp,p:Int,q:Int,c:Int,xs:List<Int>,x:Int,ys:List<Int>) -> IProp {
+    sep(empty(q == p + ofNat(length(xs)) * 4 && ofNat(length(xs)) < c), a(p,c,append(xs,cons(x,ys))))
+ }
+ #[logic]
+ pub fn put(a:fn(Int,Int,List<Int>)->IProp,p:Int,c:Int,xs:List<Int>,x:Int,z:Int,ys:List<Int>,r:Int) -> IProp {
+    sep(empty(x == r),a(p,c,append(xs,cons(z,ys))))
+ }
+}
+
+#[alaya::spatial(xs,x,ys)]
+#[requires(storage::at(buffer(p),p,q,c,xs,x,ys))]
+#[ensures(storage::put(buffer(p),p,c,xs,x,z,ys,result))]
+pub unsafe fn change(p:*mut u32,q:*mut u32,c:usize,z:u32)->u32{
+ unsafe { let old = *q; *q = z; old }
+}
+"""
+    source = package(root, "inside", program)
+    verify(root, "inside")
+    for case in [
+        program.replace("* 4", "* 2"),
+        program.replace("q == p +", "q == p + 4 +"),
+        program.replace("q == p +", "q == 0 +"),
+        program.replace("cons(z,ys)", "cons(x,ys)"),
+        program.replace("cons(z,ys)", "cons(z,nil())"),
+    ]:
+        source.write_text(case)
+        verify(root, "inside", "contract verification failed for inside::change")
+
+
 def copying(root):
     """The count follows the source initialization and the destination layout."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["transfer"]\n')
@@ -684,6 +720,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        interior(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         copying(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

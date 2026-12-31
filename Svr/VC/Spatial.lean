@@ -87,6 +87,7 @@ def write (cell : Int → A) (z : Int) (next : A) :=
   Alaya.BI.existsOf b fun v => cell v ∗ₙ (cell z -∗ₙ next)
 
 structure ReadRange where
+  base : Int
   capacity : Int
   before : List Int
   value : Int
@@ -94,6 +95,7 @@ structure ReadRange where
   keep : Bool
 
 structure WriteRange where
+  base : Int
   capacity : Int
   before : List Int
   tail : List Int
@@ -104,18 +106,18 @@ def rawRead (cell : Cells A) (key i : Int) (ty : ScalarType) (next : Int → A) 
   Alaya.BI.existsOf b fun choice : Option ReadRange =>
     match choice with
     | none => read (cell (.buffer key ty) i) ty next
-    | some r => require (i = r.before.length) <|
-      cell (.array ty (r.before ++ r.value :: r.tail)) key r.capacity ∗ₙ
-        (cell (.array ty (retainedPrefix r.keep r.before r.value r.tail)) key r.capacity -∗ₙ
+    | some r => require (AtIndex ty r.base key i r.before.length) <|
+      cell (.array ty (r.before ++ r.value :: r.tail)) r.base r.capacity ∗ₙ
+        (cell (.array ty (retainedPrefix r.keep r.before r.value r.tail)) r.base r.capacity -∗ₙ
           (Connectives.pure (ty.lo ≤ r.value ∧ r.value ≤ ty.hi) →ₙ next r.value))
 
 def rawWrite (cell : Cells A) (key i : Int) (ty : ScalarType) (z : Int) (next : A) :=
   Alaya.BI.existsOf b fun choice : Option WriteRange =>
     match choice with
     | none => write (cell (.buffer key ty) i) z next
-    | some r => require (i = r.before.length ∧ i < r.capacity) <|
-      cell (.array ty (r.before ++ r.tail)) key r.capacity ∗ₙ
-        (cell (.array ty (r.before ++ z :: r.tail.tail)) key r.capacity -∗ₙ next)
+    | some r => require (AtIndex ty r.base key i r.before.length ∧ (r.before.length : Int) < r.capacity) <|
+      cell (.array ty (r.before ++ r.tail)) r.base r.capacity ∗ₙ
+        (cell (.array ty (r.before ++ z :: r.tail.tail)) r.base r.capacity -∗ₙ next)
 
 def through (path : CellPath) (plain : A) (raw : Int → A) : A :=
   match path with

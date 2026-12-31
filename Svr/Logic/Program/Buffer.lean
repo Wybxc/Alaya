@@ -43,6 +43,22 @@ private theorem addressSlot {addr : HeapAddress} {x : HeapSlot} {ty : ScalarType
   simp only [HeapSlot.loc,Radium.Loc.mk.injEq,Radium.Provenance.alloc.injEq] at eq
   exact HeapSlot.mk.injEq .. |>.mpr ⟨eq.1,eq.2,layout.symm⟩
 
+/-- Access from a base and an index, or through an already offset pointer.
+The latter still requires the allocation at its original base. -/
+def AtIndex (ty : ScalarType) (base ptr index : Int) (i : Nat) : Prop :=
+  (ptr = base ∧ index = i) ∨
+  (index = 0 ∧ ptr = base + (i : Int) * ty.layout.size)
+
+theorem AtIndex.project {ty : ScalarType} {base ptr index cap : Int} {i : Nat}
+    (offset : AtIndex ty base ptr index i) (layout : Buffer.Valid ty base cap)
+    (le : i ≤ cap.toNat) (roots : Fields) :
+    CellPath.project roots index (.buffer ptr ty) =
+      some (Buffer.slot (Buffer.atKey ty base cap) ty i) := by
+  rcases offset with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+  · rw [CellPath.project,layout.location]; rfl
+  · rw [CellPath.project,(layout.address le).1]
+    simp [elementAt,Radium.Loc.offset,Radium.Loc.shift,Buffer.slot]
+
 namespace Executes
 
 variable [Model] {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissions}
@@ -50,11 +66,11 @@ variable [Model] {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissio
   {es : Events} {e : Edge} {scope : Scope} {fee : HeapEffect}
   {key capacity : Int} {before tail : List Int}
 
-theorem loadBuffer {dst : Nat} {src : Index} {v : Int} {keep : Bool}
+theorem loadBuffer {addr : Int} {dst : Nat} {src : Index} {v : Int} {keep : Bool}
     (p : TypedStatement loans i c ps (.loadIndex dst src e) es qs)
     (valid : 0 ≤ src.index.eval s ∧ src.index.eval s < src.length.eval s)
-    (path : src.path s = .buffer key src.element)
-    (offset : src.index.eval s = before.length)
+    (path : src.path s = .buffer addr src.element)
+    (offset : AtIndex src.element key addr (src.index.eval s) before.length)
     (next : src.element.lo ≤ v ∧ v ≤ src.element.hi → Continues loans i qs e bases
       (patch i.body.fields.length s (List.range' dst 1) [v]) P K scope fee) :
     Executes loans i c ps bases s
@@ -70,8 +86,12 @@ theorem loadBuffer {dst : Nat} {src : Index} {v : Int} {keep : Bool}
     (Complete.trans Jingle.BI.sep_elim_left (HeapStep.inspect limit h x _))) ?_
   intro owned
   obtain ⟨bytes,live,layout,contents⟩ := owned.1
+  have le : before.length ≤ capacity.toNat := by
+    have h := contents.bound layout.layout live
+    simp only [List.length_append,List.length_cons] at h
+    omega
   have loc := Indexed.resolve (x := Buffer.slot x src.element before.length)
-    (src := src) hold used (by rw [path,offset,CellPath.project,layout.location]; rfl) rfl valid
+    (src := src) hold used (by rw [path]; exact offset.project layout le _) rfl valid
   obtain ⟨read,bound⟩ := Buffer.read layout.layout live contents
   have accept : Buffer.payload src.element key capacity (retainedPrefix keep before v tail) bytes := by
     refine ⟨layout,?_⟩
@@ -99,11 +119,12 @@ theorem loadBuffer {dst : Nat} {src : Index} {v : Int} {keep : Bool}
   exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active shape)
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
-theorem storeBuffer {dst : Index} {value : Scalar}
+theorem storeBuffer {addr : Int} {dst : Index} {value : Scalar}
     (p : TypedStatement loans i c ps (.storeIndex dst value e) es qs)
     (valid : 0 ≤ dst.index.eval s ∧ dst.index.eval s < dst.length.eval s)
-    (path : dst.path s = .buffer key dst.element)
-    (offset : dst.index.eval s = before.length) (space : dst.index.eval s < capacity)
+    (path : dst.path s = .buffer addr dst.element)
+    (offset : AtIndex dst.element key addr (dst.index.eval s) before.length)
+    (space : (before.length : Int) < capacity)
     (fits : dst.element.lo ≤ value.eval s ∧ value.eval s ≤ dst.element.hi)
     (after : Continues loans i qs e bases s P K scope fee) :
     Executes loans i c ps bases s
@@ -120,7 +141,7 @@ theorem storeBuffer {dst : Index} {value : Scalar}
   intro owned
   obtain ⟨bytes,live,layout,contents⟩ := owned.1
   have loc := Indexed.resolve (x := Buffer.slot x dst.element before.length)
-    (src := dst) hold used (by rw [path,offset,CellPath.project,layout.location]; rfl) rfl valid
+    (src := dst) hold used (by rw [path]; exact offset.project layout (by omega) _) rfl valid
   have read := hold.known.eval (e := value) (fun j hj => source j hj)
   obtain ⟨t,w,written,fresh,stored,kept,shape⟩ :=
     Buffer.write layout.layout live contents (by omega) fits
@@ -175,8 +196,13 @@ theorem allocArray {dst cap : Nat} {count : Scalar} {ty : ScalarType} {next : In
   refine createBlock p l (List.replicate l.size .poison) .rawAddress
     (fun key => Buffer.payload ty key n []) _ valid (List.length_replicate) positive write init
     (fun addr => addr.fits true) ?_ ?_ ?_ after
-  · intro addr
-    exact ⟨⟨(addr.fits false).1,bound.1,bound.2,plain,rfl,native,aligned,pos⟩,Buffer.empty ..⟩
+  · intro addr small
+    have eq := congrArg Radium.Loc.addr addr.location
+    rw [Radium.Handle.location,ite_eq_right addr.nonzero] at eq
+    change addr.key % Radium.Handle.radix = addr.base at eq
+    rw [size] at small
+    exact ⟨⟨(addr.fits false).1,(addr.fits false).2,(freshAddress_of addr).2,
+      by rw [eq]; exact small,bound.1,bound.2,plain,rfl,native,aligned,pos⟩,Buffer.empty ..⟩
   · intro x addr loc layout
     have slot : Buffer.atKey ty addr.key n = x := addressSlot loc layout
     change Memory.owns resources _ ⊢ₙ

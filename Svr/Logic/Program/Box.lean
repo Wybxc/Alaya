@@ -45,7 +45,7 @@ theorem allocate {dst : Nat} {next : Int → SpatialProp}
   obtain ⟨length,decode⟩ := Memory.roundtrip native bound
   refine createBlock p ty.layout.physical (ty.encode (value.eval s)) (.address false)
     (fun _ => HeapStep.scalar ty (value.eval s)) _ valid length pos write init
-    (fun addr => addr.fits false) (fun _ => ⟨native,decode⟩) ?_ ?_ after
+    (fun addr => addr.fits false) (fun _ _ => ⟨native,decode⟩) ?_ ?_ after
   · intro x addr loc layout
     rw [← blockCells_eq bases ty addr.key _ (addr.location.trans loc) layout]
     exact Complete.trans BI.emp_sep.mpr

@@ -18,7 +18,8 @@ theorem createBlock {dst : Nat} {next : Int → SpatialProp} (p : TypedStatement
     (valid : l.wellFormed) (length : initial.length = l.size) (pos : 0 < l.size)
     (write : Writes i.body dst [result]) (init : InitializedAfter c dst 1 e)
     (bounds : ∀ addr : HeapAddress, result.lo ≤ addr.key ∧ addr.key ≤ result.hi)
-    (accepts : ∀ addr : HeapAddress, payload addr.key initial)
+    (accepts : ∀ addr : HeapAddress, addr.base + (l.size : Int) < Radium.Handle.radix →
+      payload addr.key initial)
     (present : ∀ (x : HeapSlot) (addr : HeapAddress), addr.loc = x.loc → x.layout = l →
       Memory.owns resources (x.piece (payload addr.key)) ⊢ₙ offer addr.key)
     (actual : ∀ {f h k ptr t u}, Holds i.body f h c s →
@@ -53,7 +54,12 @@ theorem createBlock {dst : Nat} {next : Int → SpatialProp} (p : TypedStatement
     (t := u) (d := e.target) (p.permit more hold)
   have frozen : PreservesFields saved h u := PreservesFields.trans
     (fun _ _ _ live => made.fresh.frame live) (.of_keeps keep protectedFields.apart)
-  have accept := accepts addr
+  have accept := accepts addr (by
+    have last := made.fresh.limit
+    change x.base + (x.layout.size : Int) < 18446744073709551615 at last
+    change x.base + (l.size : Int) < 18446744073709551616
+    rw [← layout]
+    omega)
   have active := shape_active shape
   refine authorizedStep step auth (fun _ => Piece.valid_single.mp)
     (HeapStep.create made accept protectedFields hold.ready keep active) _ ?_

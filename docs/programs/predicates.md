@@ -422,6 +422,14 @@ buffer owns the same sequence and an uninitialized suffix.
 The current rule handles full prefixes copied into a separate empty
 allocation of the same scalar type.
 
+An interior pointer `q` can be used at index zero if the allocation
+still belongs to the caller. For example, given a `u16` sequence
+`append(before, cons(x, after))` at `p`, prove the exact equality
+`q == p + ofNat(length(before)) * 2`. The bound on the original block
+ensures the byte offset stays within that allocation and leaves its
+identity unchanged. After a store the prefix and tail are still owned at
+`p`. A numerical equality alone grants no access.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and

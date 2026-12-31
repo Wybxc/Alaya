@@ -171,6 +171,9 @@ contiguous array of plain scalars. The bytes outside the prefix are owned
 even though they are not known to be initialized. -/
 structure Valid (ty : ScalarType) (key capacity : Int) : Prop where
   keyPos : 0 < key
+  keyFits : key ≤ (ScalarType.address false).hi
+  basePos : 0 < key % Handle.radix
+  endFits : key % Handle.radix + ((capacity.toNat * ty.layout.size : Nat) : Int) < Handle.radix
   capacityPos : 0 < capacity
   limit : capacity.toNat * ty.layout.size < 2^63
   plain : ty.isAddress = false
@@ -183,5 +186,49 @@ theorem Valid.location {key capacity : Int} (ok : Valid ty key capacity) :
     Handle.location key = (atKey ty key capacity).loc := by
   rw [Handle.location,ite_eq_right (Int.ne_of_gt ok.keyPos)]
   rfl
+
+/-- Adding the byte offset cannot carry into the provenance half of the
+observation. The resulting field has exactly the original allocation id. -/
+theorem Valid.address {key capacity : Int} (ok : Valid ty key capacity)
+    {i : Nat} (le : i ≤ capacity.toNat) :
+    let q := key + (i : Int) * ty.layout.size
+    Handle.location q = (slot (atKey ty key capacity) ty i).loc ∧
+      ((ScalarType.address false).lo ≤ q ∧ q ≤ (ScalarType.address false).hi) := by
+  have pos := ok.keyPos
+  have bound := ok.keyFits
+  have base := ok.basePos
+  have small := ok.endFits
+  have off := Nat.mul_le_mul_right ty.layout.size le
+  let z := i * ty.layout.size
+  have final : key % Handle.radix + (z : Int) < Handle.radix := by omega
+  have fits : key + (z : Int) ≤ 340282366920938463463374607431768211455 := by
+    change key ≤ 340282366920938463463374607431768211455 at bound
+    unfold Handle.radix at final
+    omega
+  have width : (i : Int) * ty.layout.size = z := (Int.natCast_mul ..).symm
+  dsimp only
+  rw [width]
+  refine ⟨?_,by change 1 ≤ _; omega,fits⟩
+  have rep := Handle.observe_location (z := key) (Int.le_of_lt pos)
+  rw [ok.location] at rep
+  have id : Handle.observe ((slot (atKey ty key capacity) ty i).loc) = key + (z : Int) := by
+    simp only [slot,HeapSlot.loc,Loc.offset,Loc.shift,Handle.observe] at rep ⊢
+    rw [← Int.add_assoc,rep]
+    exact congrArg (key + ·) width
+  conv => lhs; arg 1; rw [← id]
+  apply Handle.location_observe
+  · change 0 < key % Handle.radix + (i : Int) * ty.layout.size
+    rw [width]; omega
+  · change key % Handle.radix + (i : Int) * ty.layout.size < Handle.radix
+    rw [width]; exact final
+
+theorem Valid.observe {key capacity : Int} (ok : Valid ty key capacity)
+    {i : Nat} (le : i ≤ capacity.toNat) :
+    Handle.observe (slot (atKey ty key capacity) ty i).loc = key + (i : Int) * ty.layout.size := by
+  obtain ⟨loc,lo,_⟩ := ok.address le
+  rw [← loc]
+  apply Handle.observe_location
+  change 1 ≤ _ at lo
+  omega
 
 end Svr.Logic.Memory.Buffer
