@@ -382,10 +382,13 @@ impl<'a> Parser<'_, 'a> {
             match e {
                 Expr::Paren(p) => return self.check(f, &p.expr, preferred, expected),
                 // Keep ordinary proof blocks as independently replaceable subproofs.
-                // Only introductions and definition conversions need the outer goal.
+                // A conjunction pair needs both expected conjuncts even when
+                // rustfmt wraps the expression in a closure body with braces.
                 Expr::Block(b)
                     if let Some(inner) = crate::logic::single_expression(b)
                         && (matches!(inner, Expr::Closure(_))
+                            || (matches!(inner, Expr::Tuple(pair) if pair.elems.len() == 2)
+                                && expected.is_some_and(|t| t.binary_args("And").is_ok()))
                             || matches!(inner, Expr::Call(c) if matches!(&*c.func,
                                 Expr::Path(p) if p.path.is_ident("fold") || p.path.is_ident("unfold"))))
                         && crate::logic::unannotated(inner).is_ok() =>

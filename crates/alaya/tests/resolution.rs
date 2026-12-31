@@ -12,6 +12,27 @@ fn profile() -> Profile {
 }
 
 #[test]
+fn braces_preserve_conjunction_introduction_under_a_binder() {
+    let p = profile();
+    let evidence = |body: &str| {
+        let source = format!(
+            "#[alaya::module] mod m {{
+                pub fn pair() -> proof!(Forall(|x: Int| x == x && x == x)) {{
+                    forall(|x: Int| {body})
+                }}
+            }}"
+        );
+        let book = elaborate(&source, &p, &[]).unwrap();
+        let Code::Ret(_, None, hint) = &book.programs[0].2 else {
+            panic!("a proof pair should use the surrounding conjunction");
+        };
+        serde_json::to_value(&hint.2).unwrap()
+    };
+    let pair = "(Eq::refl(x), Eq::refl(x))";
+    assert_eq!(evidence(pair), evidence(&format!("{{ {pair} }}")));
+}
+
+#[test]
 fn lexical_math_is_specialized_before_publication_without_capturing_binders() {
     let p = profile();
     let explicit = "#[alaya::module] mod m {
