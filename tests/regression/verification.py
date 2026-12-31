@@ -104,7 +104,7 @@ end Against
         require(not replayed(other), "trusted an invalid client proof")
         require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
     stale = deepcopy(saved)
-    require(stale[label]["key"]["signature"].pop("format") == "svr/program/27", "unversioned proof")
+    require(stale[label]["key"]["signature"].pop("format") == "svr/program/28", "unversioned proof")
     cache.write_text(json.dumps(stale))
     require(not replayed(other), "reused a proof from the previous observation layout")
     require(json.loads(cache.read_bytes()) == saved, "stale observation layout persisted")
@@ -820,6 +820,66 @@ pub fn other(x:u8) -> u8 { x }
     print("Checked recursive components, stack bounds and independent WP obligations", flush=True)
 
 
+def check_declared_ranks(root):
+    strict = ("--lib", "--deny-unverified")
+    # The shared counter occupies different slots. The recursive phase
+    # changes even though the second call forwards that counter unchanged.
+    source = """
+#[alaya::decreases(2 * n)]
+#[alaya::total]
+#[alaya::ensures(result == x)]
+pub fn left(x:u8, n:u8) -> u8 { if n==0 { x } else { right(n-1, x) } }
+#[alaya::ensures(result == y)]
+#[alaya::decreases(2 * m + 1)]
+pub fn right(m:u8, y:u8) -> u8 { left(y, m) }
+#[alaya::decreases(n)]
+pub fn wait(n:u8) { if n > 0 {wait(n - 1);} else {loop {}} }
+"""
+    checked = driver(root, source, "build", *strict)
+    for name, mode in (("left", "TWP"), ("right", "TWP inferred"), ("wait", "WP")):
+        require(f"consumer::{name} [{mode}]" in checked.stderr, checked.stderr)
+    data = json.loads((ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json").read_bytes())
+    for f in data["functions"]:
+        cert = f["evidence"]
+        require(f["decreases"] == cert["decreases"] and "decreases" not in cert["public"], f)
+    wait = next(f for f in data["functions"] if f["name"] == "consumer::wait")
+    # Deleting a valid declaration must invalidate the receipt, even
+    # when inference could reconstruct the same proof from scratch.
+    require(wait["decreases"] == ["slot", 0], wait)
+    wait["decreases"] = None
+    replay(root, data, "stale or altered CFG plan")
+    wait["decreases"] = ["slot", 1]
+    replay(root, data, "invalid operand")
+    wait["decreases"] = wait["evidence"]["decreases"] = ["int", "0"]
+    replay(root, data, "recursive calls")
+    driver(root, source.replace("2 * m + 1", "2 * m"), "check", *strict,
+           reject="recursive calls")
+    # Partial annotation of a group fixes the declared rank and leaves
+    # inference free to choose the other member's rank.
+    pair = """#[alaya::decreases(n)]
+pub fn even(n:u8) -> bool { n == 0 || odd(n - 1) }
+pub fn odd(n:u8) -> bool { n != 0 && even(n - 1) }
+"""
+    driver(root, pair, "check", *strict)
+    driver(root, pair.replace("decreases(n)", "decreases(0)"), "check", *strict,
+           reject="recursive calls")
+    down = "pub fn down(n:u8){ if n>0 { down(n-1); } }"
+    for mode in ("", "#[alaya::total]"):
+        driver(root, mode + "#[alaya::decreases(0)]" + down, "check", *strict,
+               reject="recursive calls")
+        driver(root, mode + "#[alaya::decreases(n + 4294967296)]" +
+               down.replace("u8", "u64"), "check", *strict, reject="for the stack reservation")
+    driver(root, "#[alaya::decreases(result)] pub fn last(n:u8)->u8{if n>0{last(n-1)}else{0}}",
+           "check", *strict, reject="result is not available")
+    driver(root, "#[alaya::decreases(n > 0)]" + down, "check", *strict,
+           reject="requires an integer")
+    driver(root, "#[alaya::decreases(n)]" * 2 + down, "check", *strict,
+           reject="duplicate recursive decreases clause")
+    driver(root, "#[alaya::decreases(n)] pub fn id(n:u8)->u8{n}", "check", *strict,
+           reject="function-level decreases clause requires recursion")
+    print("Checked declared recursive measures, mixed inference and stale receipts", flush=True)
+
+
 def check_recursive_modes(root):
     strict = ("--lib", "--deny-unverified", "--message-format=json")
     # A component need not have a single mode. The call to slow is
@@ -1189,6 +1249,7 @@ pub fn ordinary() {
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
     check_modes(root)
     check_recursion(root)
+    check_declared_ranks(root)
     check_recursive_modes(root)
     check_arrays(root)
     check_shared(root)
@@ -1291,7 +1352,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/27", data["format"])
+    require(data["format"] == "svr/program/28", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

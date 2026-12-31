@@ -130,6 +130,8 @@ pub type ProofSite = Site<ImportSlot>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Annotations<A = Law, Callee = ImportSlot> {
+    /// Private rank of this implementation, in entry slots.
+    pub decreases: Option<Scalar>,
     pub using: Vec<LogicalApplication<A>>,
     pub proofs: Vec<Site<Callee>>,
     pub loans: Vec<Loan>,

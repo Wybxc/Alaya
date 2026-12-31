@@ -250,11 +250,17 @@ pub fn invariant(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::loops::attribute("invariant", args, item)
 }
 
-/// Give the mathematical measure that must decrease on each back edge.
+/// Give the mathematical measure for a loop or a recursive function.
+/// Every reachable back edge or call within the recursive group must
+/// strictly decrease the declared measure.
 #[cfg(feature = "spec")]
 #[proc_macro_attribute]
 pub fn decreases(args: TokenStream, item: TokenStream) -> TokenStream {
-    spec::loops::attribute("decreases", args, item)
+    if syn::parse::<syn::ItemFn>(item.clone()).is_ok() {
+        spec::clause("decreases", args, item)
+    } else {
+        spec::loops::attribute("decreases", args, item)
+    }
 }
 
 /// Attach a verification script to this exact MIR location. The script

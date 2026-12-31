@@ -53,4 +53,19 @@ pub fn units(pairs: u8, pending: u8) -> u8 {
     }
 }
 
+/// Fuse two tokens of one color into one of the other color. Either
+/// count can grow. Each fusion reduces the total number of tokens by one.
+#[alaya::decreases(red + blue)]
+#[alaya::requires(red + blue <= u8::MAX)]
+#[alaya::ensures(result <= red + blue && red + blue <= result + 2)]
+pub fn fusions(red: u8, blue: u8) -> u8 {
+    if red >= 2 {
+        1 + fusions(red - 2, blue + 1)
+    } else if blue >= 2 {
+        1 + fusions(red + 1, blue - 2)
+    } else {
+        0
+    }
+}
+
 fn main() {}

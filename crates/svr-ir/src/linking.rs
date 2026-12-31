@@ -142,6 +142,7 @@ impl ExtractedProcedure {
                 body,
                 contract,
                 annotations: Annotations {
+                    decreases: self.annotations.decreases,
                     using,
                     proofs,
                     loans: self.annotations.loans,

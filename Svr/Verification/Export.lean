@@ -57,6 +57,6 @@ def receipt (f : Svr.Protocol.Input.Item) (plan : Array VC.Row) (result : Json) 
   let rows := plan.map fun row =>
     let pc := row.site.control.pc
     Svr.Protocol.PlanRow.mk pc.block pc.statement row.rank row.children
-  ⟨f.requested, f.identity, f.imports, imports, result, rows⟩
+  ⟨f.requested, f.source.getObjValD "decreases", f.identity, f.imports, imports, result, rows⟩
 
 end Svr.Verification

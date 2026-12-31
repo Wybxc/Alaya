@@ -885,6 +885,7 @@ pub(super) fn capture<'tcx>(
             ensures: vec![],
         },
         annotations: Annotations {
+            decreases: None,
             loans: events,
             using: vec![],
             proofs: vec![],

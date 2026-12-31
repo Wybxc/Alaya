@@ -304,6 +304,8 @@ docs/target-proofs/       目标证明与语言设计材料
 两种规约都检查调用点的前置条件、借用与保证，并排除 `!` 的正常返回。
 [自递归与互递归](../examples/getting-started/examples/recursion.rs) 使用有界输入度量和独立的栈预算证明，当前支持一阶字段契约。
 [度量推导](../Svr/VC/Rank.lean)覆盖计数器、到边界的距离、双计数器字典序和互递归阶段。
+函数级 `#[decreases(expr)]` 允许为每个递归成员指定入口度量，其余成员可继续推导。
+例如 `fusions` 的两个计数器都可能增加，但总和严格递减。显式度量在 WP 和 TWP 下都必须通过检查。
 所有可达的递归调用都必须严格递减。同组函数可以分别导出 WP 和 TWP。
 某个成员的保证变弱时，验证器重新检查全组，再检查依赖它的调用者。详见[用法](programs/pure.md#recursive-functions)。
 

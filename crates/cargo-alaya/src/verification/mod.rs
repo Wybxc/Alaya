@@ -151,6 +151,9 @@ impl<'a> Program<'a> {
                 }
             };
             format!("{}\n⊢ {}", summary(context), summary(goal))
+        } else if details.starts_with("recursive calls need ") {
+            // Preserve the recursive obligation above any arithmetic counterexample.
+            details.lines().take(18).collect::<Vec<_>>().join("\n")
         } else if details.contains("operation contract")
             || details.contains("proof! at bb")
             || details.contains("unproved verification condition")

@@ -75,13 +75,19 @@ private def checkMember (basis : Language.Basis) (imports : Imports) (ns : Name)
         ← okRefl (toExpr (Svr.Logic.roots src.body)),g.root.proof,solution.proof]
     return (← Meta.mkLambdaFVars #[k] proof,g.equations)
   let proof ← proveChecked (base ++ `ranked) (mkApp4 (mkConst ``Ranked) body requests spec r) ranked
-  let bounded ← proveChecked (base ++ `bounded) (mkApp3 (mkConst ``Bounded) spec r (toExpr rankCapacity))
-    (← boundProof api.spec r eqs)
+  let bound ← try boundProof api.spec r eqs
+    catch e =>
+      throwError "could not prove the entry rank of {f.label} is below {rankCapacity} for the stack reservation\n{e.toMessageData}"
+  let bounded ← proveChecked (base ++ `bounded)
+    (mkApp3 (mkConst ``Bounded) spec r (toExpr rankCapacity)) bound
   Language.audit [proof.constName!,bounded.constName!]
   return ⟨f,api,peers.map Prod.fst,slots,rank,body,requests,proof,bounded,plan⟩
 
 private def candidates (prior : List (String × API)) (items : List Input.Item) :
     Term.TermElabM (List (List Scalar)) := do
+  -- A written measure is a proof obligation, even if another measure
+  -- would suffice for the stack bound or the function only promises WP.
+  if let some declared := items.mapM (·.decreases) then return [declared]
   let group ← items.mapM fun f => do
     let slots ← f.imports.mapM fun target => do
       let .direct id := target | throwError "recursion requires direct calls"
@@ -91,7 +97,10 @@ private def candidates (prior : List (String × API)) (items : List Input.Item) 
       return (a.signature,none)
     let src : Source := ⟨⟨f.cfg,slots.map Prod.fst⟩,f.loans,f.proofs⟩
     return Rank.Member.mk src (slots.map Prod.snd)
-  return Rank.propose group
+  let proposals := Rank.propose group
+  if items.all (·.decreases.isNone) then return proposals
+  return (proposals.map fun ranks =>
+    items.zipWith (fun f rank => f.decreases.getD rank) ranks).eraseDups
 
 /-- Start with the strongest contract for every member. Weakening a
 default request can invalidate other members' proofs, so discard the

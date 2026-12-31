@@ -98,13 +98,18 @@ fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Claus
     Ok(clauses.unwrap_or_else(|| number(1)))
 }
 
+const CONTRACT_MACROS: &[&str] = &[
+    "requires",
+    "ensures",
+    "using",
+    "spatial",
+    "total",
+    "decreases",
+];
+
 pub(crate) fn total_owner(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<DefId> {
     if tcx.def_kind(id) != DefKind::Const
-        || !crate::generated_by(
-            tcx,
-            id,
-            &["requires", "ensures", "using", "spatial", "total"],
-        )
+        || !crate::generated_by(tcx, id, CONTRACT_MACROS)
         || tcx.item_name(id.to_def_id()).as_str() != "__ALAYA_TOTAL"
         || !tcx
             .typeck(id)
@@ -131,13 +136,7 @@ pub(crate) fn resource_index(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<usize> {
 }
 
 fn helper_index(tcx: TyCtxt<'_>, id: LocalDefId, prefix: &str) -> Option<usize> {
-    if tcx.def_kind(id) != DefKind::Fn
-        || !crate::generated_by(
-            tcx,
-            id,
-            &["requires", "ensures", "using", "spatial", "total"],
-        )
-    {
+    if tcx.def_kind(id) != DefKind::Fn || !crate::generated_by(tcx, id, CONTRACT_MACROS) {
         return None;
     }
     tcx.item_name(id.to_def_id())
@@ -356,11 +355,7 @@ pub(crate) fn functions(tcx: TyCtxt<'_>) -> Check<Vec<(DefId, LocalDefId)>> {
     for id in tcx.iter_local_def_id() {
         if tcx.def_kind(id) != DefKind::Fn
             || tcx.item_name(id.to_def_id()).as_str() != "__alaya_contract"
-            || !crate::generated_by(
-                tcx,
-                id,
-                &["requires", "ensures", "using", "total", "spatial"],
-            )
+            || !crate::generated_by(tcx, id, CONTRACT_MACROS)
         {
             continue;
         }
@@ -883,6 +878,7 @@ impl<'tcx> Clauses<'tcx> {
 }
 
 pub(crate) struct Contract {
+    pub decreases: Option<Scalar>,
     pub requires: Vec<Clause>,
     pub ensures: Vec<Clause>,
     pub names: Vec<String>,
@@ -998,9 +994,26 @@ pub(crate) fn read<'tcx>(
     ctx.finals.clear();
     ctx.bindings.remove(&out.ok_or("missing result argument")?);
     let requires = parse("requires", &ctx)?;
+    // The measure is evaluated in the entry context, like a precondition.
+    // No result, updated referent or local from the function is visible.
+    let (decreases, stmts) = match block.stmts {
+        [rest @ .., last]
+            if let StmtKind::Let(binding) = last.kind
+                && let PatKind::Binding(_, _, ident, None) = binding.pat.kind
+                && ident.name.as_str() == "__alaya_decreases"
+                && let Some(e) = binding.init
+                && operation_index(tcx, id).is_none() =>
+        {
+            if !ctx.types.expr_ty(e).is_integral() {
+                return Err("a recursive decreases clause requires an integer".into());
+            }
+            (Some(ctx.checked(e)?.into_scalar()?), rest)
+        }
+        stmts => (None, stmts),
+    };
     // An operation may declare its own termination requirement. Only
     // consume the marker if it belongs to this exact generated helper.
-    let using = match block.stmts {
+    let using = match stmts {
         [first, rest @ ..]
             if let StmtKind::Item(item) = first.kind
                 && operation_index(tcx, id).is_some()
@@ -1011,6 +1024,7 @@ pub(crate) fn read<'tcx>(
         stmts => ctx.applications(stmts)?,
     };
     Ok(Contract {
+        decreases,
         requires,
         ensures,
         names,

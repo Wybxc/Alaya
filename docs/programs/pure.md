@@ -425,7 +425,7 @@ number, mapping negative values to zero. The attributes support `while let`.
 The marker precedes the match and its pattern bindings. `for` is unsupported.
 
 An enclosing `#[alaya::requires(...)]`, `#[alaya::ensures(...)]`,
-`#[alaya::total]` or `#[alaya::using(...)]` macro reads these attributes when it expands
+`#[alaya::total]`, `#[alaya::decreases(...)]` or `#[alaya::using(...)]` macro reads these attributes when it expands
 the function. It places a proof marker before the `while` test or at
 the top of the `loop` body. Without an enclosing macro, the loop
 attributes expand directly. On the pinned Rust nightly, enable
@@ -457,9 +457,18 @@ lexicographically. In `advance` the rank is `limit - start`. In `units`
 it can be `256 * pairs + pending` because `pending` is a byte. These
 expressions use mathematical integers. Negative results count as zero.
 
+For a custom rank, put `#[alaya::decreases(expr)]` on the recursive
+function. The integer expression refers to parameters at entry. In
+`fusions` either color count can increase, but `red + blue` drops by one
+whenever two tokens fuse. The declaration is binding under both WP and
+TWP. A valid stack bound leaves the termination of any loops to be proved
+separately. A nonrecursive function rejects this attribute.
+
 Mutual recursion can use a phase to distinguish calls that pass the
 counter unchanged. For example, if `left(n)` calls `right(n - 1)` and
 `right(n)` calls `left(n)`, ranks `2 * n` and `2 * n + 1` work.
+Members can have different argument orders and different rank expressions.
+The planner supplies candidates for members without a declaration.
 Lean checks strict decrease on every reachable internal call. The rank
 must fit the proposed stack reservation, which currently supports up to
 `2^32` activations. A wider integer can use a precondition to bound the

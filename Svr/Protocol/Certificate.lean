@@ -67,6 +67,7 @@ def guarantee (j : Json) (mode : Correctness) (effect : HeapEffect := .stable) :
 
 structure Certificate where
   requested : Correctness
+  decreases : Json
   identity : String
   imports : List Callee
   slots : List Json
@@ -79,15 +80,16 @@ private def planRow (j : Json) : Except String PlanRow := do
   return ⟨← b.getNat?, ← i.getNat?, ← r.getNat?, ← many Json.getNat? cs⟩
 
 def Certificate.decode (j : Json) : Except String Certificate := do
-  fields j ["requested","identity","imports","slots","public","plan"]
-  return ⟨← correctness j "requested", ← definitionId (← j.getObjVal? "identity"),
+  fields j ["requested","decreases","identity","imports","slots","public","plan"]
+  return ⟨← correctness j "requested", ← j.getObjVal? "decreases", ← definitionId (← j.getObjVal? "identity"),
     ← many Callee.decode (← j.getObjVal? "imports"), ← arr (← j.getObjVal? "slots"),
     ← j.getObjVal? "public", (← many planRow (← j.getObjVal? "plan")).toArray⟩
 
 def Certificate.encode (c : Certificate) : Json :=
   let rows := c.plan.map fun row =>
     Json.arr #[toJson row.block, toJson row.statement, toJson row.rank, toJson row.children]
-  Json.mkObj [("requested", modeJson c.requested), ("identity", .str c.identity), ("imports", toJson (c.imports.map Callee.encode)),
+  Json.mkObj [("requested", modeJson c.requested), ("decreases", c.decreases),
+    ("identity", .str c.identity), ("imports", toJson (c.imports.map Callee.encode)),
     ("slots", toJson c.slots), ("public", c.result), ("plan", .arr rows)]
 
 private def scalar : Scalar → Json

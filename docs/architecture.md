@@ -466,7 +466,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/27` artifact retains the corresponding definition IDs.
+   The full `svr/program/28` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
@@ -675,6 +675,9 @@ outside it. The automated path verifies a subset of loops. The
 stack budgets. Cargo closes [recursive components](../Svr/Link/Recursive.lean)
 over direct calls with a bounded input rank. The [rank planner](../Svr/VC/Rank.lean)
 samples argument changes and orders calls that preserve a counter by phase.
+A function-level `#[decreases]` fixes that member's rank expression. The
+checker binds it to the body's receipt and rechecks the bound and all
+internal edges when linking. It can infer the other members' ranks.
 All sampled and unsampled paths must pass the same check. Each body is checked against
 [invocation rules](../Svr/Link/Calls.lean) for the actual reserve available
 on entry. An external slot supplies a verified provider. An internal slot

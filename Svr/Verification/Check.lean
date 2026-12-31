@@ -102,6 +102,8 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     -- an implementation, a Lean declaration or a solver tactic.
     let base := checkedName ns f.label
     try
+      if f.decreases.isSome then
+        throwError "a function-level decreases clause requires recursion"
       let resourceSlots ← Lean.ofExcept <| Svr.Link.resolve f
         (clients.map fun (id,c) => (id,c.api?.isNone)) (f.operations.map fun (i,s) => (i,s.spatial))
       if f.toProcedure.spatial || resourceSlots.any id then

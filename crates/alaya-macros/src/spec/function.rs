@@ -370,11 +370,11 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
 
 fn typed_contract(f: &mut ItemFn) -> Result<()> {
     let (operations, sig) = operations(&mut f.sig)?;
-    if !f
-        .attrs
-        .iter()
-        .any(|a| ["requires", "ensures", "using"].iter().any(|s| named(a, s)))
-    {
+    if !f.attrs.iter().any(|a| {
+        ["requires", "ensures", "using", "decreases"]
+            .iter()
+            .any(|s| named(a, s))
+    }) {
         if !operations.is_empty() {
             f.block.stmts.insert(
                 0,
@@ -424,6 +424,7 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
     let mut requires = Vec::new();
     let mut ensures = Vec::new();
     let mut uses = Vec::new();
+    let mut decreases = None;
     for attr in std::mem::take(&mut f.attrs) {
         let is = |name| named(&attr, name);
         if is("requires") {
@@ -432,6 +433,18 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
             ensures.push(clause(&attr)?);
         } else if is("using") {
             uses.push(application(attr.parse_args()?)?);
+        } else if is("decreases") {
+            let mut rank = attr.parse_args::<Expr>()?;
+            GhostCalls.visit_expr_mut(&mut rank);
+            if decreases
+                .replace(quote!(let __alaya_decreases = #rank;))
+                .is_some()
+            {
+                return Err(Error::new_spanned(
+                    attr,
+                    "duplicate recursive decreases clause",
+                ));
+            }
         } else {
             f.attrs.push(attr);
         }
@@ -455,6 +468,7 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
                 clippy::absurd_extreme_comparisons)]
         fn __alaya_contract(#inputs) -> ::alaya::spec::Clauses<#pre, #post> {
             #evidence
+            #decreases
             ::alaya::spec::Clauses {
                 requires: [#(#requires),*],
                 ensures: [#(#ensures),*],

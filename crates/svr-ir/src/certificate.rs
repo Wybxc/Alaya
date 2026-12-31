@@ -3,7 +3,7 @@
 use crate::{
     annotation::{Loan, LogicalApplication, ProofSite},
     cfg::{Callee, LinkedBody},
-    contract::{Correctness, PublicInterface},
+    contract::{Correctness, PublicInterface, Scalar},
     extraction::DefinitionId,
     linking::Library,
 };
@@ -17,6 +17,7 @@ pub type Row = (usize, usize, usize, Vec<usize>);
 #[serde(deny_unknown_fields)]
 pub struct Certificate {
     pub requested: Correctness,
+    pub decreases: Option<Scalar>,
     pub identity: DefinitionId,
     pub imports: Vec<Callee>,
     pub slots: Vec<PublicInterface>,
@@ -53,6 +54,7 @@ alaya_ir::tagged! {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientSource {
+    pub decreases: Option<Scalar>,
     pub body: LinkedBody,
     pub loans: Vec<Loan>,
     pub proofs: Vec<ProofSite>,

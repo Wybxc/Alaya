@@ -13,7 +13,7 @@ open Lean Lean.Elab Alaya.Language.Codec
 
 namespace Input
 
-def programFormat := "svr/program/27"
+def programFormat := "svr/program/28"
 
 private def number (j : Json) : Except String Int := do
   let some n := (← j.getStr?).toInt? | throw "expected decimal integer"
@@ -462,6 +462,7 @@ structure Procedure where
   cfg : CFG
   loans : Schedule
   proofs : List ProofSite
+  decreases : Option Scalar
   requires : List Clause
   ensures : List Clause
   uses : List LogicalApplication
@@ -501,7 +502,7 @@ private def application (limit : Nat) (j : Json) : Except String LogicalApplicat
   if id.isEmpty || id.contains "::" then throw "expected a local theorem name"
   return ⟨owner, id, ← many (expression limit 128) args, ← opt law expected⟩
 
-private def procedureFields (j : Json) := ["name","correctness","requires","ensures","using","body","loans","proofs"] ++
+private def procedureFields (j : Json) := ["name","correctness","requires","ensures","using","body","loans","proofs","decreases"] ++
   if (j.getObjVal? "operations").isOk then ["operations"] else []
 
 private def procedure (f : Json) : Except String Procedure := do
@@ -518,6 +519,8 @@ private def procedure (f : Json) : Except String Procedure := do
   let loans ← many loan (← f.getObjVal? "loans")
   let markers ← f.getObjVal? "proofs"
   let scripts ← many script markers
+  let rank ← f.getObjVal? "decreases"
+  let decreases ← opt (expression inputs.length 128) rank
   let predicate := (← arr markers).findSome? fun marker => do
     let [.str "assertion",_,_,claim,_,_] ← (arr marker).toOption | none
     guard ((← arr claim |>.toOption).head? == some (.str "contract"))
@@ -527,7 +530,7 @@ private def procedure (f : Json) : Except String Procedure := do
     ("correctness", modeJson requested), ("signature", ← body.getObjVal? "signature"),
     ("requires", ← f.getObjVal? "requires"), ("ensures", ← f.getObjVal? "ensures")]
   let source := Json.mkObj [
-    ("body", body),
+    ("body", body), ("decreases", rank),
     ("loans", ← f.getObjVal? "loans"), ("proofs", ← f.getObjVal? "proofs")]
   let operations ← match f.getObjVal? "operations" with
     | .ok entries => do
@@ -548,7 +551,7 @@ private def procedure (f : Json) : Except String Procedure := do
       then some i else none
     | _ => none
   unless operations.map Prod.fst == params do throw "operation contracts differ from Rust parameters"
-  return ⟨requested, name, cfg, loans, scripts, pre, post, uses, contract, apps, source, operations⟩
+  return ⟨requested, name, cfg, loans, scripts, decreases, pre, post, uses, contract, apps, source, operations⟩
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]

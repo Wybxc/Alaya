@@ -23,7 +23,12 @@ end Clients
   .returned (ofFields [2^64-1])
 #guard checked.«recursion::units».run 1000 (ofFields [2,3]) == .returned (ofFields [7])
 
+#guard checked.«recursion::fusions».run 1000 (ofFields [7,4]) == .returned (ofFields [9])
+
 run_meta do
+  Svr.DependencyAudit.check [``checked.«recursion::fusions».total]
+    [``checked.«recursion::fusions».ranked, ``checked.«recursion::fusions».bounded,
+     ``Svr.Link.Recursive.provide] []
   for name in [``checked.«recursion::lower».total, ``checked.«recursion::upper».implements] do
     Svr.DependencyAudit.check [name]
       [``Svr.Link.Recursive.provide, ``Svr.Link.Recursive.ready,
@@ -35,6 +40,7 @@ run_meta do
      ``checked.«recursion::upper».provides] []
   Alaya.Language.audit [``checked.«recursion::add_units».runSafe, ``checked.«recursion::add_units».total,
     ``checked.«recursion::upper».total, ``checked.«recursion::split_maximum».total,
-    ``checked.«recursion::advance».total, ``checked.«recursion::units».total]
+    ``checked.«recursion::advance».total, ``checked.«recursion::units».total,
+    ``checked.«recursion::fusions».total]
 
 end RecursiveChecks

@@ -174,6 +174,7 @@ pub(crate) fn collect(
             body.function.contract.requires = c.requires;
             body.function.contract.ensures = c.ensures;
             body.function.annotations.using = c.using;
+            body.function.annotations.decreases = c.decreases;
             names = c.names;
         } else {
             for (i, (param, ty)) in tcx
