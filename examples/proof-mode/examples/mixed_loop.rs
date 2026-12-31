@@ -10,7 +10,7 @@ pub mod contents {
 
 #[alaya::total]
 #[alaya::spatial]
-#[requires(0 < data.len())]
+#[requires(!data.is_empty())]
 #[requires(contents::progress(cells(data), 0))]
 #[requires(points_to(*count, 0))]
 #[ensures(points_to(*count, limit))]

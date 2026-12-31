@@ -141,6 +141,7 @@ profile = "bi"
     [body] = json.loads(artifact.read_bytes())["functions"]
     require(body["evidence"]["public"]["correctness"] == "total", body["evidence"])
     for source, changed, error in [
+        ("#[requires(!data.is_empty())]", "", "unproved bound"),
         ("limit - done", "done", "invariant or decrease"),
         ("*count += 1;", "", "preservation or exit failed"),
         ("data[0] = done;", "data[0] = 0;", "preservation or exit failed"),

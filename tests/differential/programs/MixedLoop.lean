@@ -15,7 +15,7 @@ run_cmd do
 
 def fillSpec : Resource.Contract := fun _ b =>
   ⟨fun cell s => Alaya.BI.sep b
-      (Alaya.BI.emptyFact b ((bit (0 < s 0) = 1 ∧ True) ∧ s 1 = 0))
+      (Alaya.BI.emptyFact b ((¬ bit (s 0 = 0) = 1 ∧ True) ∧ s 1 = 0))
       (cell 0 0 0),
    fun cell s r => Alaya.BI.sep b (Alaya.BI.emptyFact b (True ∧ r 0 = s 2))
       (cell 0 0 (s 2))⟩

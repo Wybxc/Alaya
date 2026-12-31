@@ -494,7 +494,9 @@ impl<'tcx> Clauses<'tcx> {
     fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Clause>> {
         let ty = self.types.expr_ty(e);
         if slice_input(ty) {
-            return Err("a slice in a scalar clause must be observed through len()".into());
+            return Err(
+                "a slice in a scalar clause must be observed through len() or is_empty()".into(),
+            );
         }
         let shape = shape_of(self.tcx, ty)?;
         let one = |x| scalar(self.expr(x)?);
@@ -579,9 +581,11 @@ impl<'tcx> Clauses<'tcx> {
             E::Call(callee, inputs) if ty.is_bool() => self.predicate(callee, inputs)?,
             E::MethodCall(_, receiver, [], _)
                 if slice_input(self.types.expr_ty(receiver))
-                    && self.tcx.lang_items().slice_len_fn().is_some_and(|len| {
-                        self.types.type_dependent_def_id(e.hir_id) == Some(len)
-                    }) =>
+                    && let Some(method) = self.types.type_dependent_def_id(e.hir_id)
+                    && let Some(len) = self.tcx.lang_items().slice_len_fn()
+                    && (method == len
+                        || (self.tcx.parent(method) == self.tcx.parent(len)
+                            && self.tcx.item_name(method).as_str() == "is_empty")) =>
             {
                 let E::Path(ref q) = receiver.kind else {
                     return Err("expected a slice parameter".into());
@@ -589,7 +593,14 @@ impl<'tcx> Clauses<'tcx> {
                 let Res::Local(id) = self.types.qpath_res(q, receiver.hir_id) else {
                     return Err("expected a slice parameter".into());
                 };
-                slot(self.bindings.get(&id).ok_or("unbound slice")?.0)
+                // Match the inherent implementation of the slice length
+                // lang item. A same-named trait method can have other semantics.
+                let length = slot(self.bindings.get(&id).ok_or("unbound slice")?.0);
+                if method == len {
+                    length
+                } else {
+                    equals(length, number(0))?
+                }
             }
             E::MethodCall(_, receiver, [], _) => {
                 super::model::projection(self.tcx, self.types, e, receiver)?;
