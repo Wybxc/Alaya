@@ -32,16 +32,16 @@ private def events (i : Image) (c : Control) :=
 
 private theorem ins {i : Image} {c : Control} {a : Action}
     (ok : inspect ⟨i.body,[],[]⟩ ⟨c,[]⟩ = .ok ⟨a,events i c,[],{},none⟩) :
-    Instruction [] i c [] a (events i c) [] :=
+    TypedStatement [] i c [] a (events i c) [] :=
   (inspect_sound ok).instruction i rfl
 
-private theorem fork (i : Image) (test : Instruction [] i (pc 0 0) [] branch
+private theorem fork (i : Image) (test : TypedStatement [] i (pc 0 0) [] branch
     (events i (pc 0 0)) [])
-    (init : Instruction [] i (pc 1 0) [] zeroCase (events i (pc 1 0)) [])
-    (finish : Instruction [] i (pc 1 1 true) [] (.ret [.slot 1])
+    (init : TypedStatement [] i (pc 1 0) [] zeroCase (events i (pc 1 0)) [])
+    (finish : TypedStatement [] i (pc 1 1 true) [] (.ret [.slot 1])
       (events i (pc 1 1 true)) [])
     (endLoan : Returned i.body.cfg.signature [])
-    (next : Instruction [] i (pc 2 0) [] dec (events i (pc 2 0)) [])
+    (next : TypedStatement [] i (pc 2 0) [] dec (events i (pc 2 0)) [])
     (size : i.body.fields.length = 2)
     (n : Nat) (s : Values) (ok : byteRange s)
     (positive : byteRange (pred s) → (pred s 0).toNat < (s 0).toNat →

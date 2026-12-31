@@ -3,6 +3,7 @@ import Svr.Verification.Binding
 import Svr.Verification.Mode
 import Svr.Protocol
 import Svr.Semantics.ABI
+import Svr.Logic.Typing.Function
 
 /-! A user assertion has its own public contract. Retain the universal
 theorem and export a general FunctionSpec for the actual linked image. -/
@@ -88,8 +89,7 @@ theorem reuseCFG (mode : Correctness) (old current : Source) (slots : List Resou
   same ▸ proof
 
 def Realizes (i : Image) (api : Resource.Contract) (mode : Correctness := .total) : Prop :=
-  ∀ [_m : Model] (n : Nat), i.cost ≤ n →
-    Satisfies i ((api SpatialProp inferInstance).spec i.body.cfg.signature n) mode
+  TypedFunction i mode (fun [_] n => (api SpatialProp inferInstance).spec i.body.cfg.signature n)
 
 theorem realizes (i : Image) (p : Resource.Procedure) (ok : Resource.Implements i p)
     (g : p.Ghost) : Realizes i (p.family g) p.mode :=

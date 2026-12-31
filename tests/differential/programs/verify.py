@@ -555,7 +555,7 @@ set_option maxRecDepth 16384
 #alaya_program "fields.json"
 run_meta do
   Svr.DependencyAudit.check [``checked.«downstream::bump_left».total]
-    [``checked.«downstream::inc».provides, ``Svr.Logic.Instruction.call,
+    [``checked.«downstream::inc».provides, ``Svr.Logic.TypedStatement.call,
      ``Partition.frame, ``Triple.frame, ``Exposable.expose, ``Exposable.collect] []
   Alaya.Language.audit [``checked.«downstream::bump_left».total, ``checked.«downstream::ends».total]
 """)

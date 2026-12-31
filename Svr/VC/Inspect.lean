@@ -200,7 +200,7 @@ def inspect (u : Source) (site : Site) : Except String Inspection := do
   return {row with view}
 
 structure Matches (u : Source) (site : Site) (row : Inspection) : Prop where
-  instruction : ∀ i : Image, i.body = u.body → Instruction u.loans i site.control site.live
+  instruction : ∀ i : Image, i.body = u.body → TypedStatement u.loans i site.control site.live
     row.action row.events row.after
   returned : exitOK u.body row.after row.action
   valid : validView u.body site.control row.action row.view

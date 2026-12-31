@@ -163,7 +163,7 @@ theorem executeAt {x : Values} {n : Nat} (sig : image.body.cfg.signature = api.s
 run_meta Alaya.Language.audit [``LifetimeLogic.Authority.fresh, ``LifetimeLogic.Authority.transition,
   ``LifetimeLogic.Authority.replay_frame, ``acquireAccount, ``Authorized.update, ``Observations.update,
   ``instruction, ``compute, ``Triple.step, ``Triple.bind, ``Triple.frame, ``Exposable.expose,
-  ``Exposable.collect, ``Partition.frame, ``Instruction.call, ``StmtWP.invoke,
+  ``Exposable.collect, ``Partition.frame, ``TypedStatement.call, ``StmtWP.invoke,
   ``Memory.update, ``Memory.pointsTo_exclusive, ``Memory.allocation_distinct, ``Memory.fields_append,
   ``Memory.Names.unique, ``Memory.DeliveryFits.deliver, ``Satisfies.sequence, ``Satisfies.frame, ``Satisfies.consequence, ``verified, ``typed,
   ``Triple.loop, ``StmtWP.loop, ``Invoke.recursive, ``Satisfies.recursive, ``typedBy_rule, ``totalAt, ``executeAt,

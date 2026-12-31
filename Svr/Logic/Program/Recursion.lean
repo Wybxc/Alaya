@@ -58,7 +58,7 @@ theorem Invoke.weaken {scope : Scope} (p : Invoke i s K n scope) (extra : n ≤ 
 
 /-- A mutually recursive family of calls. The induction hypothesis is
 an open invocation under an arbitrary caller stack and frame. It may be
-used at a call site through `Instruction.call`, never at the same rank. -/
+used at a call site through `TypedStatement.call`, never at the same rank. -/
 theorem Invoke.recursive (wf : WellFounded smaller) (fn : α → Image)
     (input : α → Values) (pre : α → Prop) (post : α → Values → Prop)
     (budget : α → Nat)

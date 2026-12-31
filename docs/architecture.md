@@ -304,6 +304,17 @@ a slice element from a continuation that accepts its final value. A
 [location](../Svr/Logic/Places/State.lean) can be fully initialized while
 an active loan suspends access. A move leaves a hole until a write restores it.
 
+[Typed operands and rvalues](../Svr/Logic/Typing/Operand.lean) supply the
+initialization, width and range proofs for a physical store. Assignment,
+indexed loads and return delivery all write `TypedValue`s. A
+[typed statement](../Svr/Logic/Typing/Statement.lean) connects the fetched
+action and its events to the permission ledger. Its preservation theorem
+produces a [typed step](../Svr/Logic/Typing/Block.lean). Both statement
+calculi compose these steps with `TypedBlock` and consume one observation
+stage per step, including jumps with no access events. Both export the
+same [typed function judgment](../Svr/Logic/Typing/Function.lean), universally
+quantified over the caller's model and stack capacity.
+
 A returned reference carries actual pointer bytes in the output.
 [Resumption](../Svr/Semantics/State.lean) checks the address against
 candidate places. The [result rule](../Svr/Logic/Typing/Result.lean)

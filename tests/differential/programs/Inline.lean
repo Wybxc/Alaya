@@ -69,7 +69,7 @@ run_meta do
     [``checked.«inline::inc».spatial, ``Satisfies.sequence, ``Satisfies.frame, ``Noel.twp_seq_cut] []
   Svr.DependencyAudit.check [``preserves]
     [``checked.«inline::step».cfg, ``checked.«inline::step».discharged, ``pureFrame,
-     ``Svr.Logic.StmtWP.invoke, ``Svr.VC.certify, ``Svr.VC.Proves.row, ``Svr.VC.action_sound, ``Svr.Logic.Instruction.call, ``Noel.twp_frame] []
+     ``Svr.Logic.StmtWP.invoke, ``Svr.VC.certify, ``Svr.VC.Proves.row, ``Svr.VC.action_sound, ``Svr.Logic.TypedStatement.call, ``Noel.twp_frame] []
   Svr.DependencyAudit.check [``checked.«inline::step».implementsBytes]
     [``checked.«inline::step».cfg, ``Svr.Logic.Provides.implementsBytes,
      ``Svr.Semantics.decode_encodeABI, ``Svr.Logic.Memory.Holds.assign,

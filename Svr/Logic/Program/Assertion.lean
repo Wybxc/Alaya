@@ -69,15 +69,11 @@ theorem strengthen (sub : R ⊢ₙ P) (run : Executes loans i c ps bases s P K s
   exact Complete.trans (BI.sep_mono_right (BI.sep_mono_left sub))
     (run f h k gs hold roots types room limit saved protectedFields extra E Φ stage ok kont)
 
-theorem advance (p : Instruction loans i c ps a es qs) (move : Moves i c s es a e z)
-    (after : Continues loans i qs e bases z P K scope) :
-    Executes loans i c ps bases s P K scope := by
+theorem localStep {src dst trace} (p : TypedStep loans i src s trace dst z)
+    (next : Executes loans i dst.control dst.live bases z P K scope.prior) :
+    Executes loans i src.control src.live bases s P K scope := by
   intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
-  obtain ⟨_,more,next⟩ := after
-  obtain ⟨t,action,ready,frame,stable⟩ := move f h k hold
-  have step := p.actual hold action
-  have auth := Authorized.localStep (i := i) (gs := gs) (k := k)
-    (t := t) (d := e.target) (p.permit more hold)
+  obtain ⟨t,step,auth,ready,frame,stable⟩ := p f h k gs hold
   have frozen := PreservesFields.of_keeps frame protectedFields.apart
   refine authorizedStep step auth (fun _ => Piece.valid_single.mp)
     (protectedFields.localChange frame stable) _ (fun child earlier => next f t k gs ready roots types
@@ -86,7 +82,20 @@ theorem advance (p : Instruction loans i c ps a es qs) (move : Moves i c s es a 
   exact Complete.trans (kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _))
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
-theorem ret {xs : List Scalar} (p : Instruction loans i c ps (.ret xs) es qs)
+theorem block {src dst trace} (p : TypedBlock loans i src s trace dst z)
+    (next : Executes loans i dst.control dst.live bases z P K (trace.foldl (fun B _ => B.prior) scope)) :
+    Executes loans i src.control src.live bases s P K scope := by
+  induction p generalizing scope with
+  | nil => exact next
+  | cons stmt _ ih => exact localStep stmt (ih next)
+
+theorem advance (p : TypedStatement loans i c ps a es qs) (move : Moves i c s es a e z)
+    (after : Continues loans i qs e bases z P K scope) :
+    Executes loans i c ps bases s P K scope := by
+  obtain ⟨_,more,next⟩ := after
+  exact localStep (p.preserve move more) next
+
+theorem ret {xs : List Scalar} (p : TypedStatement loans i c ps (.ret xs) es qs)
     (allowed : Returned i.body.cfg.signature qs)
     (observed : Observed i.body.cfg.signature (values s xs)) :
     Executes loans i c ps bases s (K (values s xs)) K scope := by
@@ -124,7 +133,7 @@ private theorem root {b : Body} {src : Index}
   exact Option.map_eq_some_iff.mp atSlot
 
 theorem load {dst : Nat} {src : Index} {v : Int}
-    (p : Instruction loans i c ps (.loadIndex dst src e) es qs)
+    (p : TypedStatement loans i c ps (.loadIndex dst src e) es qs)
     (valid : 0 ≤ src.index.eval s ∧ src.index.eval s < src.length.eval s)
     (next : src.element.lo ≤ v ∧ v ≤ src.element.hi → Continues loans i qs e bases
       (patch i.body.fields.length s (List.range' dst 1) [v]) P K scope) :
@@ -142,7 +151,7 @@ theorem load {dst : Nat} {src : Index} {v : Int}
   have fits : fits (ofFields [v]) 0 [src.element] := by
     have bound := TypedPlace.bounds read
     rw [← ty]; exact ⟨bound.1,bound.2,trivial⟩
-  obtain ⟨t,store,ready,keep,stable⟩ := hold.store write rfl fits init
+  obtain ⟨t,store,ready,keep,stable⟩ := hold.store write ⟨[v],rfl,fits⟩ init
   change storeFields h ((f.fields.drop dst).take 1) [v] = some t at store
   have typed : src.element.lo ≤ v ∧ v ≤ src.element.hi := ⟨fits.1,fits.2.1⟩
   obtain ⟨_,more,go⟩ := next typed
@@ -163,7 +172,7 @@ theorem load {dst : Nat} {src : Index} {v : Int}
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
 theorem store {dst : Index} {value : Scalar} {v : Int}
-    (p : Instruction loans i c ps (.storeIndex dst value e) es qs)
+    (p : TypedStatement loans i c ps (.storeIndex dst value e) es qs)
     (valid : 0 ≤ dst.index.eval s ∧ dst.index.eval s < dst.length.eval s)
     (fits : dst.element.lo ≤ value.eval s ∧ value.eval s ≤ dst.element.hi)
     (after : Continues loans i qs e bases s P K scope) :

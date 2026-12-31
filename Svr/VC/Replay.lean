@@ -1,14 +1,11 @@
-import Svr.Logic.Borrow.Protocol
+import Svr.Logic.Typing.Block
 
 /-! A site includes the complete reference and permission state. Joins can
 share a site only when these agree, including initialization. -/
 namespace Svr.VC
 open Svr.Semantics Svr.Logic LifetimeLogic
 
-structure Site where
-  control : Control
-  live : Permissions
-  deriving DecidableEq, Lean.ToExpr
+abbrev Site := TypingContext
 
 def entry (b : Body) : Site := ⟨b.entry, roots b⟩
 

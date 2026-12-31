@@ -17,9 +17,9 @@ theorem resume_member {r : Values} {d : Delivery} {e : Edge} (choice : continuat
     rw [eq,continuation] at choice
     simpa [continuations] using chosen choice
 
-theorem Instruction.call {scope : Scope} {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
+theorem TypedStatement.call {scope : Scope} {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
     {slot n m : Nat} {s : Values} {K : Values → Prop} {args : List Scalar} {d : Delivery} {es : Events}
-    (p : Instruction loans i c ps (.call slot args d) es qs)
+    (p : TypedStatement loans i c ps (.call slot args d) es qs)
     (flat : d.bases = [])
     (target : i.target slot = some callee) (sub : m ≤ n)
     (sig : i.body.imports[slot]? = some callee.body.cfg.signature)

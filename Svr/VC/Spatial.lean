@@ -193,7 +193,7 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Edge}
         exact ⟨next,by simpa [Semantics.select,equal] using chosen,by simpa [select,equal] using after⟩
 
 theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : List Procedure} (bound : Link.Supplied Implements i slots)
-    (typed : i.body.imports = slots.map Procedure.signature) (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
+    (typed : i.body.imports = slots.map Procedure.signature) (p : TypedStatement loans i c ps a es qs) (exit : exitOK i.body qs a)
     (ready : Paths scope loans i qs xs K (edges a) ds) :
     Executes loans i c ps xs s (action mode slots i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K scope := by
   cases a with
@@ -225,9 +225,7 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
             exact direct ready _
         · exact impossible
   | ret => exact learn (Executes.ret p exit)
-  | jump =>
-    exact Executes.advance p (fun _ h _ hold =>
-      ⟨h,rfl,hold.same p.checked,Memory.Keeps.refl _ _,rfl⟩) (direct ready s)
+  | jump => exact Executes.advance p p.moveJump (direct ready s)
   | clear => exact Executes.advance p p.moveClear (direct ready s)
   | assign => exact learn fun valid => Executes.advance p (p.moveAssign valid) (direct ready _)
   | guard => exact learn fun valid => Executes.advance p (p.moveGuard valid) (direct ready _)

@@ -127,7 +127,8 @@ theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
     have size := congrArg List.length layout
     simp only [List.length_take] at size ⊢
     omega
-  obtain ⟨u,store,holds,frame,sz⟩ := after.store wt count (fits_take valid layout) (arms e choice)
+  obtain ⟨u,store,holds,frame,sz⟩ := after.store wt
+    ⟨_,count,fits_take valid layout⟩ (arms e choice)
   refine ⟨u,store,holds,?_,sz.trans result.restored⟩
   intro reg v atH apart
   exact frame (result.kept atH (fun x hx => apart x (sel.subset hx))) apart

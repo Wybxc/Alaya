@@ -25,7 +25,7 @@ run_meta do
       [``Svr.Link.Recursive.provide, ``Svr.Link.Recursive.ready,
        ``checked.«recursion::lower».ranked, ``checked.«recursion::upper».ranked,
        ``checked.«recursion::lower».bounded, ``checked.«recursion::upper».bounded,
-       ``Svr.Logic.Instruction.call] [``checked.«recursion::add_units».ranked]
+       ``Svr.Logic.TypedStatement.call] [``checked.«recursion::add_units».ranked]
   Svr.DependencyAudit.check [``checked.«recursion::split_maximum».total]
     [``Clients.checked.«recursion::split_maximum».cfg, ``Svr.Verification.reuseCFG,
      ``checked.«recursion::upper».provides] []

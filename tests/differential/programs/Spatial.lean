@@ -38,7 +38,7 @@ run_cmd do
 
 run_meta do
   Svr.DependencyAudit.check [``checked.«transfer::sweep».cfg]
-    [``Svr.Logic.Instruction.call, ``Svr.Logic.Spatial.Partition.frame,
+    [``Svr.Logic.TypedStatement.call, ``Svr.Logic.Spatial.Partition.frame,
      ``Svr.Logic.Spatial.Triple.cut, ``Svr.Logic.Spatial.Checkpoint.applyRule,
      ``Alaya.BI.prepare, ``Alaya.BI.resume] [``Svr.Verification.reuseCFG]
 

@@ -38,6 +38,8 @@ proofs() (
     tests_env lean tests/differential/programs/Correctness.lean
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example recursion --release --deny-unverified --locked
     tests_env lean tests/differential/programs/Recursion.lean
+    cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example partial_move --release --deny-unverified --locked
+    tests_env lean tests/differential/programs/PartialMove.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example transfer --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Spatial.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example inline_proofs --release --deny-unverified --no-search --locked

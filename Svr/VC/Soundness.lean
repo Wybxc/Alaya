@@ -49,7 +49,7 @@ private theorem delivery {d : Delivery} {out : Values} {width : Nat}
 
 theorem action_sound {mode : Correctness} (le : scope ≤ .full mode) {lib : Interface} {c es a qs}
     (linked : Calls i lib) (slots : i.body.imports = lib.map PublicSpec.signature)
-    (p : Instruction loans i c ps a es qs) (exit : exitOK i.body qs a)
+    (p : TypedStatement loans i c ps a es qs) (exit : exitOK i.body qs a)
     {view : Option Spatial.Partition} (handoff : validView i.body c a view)
     (ready : Alternatives linked.reserve scope loans i qs (edges a) ds)
     (h : actionVC lib i.body.fields.length ds s K a mode) :

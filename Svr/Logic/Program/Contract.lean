@@ -1,4 +1,5 @@
 import Svr.Logic.Program.Provides
+import Svr.Logic.Typing.Function
 import Svr.Logic.Program.View
 import Svr.Logic.Program.Recursion
 
@@ -189,7 +190,7 @@ theorem typed (p : Provides i api) (budget : i.cost ≤ n) :
   typedBy_rule (budget := fun _ => n) p.signature (fun s ok => (p.invoke s ok).weaken budget)
 
 def SpatialTheorem (image : Image) (spec : PublicSpec) : Prop :=
-  ∀ [_m : Model] n, image.cost ≤ n → Satisfies image (typedSpec spec n) spec.mode
+  TypedFunction image spec.mode (fun [_] n => typedSpec spec n)
 
 omit model in
 theorem spatialTheorem (p : Provides i api) : SpatialTheorem i api :=

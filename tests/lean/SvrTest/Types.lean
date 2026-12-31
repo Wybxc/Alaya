@@ -1,5 +1,7 @@
 import Svr.Logic.Places
 import Svr.Logic.Program.Access
+import Svr.Logic.Program.Assertion
+import Svr.Logic.Typing.Function
 import Alaya.Language.Audit
 
 namespace SvrTest.Types
@@ -41,7 +43,10 @@ example (f : Field) (a : SemanticType.Bounded f.type) :
     (TypedPlace.scalar resources f).owns a = Memory.field resources f a.val :=
   TypedPlace.scalar_owns f a
 
-run_meta Alaya.Language.audit [``TypedValue.append,``SemanticType.Copy.product,
+run_meta Alaya.Language.audit [``TypedRvalue.value,``TypedStatement.preserve,
+  ``TypedBlock.execute,``TypedBlock.append,``TypedBlock.stmt,``Executes.block,
+  ``TypedFunction.weaken,``TypedFunction.frame,``TypedFunction.consequence,
+  ``TypedValue.append,``SemanticType.Copy.product,
   ``TypedPlace.product_owns,``TypedPlace.cell_eq,``TypedPlace.copy,``TypedPlace.focus,
   ``observeTyped,``writeTyped,``LocationType.moved,``LocationType.sibling,
   ``LocationType.hole,``LocationType.putBack,``LocationType.exclusive,``LocationType.check_iff]

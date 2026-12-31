@@ -24,7 +24,7 @@ theorem anyProvider [Model] (i : Image)
 
 run_meta do
   Svr.DependencyAudit.check [``anyProvider]
-    [``Svr.Verification.openSpatial, ``Svr.Logic.Instruction.call,
+    [``Svr.Verification.openSpatial, ``Svr.Logic.TypedStatement.call,
      ``Svr.Logic.Spatial.Satisfies.frame, ``Alaya.BI.applySpec,
      ``Svr.Logic.Spatial.Partition.frame] [``Svr.Verification.reuseCFG]
   Alaya.Language.audit [``anyProvider]

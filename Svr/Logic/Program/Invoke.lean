@@ -52,7 +52,7 @@ theorem Executes.call {scope : Scope} {mode : Correctness}
     {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
     {slot : Nat} {s : Values} {args : List Scalar} {d : Delivery} {es : Events}
     {xs : Fields} {api : Conditions SpatialProp} {K after : Values → SpatialProp}
-    (p : Instruction loans i c ps (.call slot args d) es qs)
+    (p : TypedStatement loans i c ps (.call slot args d) es qs)
     (target : i.target slot = some callee) (capacity : callee.cost ≤ i.reserve)
     (sig : i.body.imports[slot]? = some callee.body.cfg.signature)
     (views : Selects i.body.cfg.signature.slices d.bases callee.body.cfg.signature.slices)

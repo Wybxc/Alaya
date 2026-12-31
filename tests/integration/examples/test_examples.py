@@ -72,9 +72,13 @@ class ExampleDiscovery(unittest.TestCase):
         packages = examples.packages(self.root)[self.workspace]
         with redirect_stdout(StringIO()):
             examples.check(self.workspace, packages, True)
+        # Complete coverage accepts a safe, intentionally nonterminating body.
+        self.library.write_text("pub fn serve() { loop {} }")
+        with redirect_stdout(StringIO()):
+            examples.check(self.workspace, packages, True)
         for body, reason in [
             ("", "incomplete verification"),
-            ("pub fn unfinished() { loop {} }", "Unsupported"),
+            ("pub fn real(x: f32) -> f32 { x }", "Unsupported"),
             ("pub fn broken() { assert!(false); }", "Unproved"),
         ]:
             with self.subTest(reason=reason), redirect_stdout(StringIO()):
