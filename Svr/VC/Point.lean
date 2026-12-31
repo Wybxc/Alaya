@@ -153,7 +153,7 @@ use identical rules for projecting cells, lengths and scalar values. -/
 def observePredicate (b : Body) (f : LifetimeLogic.Permissions) (c : Control)
     (visible : Place → Bool) (spec : Spec.PredicateSite Place Spec.ProofTerm) :
     Except String (Spec.PredicateSite Nat Scalar) := do
-  spec.resolve (projectSlice b f c visible) (read b f c visible) b.cfg.signature.resultWidth
+  spec.resolve (projectSlice b f c visible) (read b f c visible) b.cfg.signature
 
 def publicPredicate (sg : Svr.Rust.Signature) (claim : Spec.PredicateClaim Place Spec.ProofTerm) :
     Except String (Spec.PredicateSite Nat Scalar) :=

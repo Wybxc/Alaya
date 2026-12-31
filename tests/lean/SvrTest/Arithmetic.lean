@@ -16,7 +16,7 @@ private def execute (ty : RustType) (op : Svr.Rust.Arithmetic) (inputs : Value)
   let ret := match flag with
     | none => ty
     | some b => RustType.product ⟨2,1⟩ none [(0,ty),(1,b)]
-  let layout := Svr.Rust.Signature.mk [ty,ty] ret
+  let layout := Svr.Rust.Signature.mk [ty,ty] ret false
   let b := Body.mk ⟨layout, [], [⟨[ins],endBlock⟩, ⟨[], .ret⟩]⟩ []
   (Image.root ⟨"arithmetic",b,[]⟩).runBytes 3 inputs
 

@@ -869,7 +869,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/21", data["format"])
+    require(data["format"] == "svr/program/22", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

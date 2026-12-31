@@ -10,7 +10,7 @@ private def diamonds (n : Nat) : Source :=
     let k := 3*i
     [BasicBlock.mk [] (.switch (.read (.copy (.direct 1))) [(0,k+1)] (k+2)),
      ⟨[],.jump (k+3)⟩, ⟨[],.jump (k+3)⟩]
-  ⟨⟨⟨⟨[.bool ⟨1,1⟩], .product ⟨0,1⟩ none []⟩, [], blocks ++ [⟨[],.ret⟩]⟩, []⟩, [], []⟩
+  ⟨⟨⟨⟨[.bool ⟨1,1⟩], .product ⟨0,1⟩ none [],false⟩, [], blocks ++ [⟨[],.ret⟩]⟩, []⟩, [], []⟩
 
 private def reject (name : Name) (s : Source) (p : Plan) : MetaM Unit := do
   let env ← getEnv

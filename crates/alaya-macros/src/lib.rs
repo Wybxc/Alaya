@@ -200,6 +200,13 @@ pub fn spatial(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::clause("spatial", args, item)
 }
 
+/// Permit an unwind exit after checking its cleanup and postcondition.
+#[cfg(feature = "spec")]
+#[proc_macro_attribute]
+pub fn may_unwind(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::may_unwind(args, item)
+}
+
 /// Check a generic body at a stated scalar instantiation. The Rust item
 /// remains generic and every verified caller must use the same arguments.
 #[cfg(feature = "spec")]

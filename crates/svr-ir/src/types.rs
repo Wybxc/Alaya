@@ -83,6 +83,8 @@ pub struct TypeArgument {
 pub struct Signature {
     pub parameters: Vec<RustType>,
     pub result: RustType,
+    /// An exit tag precedes the returned resource observations.
+    pub may_unwind: bool,
 }
 
 pub fn bin<T, R>(op: fn(Box<T>, Box<T>) -> R, a: T, b: T) -> R {

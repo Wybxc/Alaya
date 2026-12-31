@@ -115,6 +115,10 @@ def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
     | .cells i => return mkApp ctx.cells (toExpr (CellPath.slice i))
     | .length i => return ctx.input sg i
     | .value t => return math s t
+    | .unwound =>
+      let some r := result | throwError "unwound() outside a postcondition"
+      unless sg.mayUnwind do throwError "unwound() requires may_unwind"
+      return r 0
     | .resultField i =>
       let some v := result | throwError "result outside a postcondition"
       unless i < sg.resultWidth do throwError "invalid result field"

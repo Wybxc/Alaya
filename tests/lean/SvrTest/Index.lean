@@ -16,7 +16,7 @@ private def replaceAt (replacement : Int) : Image :=
     .sliceLen (.direct 3) 1,
     .loadIndex (.direct 0) (.slice 1) atIndex,
     .storeIndex (.slice 1) atIndex (.num replacement)],.ret⟩
-  .root ⟨"replaceAt",⟨⟨⟨[.slice ⟨16,8⟩ ⟨2,2⟩ .u16,len],element⟩,[len],[body]⟩,[]⟩,[]⟩
+  .root ⟨"replaceAt",⟨⟨⟨[.slice ⟨16,8⟩ ⟨2,2⟩ .u16,len],element,false⟩,[len],[body]⟩,[]⟩,[]⟩
 
 private def exercise (i v : Int) : Option (Int × List Int) := do
   let (xs,h) ← reserveObjects .empty [buffer]

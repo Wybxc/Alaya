@@ -178,36 +178,44 @@ pub(crate) struct Environment<'tcx> {
     pub output: ty::Ty<'tcx>,
 }
 
+fn markers(tcx: TyCtxt<'_>, root: LocalDefId) -> Vec<LocalDefId> {
+    let E::Block(body, _) = tcx.hir_body_owned_by(root).value.kind else {
+        return Vec::new();
+    };
+    body.stmts
+        .iter()
+        .filter_map(|stmt| {
+            let StmtKind::Item(item) = stmt.kind else {
+                return None;
+            };
+            let id = item.owner_id.def_id;
+            (tcx.parent(id.to_def_id()) == root.to_def_id()).then_some(id)
+        })
+        .collect()
+}
+
+pub(crate) fn may_unwind(tcx: TyCtxt<'_>, root: LocalDefId) -> bool {
+    markers(tcx, root).into_iter().any(|id| {
+        tcx.def_kind(id) == DefKind::Const
+            && crate::generated_by(tcx, id, &["may_unwind"])
+            && tcx.item_name(id.to_def_id()).as_str() == "__ALAYA_MAY_UNWIND"
+    })
+}
+
 /// Extract only type aliases introduced by the specialization macro.
 /// The identifier selects a generic parameter, the model comes from
 /// rustc's resolved type (including ordinary user-written aliases).
 pub(crate) fn specializations(tcx: TyCtxt<'_>, root: LocalDefId) -> Vec<(String, LocalDefId)> {
-    let E::Block(body, _) = tcx.hir_body_owned_by(root).value.kind else {
-        return Vec::new();
-    };
     let mut result = Vec::new();
-    for stmt in body.stmts {
-        let (StmtKind::Expr(expr) | StmtKind::Semi(expr)) = stmt.kind else {
-            continue;
-        };
-        let E::Block(block, _) = expr.kind else {
-            continue;
-        };
-        for local in block.stmts {
-            let StmtKind::Item(item) = local.kind else {
-                continue;
-            };
-            let id = item.owner_id.def_id;
-            if tcx.def_kind(id) == DefKind::TyAlias
-                && tcx.parent(id.to_def_id()) == root.to_def_id()
-                && crate::generated_by(tcx, id, &["specialize"])
-                && let Some(name) = tcx
-                    .item_name(id.to_def_id())
-                    .as_str()
-                    .strip_prefix("__AlayaSpecialize_")
-            {
-                result.push((name.to_owned(), id));
-            }
+    for id in markers(tcx, root) {
+        if tcx.def_kind(id) == DefKind::TyAlias
+            && crate::generated_by(tcx, id, &["specialize"])
+            && let Some(name) = tcx
+                .item_name(id.to_def_id())
+                .as_str()
+                .strip_prefix("__AlayaSpecialize_")
+        {
+            result.push((name.to_owned(), id));
         }
     }
     result
@@ -323,7 +331,11 @@ pub(crate) fn operations(
                 heap_budget: None,
                 allocation_bound: None,
                 implicit_resources: false,
-                signature: Signature { parameters, result },
+                signature: Signature {
+                    parameters,
+                    result,
+                    may_unwind: false,
+                },
                 predicate: source.and_then(|s| s.predicate.clone()),
                 contract: svr_ir::contract::Contract {
                     correctness: if source.is_some_and(|s| s.total) {

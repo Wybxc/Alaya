@@ -237,6 +237,16 @@ pub mod sequence {
     }
 
     #[logic]
+    pub fn unit() -> IProp {
+        emp()
+    }
+
+    #[logic]
+    pub fn finished(n: Int, raised: Int) -> IProp {
+        empty((n == 0 && raised == 1) || (0 < n && raised == 0))
+    }
+
+    #[logic]
     pub fn released() -> IProp {
         empty(0 == 0)
     }
@@ -399,6 +409,25 @@ pub fn replace_at(b: &mut MiniVec<u16>, i: usize, z: u16) -> u16 {
         }
         None => 0,
     }
+}
+
+#[alaya::may_unwind]
+#[alaya::spatial]
+#[requires(sequence::unit())]
+#[ensures(sequence::finished(n, unwound()))]
+pub fn require_present(n: usize) {
+    assert!(n > 0);
+}
+
+// Both the return edge and rustc's unwind cleanup have to run Drop.
+// The postcondition accounts for the exit and retains no allocation.
+#[alaya::total]
+#[alaya::may_unwind]
+#[alaya::spatial(xs)]
+#[requires(sequence::live(buffer(b.ptr), b.ptr, b.cap, xs))]
+#[ensures(sequence::finished(b.len, unwound()))]
+pub fn discard_checked(b: MiniVec<u16>) {
+    require_present(b.len);
 }
 
 fn main() {}

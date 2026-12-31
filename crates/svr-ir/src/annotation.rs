@@ -85,6 +85,7 @@ alaya_ir::tagged! {
         "address_limit" => AddressLimit,
         "ghost" => Ghost(name: String),
         "result" => Result,
+        "unwound" => Unwound,
         "result_field" => ResultField(index: usize),
         "final" => FinalValue(term: ProofTerm),
         "value" => Value(term: ProofTerm),

@@ -270,6 +270,7 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
 private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action := do
   match t with
   | .ret => finish b refs
+  | .resume => finish b refs true
   | .unreachable => return .fault
   | .jump i => return .jump (← nextEdge ⟨i,0⟩ refs)
   | .allocArray ty count dest i =>

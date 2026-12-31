@@ -331,7 +331,8 @@ its loan and receives the final contents alongside the result.
   parameter makes termination part of the callback's contract.
 - Local assignments, `if`, simple `match`, direct calls, [function pointer parameters](../proof-mode.md#call-an-operation-twice), [shared loans](borrowing.md#shared-references),
   exclusive loans, reborrows and certain returned scalar projections are supported. A
-  diverging call such as a failed assertion requires an impossible path.
+  failed assertion must be unreachable unless the function explicitly
+  permits [unwinding](predicates.md#specify-both-exits).
   The [planner](../../Svr/VC/Plan.lean) handles loops when it can find
   a stable header and an invariant. A total proof also needs a decrease
   on each reachable back edge.
@@ -382,6 +383,12 @@ An explicit total request fails if the stronger proof fails. Look for
 `[WP]`, `[TWP]` or `[TWP inferred]` in Cargo output. The JSON event
 `svr-function` separates `requested` from `established`. A previously
 inferred guarantee is checked again when its inputs change.
+
+The set of allowed exits is independent of termination. By default,
+only normal returns satisfy the contract. A unit function marked
+`#[alaya::may_unwind]` may instead finish after verified cleanup. Its
+postcondition applies on both exits, including for a total proof. The
+report states `normal and unwind exits` and includes `may_unwind` in JSON.
 
 ## Loops
 

@@ -54,6 +54,7 @@ inductive Argument where
 inductive Destination where
   | value (place : Place)
   | reference (holder : Nat)
+  | outcome (dest : Place) (flag dispatch cleanup : Nat)
   deriving ToExpr
 
 inductive IndexBase where
@@ -89,6 +90,7 @@ inductive Statement where
 
 inductive Terminator where
   | ret
+  | resume
   | unreachable
   | jump (target : Nat)
   | allocArray (element : ScalarType) (count : Operand) (dest : Place) (target : Nat)
@@ -104,7 +106,8 @@ inductive Terminator where
   deriving ToExpr
 
 def Terminator.successors : Terminator → List Nat
-  | .ret | .unreachable => []
+  | .ret | .resume | .unreachable => []
+  | .call _ _ (.outcome _ _ dispatch _) n => [n,dispatch]
   | .allocArray _ _ _ n | .freeArray _ _ _ n | .copyArray _ _ _ n => [n]
   | .newBox _ _ n | .drop _ n | .destroy _ _ n | .loadMember _ _ _ _ n | .jump n | .assert _ n | .call _ _ _ n => [n]
   | .switch _ cases fallback => fallback :: cases.map Prod.snd

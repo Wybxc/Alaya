@@ -19,7 +19,7 @@ private def readSlot (i : Nat) : Statement :=
 private def borrow : Statement := .borrow ptr ⟨localPair,[.field 0]⟩
 private def deref : Statement := .assign (.direct 0) [.read (.copy (.indirect ptr))]
 private def code (ss : List Statement) : Body :=
-  ⟨⟨⟨[],byte⟩,[pair,pointer,pointer],[⟨ss,.ret⟩]⟩,[]⟩
+  ⟨⟨⟨[],byte,false⟩,[pair,pointer,pointer],[⟨ss,.ret⟩]⟩,[]⟩
 
 private def execute (ss : List Statement) : ByteResult :=
   (Image.root ⟨"stack",code ss,[]⟩).runBytes (ss.length + 1) []
@@ -66,8 +66,8 @@ private def afterTerminator (term : Terminator) (imports : List Signature := [])
 
 #guard !afterTerminator (.switch (.read (.move left)) [] 1)
 #guard afterTerminator (.switch (.read (.copy left)) [] 1)
-#guard !afterTerminator (.call 0 [.value (.read (.move left))] (.value (.direct 0)) 1) [⟨[byte],byte⟩]
-#guard afterTerminator (.call 0 [.value (.read (.copy left))] (.value (.direct 0)) 1) [⟨[byte],byte⟩]
+#guard !afterTerminator (.call 0 [.value (.read (.move left))] (.value (.direct 0)) 1) [⟨[byte],byte,false⟩]
+#guard afterTerminator (.call 0 [.value (.read (.copy left))] (.value (.direct 0)) 1) [⟨[byte],byte,false⟩]
 
 -- Neither the original storage nor a fresh allocation at the same offset
 -- can be reached through the retired pointer.
@@ -107,11 +107,11 @@ private def overlap := RustType.product ⟨2,1⟩ none [(0,byte),(0,byte)]
 -- scalar-only records. An old drop terminator after a move is inert.
 private def record := RustType.product ⟨2,1⟩ (some "Record") [(0,byte),(1,byte)] true
 private def glue (t : RustType) : Svr.Rust.Signature :=
-  ⟨[.pointer ⟨8,8⟩ .exclusive t],.product ⟨0,1⟩ none []⟩
+  ⟨[.pointer ⟨8,8⟩ .exclusive t],.product ⟨0,1⟩ none [],false⟩
 
 private def destructorPlan (ss : List Statement) (finish : Terminator)
     (receiver : RustType := record) : Option String :=
-  let b : Body := ⟨⟨⟨[],byte⟩,[record,record],
+  let b : Body := ⟨⟨⟨[],byte,false⟩,[record,record],
     [⟨[.assign (.direct 0) [.num 0],writePair] ++ ss,finish⟩,
       ⟨[],.destroy 0 (.direct 2) 2⟩,⟨[],.ret⟩]⟩,[glue receiver]⟩
   match Plan.build ⟨b,[],[]⟩ with
@@ -131,7 +131,7 @@ private def dropBorrowed (next : Statement) (extraEntry : Bool := false) : Optio
   let dest := Place.indirect 1
   let sectionStart : Terminator := if extraEntry then
     .switch (.num 0) [(0,1)] 2 else .jump 1
-  let sig : Svr.Rust.Signature := ⟨[.pointer ⟨8,8⟩ .exclusive record,record],byte⟩
+  let sig : Svr.Rust.Signature := ⟨[.pointer ⟨8,8⟩ .exclusive record,record],byte,false⟩
   let b : Body := ⟨⟨sig,[],
     [⟨[.assign (.direct 0) [.num 0]],sectionStart⟩,
      ⟨[],.destroy 0 dest 2⟩,⟨[next],.ret⟩]⟩,[glue record]⟩

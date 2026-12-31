@@ -9,6 +9,7 @@ mod projections;
 mod shared;
 mod slices;
 mod specialize;
+mod unwind;
 use super::layout::{Shape, rust_type_in};
 use crate::{Check, identity};
 use operations::Operations;
@@ -30,8 +31,8 @@ use svr_ir::{
     annotation::{Annotations, Loan},
     cfg::{
         Argument, Arithmetic, Block, Callee, Constant, Destination, ExtractedBody as Graph,
-        LoanArgument, LoanResult, Operand, Place as LocationRef, Projection, Statement, Terminator,
-        number,
+        LoanArgument, Operand, Place as LocationRef, Projection, RegisterResult, Statement,
+        Terminator, number,
     },
     contract::Contract,
     linking::ExtractedProcedure,
@@ -101,6 +102,11 @@ impl<'a> Expansion<'a> {
             locals,
             blocks: Vec::new(),
         }
+    }
+    fn scratch(&mut self, ty: RustType) -> usize {
+        let n = self.local + self.locals.len();
+        self.locals.push(ty);
+        n
     }
     fn append(&mut self, statements: Vec<Statement>, terminator: Terminator<Callee>) -> usize {
         let n = self.first + self.blocks.len();
@@ -576,7 +582,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 }
                 let dest = if self.reference(destination.local) && destination.projection.is_empty()
                 {
-                    Destination::Loan(LoanResult::Reference(destination.local.index()))
+                    Destination::Register(RegisterResult::Reference(destination.local.index()))
                 } else {
                     Destination::Place(self.place(*destination)?.0)
                 };
@@ -685,7 +691,15 @@ pub(super) fn capture<'tcx>(
         }
         rust_type_in(tcx, env, pointers.view(tcx, local, model(t)))
     });
+    let may_unwind = crate::spec::contract::may_unwind(tcx, id);
+    if may_unwind && !body.return_ty().is_unit() {
+        return Err("may_unwind requires a unit return".into());
+    }
+    if may_unwind && !tcx.sess.panic_strategy().unwinds() {
+        return Err("may_unwind requires an unwinding target and panic=unwind".into());
+    }
     let signature = Signature {
+        may_unwind,
         result: types.next().ok_or("missing result local")??,
         parameters: types.by_ref().take(body.arg_count).collect::<Check<_>>()?,
     };
@@ -764,6 +778,11 @@ pub(super) fn capture<'tcx>(
             step
         } else {
             frame.terminator(t, &mut calls)?
+        };
+        let terminator = if may_unwind {
+            frame.unwinding(t, terminator, &mut expansion)?
+        } else {
+            terminator
         };
         blocks.push(Block {
             statements,

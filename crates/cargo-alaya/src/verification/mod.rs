@@ -289,8 +289,13 @@ impl<'a> Program<'a> {
                         format!(" for {args}")
                     })
                     .unwrap_or_default();
+                let exits = if result.evidence[index].public.signature.may_unwind {
+                    " (normal and unwind exits)"
+                } else {
+                    ""
+                };
                 session.status(format_args!(
-                    "Verified {kind} of {name}{detail} [{guarantee}]{scope}"
+                    "Verified {kind} of {name}{detail} [{guarantee}]{scope}{exits}"
                 ));
             }
         }

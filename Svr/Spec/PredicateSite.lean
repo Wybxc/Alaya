@@ -20,6 +20,7 @@ inductive Observation (L E : Type) where
   | length (slice : L)
   | ghost (name : String)
   | result
+  | unwound
   | resultField (index : Nat)
   | finalValue (term : E)
   | value (term : E)
@@ -56,7 +57,8 @@ def PredicateSite.libraries {L E} (p : PredicateSite L E) : List String :=
 The result itself also requires an observable scalar return. -/
 def Use.resolve (app : Use Place (PlaceExpr Op))
     (slice : Place → Except String (Nat × Nat))
-    (load : PlaceExpr Op → Except String Scalar) (outputWidth : Option Nat := none) :
+    (load : PlaceExpr Op → Except String Scalar) (outputWidth : Option Nat := none)
+    (mayUnwind : Bool := false) :
     Except String (Use Nat Scalar) := do
   let args ← app.args.mapM fun a => do
     match a with
@@ -71,22 +73,26 @@ def Use.resolve (app : Use Place (PlaceExpr Op))
       unless outputWidth.isSome do throw "final_value requires a postcondition"
       return .finalValue (← load t)
     | .value t => return .value (← load t)
+    | .unwound =>
+      unless mayUnwind && outputWidth.isSome do throw "unwound() requires a may_unwind postcondition"
+      return .unwound
     | .resultField i =>
+      if mayUnwind then throw "unwinding functions return unit"
       let some n := outputWidth | throw "result field requires a postcondition"
       unless i < n do throw "result field outside the returned value"
       return .resultField i
     | .result =>
-      unless outputWidth == some 1 do throw "result requires a scalar postcondition"
+      unless !mayUnwind && outputWidth == some 1 do throw "result requires a scalar postcondition"
       return .result
   return ⟨app.fn,args⟩
 
 def PredicateSite.resolve (p : PredicateSite Place (PlaceExpr Op))
     (slice : Place → Except String (Nat × Nat))
-    (load : PlaceExpr Op → Except String Scalar) (resultWidth : Nat) :
+    (load : PlaceExpr Op → Except String Scalar) (sig : Svr.Rust.Signature) :
     Except String (PredicateSite Nat Scalar) := do
   let claim : PredicateClaim Nat Scalar ← match p.claim with
     | .contract names f g => do
-        pure (.contract names (← f.resolve slice load) (← g.resolve slice load (some resultWidth)))
+        pure (.contract names (← f.resolve slice load) (← g.resolve slice load (some sig.resultWidth) sig.mayUnwind))
     | .invariant names f g => do
         pure (.invariant names (← f.resolve slice load) (← g.mapM (·.resolve slice load)))
   return ⟨claim,p.rules⟩

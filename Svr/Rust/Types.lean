@@ -322,11 +322,15 @@ structure Root where
 structure Signature where
   parameters : List RustType
   result : RustType
+  /-- When enabled, the observation carries a one-bit outcome in front
+  of the borrowed fields. The Rust return place itself still has type (). -/
+  mayUnwind : Bool := false
   deriving BEq, ToExpr, Repr
 
 namespace Signature
 
 def observable (l : Signature) : Bool :=
+  (!l.mayUnwind || l.result == .product ⟨0,1⟩ none []) &&
   l.parameters.all RustType.parameter && (match l.result with
     | .never _ => true
     | t@(.projected _ _ _ true) | t@(.elementLoan _ _ _ true) =>
@@ -367,7 +371,8 @@ def resultChoices (l : Signature) : Option (List Int) :=
   if l.returnsRef then some (l.projections.map Int.ofNat) else none
 
 def resultTypes (l : Signature) :=
-  if l.returnsRef then [ScalarType.index l.tail.length] else l.result.scalars
+  if l.returnsRef then [ScalarType.index l.tail.length] else
+  if l.mayUnwind then [⟨⟨1,1⟩,false,.boolean⟩] else l.result.scalars
 
 def outputs (l : Signature) :=
   l.resultTypes ++ (l.parameters.filter RustType.reference).flatMap (·.target.scalars)

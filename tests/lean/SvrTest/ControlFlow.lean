@@ -7,7 +7,7 @@ namespace SvrTest.ControlFlow
 open Svr.Rust Svr.Semantics Svr.Protocol
 
 def byte : RustType := .int ⟨1,1⟩ .u8
-def signature : Signature := ⟨[byte],byte⟩
+def signature : Signature := ⟨[byte],byte,false⟩
 def test : BasicBlock := ⟨[],.switch (.read (.copy (.direct 1))) [(0,1)] 2⟩
 def baseCase (z : Int) : BasicBlock := ⟨[.assign (.direct 0) [.num z]],.ret⟩
 def decrement : Statement := .arithmetic (.direct 1) .sub (.read (.copy (.direct 1))) (.num 1) false

@@ -245,4 +245,48 @@ private def element (vs : List Int) (i : Nat) : Option (Int × List Int) := do
 #guard element [10,20,30] 3 == some (0,[10,20,30])
 #guard element [10,20,30,40] 3 == some (40,[10,20,30,77])
 
+private def observed (n raised : Int) :=
+  (n = 0 ∧ raised = 1) ∨ (0 < n ∧ raised = 0)
+
+def checkLength : Resource.Contract := fun _ b =>
+  ⟨fun _ _ => Alaya.BI.emp b,
+   fun _ s r => emptyFact b (observed (s 0) (r 0))⟩
+
+def discard (xs : List Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => sep b (emptyFact b (0 < s 2 ∧ s 2 < 4611686018427387904))
+      (cell (.array ty xs) (s 0) (s 2)),
+    fun _ s r => emptyFact b (observed (s 1) (r 0))⟩
+
+theorem requirePresent :
+    Realizes checked.«mini_vec::require_present».image checkLength :=
+  checked.«mini_vec::require_present».spatial
+
+theorem discardChecked (xs : List Int) :
+    Realizes checked.«mini_vec::discard_checked».image (discard xs) .total (.heap 0) :=
+  checked.«mini_vec::discard_checked».spatial xs
+
+run_meta do
+  Svr.DependencyAudit.check [``Clients.checked.«mini_vec::discard_checked».cfg]
+    [``Resource.calling] [``checked.«mini_vec::require_present».provides,
+      ``checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».provides]
+  Svr.DependencyAudit.check [``discardChecked] [``Executes.freeArray,
+    ``checked.«mini_vec::require_present».provides,
+    ``checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».provides] []
+  Alaya.Language.audit [``requirePresent, ``discardChecked]
+
+-- Both the assertion failure and normal return must destroy the object.
+private def disposeOnExit (vs : List Int) : Option (Int × Nat) := do
+  let image := checked.«mini_vec::discard_checked».image
+  guard image.body.cfg.signature.mayUnwind
+  let (p,h) ← Radium.Heap.empty.reserve .heap (ty.layout.physical.array 4)
+  let data : Fields := (List.range vs.length).map fun j : Nat => ⟨p.offset ty.layout.physical j,ty⟩
+  let h ← storeFields h data vs
+  let args := ofFields [Radium.Handle.observe p, Int.ofNat vs.length, 4]
+  let (.returned r,t) := image.runIn 1200 h [] args | none
+  guard (!t.alive p)
+  return (r 0,live t)
+
+#guard disposeOnExit [] == some (1,0)
+#guard disposeOnExit [42,96] == some (0,0)
+
 end MiniVecChecks

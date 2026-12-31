@@ -83,9 +83,10 @@ private def rustType : Nat → Json → Except String RustType
     return ty
 
 private def abi (j : Json) : Except String Svr.Rust.Signature := do
-  fields j ["parameters","result"]
+  fields j ["parameters","result","may_unwind"]
   let s : Svr.Rust.Signature :=
-    ⟨← many (rustType 128) (← j.getObjVal? "parameters"), ← rustType 128 (← j.getObjVal? "result")⟩
+    ⟨← many (rustType 128) (← j.getObjVal? "parameters"), ← rustType 128 (← j.getObjVal? "result"),
+     ← (← j.getObjVal? "may_unwind").getBool?⟩
   unless s.observable do throw "unsupported type in scalar observation"
   return s
 
@@ -195,6 +196,8 @@ private def argument (j : Json) : Except String Argument := do
 
 private def destination (j : Json) : Except String Destination := do
   if let .ok [.str "ref", h] := arr j then return .reference (← h.getNat?)
+  if let .ok [.str "outcome",dst,f,d,c] := arr j then
+    return .outcome (← place dst) (← f.getNat?) (← d.getNat?) (← c.getNat?)
   return .value (← place j)
 
 private def indexBase (j : Json) : Except String IndexBase := do
@@ -261,6 +264,7 @@ private def bufferElement (f : Json) : Except String ScalarType := do
 
 private def terminator (j : Json) : Except String Terminator := do
   match ← arr j with
+  | [.str "resume"] => return .resume
   | [.str "return"] => return .ret
   | [.str "unreachable"] => return .unreachable
   | [.str "alloc_array",ty,n,dst,next] =>
@@ -323,6 +327,7 @@ private def observation (j : Json) : Except String (Observation Place ProofTerm)
   | [.str "value",t] => return .value (← proofTerm t)
   | [.str "final",t] => return .finalValue (← proofTerm t)
   | [.str "result"] => return .result
+  | [.str "unwound"] => return .unwound
   | [.str "result_field",i] => return .resultField (← i.getNat?)
   | _ => throw "invalid observation of a program value"
 
@@ -519,7 +524,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/21" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/22" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

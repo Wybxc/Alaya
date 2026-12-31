@@ -39,6 +39,30 @@ fn expand(
         .into()
 }
 
+pub(super) fn may_unwind(args: TokenStream, input: TokenStream) -> TokenStream {
+    if !args.is_empty() {
+        return Error::new(
+            proc_macro2::Span::call_site(),
+            "may_unwind takes no arguments",
+        )
+        .into_compile_error()
+        .into();
+    }
+    syn::parse(input)
+        .map(|mut f: syn::ItemFn| {
+            f.block.stmts.insert(
+                0,
+                parse_quote! {
+                    #[allow(dead_code)]
+                    const __ALAYA_MAY_UNWIND: () = ();
+                },
+            );
+            quote!(#f)
+        })
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Keep the selected types visible to rustc without modifying a generic
 /// signature or adding executable code to a destructor.
 pub(super) fn specialize(args: TokenStream, input: TokenStream) -> TokenStream {
@@ -55,7 +79,6 @@ pub(super) fn specialize(args: TokenStream, input: TokenStream) -> TokenStream {
                     "expected at least one type argument",
                 ));
             }
-            let mut aliases = Vec::new();
             for param in params {
                 let Some(ty) = &param.default else {
                     return Err(Error::new_spanned(param, "expected T = type"));
@@ -64,14 +87,23 @@ pub(super) fn specialize(args: TokenStream, input: TokenStream) -> TokenStream {
                     return Err(Error::new_spanned(param, "expected T = type"));
                 }
                 let name = quote::format_ident!("__AlayaSpecialize_{}", param.ident);
-                aliases.push(quote! {
-                    #[allow(non_camel_case_types, dead_code)]
-                    type #name = #ty;
-                });
+                if f.block.stmts.iter().any(|s| {
+                    matches!(s,
+                    Stmt::Item(syn::Item::Type(alias)) if alias.ident == name)
+                }) {
+                    return Err(Error::new_spanned(
+                        param,
+                        "duplicate or conflicting specialization",
+                    ));
+                }
+                f.block.stmts.insert(
+                    0,
+                    parse_quote! {
+                        #[allow(non_camel_case_types, dead_code)]
+                        type #name = #ty;
+                    },
+                );
             }
-            f.block
-                .stmts
-                .insert(0, syn::parse2(quote! {{ #(#aliases)* }})?);
             Ok(quote!(#f))
         })
         .unwrap_or_else(Error::into_compile_error)

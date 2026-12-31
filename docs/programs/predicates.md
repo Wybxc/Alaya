@@ -455,6 +455,30 @@ the compiler's reborrow site, the lifetime of the lender and the buffer
 assertion separately. It does not infer that an arbitrary raw pointer
 belongs to a record from its Rust lifetime.
 
+## Specify both exits
+
+In [mini_vec.rs](../../examples/proof-mode/examples/mini_vec.rs),
+`require_present` checks the length with `assert!`. Its spatial
+postcondition `sequence::finished(n, unwound())` specifies the exact
+outcome. The integer `unwound()` is 0 for a normal return and 1 when
+unwinding continues out of the function. It is a contract observation.
+The Rust function still returns `()`.
+
+Both `require_present` and its caller `discard_checked` explicitly opt in
+with `#[alaya::may_unwind]`. When the length is zero the caller follows
+rustc's cleanup edge. Its vector must still be destroyed with the original
+layout. A nonempty vector takes the normal edge with the same obligation.
+The caller's `#[alaya::total]` requires termination on either path.
+[Independent replay](../../tests/differential/programs/MiniVec.lean)
+checks the exit tag and physical deallocation in both cases.
+
+This rule covers unit functions with `panic=unwind`, plain assertion
+failures, ordinary calls and non-unwinding destructor bodies. A caller
+cannot ignore a callee's exceptional exit. Aborting, a second panic
+during cleanup, invalid memory accesses and failed arithmetic safety
+checks are still rejected on reachable paths. Panic hooks and payloads
+are outside the modeled execution.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and

@@ -35,5 +35,5 @@ pub use alaya_macros::spatial;
 pub mod spec;
 #[cfg(feature = "spec")]
 pub use alaya_macros::{
-    decreases, ensures, invariant, model, predicate, requires, specialize, total, using,
+    decreases, ensures, invariant, may_unwind, model, predicate, requires, specialize, total, using,
 };

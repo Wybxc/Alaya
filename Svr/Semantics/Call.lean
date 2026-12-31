@@ -215,7 +215,25 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
       let moved ← relocate storage refs src dst (some i)
       return ((i : Int), ⟨⟨pc, moved, storage⟩, [.transfer src dst (some i)]⟩)
     return .call slot xs ⟨lent,0,[],.pointer dst choices,bases⟩
+  | .outcome dst flag dispatch cleanup =>
+    unless b.cfg.signature.mayUnwind && abi.result == .product ⟨0,1⟩ none [] do
+      throw "expected an unwind-aware unit call"
+    let dest ← locate b refs .write dst
+    unless dest.type == abi.result do throw "incompatible unit destination"
+    if !abi.mayUnwind then
+      return .call slot xs ⟨lent,dest.base,[],.direct (← nextEdge pc refs),bases⟩
+    -- Deliver the logical exit tag separately from the Rust return
+    -- place. Only a fresh compiler temporary can drive this switch.
+    let some ⟨[],.switch (.read (.copy p)) [(0,n)] other⟩ := b.cfg.blocks[dispatch]?
+      | throw "invalid unwind dispatch"
+    unless p == .direct flag && flag > b.cfg.signature.parameters.length &&
+        n == next && other == cleanup do throw "incorrect unwind branches"
+    let out ← locate b refs .write p
+    unless out.type == .bool ⟨1,1⟩ do throw "expected a boolean outcome slot"
+    let edge ← nextEdge ⟨dispatch,0⟩ refs
+    return .call slot xs ⟨lent,out.base,out.type.scalars,.direct edge,bases⟩
   | .value dst =>
+    if abi.mayUnwind then throw "caller cannot discard an unwind outcome"
     if abi.returnsRef then throw "lost returned reference"
     let result ← locate b refs .write dst
     unless result.type == abi.result do throw "incompatible return type"
@@ -239,7 +257,7 @@ def bindDestroy (b : Body) (refs : Refs) (slot : Nat) (place : Place)
   let some abi := b.imports[slot]? | throw "unknown destructor slot"
   let storage := (← get).storage
   let x ← resolve b storage refs place
-  unless x.type.hasDestructor && x.type.valid &&
+  unless !abi.mayUnwind && x.type.hasDestructor && x.type.valid &&
       abi.parameters == [.pointer ⟨8,8⟩ .exclusive x.type] &&
       abi.result == .product ⟨0,1⟩ none [] do
     throw "incompatible destructor or receiver"
@@ -259,10 +277,14 @@ def bindDestroy (b : Body) (refs : Refs) (slot : Nat) (place : Place)
   let fields := List.range' x.base x.type.scalars.length
   return .call slot (fields.map Scalar.slot) ⟨fields,0,[],.direct (← nextEdge ⟨next,0⟩ refs),[]⟩
 
-def finish (b : Body) (refs : Refs) : Decode Action := do
+def finish (b : Body) (refs : Refs) (unwound : Bool := false) : Decode Action := do
   let sig := b.cfg.signature
+  if unwound && !sig.mayUnwind then throw "unexpected unwind exit"
   let mut result := []
-  if sig.returnsRef then
+  if sig.mayUnwind then
+    unless sig.result == .product ⟨0,1⟩ none [] do throw "unwinding functions must return unit"
+    result := [.num (if unwound then 1 else 0)]
+  else if sig.returnsRef then
     let [r] := sig.bindings | throw "ambiguous returned loan"
     let some view := refs.find? (·.holder == 0) | throw "missing returned reference"
     unless view.width == 1 && r.base ≤ view.base && view.base < r.base + r.width do
@@ -285,7 +307,7 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
   let out := b.cfg.base 0
   if b.fields.any ScalarType.isOwner then
     for i in storage.initialized do
-      if sig.ownedTypes.length ≤ i && (i < out || out + sig.resultWidth ≤ i) &&
+      if sig.ownedTypes.length ≤ i && (i < out || out + sig.result.scalars.length ≤ i) &&
           b.fields[i]?.any ScalarType.isOwner then
         let temporary := b.cfg.locals.zipIdx.any fun (ty,k) =>
           ty.projectedRoot?.isSome && b.cfg.base (sig.parameters.length+k+1) == i

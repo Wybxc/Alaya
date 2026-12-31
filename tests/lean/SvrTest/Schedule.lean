@@ -11,7 +11,7 @@ private def block : BasicBlock :=
     .assign (.indirect 4) [.num 17],
     .assign (.direct 0) [.read (.copy (.direct 1))]], .ret⟩
 
-private def body : Body := ⟨⟨⟨[byte],byte⟩,[byte,byte,ptr],[block]⟩,[]⟩
+private def body : Body := ⟨⟨⟨[byte],byte,false⟩,[byte,byte,ptr],[block]⟩,[]⟩
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
@@ -48,7 +48,7 @@ private def reuse : Source :=
     .transfer 4 5,
     .assign (.indirect 5) [.num 12],
     .assign (.direct 0) [.read (.copy (.direct 2))]]
-  ⟨⟨⟨⟨[byte,byte],byte⟩,[byte,ptr,ptr],[⟨stmts,.ret⟩]⟩,[]⟩,
+  ⟨⟨⟨⟨[byte,byte],byte,false⟩,[byte,ptr,ptr],[⟨stmts,.ret⟩]⟩,[]⟩,
     [⟨0,some 99,⟨0,0⟩,none,[⟨0,1⟩]⟩, ⟨1,some 100,⟨0,1⟩,none,[⟨0,4⟩]⟩],[]⟩
 
 #guard error? reuse == none

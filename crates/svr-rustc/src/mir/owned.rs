@@ -48,11 +48,6 @@ impl Expansion<'_> {
         }
         Some(Terminator::Drop(first.clone(), next))
     }
-    fn scratch(&mut self, ty: RustType) -> usize {
-        let n = self.local + self.locals.len();
-        self.locals.push(ty);
-        n
-    }
 }
 
 impl<'tcx> Frame<'_, 'tcx> {

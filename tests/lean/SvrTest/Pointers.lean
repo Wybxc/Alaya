@@ -42,7 +42,7 @@ private def indirect : Option Int := do
 #guard indirect == some 17
 
 private def image := Image.root ⟨"writeThenRead",
-  ⟨⟨⟨[refTo byte],byte⟩,[],[⟨[
+  ⟨⟨⟨[refTo byte],byte,false⟩,[],[⟨[
     .assign (.indirect 1) [.num 71],
     .assign (.direct 0) [.read (.copy (.indirect 1))]],.ret⟩]⟩,[]⟩,[]⟩
 
@@ -65,10 +65,10 @@ private def execute (change : Radium.Value → Radium.Loc → Radium.Value) : Op
 #guard (Address.ofPointer (refTo byte) (Radium.pointerBytes ⟨.alloc 0,3⟩)).isNone
 
 private def projectLeft : Body :=
-  ⟨⟨⟨[refTo pair],refTo byte⟩,[],[⟨[.borrow 0 ((Place.indirect 1).field 0)],.ret⟩]⟩,[]⟩
+  ⟨⟨⟨[refTo pair],refTo byte,false⟩,[],[⟨[.borrow 0 ((Place.indirect 1).field 0)],.ret⟩]⟩,[]⟩
 
 private def caller := Image.root ⟨"caller",
-  ⟨⟨⟨[refTo pair],byte⟩,[refTo byte],[
+  ⟨⟨⟨[refTo pair],byte,false⟩,[refTo byte],[
      ⟨[],.call 0 [.loan 1 false] (.reference 2) 1⟩,
      ⟨[.assign (.indirect 2) [.num 99], .assign (.direct 0) [.read (.copy (.indirect 2))]],.ret⟩]⟩,
     [projectLeft.cfg.signature]⟩,["projectLeft"]⟩ [⟨"projectLeft",projectLeft,[]⟩]
@@ -98,7 +98,7 @@ private def transfer (change : Output → Radium.Loc → Output) : Option (List 
 private def zst := RustType.enumeration ⟨0,1⟩ "Tag" 1 false
 private def ambiguous := RustType.product ⟨0,1⟩ none [(0,zst),(0,zst)]
 private def aliasTest (owner : RustType) : Option String :=
-  let code : Body := ⟨⟨⟨[refTo owner],refTo zst⟩,[],[
+  let code : Body := ⟨⟨⟨[refTo owner],refTo zst,false⟩,[],[
     ⟨[],.unreachable⟩]⟩,[]⟩
   match (Svr.VC.Source.mk code [] []).validate with
   | .error err => some err

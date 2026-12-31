@@ -267,6 +267,7 @@ impl Session {
                 "{}",
                 json!({"reason":"svr-function","package_id":report.package_id,
                 "target":report.target,"name":name,"status":status,"detail":detail,"requested":requested,"established":established,
+                "may_unwind": report.functions.iter().find(|f| f.function.name==name).map(|f|f.function.body.signature.may_unwind),
                 "specialization": report.functions.iter().find(|f| f.function.name==name).map(|f|&f.specialization)})
             );
         }

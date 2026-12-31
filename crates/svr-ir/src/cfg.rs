@@ -112,8 +112,9 @@ alaya_ir::tagged! {
 }
 
 alaya_ir::tagged! {
-    pub enum LoanResult {
+    pub enum RegisterResult {
         "ref" => Reference(local: usize),
+        "outcome" => Outcome(dest: Place, flag: usize, dispatch: usize, cleanup: usize),
     }
 }
 
@@ -128,7 +129,7 @@ pub enum Argument {
 #[serde(untagged)]
 pub enum Destination {
     Place(Place),
-    Loan(LoanResult),
+    Register(RegisterResult),
 }
 
 /// Index in the current caller's ordered import table.
@@ -139,6 +140,7 @@ pub struct ImportSlot(pub usize);
 alaya_ir::tagged! {
     pub enum Terminator<Callee> {
         "return" => Return,
+        "resume" => Resume,
         "unreachable" => Unreachable,
         "goto" => Goto(target: usize),
         "alloc_array" => AllocArray(element: RustType, count: Operand, dest: Place, next: usize),
@@ -263,6 +265,7 @@ impl<Callee> Body<Callee> {
         for block in self.blocks {
             let terminator = match block.terminator {
                 Return => Return,
+                Resume => Resume,
                 Unreachable => Unreachable,
                 Goto(to) => Goto(to),
                 AllocArray(t, n, p, to) => AllocArray(t, n, p, to),

@@ -536,6 +536,68 @@ pub unsafe fn fill(p:*mut u32,c:usize,i:usize,z:u32) {
         verify(root, "tail", reason)
 
 
+def unwind(root):
+    """The normal and exceptional exits of a call both run checked glue."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["cleanup"]\n')
+    program = """
+pub struct Owner { n: usize, ptr: *mut u16, cap: usize }
+#[alaya::module]
+pub mod sequence {
+    #[logic]
+    pub fn live(a:fn(Int,Int,List<Int>)->IProp, p:Int, n:Int,xs:List<Int>) -> IProp {
+        sep(empty(0 < n && n < 4611686018427387904), a(p,n,xs))
+    }
+    #[logic] pub fn unit() -> IProp { emp() }
+    #[logic] pub fn observed(n:Int,u:Int)->IProp { empty((n == 0 && u == 1) || (0 < n && u == 0)) }
+    #[logic] pub fn released() -> IProp { empty(0 == 0) }
+}
+impl Drop for Owner {
+    #[alaya::spatial(xs)]
+    #[requires(sequence::live(buffer(self.ptr),self.ptr,self.cap,xs))]
+    #[ensures(sequence::released())]
+    fn drop(&mut self) {
+        let layout=std::alloc::Layout::array::<u16>(self.cap).unwrap();
+        unsafe { std::alloc::dealloc(self.ptr.cast(),layout); }
+    }
+}
+
+#[alaya::may_unwind]
+#[alaya::spatial]
+#[requires(sequence::unit())]
+#[ensures(sequence::observed(n,unwound()))]
+pub fn require_present(n:usize){assert!(n>0);}
+#[alaya::may_unwind]
+#[alaya::spatial(xs)]
+#[requires(sequence::live(buffer(b.ptr),b.ptr,b.cap,xs))]
+#[ensures(sequence::observed(b.n,unwound()))]
+pub fn discard_checked(b:Owner){ require_present(b.n); }
+"""
+    source = package(root, "cleanup", program)
+    verify(root, "cleanup")
+    source.write_text(program.replace("#[alaya::may_unwind]", "#[alaya::total] #[alaya::may_unwind]"))
+    verify(root, "cleanup")
+    for case, reason in [
+        (program.replace("n == 0 && u == 1", "n == 0 && u == 0"),
+         "contract verification failed for cleanup::require_present"),
+        (program.replace("require_present(b.n);", "require_present(1);"),
+         "contract verification failed for cleanup::discard_checked"),
+        # The return path restores the original capacity. Only unwinding
+        # from require_present can expose the bad layout to Drop.
+        (program.replace("discard_checked(b:", "discard_checked(mut b:")
+            .replace("require_present(b.n);",
+                "let cap = b.cap; b.cap = 0; require_present(b.n); b.cap = cap;"),
+         "contract verification failed for cleanup::discard_checked"),
+        (program.replace("#[alaya::may_unwind]", "", 1), "unwound() requires"),
+        (program.replace("#[alaya::may_unwind]\n#[alaya::spatial(xs)]", "#[alaya::spatial(xs)]")
+            .replace("sequence::observed(b.n,unwound())", "sequence::released()"),
+         "caller cannot discard an unwind outcome"),
+        ("pub fn check(n:usize) { assert!(n>0) }", "contract verification failed"),
+        ("#[alaya::may_unwind] pub fn check(n:usize)->usize { n }", "requires a unit return"),
+    ]:
+        source.write_text(case)
+        verify(root, "cleanup", reason)
+
+
 def destructors(root):
     """MIR retains implicit drops after moves and on only one branch."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["owner"]\n')
@@ -811,6 +873,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        unwind(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         destructors(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

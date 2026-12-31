@@ -29,7 +29,7 @@ fn unit() -> Value {
 }
 
 fn abi() -> Value {
-    json!({"parameters":[],"result":unit()})
+    json!({"parameters":[],"result":unit(),"may_unwind":false})
 }
 
 #[test]
@@ -394,6 +394,8 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
         |r| r.evidence[1].slots.clear(),
         |r| r.evidence[1].slots[0].signature.result.layout.align = 2,
         |r| r.evidence[1].public.signature.result.layout.align = 2,
+        |r| r.evidence[1].public.signature.may_unwind = true,
+        |r| r.evidence[1].slots[0].signature.may_unwind = true,
         |r| r.evidence[1].plan.clear(),
         |r| r.reused.push("c".into()),
         |r| r.reused[0] = "p".into(),
