@@ -25,6 +25,10 @@ cargo alaya build --manifest-path examples/search-tree/Cargo.toml --workspace --
 | [Contracts](contracts/src/selectors.rs) | Trait methods forwarding to verified functions in local dependencies |
 | [Proof mode](proof-mode) | [Spatial proofs](proof-mode/src/lib.rs) for framing, restoration and reborrowing, [inline field calls](proof-mode/examples/fields.rs) and a [spatial loop invariant](proof-mode/examples/transfer.rs) |
 | [User predicates](proof-mode/examples) | [A long-running service](proof-mode/examples/serve.rs), [segment induction](proof-mode/examples/segments.rs), [in-place reversal](proof-mode/examples/reverse.rs), [abstract operations](proof-mode/examples/operations.rs), [a framed exchange](proof-mode/examples/replace.rs) and [shared slice arguments](proof-mode/examples/shared_slices.rs) |
+| [Ownership](proof-mode/examples/owned.rs) | Reverse existing boxed nodes, [borrow the first element](proof-mode/examples/first_mut.rs) and restore the list after an update |
+| [Allocation and cleanup](proof-mode/examples/mini_vec.rs) | Grow a buffer, access its initialized prefix and destroy partially moved values on normal and exceptional exits |
+| [Stateful callbacks](getting-started/examples/captures.rs) | Check captures on return, then [map between slices](proof-mode/examples/map_into.rs) using a generic `FnMut` contract |
+| [Atomic operations](getting-started/examples/atomics.rs) | Verify individual atomic calls with Cargo. The [separate Lean checks](../tests/differential/programs/Atomics.lean) compose two threads under arbitrary scheduling |
 | [Proofs](proofs/src) | Proof functions, structural induction and [two judgments](proofs/examples/judgments.rs) in the standard profile |
 | [Laws](laws) | Project-owned [logic environments](laws/lean/Laws/Main.lean) for expressions, typing and trees |
 | [Limits](limits) | A [provider](limits/provider) and a [client](limits/client) in a separate Cargo workspace |

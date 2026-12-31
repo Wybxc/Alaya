@@ -38,14 +38,33 @@ private def branches (test : Scalar) (path : List Clause) (go : Nat → List Cla
       go i (eq :: path) ++ branches test (.neg eq :: path) go vs is
   | _, _ => []
 
-private def collect (plan : Plan) (posts : List (Signature × List Clause)) (inputs : Nat) :
+/-- A closed loop can rule out a returning path without supplying any
+result equation. Rows are in DFS postorder. If there is a path from a
+loop header to a return, its suffix after the last back edge starts at a
+header and uses only earlier rows. In that case keep the conservative
+fallback for loops that can exit. Only inference uses this filter. The
+proof still visits every branch and checks every back edge. -/
+private def returning (plan : Plan) : Option (Nat → Bool) := do
+  if !plan.rows.any (·.loop.isSome) then return fun _ => true
+  let mut live : Array Bool := #[]
+  for row in plan.rows do
+    let exits := match row.info.action with
+      | .ret _ => true
+      | _ => row.children.any fun j => live[j]?.getD false
+    if exits && row.loop.isSome then return ← none
+    live := live.push exits
+  return fun i => live[i]?.getD false
+
+private def collect (plan : Plan) (canReturn : Nat → Bool)
+    (posts : List (Signature × List Clause)) (inputs : Nat) :
     Nat → Nat → Env → List Clause → List Clause
   | 0, _, _, _ => []
   | fuel+1, index, env, path =>
+    if !canReturn index then [] else
     match plan.rows[index]? with
     | none => []
     | some row =>
-      let next := fun j => collect plan posts inputs fuel j
+      let next := fun j => collect plan canReturn posts inputs fuel j
       match row.info.action, row.children with
       | .ret xs, _ => xs.zipIdx.filterMap fun (x,i) => do
         let (e, _) ← subst env x
@@ -56,6 +75,7 @@ private def collect (plan : Plan) (posts : List (Signature × List Clause)) (inp
       | .assign base _ rhs _, [j] =>
         next j (replace env base ((Svr.Logic.exactFields rhs).map (subst env))) path
       | .switch p cases _, js =>
+        if let [j] := js.filter canReturn then next j env path else
         match subst env p with
         | some (test, _) => branches test path (fun j => next j env) (cases.map Prod.fst) js
         | none => []
@@ -77,8 +97,8 @@ private def collect (plan : Plan) (posts : List (Signature × List Clause)) (inp
 
 def infer (posts : List (Signature × List Clause)) (sg : Signature) (plan : Plan) : List Clause :=
   let env := fun i => sg.order[i]?.map (fun j => (Scalar.slot j, 1))
-  -- A single traversal cannot infer a relation at a back edge.
-  if plan.rows.any (·.loop.isSome) then []
-  else collect plan posts sg.inputs.length plan.rows.size (plan.rows.size - 1) env []
+  match returning plan with
+  | none => []
+  | some live => collect plan live posts sg.inputs.length plan.rows.size (plan.rows.size - 1) env []
 
 end Svr.VC.Infer

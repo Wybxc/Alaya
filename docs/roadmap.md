@@ -91,7 +91,8 @@ WP 仍要求每个可达的非终态都能合法前进，并覆盖所有实际�
 
 Noel 的 `wp` 与 `twp` 分别是同一单步算子 `stepWP` 的最大和最小不动点。已有 `twp_implies_wp`、`adequacy` 和 `total_adequacy`。SVR 应复用这些基础，并保留 [FunctionSpec](../Svr/Logic/Program/Spec.lean) 的签名、前置和后置条件。
 
-建议把正确性模式作为满足关系的参数。以下为判断示意。
+[程序逻辑](../Svr/Logic/Program/Correctness.lean)已按正确性模式选择 Noel 的两个判断。
+[满足关系](../Svr/Logic/Program/Spec.lean)把模式作为独立参数。以下为判断示意。
 
 ```text
 Correctness = partial | total
@@ -99,7 +100,7 @@ Correctness = partial | total
 programWP partial = Noel.wp
 programWP total   = Noel.twp
 
-Satisfies mode image spec
+Satisfies image spec mode
     要求 image 的签名与 spec 一致
     并且对所有参数 args 和掩码 E
     spec.pre args ⊢ programWP mode world E (.call image args) (spec.post args)
@@ -179,7 +180,9 @@ rustc 提供的 loan 和 region 事实用于指导推导。SVR 负责把实际�
 
 现有 [PublicSpec](../Svr/Spec/Public.lean) 和 `SpatialFormula` 描述纯数学条件与固定字段视图，[Conditions](../Svr/Logic/Program/General.lean) 和 [Procedure](../Svr/VC/Procedure.lean) 表达用户空间谓词及其数学索引。两条路径已经共享 `FunctionSpec` 和执行语义，但[认证入口](../Svr/Verification/Check.lean)仍区分字段与一般规约。
 
-下一步让两种视图通过已证明的规则进入同一语义上下文。在一个函数中同时处理递归链表、普通整数引用、切片和额外用户资源。函数契约、循环不变量、局部断言和高阶操作规约都应能组合这些内容。保留纯 VC 和固定字段的高效策略，检查两种策略交接时没有丢失或重复计算所有权。
+[Conditions.ofFields](../Svr/Logic/Program/Fields.lean) 已将固定字段保证带入一般空间调用。
+[混合循环](../examples/proof-mode/examples/mixed_loop.rs)在同一推导中处理纯条件、引用字段与用户谓词。
+仍需扩大可组合的类型和借用形式，尤其是同一调用内的重叠共享字段、递归结构的析构和异常时的引用恢复。
 
 | 自动化任务 | 输出及约束 |
 | --- | --- |
@@ -357,7 +360,9 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 
 阶段 9 已接通[直接调用闭包](../examples/getting-started/examples/captures.rs)。
 `Fn` 共享捕获环境，`FnMut` 独占借用并传回更新后的字段，`FnOnce` 可以消耗捕获的堆对象。
-每个实际闭包体都有独立的 MIR、借用事实、规约与正确性保证。[独立重放](../tests/differential/programs/Captures.lean)
+每个实际闭包体都有独立的 MIR、借用事实、规约与正确性保证。
+`until_stop` 在输入为零时无限循环，验证器仍能证明它返回时的结果和捕获字段。
+[结果推导](../Svr/VC/Infer.lean)只从能到达返回的路径提取候选等式，完整证明仍覆盖所有可达分支。[独立重放](../tests/differential/programs/Captures.lean)
 检查连续调用和释放。当前支持非空、按值捕获的环境。
 [泛型 map_pair](../examples/getting-started/examples/map.rs) 用 `#[operation]` 声明
 `FnMut(T) -> U` 的捕获布局和调用签名。操作契约选定具体的标量参数，此例为

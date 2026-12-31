@@ -9,6 +9,11 @@ and checks the supported bodies even when they have no contracts.
 Add clauses to state a stronger guarantee or put `proof! { ... }` at
 the statement where you need to prove a verification condition.
 
+By default, SVR checks [partial correctness](docs/programs/pure.md#correctness-modes)
+(WP). It verifies safety and the contract whenever the function returns.
+Add `#[alaya::total]` to require termination as well (TWP). The driver
+reports `[TWP inferred]` when it proves termination automatically.
+
 [Alaya](Alaya) provides the independent mathematical proof language.
 [LifetimeLogic](LifetimeLogic) defines loan permissions and observations.
 [SVR](Svr) connects both to Rust execution and checks that each verified
@@ -17,6 +22,7 @@ function meets its contract.
 | I want to | Start here |
 | --- | --- |
 | Check a function without a contract | [Ordinary Rust and inline proofs](examples/getting-started/examples/inline.rs) and the [verification guide](docs/programs/pure.md) |
+| Check a loop or recursive call | [An indefinite service](examples/proof-mode/examples/serve.rs), [recursive functions](examples/getting-started/examples/recursion.rs) and [decreasing measures](docs/programs/pure.md#recursive-functions) |
 | Write a proof | [Proof functions](examples/proofs/src/steps.rs) and the [language guide](docs/language.md) |
 | Prove a borrow or frame a call | [Resource proof mode](docs/proof-mode.md), [generic proofs](examples/proof-mode/src/lib.rs) and [inline calls](examples/proof-mode/examples/fields.rs) |
 | Specify ownership across a loop | [Spatial assertions](docs/proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement) and a [two-field transfer](examples/proof-mode/examples/transfer.rs) |

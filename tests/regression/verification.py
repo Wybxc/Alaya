@@ -750,6 +750,20 @@ pub fn conditional(seed:u32, x:u32) -> u32 {
     require("consumer::conditional [WP]" in out.stderr and
             "consumer::conditional::{closure#0} [WP]" in out.stderr, out.stderr)
     driver(root, "#[alaya::total]\n" + body, "check", *strict, reject="total correctness required")
+    driver(root, "#[alaya::ensures(result == x)]\n" + body, "check", *strict)
+    driver(root, "#[alaya::ensures(result == seed)]\n" + body, "check", *strict,
+           reject="contract verification failed for consumer::conditional")
+    # A closed loop may be omitted when computing a result equation.
+    # Its safety obligations still apply, even in partial mode.
+    driver(root, body.replace("loop {}", "loop { assert!(n != seed); }"), "check", *strict,
+           reject="contract verification failed for consumer::conditional::{closure#0}")
+    # A loop with an exit may overwrite the result on the last iteration.
+    returning = """
+pub fn countdown(mut n:u8) -> u8 { while n > 0 { n -= 1; } n }
+#[alaya::ensures(result == n)]
+pub fn bad(n:u8) -> u8 { countdown(n) }
+"""
+    driver(root, returning, "check", *strict, reject="contract verification failed for consumer::bad")
     # The second call sees the updated environment, including when the
     # callback under scrutiny has no name or explicit Rust contract.
     wrong = """

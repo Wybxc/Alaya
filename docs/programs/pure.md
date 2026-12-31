@@ -314,6 +314,9 @@ its loan and receives the final contents alongside the result.
   `FnMut` borrows it exclusively and `FnOnce` can consume it. The current
   fragment supports nonempty environments containing ordinary values moved
   or copied into the closure. Subsequent calls see the updated fields.
+  In `until_stop` a zero input makes the closure loop forever. The verified
+  postcondition gives both the return value and the updated capture on
+  any call that returns. Both the closure and its caller have WP.
   [Passing a closure to a generic function](../../examples/getting-started/examples/map.rs)
   uses `#[operation(fn(s: &mut (u32,), x: u16) -> u32)]` on a
   parameter `f: &mut F` where `F: FnMut(T) -> U`. The first
@@ -394,6 +397,12 @@ An explicit total request fails if the stronger proof fails. Look for
 `[WP]`, `[TWP]` or `[TWP inferred]` in Cargo output. The JSON event
 `svr-function` separates `requested` from `established`. A previously
 inferred guarantee is checked again when its inputs change.
+
+For a body without clauses, [result inference](../../Svr/VC/Infer.lean)
+can follow returning branches past a branch with no path to a return.
+The proof still checks every reachable step inside that branch. When a
+loop can lead to a return, write a contract to relate the result to the
+inputs across iterations.
 
 The set of allowed exits is independent of termination. By default,
 only normal returns satisfy the contract. A function can opt into verified

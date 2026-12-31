@@ -185,9 +185,25 @@ alaya = {{ path = "{ROOT}/crates/alaya" }}
     [reused] = [c for c in artifact("clients", "supplier")["clients"]
                 if c["name"] == "dispatch::rotate"]
     require([reused] == frozen["clients"], "binding changed the callback client")
+    # A callback can diverge on some inputs. Its two result equations
+    # on return must still describe the value and the captured field.
+    partial = CLOSURE.replace("let old = n;", "if v == 0 { loop {} } let old = n;")
+    partial = partial.replace("f(0)", "f(1)")
+    provider.write_text(partial)
+    checked = verify("supplier")
+    require("supplier::close [WP]" in checked and
+            "supplier::close::{closure#0} [WP]" in checked, checked)
+    [unchanged] = [c for c in artifact("clients", "supplier")["clients"]
+                   if c["name"] == "dispatch::rotate"]
+    require([unchanged] == frozen["clients"], "a diverging supplier changed the client")
+    provider.write_text(partial.replace("n = v;", "n = 0;"))
+    verify("supplier", "operation contract")
     client.write_text("#[alaya::total]\n" + CALLBACK)
     verify("dispatch", "total correctness required")
     client.write_text(CALLBACK.replace("#[operation", "#[total] #[operation"))
+    provider.write_text(partial)
+    verify("supplier", "operation contract")
+    provider.write_text(CLOSURE)
     require("supplier::close [TWP inferred]" in verify("supplier"), "lost a total guarantee")
     provider.write_text(CLOSURE.replace("n = v;", "n = 0;"))
     verify("supplier", "operation contract")
