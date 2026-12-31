@@ -81,7 +81,7 @@ def vector (sg : Svr.Rust.Signature) (r : Values) := ofFields (snapshot r 0 sg.o
 
 theorem vector_eq {sg r} (typed : Observed sg r) : vector sg r = r := by
   unfold vector
-  rw [← typed.2]
+  rw [← typed.2.1]
   cases r with
   | mk data =>
     rw [show snapshot ⟨data⟩ 0 data.length = data from snapshot_fields data]

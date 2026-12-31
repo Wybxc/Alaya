@@ -32,7 +32,7 @@ def arithmetic (p : Expr) : MetaM (Option Expr) := do
   try
     let goal ← Meta.mkFreshExprSyntheticOpaqueMVar p
     let tac ← `(tactic|
-      (try simp [Op.apply, bit, Radium.Handle.radix, le_iff, lt_iff, emod_eq, sub_eq, add_eq, mul_eq, Alaya.Arithmetic.twicePlusOne,
+      (try simp [Svr.Spec.allowedResult, Op.apply, bit, Radium.Handle.radix, le_iff, lt_iff, emod_eq, sub_eq, add_eq, mul_eq, Alaya.Arithmetic.twicePlusOne,
         Alaya.Arithmetic.twicePlusTwo, Scalar.eval, Svr.Spec.PublicSpec.clauses,
         Svr.Spec.PublicSpec.withViews, Svr.Spec.Formula.holds, Svr.Logic.get_snapshot,
         Svr.Verification.read_list, Svr.Verification.data_list] at *) <;>

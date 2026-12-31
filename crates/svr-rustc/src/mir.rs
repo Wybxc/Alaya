@@ -506,15 +506,35 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok(Statement::Assign(base, values))
     }
 
-    fn terminator(&self, t: &T<'tcx>, calls: &mut Vec<DefId>) -> Check<Terminator<Callee>> {
+    fn terminator(
+        &self,
+        t: &T<'tcx>,
+        calls: &mut Vec<DefId>,
+        extra: &mut Expansion<'_>,
+    ) -> Check<Terminator<Callee>> {
         Ok(match t {
             T::Return => Terminator::Return,
-            // A panic or any other diverging call has no normal continuation.
-            // Its path must be impossible, even in a function returning unit.
-            T::Call { target: None, .. }
-            | T::Unreachable
-            | T::UnwindResume
-            | T::UnwindTerminate { .. } => Terminator::Unreachable,
+            // A checked diverging function still has a precondition and
+            // a correctness mode. Panic entries and compiler intrinsics
+            // continue to require their own rule or an impossible path.
+            T::Call {
+                target: None,
+                func,
+                destination,
+                ..
+            } if !destination.ty(self.body, self.tcx).ty.is_never()
+                || !func.const_fn_def().is_some_and(|(id, _)| {
+                    self.tcx.as_lang_item(id).is_none()
+                        && !self
+                            .tcx
+                            .lang_items()
+                            .panic_fn()
+                            .is_some_and(|core| core.krate == id.krate)
+                }) =>
+            {
+                Terminator::Unreachable
+            }
+            T::Unreachable | T::UnwindResume | T::UnwindTerminate { .. } => Terminator::Unreachable,
             T::Goto { target, .. }
             | T::FalseEdge {
                 real_target: target,
@@ -550,10 +570,12 @@ impl<'tcx> Frame<'_, 'tcx> {
                 func,
                 args,
                 destination,
-                target: Some(target),
+                target,
                 ..
             } => {
-                if let Some(call) = self.closure_call(t, calls)? {
+                if target.is_some()
+                    && let Some(call) = self.closure_call(t, calls)?
+                {
                     return Ok(call);
                 }
                 let mut operands = Vec::new();
@@ -587,7 +609,11 @@ impl<'tcx> Frame<'_, 'tcx> {
                     Destination::Place(self.place(*destination)?.0)
                 };
                 let callee = self.operations.bind(self.tcx, func, bindings, calls)?;
-                Terminator::Call(callee, operands, dest, target.index())
+                let next = match target {
+                    Some(target) => target.index(),
+                    None => extra.append(Vec::new(), Terminator::Unreachable),
+                };
+                Terminator::Call(callee, operands, dest, next)
             }
             _ => return Err(format!("unsupported MIR terminator {t:?}")),
         })
@@ -777,7 +803,7 @@ pub(super) fn capture<'tcx>(
         } else if let Some(step) = frame.owned_terminator(bb, t, &mut expansion, &mut calls)? {
             step
         } else {
-            frame.terminator(t, &mut calls)?
+            frame.terminator(t, &mut calls, &mut expansion)?
         };
         let terminator = if may_unwind {
             frame.unwinding(t, terminator, &mut expansion)?

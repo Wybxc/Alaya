@@ -383,7 +383,11 @@ def projections (l : Signature) : List Nat :=
   | _ => []
 
 def resultChoices (l : Signature) : Option (List Int) :=
-  if l.returnsRef then some (l.projections.map Int.ofNat) else none
+  if l.returnsRef then some (l.projections.map Int.ofNat) else
+  -- A diverging callee cannot furnish an observation on a normal return.
+  match l.result with
+  | .never _ => some []
+  | _ => none
 
 def resultTypes (l : Signature) :=
   if l.returnsRef then [ScalarType.index l.tail.length] else

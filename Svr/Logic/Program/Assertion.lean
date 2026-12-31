@@ -28,9 +28,11 @@ def cells (bases : Fields) : Cells SpatialProp := fun j i v =>
       else Connectives.pure False
     | _, _ => Connectives.pure False
 
-/-- A return value has the numeric bounds and arity of the public ABI. -/
+/-- A return has the same bounds, arity and admissible observations as
+a field contract. In particular `!` has no possible returned observation. -/
 def Observed (sg : Svr.Rust.Signature) (v : Values) :=
-  fits v 0 sg.outputs ∧ v.data.length = sg.outputs.length
+  fits v 0 sg.outputs ∧ v.data.length = sg.outputs.length ∧
+    allowedResult sg.resultChoices (v 0)
 
 /-- A suspended caller contributes protected fields and a separate BI
 frame R. A provider must return both to its actual continuation. Other

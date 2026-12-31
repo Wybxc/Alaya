@@ -291,6 +291,8 @@ docs/target-proofs/       目标证明与语言设计材料
 阶段 1 至 3 已接通正确性模式、循环、直接递归调用和调用保证。默认 WP、
 显式 TWP、自动证明更强保证以及调用方重放均沿用同一 CFG。
 [服务循环](../examples/proof-mode/examples/serve.rs) 使用无度量的空间不变量。
+`serve` 显式返回 `!`，调用者 `read_or_serve` 只有在模式为零时才能返回。
+两种规约都检查调用点的前置条件、借用与保证，并排除 `!` 的正常返回。
 [自递归与互递归](../examples/getting-started/examples/recursion.rs) 使用有界输入度量和独立的栈预算证明，当前支持一阶字段契约。详见[用法](programs/pure.md#correctness-modes)。
 
 阶段 4 和 5 已接通[语义类型](../Svr/Logic/Types/Basic.lean)、

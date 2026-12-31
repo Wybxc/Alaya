@@ -236,6 +236,14 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
   | .value dst =>
     if abi.mayUnwind then throw "caller cannot discard an unwind outcome"
     if abi.returnsRef then throw "lost returned reference"
+    if let .never _ := abi.result then
+      -- MIR has no return edge. A hypothetical return goes to a fault
+      -- with no destination write. Only the checked signature can prove
+      -- that continuation unreachable.
+      unless dst.projection.isEmpty && b.cfg.declarations[dst.local]? == some abi.result do
+        throw "expected a never destination"
+      let some ⟨[],.unreachable⟩ := b.cfg.blocks[next]? | throw "expected no return edge"
+      return .call slot xs ⟨lent,0,[],.direct (← nextEdge pc refs),bases⟩
     let result ← locate b refs .write dst
     unless result.type == abi.result do throw "incompatible return type"
     if abi.result.optionalLoan then

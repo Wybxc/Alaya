@@ -57,6 +57,8 @@ proofs() (
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example mixed --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Mixed.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example mixed_loop --release --deny-unverified --no-search --locked
+    cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example serve --release --deny-unverified --no-search --locked
+    tests_env lean tests/differential/programs/Serve.lean
     tests_env lean tests/differential/programs/MixedLoop.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example scan --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Scan.lean

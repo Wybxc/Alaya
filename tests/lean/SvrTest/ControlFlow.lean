@@ -48,6 +48,21 @@ private def parity (defs : List Input.Item) (n : Int) : Option (List Int) := do
 #guard parity [even] 2 == none
 #guard (self.target 1).isNone
 
+private def bottom := RustType.never ⟨0,1⟩
+private def diverges : Signature := ⟨[],bottom,false⟩
+
+private def jumpTo (out : RustType) (next : Terminator) : Bool :=
+  let b : Body := ⟨⟨signature,[out],
+    [⟨[],.call 0 [] (.value (.direct 2)) 1⟩,⟨[],next⟩]⟩,[diverges]⟩
+  (fetch b b.entry).toOption.isSome
+
+#guard jumpTo bottom .unreachable
+#guard !jumpTo byte .unreachable
+#guard !jumpTo bottom .ret
+#guard diverges.resultChoices == some []
+#guard (let b : Body := ⟨⟨diverges,[],[⟨[],.ret⟩]⟩,[]⟩
+        (fetch b b.entry).toOption.isNone)
+
 run_meta Alaya.Language.audit [``Image.target_program]
 
 end SvrTest.ControlFlow

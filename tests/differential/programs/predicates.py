@@ -155,8 +155,15 @@ profile = "bi"
            "invariant or decrease")
     service = (ROOT / "examples/proof-mode/examples/serve.rs").read_text().split("fn main()")[0]
     verify(service, name="serve")
-    [body] = json.loads(artifact.read_bytes())["functions"]
-    require(body["evidence"]["public"]["correctness"] == "partial", body["evidence"])
+    providers = json.loads(artifact.read_bytes())["functions"]
+    require({f["name"] for f in providers} == {"independent::serve", "independent::read_or_serve"},
+            [f["name"] for f in providers])
+    for body in providers:
+        require(body["evidence"]["public"]["correctness"] == "partial", body["evidence"])
+    verify(service.replace("mode == 0 && result == 0", "mode == 1 && result == 0"),
+           "contract verification failed for independent::read_or_serve")
+    verify("\n#[alaya::total]\n#[alaya::spatial]".join(service.rsplit("#[alaya::spatial]", 1)),
+           "total correctness")
     verify(service.replace("#[alaya::spatial]", "#[alaya::total]\n#[alaya::spatial]"),
            "total correctness")
     verify(service.replace("data[0] = 0;", "data[0] = 2;"), "preservation or exit failed")

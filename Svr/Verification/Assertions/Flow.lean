@@ -15,6 +15,13 @@ def bounds (entries : List (ScalarType × Expr)) : Expr :=
 def valid (v : Expr) (t : ScalarType) :=
   mkAnd (mkIntLE (toExpr t.lo) v) (mkIntLE v (toExpr t.hi))
 
+/-- Reduce the same public result restriction in callers and returns. -/
+def observed (sg : Svr.Rust.Signature) (typed arity head : Expr) : Expr :=
+  let choice := match sg.resultChoices with
+    | none => mkConst ``True
+    | some xs => mkApp2 (mkConst ``Svr.Spec.allowedResult) (toExpr (some xs)) head
+  mkAnd typed (mkAnd arity choice)
+
 def guardFor (ctx : Context) (p q : Expr) : Expr :=
   mkApp4 (mkConst ``Resource.require) ctx.carrier ctx.bi p q
 
@@ -87,7 +94,7 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let claim := ctx.restrict t.fields claim (some result)
         let typed := bounds (t.sig.outputs.zip values)
         let arity := mkNatEq (mkNatLit xs.length) (mkNatLit t.sig.outputs.length)
-        pure (guard (mkAnd typed arity) claim)
+        pure (guard (observed t.sig typed arity (values.headD (mkIntLit 0))) claim)
       | .fault => pure (mkApp3 (mkConst ``Alaya.BI.pureFact) ctx.carrier ctx.bi (mkConst ``False))
       | .call i args d => do
         let some slot := t.graph.slots[i]? | throwError "missing spatial import at {row.site.control.pc}"

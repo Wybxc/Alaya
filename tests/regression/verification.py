@@ -148,6 +148,10 @@ def check_modes(root):
 pub fn spin() { loop {} }
 pub fn follow() { spin(); }
 pub fn hold_forever(x: &mut i32) { loop { *x = 0; } }
+pub fn listen(x: &mut u8) -> ! { loop { *x = 0; } }
+pub fn delegate(x: &mut u8) -> ! { listen(x) }
+#[alaya::ensures(result > 0)]
+pub fn nonzero(x: &mut u8, n: u8) -> u8 { if n == 0 { delegate(x) } n }
 #[alaya::total]
 #[alaya::ensures(result == n)]
 pub fn count(n: u8) -> u8 {
@@ -162,6 +166,8 @@ pub fn inferred(n: u8) -> u8 { count(n) }
     got = {m["name"].split("::")[-1]: (m["requested"], m["established"])
            for m in map(json.loads, proc.stdout.splitlines()) if m["reason"] == "svr-function"}
     require(got == {"spin": ("partial", "partial"), "follow": ("partial", "partial"),
+                    "listen": ("partial", "partial"), "delegate": ("partial", "partial"),
+                    "nonzero": ("partial", "partial"),
                     "hold_forever": ("partial", "partial"), "count": ("total", "total"),
                     "inferred": ("partial", "total")}, got)
     data = json.loads((ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json").read_bytes())
@@ -176,6 +182,10 @@ pub fn inferred(n: u8) -> u8 { count(n) }
     for text, why in [
         ("#[alaya::total] pub fn spin(){loop{}}", "cannot establish termination"),
         ("pub fn spin(){loop{}} #[alaya::total] pub fn call(){spin()}", "only partial correctness"),
+        ("pub fn spin()->!{loop{}} #[alaya::total] pub fn call()->u8{spin()}", "only partial correctness"),
+        ("#[alaya::requires(k > 0)] pub fn spin(k:u8)->!{loop{}} pub fn call(){spin(0)}", "consumer::call"),
+        ("pub fn crash()->!{assert!(false);loop{}} pub fn call(){crash()}", "consumer::crash"),
+        ("pub fn spin()->!{loop{}} #[alaya::ensures(result>0)] pub fn call(x:bool)->u8{if x {spin()} 0}", "consumer::call"),
         ("#[alaya::requires(true)] pub fn bad(){#[decreases(1)] loop{}}", "consumer::bad"),
         ("#[alaya::ensures(result==0)] pub fn bad(n:u8)->u8{if n==0{loop{}} n}", "consumer::bad"),
         ("#[alaya::total] #[alaya::total] pub fn bad(){}", "duplicate total requirement"),

@@ -124,7 +124,7 @@ theorem Executes.call {scope : Scope} {mode : Correctness} {effect fee : HeapEff
   change Retained sg (borrowed callee.body g) u r.observation at retained
   rw [show borrowed callee.body g = lent from ready.borrowed] at retained ptr
   obtain ⟨v,write,hold',unchanged,shape⟩ := hold.resumeOn check (resume_member choice)
-    fields retained same obs.1 obs.2
+    fields retained same obs.1 obs.2.1
   have deliver : DeliveryFits i.body sg d := check.2.2.2.2.2.2.2.2.1
   obtain ⟨_,route,installed⟩ := deliver.deliver hold.placed hold.types
     (choose_iff.mp fields) supplies.ready ptr choice

@@ -62,7 +62,7 @@ theorem Conditions.ofFields {image : Image} {api : PublicSpec}
     fun x hx _ live => out.kept (stack.older x hx) live (fun y hy => stack.apart y hy x hx)
   have obs : Observed image.body.cfg.signature r.observation := by
     rw [provider.signature]
-    exact ⟨post.1,post.2.1⟩
+    exact ⟨post.1,post.2.1,post.2.2.1⟩
   refine before (Complete.trans (BI.sep_mono_left
     (guardChange (G := outside limit t) (fun _ ha _ =>
       ⟨(ha.1.1.close f.first).change out.restored,ha.1.2⟩))) BasicUpdate.frame_right) ?_

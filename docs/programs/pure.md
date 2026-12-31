@@ -370,6 +370,13 @@ The program must be able to take every required step. If it returns,
 its result and resources must satisfy the postcondition. A safe loop may
 run forever. An overflow inside it still fails verification.
 
+A function returning `!` can be called through its checked contract.
+The caller proves the input obligations and inherits the callee's
+correctness guarantee. No normal result is admissible on that branch.
+For example [the service client](../../examples/proof-mode/examples/serve.rs)
+proves that any actual return has mode zero and returns the ready value.
+A panic still needs an explicit unwind rule or a proof of unreachability.
+
 Compare [two counters](../../examples/getting-started/examples/correctness.rs) with the same result condition.
 Use `#[alaya::total]` on a function to require termination (`TWP`).
 An enclosing Alaya attribute can also read `#[total]`. A function

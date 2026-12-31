@@ -125,7 +125,8 @@ def inferInstanceFor (env : ScopeOfProof) (c : Context) (p slot views input : Ex
   let obs ← Meta.withLocalDeclD `result (mkConst ``Values) fun r => do
     let slots := decl.signature.outputs.zipIdx.map (fun (ty,i) => (ty,vals r i))
     let len ← Meta.mkAppM ``List.length #[mkApp (mkConst ``Values.data) r]
-    Meta.mkLambdaFVars #[r] (mkAnd (bounds slots) (mkNatEq len (mkNatLit slots.length)))
+    Meta.mkLambdaFVars #[r] (observed decl.signature (bounds slots)
+      (mkNatEq len (mkNatLit slots.length)) (vals r 0))
   return ⟨index,← instantiateMVars pre,← instantiateMVars post,part,obs⟩
 
 /-- Infer a provider index from the same resources used for an ordinary
