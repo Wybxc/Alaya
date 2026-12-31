@@ -8,7 +8,22 @@ open Svr.Semantics Svr.Rust Svr.Logic Svr.Logic.Spatial Svr.Spec LifetimeLogic N
 open scoped Noel.Logic
 
 abbrev Back (A : Type) := Site → Values → A
-abbrev Demand := (A : Type) → BI A → Cells A → (Values → A) → Back A → Values → A
+structure Demand where
+  effect : HeapEffect
+  run : (A : Type) → BI A → Cells A → (Values → A) → Back A → Values → A
+
+def alternatives (ds : List Demand) := (ds.map Demand.effect).foldr HeapEffect.join .stable
+
+def charge (slots : List HeapEffect) (remaining : HeapEffect) : Action → HeapEffect
+  | .call k .. => (slots[k]?.getD .stable).join remaining
+  | _ => remaining
+
+/-- A linked provider may leave an arbitrarily long history of retired
+stack identities. Reusing its address space is safe, assuming a fresh
+finite identity for another allocation requires additional evidence. -/
+def compatible (remaining : HeapEffect) : Action → Bool
+  | .call .. => remaining.units == 0
+  | _ => true
 
 section
 variable {A : Type} [b : BI A]
@@ -81,28 +96,28 @@ end
 
 def condition (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat)
     (a : Action) (ds : List Demand) (steps : Steps) : Demand :=
-  fun A b cell K back s =>
+  ⟨charge (slots.map Procedure.effect) (alternatives ds) a,fun A b cell K back s =>
     letI := b
-    atPoint s (action mode slots sig size cell K (ds.map (fun d => d A b cell K back)) s a) steps
+    atPoint s (action mode slots sig size cell K (ds.map (fun d => d.run A b cell K back)) s a) steps⟩
 
-def cut (site : Site) : Demand := fun _ _ _ _ back => back site
+def cut (u : OpenSource) (site : Site) : Demand := ⟨u.restart,fun _ _ _ _ back => back site⟩
 
 def At [Model] (scope : Scope) (u : OpenSource) (i : Image) (xs : Fields) (K : Values → SpatialProp)
-    (site : Site) (need : Values → SpatialProp) : Prop :=
-  ∀ s, Executes u.loans i site.control site.live xs s (need s) K scope
+    (site : Site) (need : Values → SpatialProp) (fee : HeapEffect) : Prop :=
+  ∀ s, Executes u.loans i site.control site.live xs s (need s) K scope fee
 
 /-- A checked row has to take a step before it can use a cut. Only
 a successor can transfer control directly to a cut. -/
 def Derives (depth : Scope → Scope) (u : OpenSource) (site : Site) (d : Demand) : Prop :=
   ∀ i : Image, i.body = u.body → Link.Supplied Implements i u.slots →
     ∀ [_m : Model] (xs : Fields) K (back : Back SpatialProp) (scope : Scope),
-    scope ≤ .full u.mode → (∀ target, At (depth scope) u i xs K target (back target)) →
-    At scope u i xs K site (d SpatialProp inferInstance (cells xs) K back)
+    scope ≤ .full u.mode → (∀ target, At (depth scope) u i xs K target (back target) u.restart) →
+    At scope u i xs K site (d.run SpatialProp inferInstance (cells xs) K back) d.effect
 
 abbrev Proves := Derives Scope.prior
 abbrev Successor := Derives id
 
-theorem Proves.cut (u : OpenSource) (site : Site) : Successor u site (Resource.cut site) :=
+theorem Proves.cut (u : OpenSource) (site : Site) : Successor u site (Resource.cut u site) :=
   fun _ _ _ [_] _ _ _ _ _ ih => ih site
 
 theorem Proves.next {u site d} (proof : Proves u site d) : Successor u site d :=
@@ -116,12 +131,12 @@ inductive Successors (u : OpenSource) (ps : Permissions) : List Edge → List De
       Successors u ps (e :: es) (d :: ds)
 
 section
-variable [m : Model] {scope : Scope} {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissions}
+variable [m : Model] {scope : Scope} {fee : HeapEffect} {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissions}
   {s : Values} {xs : Fields} {P : SpatialProp} {K : Values → SpatialProp}
   {ds : List (Values → SpatialProp)}
 
-theorem learn {φ : Prop} (run : φ → Executes loans i c ps xs s P K scope) :
-    Executes loans i c ps xs s (require φ P) K scope := by
+theorem learn {φ : Prop} (run : φ → Executes loans i c ps xs s P K scope fee) :
+    Executes loans i c ps xs s (require φ P) K scope fee := by
   intro f h k gs hold roots types room limit saved stack extra start accounts E Φ stage member kont
   refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp) (Complete.trans BI.sep_left_comm.mp ?_)
   exact Alaya.BI.emptyElim inferInstance φ _ _ fun fact =>
@@ -133,8 +148,8 @@ An arbitrary user assertion and any caller's frame remain untouched. -/
 theorem fieldAt {p : Checkpoint} {q : SpatialFormula} (fit : p.Fits i.body c)
     (balanced : q.balanced = true) (same : p.formula.keys.Perm q.keys)
     (rule : Checkpoint.Entails p.formula q) (ok : p.formula.holds s)
-    (next : Executes loans i c ps xs s P K scope) :
-    Executes loans i c ps xs s (Connectives.pure (q.holds s) →ₙ P) K scope := by
+    (next : Executes loans i c ps xs s P K scope fee) :
+    Executes loans i c ps xs s (Connectives.pure (q.holds s) →ₙ P) K scope fee := by
   intro f h k gs hold roots types room limit saved stack extra start accounts E Φ stage member kont
   have free : Memory.External (outside limit h) f.fields := by
     intro a ha
@@ -149,8 +164,8 @@ theorem fieldAt {p : Checkpoint} {q : SpatialFormula} (fit : p.Fits i.body c)
     (next f h k gs hold roots types room limit saved stack extra E Φ stage member kont)
 
 theorem atPoint_sound {steps : Steps} (valid : Supported i.body c steps)
-    (run : Executes loans i c ps xs s P K scope) :
-    Executes loans i c ps xs s (atPoint s P steps) K scope := by
+    (run : Executes loans i c ps xs s P K scope fee) :
+    Executes loans i c ps xs s (atPoint s P steps) K scope fee := by
   induction steps with
   | nil => exact run
   | cons step more ih =>
@@ -170,50 +185,53 @@ theorem atPoint_sound {steps : Steps} (valid : Supported i.body c steps)
       exact learn fun h => fieldAt fit.1 fit.2.1 fit.2.2 h.1 h.2 tail
 
 theorem choose {X : Type} {F : X → SpatialProp}
-    (run : ∀ v, Executes loans i c ps xs s (F v) K scope) :
-    Executes loans i c ps xs s (Alaya.BI.existsOf inferInstance F) K scope := by
+    (run : ∀ v, Executes loans i c ps xs s (F v) K scope fee) :
+    Executes loans i c ps xs s (Alaya.BI.existsOf inferInstance F) K scope fee := by
   intro f h k gs hold roots types room limit saved stack extra start accounts E Φ stage member kont
   refine Complete.trans (BI.sep_mono_right BI.sep_exists_right.mp) ?_
   exact Complete.trans BI.sep_exists_left.mp (BI.exists_elim fun v =>
     run v f h k gs hold roots types room limit saved stack extra E Φ stage member kont)
 
-theorem impossible : Executes loans i c ps xs s (Connectives.pure False) K scope := by
+theorem impossible : Executes loans i c ps xs s (Connectives.pure False) K scope fee := by
   intro f h k gs hold roots types room limit saved stack extra start accounts E Φ stage member kont
   exact BI.pure_elim False (Complete.trans
     (BI.sep_mono BIAffine.drop (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp))
     BI.emp_sep.mp)
     False.elim
 
-inductive Paths (scope : Scope) (loans : Schedule) (i : Image) (ps : Permissions) (xs : Fields)
+inductive Paths (fee : HeapEffect) (scope : Scope) (loans : Schedule) (i : Image) (ps : Permissions) (xs : Fields)
     (K : Values → SpatialProp) : List Edge → List (Values → SpatialProp) → Prop where
-  | nil : Paths scope loans i ps xs K [] []
+  | nil : Paths fee scope loans i ps xs K [] []
   | cons {e es d ds} :
-      (∀ s, Continues loans i ps e xs s (d s) K scope) →
-      Paths scope loans i ps xs K es ds → Paths scope loans i ps xs K (e :: es) (d :: ds)
+      (∀ s, Continues loans i ps e xs s (d s) K scope fee) →
+      Paths fee scope loans i ps xs K es ds → Paths fee scope loans i ps xs K (e :: es) (d :: ds)
 
 theorem paths {u : OpenSource} {es alternatives}
     (ready : Successors u ps es alternatives) (code : i.body = u.body)
     (bound : Link.Supplied Implements i u.slots) {back : Back SpatialProp} (le : scope ≤ Scope.full u.mode)
-    (ih : ∀ site, At scope.prior u i xs K site (back site)) :
-    Paths scope u.loans i ps xs K es
-      (alternatives.map (fun d => d SpatialProp inferInstance (cells xs) K back)) := by
+    (ih : ∀ site, At scope.prior u i xs K site (back site) u.restart)
+    (budget : fee.covers (Resource.alternatives alternatives)) :
+    Paths fee scope u.loans i ps xs K es
+      (alternatives.map (fun d => d.run SpatialProp inferInstance (cells xs) K back)) := by
   induction ready with
   | nil => exact .nil
   | cons arrival proof _ tail =>
     obtain ⟨equal,perm⟩ := arrive_sound arrival
-    refine .cons (fun s => ⟨_,perm,?_⟩) tail
+    have left := budget.trans (HeapEffect.join_left _ _)
+    have right := budget.trans (HeapEffect.join_right _ _)
+    refine .cons (fun s => ⟨_,perm,?_⟩) (tail right)
     rw [equal]
-    exact proof i code bound xs K back scope.prior (Scope.trans scope.earlier le) ih s
+    exact (proof i code bound xs K back scope.prior (Scope.trans scope.earlier le) ih s).weaken left
 
-private theorem direct {e : Edge} (r : Paths scope loans i ps xs K [e] ds) (s : Values) :
-    Continues loans i ps e xs s (first ds s) K scope := by
+private theorem direct {e : Edge} (r : Paths fee scope loans i ps xs K [e] ds) (s : Values) :
+    Continues loans i ps e xs s (first ds s) K scope fee := by
   cases r with
   | cons go _ => exact go s
 
 private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Edge}
-    (ready : Paths scope loans i ps xs K (cases.map Prod.snd ++ [other]) ds) :
+    (ready : Paths fee scope loans i ps xs K (cases.map Prod.snd ++ [other]) ds) :
     ∃ e, Semantics.select key cases (some other) = some e ∧
-      Continues loans i ps e xs s (select key (cases.map Prod.fst) ds s) K scope := by
+      Continues loans i ps e xs s (select key (cases.map Prod.fst) ds s) K scope fee := by
   induction cases generalizing ds with
   | nil => exact ⟨other,rfl,direct ready s⟩
   | cons pair cases ih =>
@@ -227,8 +245,9 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Edge}
 
 theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : List Procedure} (bound : Link.Supplied Implements i slots)
     (typed : i.body.imports = slots.map Procedure.signature) (p : TypedStatement loans i c ps a es qs) (exit : exitOK i.body qs a)
-    (ready : Paths scope loans i qs xs K (edges a) ds) :
-    Executes loans i c ps xs s (action mode slots i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K scope := by
+    (ready : Paths fee scope loans i qs xs K (edges a) ds) (can : compatible fee a = true) :
+    Executes loans i c ps xs s (action mode slots i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K scope
+      (charge (slots.map Procedure.effect) fee a) := by
   cases a with
   | fault => exact impossible
   | call k args d =>
@@ -242,15 +261,15 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
         obtain ⟨callee,target,capacity,same,checked⟩ := bound k slot atSlot
         have sig : i.body.imports[k]? = some callee.body.cfg.signature := by
           rw [typed,List.getElem?_map,atSlot,same]; rfl
-        simp only [← same]
+        simp only [← same,charge,List.getElem?_map,atSlot,Option.map_some,Option.getD_some]
         split
         · rename_i ok
           rw [edges,route] at ready
           refine learn fun valid => ?_
           unfold invoke pending
           simp only [← same]
-          refine choose fun g => Executes.call (fee := .stable) (api := slot.family g SpatialProp inferInstance)
-            p target capacity sig ok.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2)) rfl ?_
+          refine choose fun g => Executes.call (fee := fee) (api := slot.family g SpatialProp inferInstance)
+            p target capacity sig ok.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2)) (by simpa [compatible] using can) ?_
           · simpa [values,ofFields] using ok.2.1
           · intro r obs
             refine ⟨e,by rw [route]; rfl,?_⟩
@@ -276,12 +295,13 @@ end
 
 theorem Proves.row (u : OpenSource) (site : Site) (row : Inspection) (ds : List Demand)
     (check : inspect u.toSource site = .ok row)
-    (successors : Successors u row.after (edges row.action) ds) :
+    (successors : Successors u row.after (edges row.action) ds)
+    (can : compatible (alternatives ds) row.action = true) :
     Proves u site (condition u.mode u.slots u.body.cfg.signature u.body.fields.length row.action ds row.marks.steps) := by
   intro i code bound m xs K back scope le ih s
   have p := inspect_sound check
   have run := sound (s := s) le bound (by rw [code]; exact u.typed) (p.instruction i code) (by rw [code]; exact p.returned)
-    (paths successors code bound le ih)
+    (paths successors code bound le ih (HeapEffect.refl _)) can
   unfold condition
   rw [← code]
   exact atPoint_sound (by rw [code]; exact p.supported) run

@@ -8,7 +8,7 @@ import Svr.Logic.Typing.Function
 /-! A user assertion has its own public contract. Retain the universal
 theorem and export a general FunctionSpec for the actual linked image. -/
 namespace Svr.Verification.Assertions
-open Svr.Spec (Correctness)
+open Svr.Spec (Correctness HeapEffect)
 open Lean Svr.Protocol Svr.Rust Svr.Semantics Svr.Logic Svr.Logic.Spatial Svr.VC
 
 private def preservation (t : Task) (ctx : Context) (h : Header) : MetaM Expr := do
@@ -73,7 +73,7 @@ def projectedFields (api : Svr.Spec.PublicSpec) (pre : Values → Prop)
     (post : Values → Values → Prop) (_ : api.inputClaims = pre) (_ : api.outputClaims = post) :
     Resource.Procedure :=
   ⟨api.signature,Unit,fun _ _ b =>
-    ⟨fun _ s => Alaya.BI.emptyFact b (pre s),fun _ s r => Alaya.BI.emptyFact b (post s r)⟩,api.mode⟩
+    ⟨fun _ s => Alaya.BI.emptyFact b (pre s),fun _ s r => Alaya.BI.emptyFact b (post s r)⟩,api.mode,.stable⟩
 
 def fieldInterface (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signature)
     (pre post : List Svr.Spec.Clause) (spec : Expr) : MetaM Expr := do
@@ -81,7 +81,7 @@ def fieldInterface (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signatur
   return mkApp5 (mkConst ``projectedFields) spec c.pre c.post
     (← Meta.mkEqRefl c.pre) (← Meta.mkEqRefl c.post)
 
-private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
+private def declareSpec (mode : Correctness) (effect : HeapEffect) (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
     (pre post : Application) (vars : Bindings) (fields : Option Constraints) : MetaM (Expr × Expr) := do
   let api ← withBindings vars fun args => do
     let xs := (args.map Prod.snd).toArray
@@ -97,7 +97,7 @@ private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg :
       else pure declared
     Meta.mkLambdaFVars #[w] body
   let slot ← defineChecked (base ++ `interface)
-    (mkApp4 (mkConst ``Resource.Procedure.mk) (toExpr sg) ty family (toExpr mode))
+    (mkApp5 (mkConst ``Resource.Procedure.mk) (toExpr sg) ty family (toExpr mode) (toExpr effect))
   return (api,slot)
 
 /-- Reconstruct precisely the meaning available to a client without a
@@ -108,7 +108,7 @@ def publicSlot (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     | do
       let api ← specification bindings s.signature s.requires s.ensures s.mode
       let term ← fieldInterface bindings s.signature s.requires (postconditions s.signature s.ensures) api
-      return ⟨s.mode,s.signature,term,s.description⟩
+      return ⟨s.mode,s.signature,term,s.description,.stable⟩
   let site ← match publicPredicate s.signature claim with
     | .ok site => pure site
     | .error msg => throwError "invalid spatial interface\n{msg}"
@@ -116,28 +116,31 @@ def publicSlot (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
   let lib ← declarations basis imports base [site]
   let vars ← lib.binders names pre
   let fields ← fieldsFor bindings s.signature s.requires s.ensures s.mode
-  let (_,slot) ← declareSpec s.mode base lib s.signature pre post vars fields
-  return ⟨s.mode,s.signature,slot,s.description⟩
+  let (_,slot) ← declareSpec s.mode s.effect base lib s.signature pre post vars fields
+  return ⟨s.mode,s.signature,slot,s.description,s.effect⟩
 
-theorem reuseCFG (mode : Correctness) (old current : Source) (slots : List Resource.Procedure) (api : Resource.Contract)
-    (same : old = current) (proof : Resource.Correct old.body slots api mode) :
-    Resource.Correct current.body slots api mode :=
+theorem reuseCFG (mode : Correctness) (effect : HeapEffect) (old current : Source) (slots : List Resource.Procedure) (api : Resource.Contract)
+    (same : old = current) (proof : Resource.Correct old.body slots api mode effect) :
+    Resource.Correct current.body slots api mode effect :=
   same ▸ proof
 
-def Realizes (i : Image) (api : Resource.Contract) (mode : Correctness := .total) : Prop :=
-  TypedFunction i mode (fun [_] n => (api SpatialProp inferInstance).spec i.body.cfg.signature n)
+def Realizes (i : Image) (api : Resource.Contract) (mode : Correctness := .total)
+    (effect : HeapEffect := .stable) : Prop :=
+  TypedFunction i mode (fun [_] n => (api SpatialProp inferInstance).spec i.body.cfg.signature n effect)
 
 theorem realizes (i : Image) (p : Resource.Procedure) (ok : Resource.Implements i p)
-    (g : p.Ghost) : Realizes i (p.family g) p.mode :=
+    (g : p.Ghost) : Realizes i (p.family g) p.mode p.effect :=
   fun [_] _ space => (ok.2 g).satisfies space
 
 /-- An abstract Rust operation has no image until it is bound. The
 same client proof works for every linkage that supplies the contracts. -/
-def OpenSpatial (mode : Correctness) (body : Body) (slots : List Resource.Procedure) (api : Resource.Contract) :=
-  ∀ i : Image, i.body = body → Link.Supplied Resource.Implements i slots → Realizes i api mode
+def OpenSpatial (mode : Correctness) (body : Body) (slots : List Resource.Procedure) (api : Resource.Contract)
+    (effect : HeapEffect := .stable) :=
+  ∀ i : Image, i.body = body → Link.Supplied Resource.Implements i slots → Realizes i api mode effect
 
 theorem openSpatial (mode : Correctness) (body : Body) (slots : List Resource.Procedure) (api : Resource.Contract)
-    (proof : Resource.Correct body slots api mode) : OpenSpatial mode body slots api :=
+    (effect : HeapEffect) (proof : Resource.Correct body slots api mode effect) :
+    OpenSpatial mode body slots api effect :=
   fun i code supplied [_] _ space => (proof i code supplied).satisfies space
 
 private def establish (base : Name) (t : Task) (vars : Bindings) (instanceSpec : Expr) :
@@ -162,32 +165,32 @@ private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (impor
   let src : Source := ⟨⟨f.cfg,slots.map Slot.signature⟩,f.loans,f.proofs⟩
   let g ← graph mode base imports src slots
   let t ← bind g (← library basis imports base g) fields facts
-  let (api,slot) ← declareSpec mode base t.lib t.sig t.pre t.post t.vars fields
+  let (api,slot) ← declareSpec mode g.effect base t.lib t.sig t.pre t.post t.vars fields
   let checked ← withBindings t.vars fun vars => do
     let xs := (vars.map Prod.snd).toArray
     let instanceSpec := mkAppN api xs
     let cert ← match reuse with
       | none => establish base t vars instanceSpec
       | some (prior,expected) => do
-        unless guarantee f.contract mode == expected.description do throwError "changed client postcondition"
+        unless guarantee f.contract mode g.effect == expected.description do throwError "changed client postcondition"
         let old := mkConst (prior ++ `source)
         let source := mkConst (base ++ `source)
         let same ← proveChecked (base ++ `sameSource) (← Meta.mkEq old source) (← Meta.mkEqRefl source)
-        pure (mkAppN (mkConst ``reuseCFG) #[toExpr mode,old,source,g.lib,instanceSpec,same,
+        pure (mkAppN (mkConst ``reuseCFG) #[toExpr mode,toExpr g.effect,old,source,g.lib,instanceSpec,same,
           mkAppN (mkConst (prior ++ `cfg)) xs])
     proveChecked (base ++ `cfg)
-      (← Meta.mkForallFVars xs (mkApp4 (mkConst ``Resource.Correct) g.body g.lib instanceSpec (toExpr mode)))
+      (← Meta.mkForallFVars xs (mkApp5 (mkConst ``Resource.Correct) g.body g.lib instanceSpec (toExpr mode) (toExpr g.effect)))
       (← Meta.mkLambdaFVars xs cert)
   Alaya.Language.audit [checked.constName!]
   if !f.operations.isEmpty then
     withBindings t.vars fun vars => do
       let xs := (vars.map Prod.snd).toArray
-      let args := #[toExpr mode,g.body,g.lib,mkAppN api xs]
+      let args := #[toExpr mode,g.body,g.lib,mkAppN api xs,toExpr g.effect]
       let openProof ← proveChecked (base ++ `spatial)
         (← Meta.mkForallFVars xs (mkAppN (mkConst ``OpenSpatial) args))
         (← Meta.mkLambdaFVars xs (mkAppN (mkConst ``openSpatial) (args.push (mkAppN checked xs))))
       Alaya.Language.audit [openProof.constName!]
-  return ⟨g.body,t.vars,api,checked,g.rows,⟨mode,t.sig,slot,guarantee f.contract mode⟩,slots,g.lib⟩
+  return ⟨g.body,t.vars,api,checked,g.rows,⟨mode,t.sig,slot,guarantee f.contract mode g.effect,g.effect⟩,slots,g.lib⟩
 
 def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (f : Input.Procedure) (slots : List Slot := [])
@@ -205,6 +208,9 @@ private def adapt (base : Name) (p : Target) (slot : Slot) : MetaM Target := do
   unless ← Meta.isDefEq sig (toExpr slot.signature) do throwError "incompatible operation signature"
   try
     let (index,evidence) ← refineSlot {slot with term := p.slot} slot
+    let budget := mkApp2 (mkConst ``HeapEffect.covers) (toExpr slot.effect)
+      (mkApp (mkConst ``Resource.Procedure.effect) p.slot)
+    let evidence ← Meta.mkAppM ``And.intro #[← Meta.mkDecideProof budget,evidence]
     let coverage := mkApp2 (mkConst ``Correctness.covers)
       (mkApp (mkConst ``Resource.Procedure.mode) p.slot) (toExpr slot.mode)
     let evidence ← Meta.mkAppM ``And.intro #[← Meta.mkDecideProof coverage,evidence]
@@ -239,7 +245,7 @@ def publish (base : Name) (program entry : Expr) (c : Certified)
     let api := mkAppN c.api xs
     let proof := mkApp4 (mkConst ``realizes) image p checked (← pack xs.toList)
     let spatial ← proveChecked (base ++ `spatial)
-      (← Meta.mkForallFVars xs (mkApp3 (mkConst ``Realizes) image api (toExpr c.slot.mode)))
+      (← Meta.mkForallFVars xs (mkApp4 (mkConst ``Realizes) image api (toExpr c.slot.mode) (toExpr c.slot.effect)))
       (← Meta.mkLambdaFVars xs proof)
     Alaya.Language.audit [spatial.constName!]
   return ⟨image,p,checked⟩

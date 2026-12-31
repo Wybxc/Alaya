@@ -7,6 +7,7 @@ All occurrences of an annotated point use the same predicate, even if a
 temporary requires peeling an initial traversal. -/
 namespace Svr.Verification.Assertions
 open Lean Svr.VC Svr.Semantics Svr.Rust
+open Svr.Spec (HeapEffect)
 
 abbrev Annotation := Svr.Spec.PredicateSite Nat Scalar
 
@@ -20,9 +21,11 @@ structure Slot where
   signature : Svr.Rust.Signature
   term : Expr
   description : Json
+  effect : HeapEffect := .stable
 
 structure Graph where
   mode : Svr.Spec.Correctness
+  effect : HeapEffect
   code : Source
   source : Expr
   body : Expr
@@ -35,7 +38,7 @@ structure Graph where
 
 private def edgeToCut (source : Expr) (site : Site) : Node :=
   let target := toExpr site
-  ⟨target,mkApp (mkConst ``Resource.cut) target,mkApp2 (mkConst ``Resource.Proves.cut) source target⟩
+  ⟨target,mkApp2 (mkConst ``Resource.cut) source target,mkApp2 (mkConst ``Resource.Proves.cut) source target⟩
 
 private def node (name : Name) (source : Expr) (size : Nat)
     (rows : Array Row) (cuts : Array Nat) (prior : Array Node) (row : Row) :
@@ -68,7 +71,8 @@ private def node (name : Name) (source : Expr) (size : Nat)
   let condition := mkAppN (mkConst ``Resource.condition)
     #[mode,lib,sig,toExpr size,toExpr row.info.action,args,toExpr row.info.marks.steps]
   let need ← defineChecked (name ++ `vc) condition
-  let evidence := mkApp6 (mkConst ``Resource.Proves.row) source site info args (← okRefl info) proof
+  let evidence := mkAppN (mkConst ``Resource.Proves.row)
+    #[source, site, info, args, ← okRefl info, proof, ← Meta.mkEqRefl (toExpr true)]
   let checked ← proveChecked (name ++ `valid) (mkApp3 (mkConst ``Resource.Proves) source site need) evidence
   return ⟨site,need,checked⟩
 
@@ -93,6 +97,34 @@ private def localMarker (base : Name) (imports : Imports) (index : Nat)
     | .math .. => throwError "give the mathematical proof at {pc} an explicit assertion"
   let evidence ← markerEvidence imports pc marks.steps
   proveChecked ((base ++ `marker).num index) (mkApp (mkConst ``VC.Derivable) (toExpr marks.steps)) evidence
+
+/-- Estimate a common budget at cuts. A cycle that repeatedly spends
+space needs a separate bounded iteration argument. The row proofs and
+every cut recheck this estimate independently. -/
+private def estimate (slots : List Slot) (rows : Array Row) (cuts : Array Nat) :
+    MetaM (HeapEffect × HeapEffect) := do
+  let fees := slots.map Slot.effect
+  let scan (restart : HeapEffect) := do
+    let mut prior : Array HeapEffect := #[]
+    let mut needed := HeapEffect.stable
+    for row in rows, j in [:rows.size] do
+      let mut tail := HeapEffect.stable
+      for k in row.children.reverse do
+        let some child := if cuts.contains k then some restart else prior[k]?
+          | throwError "missing spatial successor {k}"
+        tail := child.join tail
+      unless Resource.compatible tail row.info.action do
+        throwError "fresh allocation after a call at {row.site.control.pc} needs a bound on the callee's allocation history"
+      let effect := Resource.charge fees tail row.info.action
+      if cuts.contains j then needed := needed.join effect
+      prior := prior.push effect
+    let some root := prior.back? | throwError "empty spatial graph"
+    pure (needed,root)
+  let (restart,root) ← scan .stable
+  if restart = .stable then return (restart,root)
+  let (needed,root) ← scan restart
+  unless restart.covers needed do throwError "unbounded heap growth around a loop"
+  return (restart,root)
 
 def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : MetaM Graph := do
   let (rows,loops) ← match Plan.graph u with
@@ -132,13 +164,14 @@ def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : S
   for i in loops do
     let some row := rows[i]? | throwError "missing loop header"
     rows := rows.set! i {row with loop := Plan.propose mode u.body rows i}
+  let (restart,fee) ← estimate slots rows headers
   let code ← defineChecked (base ++ `source) (toExpr u)
   let body := mkApp (mkConst ``Source.body) code
   let lib ← defineChecked (base ++ `imports)
     (← Meta.mkListLit (mkConst ``Resource.Procedure) (slots.map Slot.term))
   let source ← defineChecked (base ++ `client)
-    (mkApp4 (mkConst ``Resource.OpenSource.mk) code lib (toExpr mode) (← Meta.mkEqRefl (toExpr u.body.imports)))
-  return ⟨mode,u,source,body,slots,lib,rows,contract,headers,markers⟩
+    (mkApp5 (mkConst ``Resource.OpenSource.mk) code lib (toExpr mode) (toExpr restart) (← Meta.mkEqRefl (toExpr u.body.imports)))
+  return ⟨mode,fee.external (objectCost u.body.cfg.objects),u,source,body,slots,lib,rows,contract,headers,markers⟩
 
 structure Reified where
   nodes : Array Node

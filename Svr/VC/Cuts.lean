@@ -38,6 +38,7 @@ structure Cut (u : OpenSource) (A : Type) where
   measure : Values → Ghost → Option Nat
   body : Demand
   checked : Proves u site body
+  funded : u.restart.covers body.effect
 
 variable {u : OpenSource}
 
@@ -59,7 +60,7 @@ def resume (cuts : List (Cut u A)) (fuel : Option Nat) : Back A :=
 
 def Cut.Preserves (c : Cut u A) (cell : Cells A) (K : Values → A) (cuts : List (Cut u A)) :=
   ∀ s g, bounded u.body.fields s c.site.control.storage.initialized → c.stable s →
-    c.assertion s g ⊢ₙ c.body A b cell K (resume cuts (c.limit s g)) s
+    c.assertion s g ⊢ₙ c.body.run A b cell K (resume cuts (c.limit s g)) s
 
 def All (P : Cut u A → Prop) : List (Cut u A) → Prop
   | [] => True
@@ -79,9 +80,9 @@ end
 theorem induction [m : Model] {i : Image} (code : i.body = u.body)
     (bound : Link.Supplied Implements i u.slots) {xs : Fields} {K : Values → SpatialProp} {cuts : List (Cut u SpatialProp)}
     (steps : All (fun c => c.Preserves (cells xs) K cuts) cuts) :
-    ∀ site, At (.full u.mode) u i xs K site (resume cuts none site) := by
+    ∀ site, At (.full u.mode) u i xs K site (resume cuts none site) u.restart := by
   let works (C : Scope) (rank : Option Nat) :=
-    ∀ site, At C u i xs K site (resume cuts rank site)
+    ∀ site, At C u i xs K site (resume cuts rank site) u.restart
   have enter (C : Scope) (small : C ≤ .full u.mode) (rank : Option Nat)
       (ih : ∀ (c : Cut u SpatialProp) s g,
         (∀ k ∈ rank, (c.measure s g).getD 0 < k) → works C.prior (c.limit s g)) :
@@ -96,12 +97,12 @@ theorem induction [m : Model] {i : Image} (code : i.body = u.body)
       refine learn fun stable => ?_
       have valid := All.get steps (List.mem_of_find?_eq_some found)
       have go (g : c.Ghost) (lt : ∀ k ∈ rank, (c.measure s g).getD 0 < k) :
-          Executes u.loans i c.site.control c.site.live xs s (c.assertion s g) K C := by
+          Executes u.loans i c.site.control c.site.live xs s (c.assertion s g) K C u.restart := by
         intro f h k gs hold roots types room limit saved guards frame start stack E Φ stage ok kont
         have typed := observed hold
         rw [code] at typed
         exact Complete.trans (BI.sep_mono_right (BI.sep_mono_left (valid s g typed stable)))
-          (c.checked i code bound xs K _ C small (ih c s g lt) s
+          ((c.checked i code bound xs K _ C small (ih c s g lt) s).weaken c.funded
             f h k gs hold roots types room limit saved guards frame E Φ stage ok kont)
       refine choose fun g => ?_
       cases rank with
@@ -143,23 +144,25 @@ def Obligations (p : Derivation u) (api : Contract) : Prop :=
     let K := (api A b).post cell seed
     fits seed 0 u.body.cfg.signature.inputs →
       ((api A b).pre cell seed ⊢ₙ
-        p.start A b cell K (resume cs none) (gather seed u.body.cfg.signature.order)) ∧
+        p.start.run A b cell K (resume cs none) (gather seed u.body.cfg.signature.order)) ∧
       All (fun c => c.Preserves cell K cs) cs
 
 /-- The conclusion is the general program judgment for the supplied
 implementation. The proof contains no shape assumption on the user's BI. -/
-def Correct (body : Body) (slots : List Procedure) (api : Contract) (mode : Correctness := .total) : Prop :=
+def Correct (body : Body) (slots : List Procedure) (api : Contract) (mode : Correctness := .total)
+    (effect : HeapEffect := .stable) : Prop :=
   ∀ i : Image, i.body = body → Link.Supplied Implements i slots →
-    ∀ [_m : Model], Conditions.Checked i (api SpatialProp inferInstance) mode
+    ∀ [_m : Model], Conditions.Checked i (api SpatialProp inferInstance) mode effect
 
 theorem certify (u : OpenSource) (p : Derivation u) (api : Contract)
     (checked : u.toSource.validate = .ok ())
     (initial : replay [] (acquire u.body) = .ok (roots u.body))
-    (proof : Obligations p api) : Correct u.body u.slots api u.mode := by
+    (proof : Obligations p api) : Correct u.body u.slots api u.mode
+      (p.start.effect.external (objectCost u.body.cfg.objects)) := by
   intro i code bound m
   refine ⟨by rw [code]; exact Source.checkedLayout checked,
     u.loans,by rw [code]; exact Source.checkedSchedule checked,
-    by rw [code]; exact replay_sound initial,.stable,HeapEffect.refl _,?_⟩
+    by rw [code]; exact replay_sound initial,p.start.effect,by rw [code]; exact HeapEffect.refl _,?_⟩
   intro a accepted
   rw [code] at accepted
   dsimp only
@@ -169,11 +172,11 @@ theorem certify (u : OpenSource) (p : Derivation u) (api : Contract)
   refine Executes.strengthen beginExec (p.plan i code bound _ _ _ _ (Scope.refl _) ?_ _)
   exact fun site s => (induction code bound steps site s).restrict (Scope.full u.mode).earlier
 
-theorem Correct.satisfies {body : Body} {slots} {api : Contract} {mode : Correctness}
-    (proof : Correct body slots api mode)
+theorem Correct.satisfies {body : Body} {slots} {api : Contract} {mode : Correctness} {effect : HeapEffect}
+    (proof : Correct body slots api mode effect)
     (i : Image) (code : i.body = body) (bound : Link.Supplied Implements i slots)
     [m : Model] (n : Nat) (space : i.cost ≤ n) :
-    Satisfies i ((api SpatialProp inferInstance).spec body.cfg.signature n) mode := by
+    Satisfies i ((api SpatialProp inferInstance).spec body.cfg.signature n effect) mode := by
   rw [← code]
   exact (proof i code bound).satisfies space
 

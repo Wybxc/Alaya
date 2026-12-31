@@ -93,8 +93,11 @@ def cut (t : Task) (graph : Reified) (ctx : Context) (h : Header) : MetaM Expr :
         | none => pure (toExpr (none : Option Nat))
         | some r => Meta.mkAppM ``Option.some #[← measure t here (vals s) r]
       let rank ← Meta.mkLambdaFVars #[s,w] value
+      let covers := mkApp2 (mkConst ``Svr.Spec.HeapEffect.covers)
+        (mkApp (mkConst ``Resource.OpenSource.restart) t.graph.source)
+        (mkApp (mkConst ``Resource.Demand.effect) node.need)
       return mkAppN (mkConst ``Resource.Cut.mk)
-        #[t.graph.source,ctx.carrier,node.site,ty,fixed,inv,rank,node.need,node.proof]
+        #[t.graph.source,ctx.carrier,node.site,ty,fixed,inv,rank,node.need,node.proof,← Meta.mkDecideProof covers]
 
 def derivation (t : Task) (graph : Reified) (args : Bindings) : MetaM Expr :=
   withContext args fun ctx => do

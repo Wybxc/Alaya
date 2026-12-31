@@ -191,6 +191,7 @@ pub(crate) fn operations(
         out.push((
             idx,
             PublicInterface {
+                heap_budget: None,
                 signature: Signature { parameters, result },
                 predicate: source.and_then(|s| s.predicate.clone()),
                 contract: svr_ir::contract::Contract {

@@ -43,7 +43,7 @@ private def Client.slot (bindings : Clause.Bindings) : Client → MetaM Assertio
   | .recursive c => lift c.api
 where
   lift (a : API) : MetaM Assertions.Slot := do
-    return ⟨a.mode,a.signature,← a.asProcedure bindings,a.description⟩
+    return ⟨a.mode,a.signature,← a.asProcedure bindings,a.description,.stable⟩
 
 /-- One provider table for the entire linked program. A general client
 can use either proof strategy. A field-only proof must account for every

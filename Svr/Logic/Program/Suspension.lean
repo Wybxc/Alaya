@@ -48,12 +48,13 @@ def extendFrame (limit g : Frame) : Frame :=
 structure Suspended (f limit : Frame) (xs : Fields) (h : Radium.Heap) : Prop where
   below : limit.first ≤ f.first
   fields : f.fields ++ xs ⊆ limit.fields
+  covered : limit.fields ⊆ f.fields ++ xs
   pending : Ready h xs
   apart : Memory.Disjoint f.fields xs
   older : ∀ x ∈ xs, Before f.first x.region
 
 theorem Suspended.initial (f : Frame) (h : Radium.Heap) : Suspended f f [] h :=
-  ⟨Nat.le_refl _,by simp,Ready.nil _,by simp [Memory.Disjoint],by simp⟩
+  ⟨Nat.le_refl _,by simp,by simp,Ready.nil _,by simp [Memory.Disjoint],by simp⟩
 
 theorem Suspended.advance (stack : Suspended f limit xs h) (keep : PreservesFields xs h t) :
     Suspended f limit xs t :=
@@ -88,11 +89,23 @@ theorem Suspended.push {b s lent} (stack : Suspended f limit xs h)
     obtain ⟨_,live⟩ := (ok.valid x mem).2
     rw [entry.first]
     exact live.bound
-  refine ⟨rest,⟨Nat.min_le_right ..,?_,Keeps.ready entry.saved (by simp [Memory.Disjoint]) ok,
+  have cover : limit.fields ⊆ g.fields ++ rest := by
+    intro x hx
+    have old := stack.covered hx
+    by_cases sent : x ∈ lent
+    · exact List.mem_append_left _ (List.take_subset _ _ (entry.borrowed.symm ▸ sent))
+    · refine List.mem_append_right _ ((member x).mpr ⟨old,?_⟩)
+      intro y hy
+      obtain ⟨i,atY⟩ := List.mem_iff_getElem?.mp (List.mem_append_left xs (part hy))
+      obtain ⟨j,atX⟩ := List.mem_iff_getElem?.mp old
+      exact all.indices (i := i) (j := j) (fun eq => sent ((Option.some.inj
+        (atY.symm.trans (eq.symm ▸ atX))) ▸ hy)) atY atX
+  refine ⟨rest,⟨Nat.min_le_right ..,?_,?_,Keeps.ready entry.saved (by simp [Memory.Disjoint]) ok,
     ?_,older⟩,?_⟩
   · intro x hx
     exact (List.mem_append.mp hx).elim (List.mem_append_left _)
       (fun mem => List.mem_append_right _ (stack.fields (sub mem)))
+  · exact fun _ hx => (List.mem_append.mp hx).elim (List.mem_append_left _) (cover ·)
   · exact fun x hx y hy => entry.outside (older y hy) ((member y).mp hy).2 x hx
   · intro u keep
     have still : PreservesFields rest h u :=

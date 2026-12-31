@@ -64,7 +64,8 @@ impl LinkedProgram {
 impl PublicInterface {
     fn matches(&self, f: &LinkedProcedure, inferred: bool) -> bool {
         let predicate = f.annotations.predicate_contract();
-        self.predicate.as_ref() == predicate
+        (self.heap_budget.is_none() || predicate.is_some())
+            && self.predicate.as_ref() == predicate
             && if inferred {
                 self.contract.correctness.covers(f.contract.correctness)
             } else {

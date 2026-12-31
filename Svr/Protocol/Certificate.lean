@@ -1,6 +1,7 @@
 import Alaya.Language.Wire
 import Svr.Spec.Predicate
 import Svr.Spec.Correctness
+import Svr.Spec.HeapEffect
 
 /-! Public interfaces and row coordinates cross the process boundary.
 An input certificate is a proposal for comparison with the reconstructed one. -/
@@ -55,7 +56,11 @@ def correctness (j : Json) (field := "correctness") : Except String Correctness 
   | .str "total" => return .total
   | _ => throw "invalid correctness mode"
 
-def guarantee (j : Json) (mode : Correctness) := j.setObjVal! "correctness" (modeJson mode)
+def guarantee (j : Json) (mode : Correctness) (effect : HeapEffect := .stable) :=
+  let result := j.setObjVal! "correctness" (modeJson mode)
+  match effect with
+  | .stable => result
+  | .heap n => result.setObjVal! "heap_budget" (toJson n)
 
 structure Certificate where
   requested : Correctness

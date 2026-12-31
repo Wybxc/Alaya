@@ -16,15 +16,16 @@ structure Procedure where
   Ghost : Type
   family : Ghost → Contract
   mode : Correctness := .total
+  effect : HeapEffect := .stable
 
 def Implements (i : Image) (p : Procedure) : Prop :=
   i.body.cfg.signature = p.signature ∧
-  ∀ g, ∀ [_m : Model], Conditions.Checked i (p.family g SpatialProp inferInstance) p.mode
+  ∀ g, ∀ [_m : Model], Conditions.Checked i (p.family g SpatialProp inferInstance) p.mode p.effect
 
 /-- A public field contract is a procedure with no ghost arguments.
 Its loans are already part of the ABI and require no extra BI cell. -/
 def Procedure.fields (api : PublicSpec) : Procedure :=
-  ⟨api.signature,Unit,fun _ _ b => Conditions.fields b api,api.mode⟩
+  ⟨api.signature,Unit,fun _ _ b => Conditions.fields b api,api.mode,.stable⟩
 
 theorem Implements.fields (i : Image) (api : PublicSpec) (p : Provides i api) :
     Implements i (.fields api) :=
@@ -33,6 +34,7 @@ theorem Implements.fields (i : Image) (api : PublicSpec) (p : Provides i api) :
 structure OpenSource extends Source where
   slots : List Procedure
   mode : Correctness
+  restart : HeapEffect
   typed : toSource.body.imports = slots.map Procedure.signature
 
 def pending {A : Type} (b : BI A) (p : Procedure) (views : Cells A)
@@ -50,7 +52,7 @@ def invoke {A : Type} (b : BI A) (p : Procedure) (views : Cells A)
 /-- Higher-order subsumption is itself a proof of the operation's spatial
 premise. It can frame part of the promised resources through the call. -/
 def Refines (p q : Procedure) (index : q.Ghost → p.Ghost) : Prop :=
-  p.signature = q.signature ∧ p.mode.covers q.mode ∧
+  p.signature = q.signature ∧ p.mode.covers q.mode ∧ q.effect.covers p.effect ∧
   ∀ g (A : Type) (b : BI A) (view : Cells A) (s : Values),
     fits s 0 p.signature.inputs →
     let spec := q.family g A b
@@ -63,10 +65,10 @@ theorem Implements.adapt {i : Image} {p q : Procedure} {index : q.Ghost → p.Gh
   intro g m
   have checked := provider.2 (index g) (_m := m)
   obtain ⟨loans,valid,active,fee,budget,exec⟩ := checked.runs
-  refine ⟨checked.layout,loans,valid,active,fee,budget,?_⟩
+  refine ⟨checked.layout,loans,valid,active,fee,ok.2.2.1.trans budget,?_⟩
   intro a accepted
   let view := cells (Conditions.bases i.body.cfg.signature a)
-  have adapt := ok.2.2 g SpatialProp inferInstance view a.input (by rw [← provider.1]; exact accepted.1)
+  have adapt := ok.2.2.2 g SpatialProp inferInstance view a.input (by rw [← provider.1]; exact accepted.1)
   unfold pending at adapt
   rw [← provider.1] at adapt
   exact Executes.strengthen adapt ((exec a accepted).restrict (Scope.covers ok.2.1)).adapt

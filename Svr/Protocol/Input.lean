@@ -317,6 +317,7 @@ private def graph (j : Json) : Except String CFG := do
 
 structure Slot where
   mode : Correctness
+  effect : HeapEffect
   signature : Svr.Rust.Signature
   requires : List Clause
   ensures : List Clause
@@ -330,14 +331,21 @@ def Slot.libraries (s : Slot) : List String :=
 closed syntax as the slot descriptions in a checked program. -/
 def slot (j : Json) : Except String Slot := do
   let claim := (j.getObjVal? "predicate").toOption
-  fields j (["signature", "requires", "ensures", "correctness"] ++ if claim.isSome then ["predicate"] else [])
+  let budget := (j.getObjVal? "heap_budget").toOption
+  fields j (["signature","requires","ensures","correctness"] ++
+    claim.toList.map (fun _ => "predicate") ++ budget.toList.map (fun _ => "heap_budget"))
+  let effect ← match budget with
+    | none => pure HeapEffect.stable
+    | some value => do
+      unless claim.isSome do throw "heap effects require a spatial contract"
+      pure (.heap (← value.getNat?))
   let layout ← abi (← j.getObjVal? "signature")
   let pre ← many (clause layout.inputs.length 128) (← j.getObjVal? "requires")
   let post ← many (clause (layout.inputs.length + layout.outputs.length) 128) (← j.getObjVal? "ensures")
   let predicate ← claim.mapM assertion
   if let some c := predicate then
     let .contract .. := c | throw "a public slot requires a function contract"
-  return ⟨← correctness j, layout, pre, post, j, predicate⟩
+  return ⟨← correctness j, effect, layout, pre, post, j, predicate⟩
 
 /-- Compiler identities belong to the link step only. A standalone
 client contains executable code, its declared clauses and proof points. -/
