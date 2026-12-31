@@ -202,9 +202,29 @@ alaya = {{ path = "{ROOT}/crates/alaya" }}
     provider.write_text(WIDEN)
     verify("supplier")
     provider.write_text(WIDEN.replace("u16", "u8"))
-    verify("supplier", "operation type arguments differ")
+    verify("supplier", "type arguments differ")
     client.write_text(CONVERT.replace("T, U, F", "T, F").replace("U", "T"))
     verify("dispatch", "inconsistent operation type parameters")
+    # A scalar instantiation can also be selected without a callback.
+    # Type aliases are resolved by rustc. A specialization is not a
+    # universal promise to callers with different argument types.
+    direct = """
+type Element = u32;
+#[alaya::specialize(T = Element)]
+pub fn pass<T>(x:T) -> T { x }
+"""
+    client.write_text(direct)
+    require("for T = u32" in verify("dispatch"), "missing explicit instantiation")
+    provider.write_text("pub fn use_it(x:u32) -> u32 { dispatch::pass(x) }")
+    verify("supplier")
+    provider.write_text("pub fn use_it(x:u16) -> u16 { dispatch::pass(x) }")
+    verify("supplier", "type arguments differ")
+    client.write_text(direct.replace("T = Element", "X = Element"))
+    verify("dispatch", "unknown type parameter X")
+    client.write_text(direct.replace("T = Element", "T = f32"))
+    verify("dispatch", "specialization requires an integer or bool type")
+    client.write_text(direct.replace("#[alaya", "#[alaya::specialize(T = u32)]\n#[alaya"))
+    verify("dispatch", "duplicate or conflicting specialization")
     client.write_text("pub fn truncate(x: u32) -> u16 { x as u16 }")
     verify("dispatch", "integer cast may truncate or change sign")
 

@@ -161,6 +161,14 @@ private def CFG.previous? (t : CFG) (block : Nat) : Option (BasicBlock × Nat) :
     | none
   return prev
 
+/-- The assignment completing an in-place drop has a single incoming
+edge. No other path may use the same assignment to skip a destructor. -/
+def CFG.replacement (t : CFG) (pc : Point) (place : Place) : Bool := Id.run do
+  if pc.statement != 0 then return false
+  let some (prev,_) := t.previous? pc.block | return false
+  let .destroy _ dst _ := prev.terminator | return false
+  return dst == place
+
 def CFG.ownerWrite (t : CFG) (block : Nat) (owner : Place) (off : Nat)
     (field : RustType) : Bool := Id.run do
   let some (prev,i) := t.previous? block | return false

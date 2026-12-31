@@ -127,6 +127,24 @@ private def cleanup : Terminator := .destroy 0 (.direct 1) 1
 #guard (destructorPlan [.assign (.direct 2) [.read (.copy (.direct 1))]] cleanup).isSome
 #guard (destructorPlan [.assign (.direct 0) [.read (.move ⟨1,[.field 0]⟩)]] cleanup).isSome
 
+private def dropBorrowed (next : Statement) (extraEntry : Bool := false) : Option String :=
+  let dest := Place.indirect 1
+  let sectionStart : Terminator := if extraEntry then
+    .switch (.num 0) [(0,1)] 2 else .jump 1
+  let sig : Svr.Rust.Signature := ⟨[.pointer ⟨8,8⟩ .exclusive record,record],byte⟩
+  let b : Body := ⟨⟨sig,[],
+    [⟨[.assign (.direct 0) [.num 0]],sectionStart⟩,
+     ⟨[],.destroy 0 dest 2⟩,⟨[next],.ret⟩]⟩,[glue record]⟩
+  match Plan.build ⟨b,[],[]⟩ with
+  | .ok _ => none
+  | .error msg => some msg
+
+private def replace : Statement := .assign (.indirect 1) [.read (.move (.direct 2))]
+#guard dropBorrowed replace == none
+#guard (dropBorrowed replace true).isSome
+#guard (dropBorrowed .nop).isSome
+#guard (dropBorrowed (.assign (.indirect 1) [.num 1,.num 2])).isSome
+
 run_meta Alaya.Language.audit [``Svr.Semantics.Storage.dead, ``Svr.Semantics.Storage.fresh, ``forget_disjoint,
   ``retired_register]
 

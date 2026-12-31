@@ -399,10 +399,18 @@ it returns a non-null pointer with no initialized elements. Out-of-memory
 behavior is outside this contract. The postcondition can refer directly
 to `result.ptr`, `result.len` and `result.cap`. A raw pointer cast preserves
 the address and provenance without granting access at a different type.
-`destroy` consumes the exact layout and allocation ticket with all bytes.
-The `round_trip` client constructs a vector, exercises it and returns its
-element after freeing the storage. The replay checks that no allocation
-remains and that a wrong capacity and a second free both fault.
+The vector's `Drop::drop` consumes the exact layout and allocation ticket
+with all bytes. `destroy` calls `drop(b)` explicitly. In `round_trip` rustc
+inserts the call when the local goes out of scope. Both use the same checked
+public destructor contract. Replay checks that no allocation remains and
+that a wrong capacity and a second free both fault.
+
+The Rust definition remains generic over `T: Copy`. The attribute
+`#[alaya::specialize(T = u16)]` limits verification of the generic operations
+and destructor to the scalar layout in the contract. Calls at a different
+type need their own checked instance. The destructor runs on a nonempty
+record whose fields need no further drop glue. After a move, the old
+position has no initialized value to destroy.
 
 For dynamic arrays SVR tries counts suggested by integer literals and
 comparisons such as `assert!(n <= 65536)`. Each allocation must prove
@@ -417,8 +425,10 @@ buffer and a fresh allocation ticket. The two tickets prove that
 `std::ptr::copy_nonoverlapping` has disjoint source and destination
 regions. The checked count equals the length of the initialized prefix,
 including when the vector is empty. The caller retains both tickets and
-the contents of the source until it frees the old allocation. The new
-buffer owns the same sequence and an uninitialized suffix.
+the contents of the source until `*b = new` drops the old value. The
+assignment must be the only immediate continuation of the successful
+in-place drop, and must move an initialized replacement of the same type.
+The new buffer owns the same sequence and an uninitialized suffix.
 The current rule handles full prefixes copied into a separate empty
 allocation of the same scalar type.
 

@@ -39,6 +39,45 @@ fn expand(
         .into()
 }
 
+/// Keep the selected types visible to rustc without modifying a generic
+/// signature or adding executable code to a destructor.
+pub(super) fn specialize(args: TokenStream, input: TokenStream) -> TokenStream {
+    use syn::parse::Parser;
+    use syn::punctuated::Punctuated;
+    let parser = Punctuated::<syn::TypeParam, syn::Token![,]>::parse_terminated;
+    parser
+        .parse(args)
+        .and_then(|params| {
+            let mut f: syn::ItemFn = syn::parse(input)?;
+            if params.is_empty() {
+                return Err(Error::new_spanned(
+                    f.sig,
+                    "expected at least one type argument",
+                ));
+            }
+            let mut aliases = Vec::new();
+            for param in params {
+                let Some(ty) = &param.default else {
+                    return Err(Error::new_spanned(param, "expected T = type"));
+                };
+                if !param.attrs.is_empty() || !param.bounds.is_empty() {
+                    return Err(Error::new_spanned(param, "expected T = type"));
+                }
+                let name = quote::format_ident!("__AlayaSpecialize_{}", param.ident);
+                aliases.push(quote! {
+                    #[allow(non_camel_case_types, dead_code)]
+                    type #name = #ty;
+                });
+            }
+            f.block
+                .stmts
+                .insert(0, syn::parse2(quote! {{ #(#aliases)* }})?);
+            Ok(quote!(#f))
+        })
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Describe a value visible in contracts. No projection is callable at runtime.
 pub(super) fn model(args: TokenStream, input: TokenStream) -> TokenStream {
     let tokens = Tokens::from(input.clone());

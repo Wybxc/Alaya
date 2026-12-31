@@ -1,5 +1,5 @@
-//! Identify the scalar view selected by a typed operation. Only a direct
-//! type parameter of its argument or result can be inferred here. A
+//! Combine explicit scalar type arguments with views inferred from a
+//! typed operation. Both must agree for every shared parameter. A
 //! substitution applies to *all* MIR types, including temporary tuples,
 //! raw slice metadata and the local return place. It never changes the
 //! CFG, the loan schedule or the generic receiver's operation slot.
@@ -16,7 +16,7 @@ pub(super) fn argument<'tcx>(
     value: ty::Ty<'tcx>,
 ) -> Check<TypeArgument> {
     if !value.is_integral() && !value.is_bool() {
-        return Err("operation parameters require a scalar type".into());
+        return Err("specialization requires an integer or bool type".into());
     }
     Ok(TypeArgument {
         index,
@@ -53,10 +53,29 @@ pub(super) fn body<'tcx>(
     body: &mir::Body<'tcx>,
     envs: &HashMap<u32, Environment<'tcx>>,
 ) -> Check<(Vec<TypeArgument>, Option<mir::Body<'tcx>>)> {
-    if envs.is_empty() {
+    let mut subst = BTreeMap::new();
+    for (name, alias) in crate::spec::contract::specializations(tcx, id) {
+        let sig = tcx.generics_of(id);
+        let index = (0..sig.count())
+            .find(|&i| {
+                let param = sig.param_at(i, tcx);
+                param.name.as_str() == name
+                    && matches!(param.kind, ty::GenericParamDefKind::Type { .. })
+            })
+            .ok_or_else(|| format!("unknown type parameter {name}"))?;
+        let actual = tcx
+            .try_normalize_erasing_regions(
+                ty::TypingEnv::fully_monomorphized(),
+                tcx.type_of(alias).instantiate_identity(),
+            )
+            .map_err(|_| format!("cannot resolve the specialization of {name}"))?;
+        if subst.insert(index, actual).is_some() || envs.contains_key(&(index as u32)) {
+            return Err(format!("duplicate or conflicting specialization of {name}"));
+        }
+    }
+    if envs.is_empty() && subst.is_empty() {
         return Ok((Vec::new(), None));
     }
-    let mut subst = BTreeMap::new();
     for block in body.basic_blocks.iter() {
         let T::Call {
             func, destination, ..

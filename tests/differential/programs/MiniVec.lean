@@ -106,20 +106,26 @@ def identitySpec : Resource.Contract := fun _ b =>
 theorem withCapacity : Realizes checked.«mini_vec::with_capacity».image create .total (.heap 9223372036854776027) :=
   checked.«mini_vec::with_capacity».spatial
 
+theorem dropRecord (xs : List Int) :
+    Realizes checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».image (dispose xs) .total (.heap 0) :=
+  checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».spatial xs
+
 theorem destroy (xs : List Int) :
     Realizes checked.«mini_vec::destroy».image (dispose xs) .total (.heap 0) :=
   checked.«mini_vec::destroy».spatial xs
 
 theorem allocateAndUse :
-    Realizes checked.«mini_vec::round_trip».image identitySpec .total (.heap 9223372036854776142) :=
+    Realizes checked.«mini_vec::round_trip».image identitySpec .total ⟨9223372036854776106,some 9223372036854776409⟩ :=
   checked.«mini_vec::round_trip».spatial
 
 run_meta do
-  Svr.DependencyAudit.check [``Clients.checked.«mini_vec::round_trip».cfg] [``Resource.calling]
-    [``checked.«mini_vec::with_capacity».provides, ``checked.«mini_vec::destroy».provides]
+  Svr.DependencyAudit.check [``Clients.checked.«mini_vec::round_trip».cfg,
+    ``Clients.checked.«mini_vec::destroy».cfg] [``Resource.calling]
+    [``checked.«mini_vec::with_capacity».provides, ``checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».provides]
+  Svr.DependencyAudit.check [``destroy, ``allocateAndUse] [``checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».provides] []
   Svr.DependencyAudit.check [``allocateAndUse] [``Executes.allocArray, ``Executes.freeArray,
     ``Executes.createBlock, ``Executes.freeBlock, ``Resource.allocating, ``Resource.freeing] []
-  Alaya.Language.audit [``withCapacity, ``destroy, ``allocateAndUse]
+  Alaya.Language.audit [``withCapacity, ``dropRecord, ``destroy, ``allocateAndUse]
 
 private def live (h : Radium.Heap) := h.blocks.countP (·.contents.isSome)
 
@@ -152,13 +158,14 @@ def extend (xs : List Int) : Resource.Contract := fun _ b =>
      (cell (.array ty xs) (r 0) (r 2))⟩
 
 theorem grow (xs : List Int) :
-    Realizes checked.«mini_vec::grow».image (extend xs) .total (.heap 9223372036854776325) :=
+    Realizes checked.«mini_vec::grow».image (extend xs) .total ⟨9223372036854776245,some 9223372036854776344⟩ :=
   checked.«mini_vec::grow».spatial xs
 
 run_meta do
   Svr.DependencyAudit.check [``Clients.checked.«mini_vec::grow».cfg]
     [``Resource.calling, ``Resource.copying] [``checked.«mini_vec::with_capacity».provides]
-  Svr.DependencyAudit.check [``grow] [``Executes.allocArray, ``Executes.copyArray, ``Executes.freeArray,
+  Svr.DependencyAudit.check [``grow] [``checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».provides,
+    ``Executes.allocArray, ``Executes.copyArray, ``Executes.freeArray,
     ``Svr.Logic.Memory.Buffer.copy, ``HeapStep.source] []
   Alaya.Language.audit [``grow]
 

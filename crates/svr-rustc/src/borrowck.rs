@@ -27,6 +27,7 @@ pub(crate) fn install(config: &mut Config) {
             let checked = (original.mir_borrowck)(tcx, root)?;
             if matches!(tcx.def_kind(root), DefKind::Fn | DefKind::AssocFn)
                 && (tcx.generics_of(root).count() == 0
+                    || !crate::spec::contract::specializations(tcx, root).is_empty()
                     || tcx
                         .fn_sig(root)
                         .instantiate_identity()

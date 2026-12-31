@@ -243,9 +243,20 @@ def bindDestroy (b : Body) (refs : Refs) (slot : Nat) (place : Place)
       abi.parameters == [.pointer ⟨8,8⟩ .exclusive x.type] &&
       abi.result == .product ⟨0,1⟩ none [] do
     throw "incompatible destructor or receiver"
-  if !storage.hasValue x.base x.type then return .jump (← nextEdge ⟨next,0⟩ refs)
-  let receiver ← locate b refs .move place
-  let fields := List.range' receiver.base receiver.type.scalars.length
+  if x.view.holder.isSome then
+    -- Assignment through &mut drops the old value in place. The caller
+    -- still owns the locations and has to reinitialize every field.
+    let some block := b.cfg.blocks[next]? | throw "missing reassignment after drop"
+    let some (.assign dst [.read (.move src)]) := block.statements.head?
+      | throw "missing replacement move after drop"
+    unless place == dst && (← resolve b storage refs src).type == x.type &&
+        b.cfg.replacement ⟨next,0⟩ place do throw "incompatible reassignment after drop"
+    let _ ← locate b refs .lend place
+    pure ()
+  else
+    if !storage.hasValue x.base x.type then return .jump (← nextEdge ⟨next,0⟩ refs)
+    let _ ← locate b refs .move place
+  let fields := List.range' x.base x.type.scalars.length
   return .call slot (fields.map Scalar.slot) ⟨fields,0,[],.direct (← nextEdge ⟨next,0⟩ refs),[]⟩
 
 def finish (b : Body) (refs : Refs) : Decode Action := do

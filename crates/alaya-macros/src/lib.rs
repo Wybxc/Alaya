@@ -200,6 +200,14 @@ pub fn spatial(args: TokenStream, item: TokenStream) -> TokenStream {
     spec::clause("spatial", args, item)
 }
 
+/// Check a generic body at a stated scalar instantiation. The Rust item
+/// remains generic and every verified caller must use the same arguments.
+#[cfg(feature = "spec")]
+#[proc_macro_attribute]
+pub fn specialize(args: TokenStream, item: TokenStream) -> TokenStream {
+    spec::specialize(args, item)
+}
+
 /// Require termination in addition to safety and correctness on return.
 #[cfg(feature = "spec")]
 #[proc_macro_attribute]

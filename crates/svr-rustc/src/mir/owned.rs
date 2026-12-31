@@ -243,11 +243,44 @@ impl<'tcx> Frame<'_, 'tcx> {
     ) -> Check<Option<Terminator<Callee>>> {
         let (place, shape) = self.place(p)?;
         let ty = p.ty(self.body, self.tcx).ty;
-        if let ty::Adt(def, _) = ty.kind()
+        if let ty::Adt(def, args) = ty.kind()
             && !def.is_box()
             && let Some(drop) = def.destructor(self.tcx)
         {
-            let callee = Callee::Direct(crate::identity(self.tcx, drop.did));
+            let function = crate::identity(self.tcx, drop.did);
+            let callee = if args.is_empty() {
+                Callee::Direct(function)
+            } else {
+                let sig = self
+                    .tcx
+                    .fn_sig(drop.did)
+                    .instantiate_identity()
+                    .skip_binder();
+                let ty::Adt(_, formals) = sig.inputs()[0].peel_refs().kind() else {
+                    return Err("expected a record destructor".into());
+                };
+                let mut specialization = Vec::new();
+                for (formal, actual) in formals.iter().zip(args.iter()) {
+                    let (Some(param), Some(value)) = (formal.as_type(), actual.as_type()) else {
+                        return Err("only scalar type arguments are supported in Drop".into());
+                    };
+                    let ty::Param(p) = param.kind() else {
+                        return Err("expected a generic Drop implementation".into());
+                    };
+                    specialization.push(super::specialize::argument(
+                        self.tcx,
+                        drop.did,
+                        p.index as usize,
+                        value,
+                    )?);
+                }
+                specialization.sort_by_key(|arg| arg.index);
+                Callee::Apply {
+                    function,
+                    bindings: Vec::new(),
+                    specialization,
+                }
+            };
             calls.push(drop.did);
             return Ok(Some(Terminator::Destroy(callee, place, target)));
         }

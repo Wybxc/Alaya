@@ -178,6 +178,41 @@ pub(crate) struct Environment<'tcx> {
     pub output: ty::Ty<'tcx>,
 }
 
+/// Extract only type aliases introduced by the specialization macro.
+/// The identifier selects a generic parameter, the model comes from
+/// rustc's resolved type (including ordinary user-written aliases).
+pub(crate) fn specializations(tcx: TyCtxt<'_>, root: LocalDefId) -> Vec<(String, LocalDefId)> {
+    let E::Block(body, _) = tcx.hir_body_owned_by(root).value.kind else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    for stmt in body.stmts {
+        let (StmtKind::Expr(expr) | StmtKind::Semi(expr)) = stmt.kind else {
+            continue;
+        };
+        let E::Block(block, _) = expr.kind else {
+            continue;
+        };
+        for local in block.stmts {
+            let StmtKind::Item(item) = local.kind else {
+                continue;
+            };
+            let id = item.owner_id.def_id;
+            if tcx.def_kind(id) == DefKind::TyAlias
+                && tcx.parent(id.to_def_id()) == root.to_def_id()
+                && crate::generated_by(tcx, id, &["specialize"])
+                && let Some(name) = tcx
+                    .item_name(id.to_def_id())
+                    .as_str()
+                    .strip_prefix("__AlayaSpecialize_")
+            {
+                result.push((name.to_owned(), id));
+            }
+        }
+    }
+    result
+}
+
 /// Read only helpers directly introduced on this item. Querying every
 /// definition from inside borrow checking can introduce a query cycle.
 pub(crate) fn environments<'tcx>(

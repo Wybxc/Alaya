@@ -134,7 +134,7 @@ impl Linker<'_, '_> {
                 };
                 if def.item.specialization != args {
                     return Err(format!(
-                        "{name}: operation type arguments differ from the checked signature of {}",
+                        "{name}: type arguments differ from the checked signature of {}",
                         def.item.function.name
                     ));
                 }

@@ -110,6 +110,11 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
       let dst ← locate b refs .write dest
       return .assign dst.base dst.type.scalars (.fields [.num 0]) (← nextEdge pc refs)
     let xs ← readFor b refs place.type es
+    if place.type.hasDestructor && place.view.holder.isSome &&
+        b.cfg.replacement p dest then
+      -- The preceding destructor returned the physical fields to the
+      -- loan. Consume their old drop flag only in the replacement move.
+      modify fun f => { f with storage := f.storage.taken place.base place.type.scalars.length }
     let dst ← locate b refs .write dest
     let types := dst.type.scalars
     unless xs.length == types.length do throw "incompatible assignment width"

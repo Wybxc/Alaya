@@ -2,7 +2,7 @@
 //! be read. The spare bytes, including popped elements, remain owned.
 //! The u16 capacity bound is the largest array fitting in isize::MAX.
 
-pub struct MiniVec<T> {
+pub struct MiniVec<T: Copy> {
     ptr: *mut T,
     len: usize,
     cap: usize,
@@ -247,13 +247,14 @@ pub mod sequence {
     }
 }
 
+#[alaya::specialize(T = u16)]
 #[alaya::spatial(xs)]
 #[requires(sequence::room(buffer(b.ptr), b.ptr, b.len, b.cap, xs))]
 #[ensures(sequence::added(
     buffer(b.ptr), b.ptr, b.len, b.cap,
     final_value(b.ptr), final_value(b.len), final_value(b.cap), xs, x
 ))]
-pub fn push(b: &mut MiniVec<u16>, x: u16) {
+pub fn push<T: Copy>(b: &mut MiniVec<T>, x: T) {
     assert!(b.len < b.cap);
     // SAFETY: the length is the index of the first spare cell.
     unsafe {
@@ -262,13 +263,14 @@ pub fn push(b: &mut MiniVec<u16>, x: u16) {
     b.len += 1;
 }
 
+#[alaya::specialize(T = u16)]
 #[alaya::spatial(xs, x)]
 #[requires(sequence::present(buffer(b.ptr), b.ptr, b.len, b.cap, xs, x))]
 #[ensures(sequence::popped(
     buffer(b.ptr), b.ptr, b.len, b.cap,
     final_value(b.ptr), final_value(b.len), final_value(b.cap), xs, x, result
 ))]
-pub fn pop(b: &mut MiniVec<u16>) -> u16 {
+pub fn pop<T: Copy>(b: &mut MiniVec<T>) -> T {
     assert!(b.len > 0);
     b.len -= 1;
     // SAFETY: the old last cell is initialized and remains allocated.
@@ -320,13 +322,24 @@ pub fn with_capacity(n: usize) -> MiniVec<u16> {
     }
 }
 
+impl<T: Copy> Drop for MiniVec<T> {
+    #[alaya::specialize(T = u16)]
+    #[alaya::spatial(xs)]
+    #[requires(sequence::live(buffer(self.ptr), self.ptr, self.cap, xs))]
+    #[ensures(sequence::released())]
+    fn drop(&mut self) {
+        let layout = std::alloc::Layout::array::<T>(self.cap).unwrap();
+        // SAFETY: the ticket owns the whole allocation with the original
+        // capacity. Copy elements need no individual drop glue.
+        unsafe { std::alloc::dealloc(self.ptr.cast(), layout) }
+    }
+}
+
 #[alaya::spatial(xs)]
 #[requires(sequence::live(buffer(b.ptr), b.ptr, b.cap, xs))]
 #[ensures(sequence::released())]
 pub fn destroy(b: MiniVec<u16>) {
-    let layout = std::alloc::Layout::array::<u16>(b.cap).unwrap();
-    // SAFETY: the allocation ticket and its original capacity are consumed here.
-    unsafe { std::alloc::dealloc(b.ptr.cast(), layout) }
+    drop(b);
 }
 
 #[alaya::total]
@@ -335,9 +348,8 @@ pub fn destroy(b: MiniVec<u16>) {
 #[ensures(sequence::returned(x, result))]
 pub fn round_trip(n: usize, x: u16) -> u16 {
     let mut b = with_capacity(n);
-    let old = push_pop(&mut b, x);
-    destroy(b);
-    old
+    // The vector is destroyed on the return edge.
+    push_pop(&mut b, x)
 }
 
 #[alaya::spatial(xs)]
@@ -345,24 +357,24 @@ pub fn round_trip(n: usize, x: u16) -> u16 {
 #[ensures(sequence::grown(buffer(b.ptr), b.len, n, final_value(b.ptr), final_value(b.len), final_value(b.cap), xs))]
 pub fn grow(b: &mut MiniVec<u16>, n: usize) {
     assert!(n > b.cap);
-    let new = with_capacity(n);
-    let old = std::alloc::Layout::array::<u16>(b.cap).unwrap();
+    let mut new = with_capacity(n);
     // SAFETY: the two live allocations are disjoint. Exactly len elements
     // have been initialized, and all fit in the destination.
     unsafe {
         std::ptr::copy_nonoverlapping(b.ptr, new.ptr, b.len);
-        std::alloc::dealloc(b.ptr.cast(), old);
     }
-    b.ptr = new.ptr;
-    b.cap = n;
+    new.len = b.len;
+    // Drop the original allocation before moving the replacement into b.
+    *b = new;
 }
 
+#[alaya::specialize(T = u16)]
 #[alaya::spatial(xs)]
 #[requires(sequence::initialized(buffer(b.ptr), b.ptr, b.len, b.cap, xs))]
 #[ensures(sequence::element(
     buffer(b.ptr), b.ptr, b.len, b.cap, final_value(b.ptr), final_value(b.len), final_value(b.cap), i, result, xs
 ))]
-pub fn get_mut(b: &mut MiniVec<u16>, i: usize) -> Option<&mut u16> {
+pub fn get_mut<T: Copy>(b: &mut MiniVec<T>, i: usize) -> Option<&mut T> {
     if i >= b.len {
         None
     } else {

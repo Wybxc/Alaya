@@ -167,10 +167,7 @@ impl Operations {
         }
         calls.push(item);
         let function = identity(tcx, item);
-        if !specialization.is_empty() && bindings.is_empty() {
-            return Err("scalar type arguments require a checked operation signature".into());
-        }
-        if operands.is_empty() && bindings.is_empty() {
+        if operands.is_empty() && bindings.is_empty() && specialization.is_empty() {
             return Ok(Callee::Direct(function));
         }
         for (i, op) in operands {

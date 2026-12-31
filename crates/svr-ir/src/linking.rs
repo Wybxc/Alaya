@@ -63,8 +63,16 @@ impl ExtractedProcedure {
         let body = self.body.try_map_calls(|mut id| {
             // The Cargo registry checks the concrete type arguments on
             // the definition. Lean checks the resulting typed ABI again.
-            if let Callee::Apply { specialization, .. } = &mut id {
+            if let Callee::Apply {
+                function,
+                bindings,
+                specialization,
+            } = &mut id
+            {
                 specialization.clear();
+                if bindings.is_empty() {
+                    id = Callee::Direct(*function);
+                }
             }
             let index = imports
                 .iter()
