@@ -196,6 +196,26 @@ restates the contract and runs the code on subslices with untouched
 neighbors. Run `cargo alaya build -m examples/proof-mode/Cargo.toml --example scan --no-search --deny-unverified`
 to build the example.
 
+[Mapping into a second slice](../../examples/proof-mode/examples/map_into.rs)
+uses `map<T: Copy, U, F: FnMut(T) -> U>` with a `u16` input, a `u32` output
+and the opposite traversal order. The input stays intact. For input
+`[4, 5, 6]`, seed `9` and destination `[0, 0, 0, 7]`, the result is `6`
+and the destination becomes `[9, 4, 5, 7]`. The caller retains ownership
+of the extra destination element.
+
+The cursor owns the unread suffix and a wand. The wand turns the mapped
+suffix into the entire mapped sequence. Each iteration must return both
+the unchanged input cell and a destination cell containing the previous
+carry to obtain the next cursor. Its [independent check](../../tests/differential/programs/MapInto.lean)
+restates both recursive relations, verifies the generic client separately
+from its provider and checks the return value and neighboring bytes.
+
+An equality such as `carry == seed` in the precondition can determine a
+ghost argument that does not appear in the spatial footprint. Inference
+follows chains of equalities under `empty`, conjunction and separating
+conjunction. The resulting instance still requires a proof of the whole
+precondition.
+
 ## Call an abstract operation
 
 [Exchange by replacement](../../examples/proof-mode/examples/replace.rs)

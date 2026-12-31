@@ -347,6 +347,10 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 循环不变量同时跟踪未处理和已写回的序列，以及闭包当前的捕获值。`final_value(f.0)`
 将归还的捕获字段用于空间后置条件，纯等式可以帮助恢复空间断言。闭包每次保存当前元素并返回前值。
 [独立检查](../tests/differential/programs/Scan.lean) 复述了整个序列关系。
+[双切片 map](../examples/proof-mode/examples/map_into.rs) 从左到右遍历 `u16` 输入，
+将上一次的值放入 `u32` 输出，完整保留输入和输出多余部分。已处理的前缀保存在
+wand 中，每轮必须归还源单元和更新后的目标单元。[独立检查](../tests/differential/programs/MapInto.lean)
+复述两个递归谓词，分开检查循环和闭包实现。
 
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |
