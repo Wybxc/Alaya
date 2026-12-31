@@ -117,7 +117,8 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let bytes := mkNatMul (mkApp (mkConst ``Int.toNat) n) (mkNatLit ty.layout.size)
         let k ← Meta.withLocalDeclD `pointer (mkConst ``Int) fun key =>
           do Meta.mkLambdaFVars #[key] (← next (writeFields s base [key]))
-        let valid := mkAnd (mkIntLT (mkIntLit 0) n) (← Meta.mkLt bytes (mkNatLit (2^63)))
+        let limit := Svr.Logic.Spatial.bufferLimit ty t.graph.capacity
+        let valid := mkAnd (mkIntLT (mkIntLit 0) n) (← Meta.mkLe bytes (mkNatLit limit))
         pure (guard valid (ctx.law ``Resource.allocateBuffer #[ctx.cells,toExpr ty,n,k]))
       | .freeArray ty ptr count _ => do
         pure (ctx.law ``Resource.releaseBuffer

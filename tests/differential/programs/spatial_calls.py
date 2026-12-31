@@ -593,6 +593,27 @@ pub unsafe fn clear(p:*mut u32,n:usize) {
         source.write_text(case)
         verify(root, "heap", reason)
 
+    twice = """
+#[alaya::total]
+#[alaya::spatial]
+#[requires(storage::fits(n))]
+#[ensures(storage::done())]
+pub fn pair(n:usize) {
+    let a = allocate(n);
+    let b = allocate(n);
+    unsafe { clear(a,n); clear(b,n) }
+}
+"""
+    # A proved runtime cap gives a composable effect. An
+    # unused comparison cannot be used to justify that cap.
+    bounded = program.replace("n < 2305843009213693952", "n <= 65536")
+    source.write_text(bounded.replace(" let layout=", " assert!(n <= 65536); let layout=", 1)
+                      + twice)
+    verify(root, "heap")
+    source.write_text(program.replace(" let layout=", " let _unrelated = n <= 65536; let layout=", 1)
+                      + twice)
+    verify(root, "heap", "heap reservation exceeds the address space")
+
 
 def equalities(root):
     """Two ghosts are fixed by a chain of equations outside the footprint."""

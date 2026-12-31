@@ -25,9 +25,14 @@ def freshBuffer {A : Type} (b : BI A) (cell : Cells A) (ty : ScalarType) (n key 
   Alaya.BI.sep b (Alaya.BI.emptyFact b (freshAddress key))
     (cell (.array ty []) key n)
 
-/-- Static reservation for a dynamic allocation. The physical step only
-consumes the actual length. The layout check bounds it by isize::MAX. -/
-def bufferCost (ty : ScalarType) := 2^63 - 1 + ty.layout.physical.align
+/-- A proof can choose a smaller reservation than the largest array
+allowed by `Layout::array`. Each allocation proves that its actual byte
+length fits. No bound is assumed by the operational semantics. -/
+def bufferLimit (ty : ScalarType) (count : Nat) :=
+  min (2^63 - 1) (count * ty.layout.size)
+
+def bufferCost (ty : ScalarType) (count : Nat) :=
+  bufferLimit ty count + ty.layout.physical.align
 
 private theorem addressSlot {addr : HeapAddress} {x : HeapSlot} {ty : ScalarType} {n : Int}
     (loc : addr.loc = x.loc) (layout : x.layout = ty.layout.physical.array n.toNat) :
@@ -141,14 +146,16 @@ theorem storeBuffer {dst : Index} {value : Scalar}
   exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active shape)
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
-theorem allocArray {dst : Nat} {count : Scalar} {ty : ScalarType} {next : Int → SpatialProp}
+theorem allocArray {dst cap : Nat} {count : Scalar} {ty : ScalarType} {next : Int → SpatialProp}
     (p : TypedStatement loans i c ps (.allocArray dst ty count e) es qs)
-    (bound : 0 < count.eval s ∧ (count.eval s).toNat * ty.layout.size < 2^63)
+    (covered : 0 < count.eval s ∧ (count.eval s).toNat * ty.layout.size ≤ bufferLimit ty cap)
     (after : ∀ key, Continues loans i qs e bases
       (patch i.body.fields.length s (List.range' dst 1) [key]) (next key) K scope fee) :
     Executes loans i c ps bases s
       (Alaya.BI.saved inferInstance (freshBuffer inferInstance (cells bases) ty (count.eval s)) next)
-      K scope (fee.spend (bufferCost ty)) := by
+      K scope (fee.spend (bufferCost ty cap)) := by
+  have bound : 0 < count.eval s ∧ (count.eval s).toNat * ty.layout.size < 2^63 :=
+    ⟨covered.1,Nat.lt_of_le_of_lt (Nat.le_trans covered.2 (Nat.min_le_left ..)) (by decide)⟩
   obtain ⟨used,write,init,native,aligned,pos,plain⟩ := p.checked
   let n := count.eval s
   let l := ty.layout.physical.array n.toNat
@@ -159,10 +166,10 @@ theorem allocArray {dst : Nat} {count : Scalar} {ty : ScalarType} {next : Int �
     simp only [Radium.Layout.wellFormed,beq_iff_eq]
     exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans stride (Nat.dvd_mul_right ..))
   have positive : 0 < l.size := by rw [size]; exact Nat.mul_pos (by unfold n; omega) pos
-  have cost : Radium.Heap.LayoutCost l ≤ bufferCost ty := by
+  have cost : Radium.Heap.LayoutCost l ≤ bufferCost ty cap := by
     apply Nat.add_le_add_right
     rw [size]
-    exact Nat.le_sub_one_of_lt bound.2
+    exact covered.2
   refine Executes.weaken (fee := fee.spend (Radium.Heap.LayoutCost l)) ?_
     (HeapEffect.spend_mono fee cost)
   refine createBlock p l (List.replicate l.size .poison) .rawAddress

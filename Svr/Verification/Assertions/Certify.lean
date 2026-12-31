@@ -156,13 +156,34 @@ private def establish (base : Name) (t : Task) (vars : Bindings) (instanceSpec :
   return mkAppN (mkConst ``Resource.certify)
     #[g.source,p,instanceSpec,← okRefl (toExpr ()),← okRefl (toExpr (roots g.code.body)),mkAppN deriv xs]
 
-private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
+private def fullCapacity : Nat := 2^63 - 1
+
+/-- A comparison in Rust may bound a runtime capacity. It is only a
+candidate: the row proof must establish the bound for every allocation,
+including those on other branches, or we retry at the full layout limit. -/
+private def suggestedCapacity (cfg : CFG) : Option Nat := do
+  guard (cfg.blocks.any fun b => b.terminator matches .allocArray ..)
+  let mut cap := 0
+  for block in cfg.blocks do
+    for step in block.statements do
+      match step with
+      | .assign _ [.bin .le _ (.num n)] | .assign _ [.num n] =>
+        cap := max cap n.toNat
+      | .assign _ [.bin .lt _ (.num n)] =>
+        cap := max cap (n.toNat - 1)
+      | _ => pure ()
+  guard (0 < cap && cap < fullCapacity)
+  return cap
+
+private def certifyIn (capacity : Nat) (mode : Correctness) (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (f : Input.Procedure) (slots : List Slot := [])
     (reuse : Option (Name × Input.Slot) := none) (bindings : Svr.Spec.Clause.Bindings := []) : MetaM Certified := do
   let fields ← fieldsFor bindings f.cfg.signature f.requires f.ensures mode
   let facts ← if f.uses.isEmpty then pure none else do pure (some (← factsFor imports f.uses))
   let src : Source := ⟨⟨f.cfg,slots.map Slot.signature⟩,f.loans,f.proofs⟩
-  let g ← graph mode base imports src slots
+  let g ← graph capacity mode base imports src slots
+  if g.effect.units ≥ 2^64 - 1 then
+    throwError "heap reservation exceeds the address space, prove a tighter array capacity bound"
   let t ← bind g (← library basis imports base g) fields facts
   let desc := guarantee f.contract mode g.effect
   -- A body with private resources can still expose an empty footprint.
@@ -198,7 +219,13 @@ private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (impor
 def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (f : Input.Procedure) (slots : List Slot := [])
     (reuse : Option (Name × Input.Slot) := none) (bindings : Svr.Spec.Clause.Bindings := []) : Elab.Term.TermElabM Certified :=
-  establishMode f reuse fun mode => do certifyIn mode basis imports base f slots reuse bindings
+  establishMode f reuse fun mode => do
+    let check := fun cap => certifyIn cap mode basis imports base f slots reuse bindings
+    if let some cap := suggestedCapacity f.cfg then
+      let saved ← Elab.Term.saveState
+      try return ← check cap
+      catch _ => saved.restore
+    check fullCapacity
 
 private def pack : List Expr → MetaM Expr
   | [] => pure (mkConst ``Unit.unit)

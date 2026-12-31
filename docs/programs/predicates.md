@@ -404,6 +404,13 @@ The `round_trip` client constructs a vector, exercises it and returns its
 element after freeing the storage. The replay checks that no allocation
 remains and that a wrong capacity and a second free both fault.
 
+For dynamic arrays SVR tries counts suggested by integer literals and
+comparisons such as `assert!(n <= 65536)`. Each allocation must prove
+that its actual byte length fits the proposed reservation. If this
+fails the checker retries with the full layout limit. Two unrestricted
+reservations of this size cannot coexist on the 64-bit machine. SVR
+rejects a public heap budget that cannot fit even on the empty heap.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and

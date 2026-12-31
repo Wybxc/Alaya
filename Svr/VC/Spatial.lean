@@ -16,8 +16,8 @@ structure Demand where
 
 def alternatives (ds : List Demand) := (ds.map Demand.effect).foldr HeapEffect.join .empty
 
-def charge (slots : List HeapEffect) (remaining : HeapEffect) : Action → HeapEffect
-  | .allocArray _ ty .. => remaining.spend (bufferCost ty)
+def charge (cap : Nat) (slots : List HeapEffect) (remaining : HeapEffect) : Action → HeapEffect
+  | .allocArray _ ty .. => remaining.spend (bufferCost ty cap)
   | .freeArray .. => remaining.spend 0
   | .allocate _ ty .. => remaining.spend (Radium.Heap.LayoutCost ty.layout.physical)
   | .release .. => remaining.spend 0
@@ -113,7 +113,7 @@ def select (key : Int) : List Int → List (Values → A) → Values → A
   | _ :: _, [] => fun _ => Connectives.pure False
   | v :: vs, d :: ds => fun s => if key = v then d s else select key vs ds s
 
-def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat) (cell : Cells A) (K : Values → A) (ds : List (Values → A)) (s : Values) :
+def action (cap : Nat) (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat) (cell : Cells A) (K : Values → A) (ds : List (Values → A)) (s : Values) :
     Action → A
   | .ret xs => require (Observed sig (values s xs)) (K (values s xs))
   | .fault => Connectives.pure False
@@ -136,7 +136,7 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
   | .switch test cases _ => select (test.eval s) (cases.map Prod.fst) ds s
   | .allocArray dst ty count _ =>
     let n := count.eval s
-    require (0 < n ∧ n.toNat * ty.layout.size < 2^63) <|
+    require (0 < n ∧ n.toNat * ty.layout.size ≤ bufferLimit ty cap) <|
       allocateBuffer cell ty n fun key => first ds (patch size s (List.range' dst 1) [key])
   | .freeArray ty ptr count _ =>
     releaseBuffer cell ty (ptr.eval s) (count.eval s) (first ds s)
@@ -164,11 +164,11 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
 
 end
 
-def condition (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat)
+def condition (cap : Nat) (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signature) (size : Nat)
     (a : Action) (ds : List Demand) (steps : Steps) : Demand :=
-  ⟨charge (slots.map Procedure.effect) (alternatives ds) a,fun A b cell K back s =>
+  ⟨charge cap (slots.map Procedure.effect) (alternatives ds) a,fun A b cell K back s =>
     letI := b
-    atPoint s (action mode slots sig size cell K (ds.map (fun d => d.run A b cell K back)) s a) steps⟩
+    atPoint s (action cap mode slots sig size cell K (ds.map (fun d => d.run A b cell K back)) s a) steps⟩
 
 def cut (u : OpenSource) (site : Site) : Demand := ⟨u.restart,fun _ _ _ _ back => back site⟩
 
@@ -323,11 +323,11 @@ private theorem rawPath {src : Index} {types : List ScalarType} {key : Int} {ty 
   rw [path,CellPath.element] at eq
   rw [path,Option.some.inj eq]
 
-theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : List Procedure} (bound : Link.Supplied Implements i slots)
+theorem sound (cap : Nat) {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : List Procedure} (bound : Link.Supplied Implements i slots)
     (typed : i.body.imports = slots.map Procedure.signature) (p : TypedStatement loans i c ps a es qs) (exit : exitOK i.body qs a)
     (ready : Paths fee scope loans i qs xs K (edges a) ds) (can : compatible (slots.map Procedure.effect) fee a = true) :
-    Executes loans i c ps xs s (action mode slots i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K scope
-      (charge (slots.map Procedure.effect) fee a) := by
+    Executes loans i c ps xs s (action cap mode slots i.body.cfg.signature i.body.fields.length (cells xs) K ds s a) K scope
+      (charge cap (slots.map Procedure.effect) fee a) := by
   cases a with
   | fault => exact impossible
   | call k args d =>
@@ -427,14 +427,14 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
 
 end
 
-theorem Proves.row (u : OpenSource) (site : Site) (row : Inspection) (ds : List Demand)
+theorem Proves.row (cap : Nat) (u : OpenSource) (site : Site) (row : Inspection) (ds : List Demand)
     (check : inspect u.toSource site = .ok row)
     (successors : Successors u row.after (edges row.action) ds)
     (can : compatible (u.slots.map Procedure.effect) (alternatives ds) row.action = true) :
-    Proves u site (condition u.mode u.slots u.body.cfg.signature u.body.fields.length row.action ds row.marks.steps) := by
+    Proves u site (condition cap u.mode u.slots u.body.cfg.signature u.body.fields.length row.action ds row.marks.steps) := by
   intro i code bound m xs K back scope le ih s
   have p := inspect_sound check
-  have run := sound (s := s) le bound (by rw [code]; exact u.typed) (p.instruction i code) (by rw [code]; exact p.returned)
+  have run := sound cap (s := s) le bound (by rw [code]; exact u.typed) (p.instruction i code) (by rw [code]; exact p.returned)
     (paths successors code bound le ih (HeapEffect.refl _)) can
   unfold condition
   rw [← code]

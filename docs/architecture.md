@@ -373,6 +373,10 @@ on each dimension. Calls add the two histories and account for retained
 stack gaps when reserving space for subsequent allocations. An absent
 identity bound cannot justify a later fresh allocation. The caller keeps
 its private fields and any unrelated resources.
+The [spatial graph](../Svr/Verification/Assertions/Graph.lean) can suggest
+a smaller allocation bound from the Rust body. The [row rule](../Svr/VC/Spatial.lean)
+requires an independent proof of the byte bound at each allocation.
+This estimate does not change the machine instruction or its behavior.
 
 The automated fragment still restricts pointer-containing data, general
 pointer arithmetic, allocation and concurrency. The lower-level memory

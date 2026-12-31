@@ -24,6 +24,7 @@ structure Slot where
   effect : HeapEffect := .stable
 
 structure Graph where
+  capacity : Nat
   mode : Svr.Spec.Correctness
   effect : HeapEffect
   code : Source
@@ -40,7 +41,7 @@ private def edgeToCut (source : Expr) (site : Site) : Node :=
   let target := toExpr site
   ⟨target,mkApp2 (mkConst ``Resource.cut) source target,mkApp2 (mkConst ``Resource.Proves.cut) source target⟩
 
-private def node (name : Name) (source : Expr) (size : Nat)
+private def node (cap : Nat) (name : Name) (source : Expr) (size : Nat)
     (rows : Array Row) (cuts : Array Nat) (prior : Array Node) (row : Row) :
     MetaM Node := do
   let site := toExpr row.site
@@ -69,10 +70,10 @@ private def node (name : Name) (source : Expr) (size : Nat)
   let lib := mkApp (mkConst ``Resource.OpenSource.slots) source
   let mode := mkApp (mkConst ``Resource.OpenSource.mode) source
   let condition := mkAppN (mkConst ``Resource.condition)
-    #[mode,lib,sig,toExpr size,toExpr row.info.action,args,toExpr row.info.marks.steps]
+    #[toExpr cap,mode,lib,sig,toExpr size,toExpr row.info.action,args,toExpr row.info.marks.steps]
   let need ← defineChecked (name ++ `vc) condition
   let evidence := mkAppN (mkConst ``Resource.Proves.row)
-    #[source, site, info, args, ← okRefl info, proof, ← Meta.mkEqRefl (toExpr true)]
+    #[toExpr cap, source, site, info, args, ← okRefl info, proof, ← Meta.mkEqRefl (toExpr true)]
   let checked ← proveChecked (name ++ `valid) (mkApp3 (mkConst ``Resource.Proves) source site need) evidence
   return ⟨site,need,checked⟩
 
@@ -101,7 +102,7 @@ private def localMarker (base : Name) (imports : Imports) (index : Nat)
 /-- Estimate a common budget at cuts. A cycle that repeatedly spends
 space needs a separate bounded iteration argument. The row proofs and
 every cut recheck this estimate independently. -/
-private def estimate (slots : List Slot) (rows : Array Row) (cuts : Array Nat) :
+private def estimate (cap : Nat) (slots : List Slot) (rows : Array Row) (cuts : Array Nat) :
     MetaM (HeapEffect × HeapEffect) := do
   let fees := slots.map Slot.effect
   let scan (restart : HeapEffect) := do
@@ -115,7 +116,7 @@ private def estimate (slots : List Slot) (rows : Array Row) (cuts : Array Nat) :
         tail := child.join tail
       unless Resource.compatible fees tail row.info.action do
         throwError "fresh allocation after a call at {row.site.control.pc} needs a bound on the callee's allocation history"
-      let effect := Resource.charge fees tail row.info.action
+      let effect := Resource.charge cap fees tail row.info.action
       if cuts.contains j then needed := needed.join effect
       prior := prior.push effect
     let some root := prior.back? | throwError "empty spatial graph"
@@ -126,7 +127,7 @@ private def estimate (slots : List Slot) (rows : Array Row) (cuts : Array Nat) :
   unless restart.covers needed do throwError "unbounded heap growth around a loop"
   return (restart,root)
 
-def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : MetaM Graph := do
+def graph (cap : Nat) (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : Source) (slots : List Slot) : MetaM Graph := do
   let (rows,loops) ← match Plan.graph u with
     | .ok r => pure r
     | .error e => throwError "{e}"
@@ -163,14 +164,14 @@ def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : S
   for i in loops do
     let some row := rows[i]? | throwError "missing loop header"
     rows := rows.set! i {row with loop := Plan.propose mode u.body rows i}
-  let (restart,fee) ← estimate slots rows headers
+  let (restart,fee) ← estimate cap slots rows headers
   let code ← defineChecked (base ++ `source) (toExpr u)
   let body := mkApp (mkConst ``Source.body) code
   let lib ← defineChecked (base ++ `imports)
     (← Meta.mkListLit (mkConst ``Resource.Procedure) (slots.map Slot.term))
   let source ← defineChecked (base ++ `client)
     (mkApp5 (mkConst ``Resource.OpenSource.mk) code lib (toExpr mode) (toExpr restart) (← Meta.mkEqRefl (toExpr u.body.imports)))
-  return ⟨mode,fee.external (objectCost u.body.cfg.objects),u,source,body,slots,lib,rows,entrySpec,headers,markers⟩
+  return ⟨cap,mode,fee.external (objectCost u.body.cfg.objects),u,source,body,slots,lib,rows,entrySpec,headers,markers⟩
 
 structure Reified where
   nodes : Array Node
@@ -179,7 +180,7 @@ structure Reified where
 def Graph.reify (g : Graph) (base : Name) : MetaM Reified := do
   let mut prior := #[]
   for row in g.rows, n in [:g.rows.size] do
-    let c ← node ((base ++ `row).num n) g.source g.code.body.fields.length g.rows g.headers prior row
+    let c ← node g.capacity ((base ++ `row).num n) g.source g.code.body.fields.length g.rows g.headers prior row
     prior := prior.push c
   let some root := prior.back? | throwError "empty plan"
   let actual := mkApp (mkConst ``VC.entry) g.body

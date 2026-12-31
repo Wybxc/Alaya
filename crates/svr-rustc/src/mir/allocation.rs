@@ -86,7 +86,7 @@ impl Layouts {
         Ok(())
     }
 
-    fn from_operand(&self, op: &MirOperand<'_>) -> Option<&Layout> {
+    fn lookup(&self, op: &MirOperand<'_>) -> Option<&Layout> {
         let p = op.place()?;
         if !p.projection.is_empty() {
             return None;
@@ -133,7 +133,7 @@ impl Layouts {
                 for statement in &block.statements {
                     if let S::Assign(pair) = &statement.kind
                         && let R::Use(op, _) = &pair.1
-                        && let Some(layout) = layouts.from_operand(op).cloned()
+                        && let Some(layout) = layouts.lookup(op).cloned()
                     {
                         layouts.record(pair.0, body.arg_count, layout)?;
                     }
@@ -146,7 +146,7 @@ impl Layouts {
                 } = &block.terminator.kind
                     && operation(tcx, func) == Some(Operation::Unwrap)
                     && let [arg] = &args[..]
-                    && let Some(mut layout) = layouts.from_operand(&arg.node).cloned()
+                    && let Some(mut layout) = layouts.lookup(&arg.node).cloned()
                 {
                     layout.checked = true;
                     layouts.record(*destination, body.arg_count, layout)?;
@@ -183,7 +183,7 @@ impl<'tcx> Frame<'_, 'tcx> {
         let checked = |p: &MirOperand<'tcx>| -> Check<_> {
             let layout = self
                 .layouts
-                .from_operand(p)
+                .lookup(p)
                 .filter(|l| l.checked)
                 .ok_or("expected a checked array layout")?;
             Ok(layout.element.clone())
@@ -195,7 +195,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 Terminator::Goto(extra.append(vec![save], Terminator::Goto(next)))
             }
             (Operation::Unwrap, [r]) => {
-                let Some(layout) = self.layouts.from_operand(&r.node) else {
+                let Some(layout) = self.layouts.lookup(&r.node) else {
                     return Ok(None);
                 };
                 let dest = self.place(*destination)?.0;
