@@ -23,6 +23,8 @@ structure Entered (b : Body) (s : Values) (h : Radium.Heap) (loans : Fields)
   spent : t.high ≤ h.high + objectCost b.cfg.objects
   restore : (t.close f.span).active = h.active
   first : f.first = h.blocks.length
+  width : f.span.count = b.cfg.objects.length
+  privateFields : ∃ locals, f.fields = loans ++ locals ∧ Above f.first locals
   saved : Keeps h t []
   outside : ∀ {a}, Before f.first a → (∀ x ∈ loans, x.region.Apart a) →
     ∀ x ∈ f.fields, x.region.Apart a
@@ -102,7 +104,7 @@ theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCo
     · exact Above.apart r.above prior x m
   have unchanged : Keeps h u [] := fun a _ => old a (Above.apart r.above a.bound)
   refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg,← loanlen],rfl,
-    ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,?_,rfl,unchanged,exterior,?_,?_⟩⟩
+    ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,?_,rfl,rfl,⟨locals,rfl,r.above⟩,unchanged,exterior,?_,?_⟩⟩
   · change (loans ++ locals).map Field.type = _
     rw [List.map_append,args.types,r.types]
     rfl

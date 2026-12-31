@@ -75,12 +75,20 @@ theorem shape_length (same : Shape t = Shape h) : t.blocks.length = h.blocks.len
 theorem shape_high (same : Shape t = Shape h) : t.high = h.high :=
   active_high (shape_active same)
 
+theorem At.close_outside {a : Region} {v : Value} {span : StackSpan}
+    (outside : ∀ i, a.loc.provenance = .alloc i → span.contains i = false)
+    (own : At h a v) : At (h.close span) a v := by
+  obtain ⟨id,base,k,pre,post,tag,pos,block⟩ := own.backing
+  exact ⟨own.aligned,own.size,id,base,k,pre,post,tag,pos,
+    (Heap.close_outside (outside id tag)).trans block⟩
+
 theorem At.close {a : Region} {v : Value} {span : StackSpan}
     (old : Before span.first a) (own : At h a v) : At (h.close span) a v := by
-  obtain ⟨id,base,k,pre,post,tag,pos,block⟩ := own.backing
   obtain ⟨j,lt,eq⟩ := old
+  apply own.close_outside
+  intro i tag
   cases Provenance.alloc.inj (tag.symm.trans eq)
-  exact ⟨own.aligned,own.size,id,base,k,pre,post,tag,pos,(Heap.close_old (by omega)).trans block⟩
+  simp [StackSpan.contains, Nat.not_le.mpr lt]
 
 theorem address_spec (h : Heap) (l : Layout) :
     h.high ≤ h.address l ∧ h.address l ≤ h.high + l.align ∧

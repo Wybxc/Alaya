@@ -82,6 +82,8 @@ MODULES = {
                                     "Svr.Logic.Memory.Buffer", "Svr.Logic.Program.Spec", "Alaya.Language.Audit"),
     "Svr/Logic/Program/Buffer": ("Svr.Logic.Program.Allocation", "Alaya.Language.Audit"),
     "Svr/Logic/Program/Copy": ("Svr.Logic.Program.Buffer", "Svr.Logic.Memory.Copy", "Alaya.Language.Audit"),
+    "Svr/Logic/Program/Sharing": ("Svr.Logic.Program.Interleaving",),
+    "Svr/Logic/Program/SharedFrame": ("Svr.Logic.Program.Sharing", "Svr.Logic.Program.Funding"),
     "Svr/Logic/Program/Pool": ("Svr.Logic.Program.World", "Svr.Spec.Correctness"),
     "Svr/Logic/Program/Interleaving": ("Svr.Logic.Program.Pool", "Svr.Logic.Program.Concurrent",
                                       "Svr.Logic.Program.Adequacy"),
