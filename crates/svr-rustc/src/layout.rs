@@ -2,7 +2,7 @@
 //! view used by mathematical clauses, source bindings and literal checking.
 mod owned;
 use crate::{Check, path};
-pub(crate) use owned::boxed;
+pub(crate) use owned::{boxed, nominal};
 use rustc_abi::{Endian, Primitive, TagEncoding, Variants};
 use rustc_hir::def_id::DefId;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypingEnv};
@@ -151,6 +151,7 @@ pub(crate) enum Shape {
     },
     Bool,
     Enum(DefId, usize),
+    Projected,
     Boxed {
         nullable: bool,
         record: Option<DefId>,
@@ -275,7 +276,7 @@ impl Shape {
             }
             Self::Int { signed: false, .. } | Self::Bool | Self::Enum(..) => Ok(v.to_string()),
             Self::Newtype(_, inner) => inner.literal(v),
-            Self::Boxed { .. } | Self::Tuple(_) | Self::Struct(..) => {
+            Self::Projected | Self::Boxed { .. } | Self::Tuple(_) | Self::Struct(..) => {
                 Err("expected a scalar literal".into())
             }
         }

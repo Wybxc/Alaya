@@ -325,6 +325,39 @@ pub fn conditional(x: Option<Box<u32>>) { drop(switch(None,x)); }
            "check", *strict, reject="contract verification failed for consumer::indirect")
 
 
+def check_projections(root):
+    source = """
+#[repr(C)]
+pub struct Elem<A> { payload: A, link: Option<Box<Elem<A>>> }
+pub fn view<A>(root: &mut Option<Box<Elem<A>>>) -> Option<&mut A> {
+    match root {
+        Some(elem) => Some(&mut elem.payload),
+        None => None,
+    }
+}
+"""
+    strict = ("--lib", "--deny-unverified", "--no-search")
+    checked = driver(root, source, "build", *strict)
+    require("consumer::view [TWP inferred]" in checked.stderr, checked.stderr)
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    data = json.loads(path.read_bytes())
+    f = data["functions"][0]
+    blocks = f["body"]["blocks"]
+    loan = next(s[1] for b in blocks for s in b["statements"] if s[0] == "pack")
+    last = next(l for l in f["loans"]
+                if blocks[l["issued"][0]]["statements"][l["issued"][1]][1] == loan)
+    # Removing the capability immediately before returning still leaves
+    # all the pointer bytes intact. The return must check the live chain.
+    last["ends"].append(next([i, len(b["statements"])] for i, b in enumerate(blocks)
+                             if b["terminator"] == ["return"]))
+    replay(root, deepcopy(data), "no live loan for _0")
+    last["ends"].pop()
+    f["body"]["signature"]["result"]["kind"][2] = "bool"
+    replay(root, deepcopy(data), "wrong projection result")
+    driver(root, source.replace("#[repr(C)]", ""), "check", *strict,
+           reject="stable field prefix")
+
+
 def check_captures(root):
     strict = ("--lib", "--deny-unverified", "--no-search")
     body = """
@@ -725,6 +758,7 @@ pub fn ordinary() {
     check_recursion(root)
     check_shared(root)
     check_owners(root)
+    check_projections(root)
     check_captures(root)
     check_client_replay(root)
     check_increase(root)
@@ -817,7 +851,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/14", data["format"])
+    require(data["format"] == "svr/program/15", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

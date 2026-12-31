@@ -22,7 +22,7 @@ def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located
     throw "exclusive access through a shared reference"
   let width := x.type.scalars.length
   if kind == .write then
-    if x.type.scalars.zipIdx.any (fun (t,i) => t.isAddress && storage.initialized.contains (x.base+i)) then
+    if !x.type.optionalLoan && x.type.scalars.zipIdx.any (fun (t,i) => t.isAddress && storage.initialized.contains (x.base+i)) then
       throw "overwriting an owner requires a checked drop or a move"
     modify fun f => {f with storage := storage.written b.fields.length x.base width}
   else
@@ -71,6 +71,7 @@ def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
 also change nullability via Some or its checked elimination. -/
 private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand) :
     Decode (List Scalar) := do
+  if ty.optionalLoan then throw "a projected loan cannot be moved as an owner"
   unless ty.scalars.any ScalarType.isAddress do
     let fields ← readValue b refs value
     unless fields.length == ty.scalars.length do throw "incompatible field width"
@@ -132,6 +133,21 @@ def slice (b : Body) (refs : Refs) (h : Nat) (i : Scalar) (kind : Access := .rea
   emit (.access kind x.view x.base 1)
   return ⟨.slice slot,el,.slot x.base,i⟩
 
+/-- The shadow register of a heap projection names the *lending root*.
+The real pointer observation is stored separately, including the null niche.
+Each use consults both the lifetime protocol and the native root register. -/
+def projectionRoot (b : Body) (refs : Refs) (holder : Nat) (kind : Access) :
+    Decode Nat := do
+  let some t := b.cfg.declarations[holder]? | throw "unknown projection"
+  let some root := t.projectedRoot? | throw "expected a projected loan"
+  let state := (← get).storage
+  let view : View := ⟨some holder,0⟩
+  let base ← address state refs view 1
+  unless b.fields[base]? == root.scalar? do throw "incompatible lending root"
+  state.check base 1
+  emit (.access kind view base 1)
+  return base
+
 /-- Bind one whole argument per MIR operand. Only here is an aggregate
 enumerated for the public mathematical relation. The implementation lends
 addresses for the reference arguments. -/
@@ -186,6 +202,15 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
     if abi.returnsRef then throw "lost returned reference"
     let result ← locate b refs .write dst
     unless result.type == abi.result do throw "incompatible return type"
+    if abi.result.optionalLoan then
+      let [src] := holders | throw "ambiguous projected loan"
+      unless dst.projection.isEmpty && dst.local > b.cfg.signature.parameters.length &&
+          abi.result.projectedRoot? == some (← register b src .exclusive) do
+        throw "invalid projected loan destination"
+      let storage := (← get).storage
+      let moved ← relocate storage refs src dst.local none
+      let edge : Edge := ⟨⟨pc,moved,storage⟩,[.transfer src dst.local none]⟩
+      return .call slot xs ⟨lent,result.base,result.type.scalars,.direct edge,bases⟩
     return .call slot xs ⟨lent,result.base,result.type.scalars,.direct (← nextEdge pc refs),bases⟩
 
 def finish (b : Body) (refs : Refs) : Decode Action := do
@@ -201,6 +226,10 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
     unless index ∈ sig.projections do throw "incompatible returned field"
     result := [.num index]
   else
+    if sig.result.optionalLoan && refs.any (·.holder == 0) then
+      let [root] := sig.bindings | throw "ambiguous projected loan"
+      unless (← projectionRoot b refs 0 .lend) == root.base do
+        throw "projected loan escapes its owner"
     let x ← locate b refs .read (.direct 0)
     result := (List.range' x.base x.type.scalars.length).map Scalar.slot
   let storage := (← get).storage
@@ -208,7 +237,10 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
   if b.fields.any ScalarType.isAddress then
     for i in storage.initialized do
       if sig.ownedTypes.length ≤ i && (i < out || out + sig.resultWidth ≤ i) &&
-          b.fields[i]?.any ScalarType.isAddress then throw "live owner at return"
+          b.fields[i]?.any ScalarType.isAddress then
+        let temporary := b.cfg.locals.zipIdx.any fun (ty,k) =>
+          ty.optionalLoan && b.cfg.base (sig.parameters.length+k+1) == i
+        unless temporary do throw "live owner at return"
   storage.check 0 sig.ownedTypes.length
   return .ret (result ++ (List.range sig.ownedTypes.length).map Scalar.slot)
 

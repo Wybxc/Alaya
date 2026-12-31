@@ -87,7 +87,7 @@ def resolve (b : Body) (storage : Storage) (refs : Refs) (place : Place) : Excep
       storage.require id false
       pure (none,ty,b.cfg.base id,place.projection)
   let (offset,t) ← project ty field projs
-  unless t.observable do throw "place has no scalar value"
+  unless t.observable || t.optionalLoan do throw "place has no scalar value"
   let view := View.mk holder offset
   let base ← address storage refs view t.scalars.length
   unless (b.fields.drop base).take t.scalars.length == t.scalars do
@@ -221,7 +221,7 @@ def Control.registers (c : Control) : Refs :=
 its metadata. Data accesses still require the corresponding indexed cell. -/
 def Binding.pointee (r : Binding) (b : Body) : Option RustType := do
   let t ← b.cfg.declarations[r.holder]?
-  if t.element?.isSome then some t else t.pointee?
+  if t.optionalLoan then t.projectedRoot? else if t.element?.isSome then some t else t.pointee?
 
 def Frame.pointer (f : Frame) (b : Body) (r : Binding) : Option Radium.Value := do
   let x ← f.fields[r.base]?

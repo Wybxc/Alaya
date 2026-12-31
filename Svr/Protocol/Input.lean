@@ -50,6 +50,7 @@ private def rustType : Nat → Json → Except String RustType
       | [.str "slice", el] => do
         let .int element k ← rustType fuel el | throw "expected an integer slice element"
         pure (.slice l element k)
+      | [.str "projected",.str owner,.str value,.bool opt] => pure (.projected l owner value opt)
       | [.str "box",.str path,.bool nullable,inner] => do
         let payload ← match inner with
           | .null => pure none
@@ -212,6 +213,9 @@ private def statement (j : Json) : Except String Statement := do
       | _ => throw "invalid arithmetic operation"
     return .arithmetic (← place dst) op (← operand lhs) (← operand rhs) flag
   | [.str "borrow", dst, src] => return .borrow (← dst.getNat?) (← place src)
+  | [.str "borrow_prefix", dst, src] => return .borrowPrefix (← dst.getNat?) (← src.getNat?)
+  | [.str "pack", src] => return .pack (← src.getNat?)
+  | [.str "unpack", src, dst] => return .unpack (← src.getNat?) (← dst.getNat?)
   | [.str "raw", dst, src] => return .raw (← dst.getNat?) (← place src)
   | [.str "recover", src, dst] => return .recover (← src.getNat?) (← dst.getNat?)
   | [.str "transfer", src, dst] => return .transfer (← src.getNat?) (← dst.getNat?)
@@ -472,7 +476,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/14" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/15" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

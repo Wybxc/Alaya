@@ -3,6 +3,7 @@
 mod closures;
 mod operations;
 mod owned;
+mod projections;
 mod shared;
 mod slices;
 use super::layout::{Shape, rust_type_in};
@@ -119,6 +120,7 @@ struct Frame<'a, 'tcx> {
     operations: Operations,
     environments: std::collections::HashMap<u32, (usize, ty::Ty<'tcx>)>,
     takes: owned::Takes,
+    projections: projections::Projections,
     lengths: slices::Lengths<'tcx>,
 }
 
@@ -344,6 +346,9 @@ impl<'tcx> Frame<'_, 'tcx> {
             };
         };
         let (dest, r) = &**pair;
+        if let Some(stmt) = self.projection_statement(loc, *dest, r)? {
+            return Ok(stmt);
+        }
         if let Some(stmt) = self.owned_assignment(loc, *dest, r)? {
             return Ok(stmt);
         }
@@ -603,10 +608,14 @@ pub(super) fn capture<'tcx>(
             .map_or(t, |&(_, ty)| ty)
     };
     let lengths = slices::lengths(tcx, body)?;
+    let projections = projections::Projections::collect(tcx, env, body)?;
     let shapes = body
         .local_decls
         .iter_enumerated()
         .map(|(local, l)| {
+            if projections.types.contains_key(&local) {
+                return Ok(Shape::Projected);
+            }
             if slices::metadata_slot(l.ty) && local.index() > body.arg_count
                 || slices::parameter(l.ty)
                 || lengths.contains_key(&local)
@@ -640,6 +649,9 @@ pub(super) fn capture<'tcx>(
         return Err("returning a loan requires one input owner and a scalar projection".into());
     }
     let mut types = body.local_decls.iter_enumerated().map(|(local, d)| {
+        if let Some(t) = projections.types.get(&local) {
+            return Ok(t.clone());
+        }
         let t = if let Some(&ty) = lengths.get(&local) {
             ty
         } else if slices::metadata_slot(d.ty) && local.index() > body.arg_count {
@@ -695,6 +707,7 @@ pub(super) fn capture<'tcx>(
         environments,
         lengths,
         takes: Default::default(),
+        projections,
     };
     frame.register_takes(&mut locals)?;
     let mut expansion = Expansion::new(body, &mut locals);

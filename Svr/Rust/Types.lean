@@ -75,6 +75,10 @@ inductive RustType where
   /-- The nominal pointee is finite even when its definition is recursive.
   Operations on its fields retain their own layouts and byte offsets. -/
   | boxed (layout : Layout) (pointee : String) (nullable : Bool) (payload : Option ScalarType)
+  /-- A field at offset zero behind an optional thin box. Its access
+  capability covers the whole owner. The option also stores the actual
+  pointer (or the null niche) in the frame. -/
+  | projected (layout : Layout) (owner element : String) (optional : Bool)
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
   | pointer (layout : Layout) (kind : PointerKind) (pointee : RustType)
@@ -90,6 +94,7 @@ mutual
     | .bool a, .bool b | .never a, .never b | .operation a, .operation b => a == b
     | .slice a x i, .slice b y j => a == b && x == y && i == j
     | .boxed a p x u, .boxed b q y v => a == b && p == q && x == y && u == v
+    | .projected a p x u, .projected b q y v => a == b && p == q && x == y && u == v
     | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
     | .pointer a r x, .pointer b s y => a == b && r == s && same x y
     | .product a p xs, .product b q ys => a == b && p == q && sameFields xs ys
@@ -128,9 +133,18 @@ instance : LawfulBEq RustType where
   rfl := (same_iff _ _).mpr rfl
 
 def layout : RustType → Layout
-  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .boxed l .. | .enumeration l .. | .product l .. | .pointer l .. => l
+  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .boxed l .. | .projected l .. | .enumeration l .. | .product l .. | .pointer l .. => l
+
+def projectedRoot? : RustType → Option RustType
+  | .projected _ owner .. => some (.boxed ⟨8,8⟩ owner true none)
+  | _ => none
+
+def optionalLoan : RustType → Bool
+  | .projected _ _ _ true => true
+  | _ => false
 
 def pointee? : RustType → Option RustType
+  | t@(.projected _ _ _ false) => t.projectedRoot?
   | .pointer _ _ t => some t
   | _ => none
 
@@ -147,6 +161,7 @@ def readOnly : RustType → Bool
 def scalar? : RustType → Option ScalarType
   | .int l kind => some ⟨l,kind.signed,.integer⟩
   | .bool l => some ⟨l,false,.boolean⟩
+  | .projected _ _ _ true => some (.address true)
   | .boxed l _ nullable _ => some ⟨l,false,.address nullable⟩
   | .enumeration l _ n s => some ⟨l,s,.tag n⟩
   | _ => none
@@ -220,6 +235,7 @@ mutual
     | .bool l => l.valid && l.size == 1
     | .operation l => l == ⟨8,8⟩
     | .slice l el k => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
+    | .projected l owner el _ => l == ⟨8,8⟩ && !owner.isEmpty && !el.isEmpty
     | .boxed l name _ payload => l == ⟨8,8⟩ && !name.isEmpty &&
       payload.all (fun ty => ty.layout.valid && ty.layout.size > 0 && !ty.isAddress)
     | .never l => l.valid && l.size == 0
@@ -240,7 +256,7 @@ mutual
   observations. Physical addresses can also hold pointer-valued fields. -/
   def observable : RustType → Bool
     | .product _ _ fs => observableFields fs
-    | .pointer .. | .never .. | .operation .. | .slice .. => false
+    | .projected .. | .pointer .. | .never .. | .operation .. | .slice .. => false
     | _ => true
 
   def observableFields : List (Nat × RustType) → Bool
@@ -249,6 +265,7 @@ mutual
 end
 
 def localType : RustType → Bool
+  | .projected .. => true
   | .operation _ | .slice .. => true
   | .never _ => true
   | .pointer _ _ t => t.observable
@@ -281,6 +298,10 @@ namespace Signature
 def observable (l : Signature) : Bool :=
   l.parameters.all RustType.parameter && (match l.result with
     | .never _ => true
+    | t@(.projected _ _ _ true) =>
+      match l.parameters.filter RustType.reference with
+      | [.pointer _ .exclusive root] => t.projectedRoot? == some root
+      | _ => false
     | .operation _ | .slice .. | .pointer _ .shared _ => false
     | t => t.parameter)
 

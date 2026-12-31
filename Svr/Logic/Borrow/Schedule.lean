@@ -14,7 +14,7 @@ schedule below ensures that this lookup succeeds for every borrow. -/
 def reservation (loans : Schedule) (p : Point) := loans.findIdx (·.issued == p)
 
 private def borrow : Statement → Bool
-  | .borrow .. => true
+  | .borrow .. | .borrowPrefix .. => true
   | _ => false
 
 private def issues (b : Body) (loans : Schedule) :=

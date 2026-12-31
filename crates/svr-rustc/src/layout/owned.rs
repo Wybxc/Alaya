@@ -23,7 +23,7 @@ pub(crate) fn boxed<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Option<(Ty<'tcx>, 
     Some((args.type_at(0), nullable))
 }
 
-pub(super) fn nominal<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<String> {
+pub(crate) fn nominal<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> Check<String> {
     match ty.kind() {
         ty::Adt(def, args) => {
             let mut name = crate::identity(tcx, def.did()).to_string();

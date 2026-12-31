@@ -85,6 +85,9 @@ alaya_ir::tagged! {
         "raw" => Raw(local: usize, from: Place),
         "recover" => Recover(source: usize, destination: usize),
         "borrow" => Borrow(local: usize, from: Place),
+        "borrow_prefix" => BorrowPrefix(destination: usize, source: usize),
+        "pack" => Pack(source: usize),
+        "unpack" => Unpack(source: usize, destination: usize),
         "transfer" => Transfer(source: usize, destination: usize),
         "marker" => Marker,
     }

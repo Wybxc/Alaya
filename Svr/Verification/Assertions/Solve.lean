@@ -192,11 +192,14 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     throwError "deallocation requires the allocation ticket at {v}"
   if q.isAppOfArity ``Resource.read 5 || q.isAppOfArity ``Resource.write 5 then
     let (cell,arg,k) := (q.getAppArgs[2]!,q.getAppArgs[3]!,q.appArg!)
-    let matchesCell := fun a : Expr => do
-      if !a.isApp then return false
-      Meta.isDefEq a.appFn! cell
-    if let some ⟨atom,r,split⟩ ← c.focus matchesCell p then
-      let v := atom.appArg!
+    -- A callee may return the same address under a new observation.
+    -- Infer only the payload. Rewriting the address requires a proof
+    -- before the load or store can consume the selected occurrence.
+    let value ← Meta.mkFreshExprMVar (mkConst ``Int)
+    if let some s ← c.select p (mkApp cell value) (some sameArguments) then
+      let v ← instantiateMVars value
+      if v.hasMVar then throwError "unresolved cell contents"
+      let (atom,r,split) := (mkApp cell v,s.frame,← instantiateMVars s.proof)
       if q.isAppOf ``Resource.read then
         let .body t := env | throwError "a read requires an actual program point"
         let some ty := t.graph.rows.findSome? fun row =>

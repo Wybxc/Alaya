@@ -13,12 +13,13 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   let base := b.cfg.base id
   let width := t.scalars.length
   let old := (← get).storage
-  if t.scalars.zipIdx.any (fun (ty,i) => ty.isAddress && old.initialized.contains (base+i)) then
+  if !t.optionalLoan && t.scalars.zipIdx.any (fun (ty,i) => ty.isAddress && old.initialized.contains (base+i)) then
     throw "retiring a live owner without a checked drop"
   modify fun f => {f with storage := f.storage.change id base width live}
   if t.pointee?.isSome || t.element?.isSome then
     let kept := if live then refs.filter (·.holder != id) else refs
     return .clear base 0 (← nextEdge pc kept)
+  let refs := if t.optionalLoan && live then refs.filter (·.holder != id) else refs
   let kept := if width == 0 then refs else forget refs base width
   return .clear base width (← nextEdge pc kept)
 
@@ -33,14 +34,26 @@ private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) 
   storage.check x.base x.type.scalars.length
   return x
 
+private def scalarName : RustType → Option String
+  | .bool _ => some "bool"
+  | .int _ n => some (match n with
+    | .i8 => "i8" | .i16 => "i16" | .i32 => "i32" | .i64 => "i64" | .i128 => "i128" | .isize => "isize"
+    | .u8 => "u8" | .u16 => "u16" | .u32 => "u32" | .u64 => "u64" | .u128 => "u128" | .usize => "usize")
+  | _ => none
+
 /-- Projecting an owned field requires access to the box root and a
 separate cell at the computed address. The latter is checked on the
 physical heap and accounted for by the spatial load/store rule. -/
 private def memberIndex (b : Body) (refs : Refs) (p : Place) (off : Nat)
     (field : RustType) (access : Access) : Decode Index := do
+  let some ty := field.scalar? | throw "expected a scalar box field"
+  if let some (.projected _ _ el false) := b.cfg.declarations[p.local]? then
+    unless p == .indirect p.local && off == 0 && field.valid && scalarName field == some el do
+      throw "wrong field type for projected loan"
+    let base ← projectionRoot b refs p.local access
+    return ⟨.member 0 ty,ty,.num ((ScalarType.address false).hi + 1),.slot base⟩
   let x ← locate b refs access p
   let .boxed _ _ false payload := x.type | throw "expected a nonnull box"
-  let some ty := field.scalar? | throw "expected a scalar box field"
   if let some inner := payload then
     unless off == 0 && ty == inner do throw "invalid scalar box projection"
   unless field.valid && ty.layout.size > 0 && off % ty.layout.align == 0 &&
@@ -55,6 +68,11 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
   | .dead id => changeStorage b pc refs id false
   | .assign dest es =>
     let place ← resolve b (← get).storage refs dest
+    if place.type.optionalLoan then
+      let [.num 0] := es | throw "expected a checked projection or None"
+      unless dest == .direct 0 && !refs.any (·.holder == 0) do throw "invalid None destination"
+      let dst ← locate b refs .write dest
+      return .assign dst.base dst.type.scalars (.fields [.num 0]) (← nextEdge pc refs)
     let xs ← readFor b refs place.type es
     let dst ← locate b refs .write dest
     let types := dst.type.scalars
@@ -62,7 +80,9 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     return .assign dst.base types (.fields xs) (← nextEdge pc refs)
   | .isSome dest source =>
     let x ← locate b refs .read source
-    let .boxed _ _ true _ := x.type | throw "expected an optional box"
+    unless x.type.optionalLoan do
+      let .boxed _ _ true _ := x.type | throw "expected an optional pointer"
+      pure ()
     let dst ← locate b refs .write dest
     unless dst.type == .int ⟨8,8⟩ .isize do throw "expected an isize discriminant"
     return .assign dst.base dst.type.scalars (.fields [.bin .ne (.slot x.base) (.num 0)]) (← nextEdge pc refs)
@@ -115,6 +135,40 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let w := x.type.scalars.length
     emit (.reserve p h x.view x.base w ty.readOnly)
     return .jump (← nextEdge pc (install refs ⟨.borrowed p,h,x.base,w⟩))
+  | .borrowPrefix h src =>
+    let some ty@(.projected _ _ _ false) := b.cfg.declarations[h]?
+      | throw "expected a projected loan"
+    let storage := (← get).storage
+    storage.require h true
+    let some fromTy := b.cfg.declarations[src]? | throw "unknown lending root"
+    unless fromTy == ty || (!fromTy.readOnly && fromTy.pointee? == ty.projectedRoot? &&
+        fromTy.reference) do throw "wrong lending root"
+    let view : View := ⟨some src,0⟩
+    let base ← address storage refs view 1
+    storage.check base 1
+    emit (.reserve p h view base 1 false)
+    let next ← nextEdge pc (install refs ⟨.borrowed p,h,base,1⟩)
+    return .guard (.bin .ne (.slot base) (.num 0)) next
+  | .pack src =>
+    let some (.projected l root el false) := b.cfg.declarations[src]?
+      | throw "expected a projected loan"
+    unless b.cfg.signature.result == .projected l root el true do throw "wrong projection result"
+    let base ← projectionRoot b refs src .lend
+    let dst ← locate b refs .write (.direct 0)
+    emit (.transfer src 0 none)
+    let moved ← relocate (← get).storage refs src 0 none
+    return .assign dst.base dst.type.scalars (.fields [.slot base]) (← nextEdge pc moved)
+  | .unpack src dst =>
+    let x ← locate b refs .move (.direct src)
+    let .projected l root el true := x.type | throw "expected an optional projection"
+    unless b.cfg.declarations[dst]? == some (.projected l root el false) do
+      throw "wrong projection type"
+    let base ← projectionRoot b refs src .lend
+    emit (.transfer src dst none)
+    let moved ← relocate (← get).storage refs src dst none
+    let valid := Scalar.bin .and (.bin .ne (.slot x.base) (.num 0))
+      (.bin .eq (.slot x.base) (.slot base))
+    return .guard valid (← nextEdge pc moved)
   | .raw h src =>
     let x ← borrowAddress b refs h src .raw
     if x.view.holder.isNone || x.type.scalars.length != 1 then throw "invalid raw projection"
