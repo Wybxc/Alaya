@@ -340,6 +340,7 @@ private def observation (j : Json) : Except String (Observation Place ProofTerm)
   | [.str "final",t] => return .finalValue (← proofTerm t)
   | [.str "result"] => return .result
   | [.str "unwound"] => return .unwound
+  | [.str "result_or_zero"] => return .resultOrZero
   | [.str "result_field",i] => return .resultField (← i.getNat?)
   | _ => throw "invalid observation of a program value"
 

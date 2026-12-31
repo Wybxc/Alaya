@@ -726,8 +726,8 @@ pub(super) fn capture<'tcx>(
         rust_type_in(tcx, env, pointers.view(tcx, local, model(t)))
     });
     let may_unwind = crate::spec::contract::may_unwind(tcx, id);
-    if may_unwind && !body.return_ty().is_unit() {
-        return Err("may_unwind requires a unit return".into());
+    if may_unwind && !unwind::supported(body.return_ty()) {
+        return Err("may_unwind requires a unit, integer or boolean return".into());
     }
     if may_unwind && !tcx.sess.panic_strategy().unwinds() {
         return Err("may_unwind requires an unwinding target and panic=unwind".into());

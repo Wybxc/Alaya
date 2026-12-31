@@ -465,10 +465,13 @@ belongs to a record from its Rust lifetime.
 
 In [mini_vec.rs](../../examples/proof-mode/examples/mini_vec.rs),
 `require_present` checks the length with `assert!`. Its spatial
-postcondition `sequence::finished(n, unwound())` specifies the exact
-outcome. The integer `unwound()` is 0 for a normal return and 1 when
-unwinding continues out of the function. It is a contract observation.
-The Rust function still returns `()`. Ordinary field contracts also accept
+postcondition `sequence::measured(n, unwound(), result_or_zero())` specifies
+both the exit and the length. The integer `unwound()` is 0 for a normal
+return and 1 when unwinding continues out of the function. For a scalar
+return, `result_or_zero()` passes the normal value or a zero on the
+exceptional exit to the predicate. Check the tag to distinguish a normal
+zero from an exceptional exit. The exceptional path leaves the Rust
+destination untouched. Ordinary field contracts also accept
 `unwound()` in postconditions. An expression such as `*x` denotes the
 final referent on the selected exit, and `old(*x)` denotes its value at
 entry. Neither a precondition nor `old(...)` can read the exit tag.
@@ -479,9 +482,10 @@ rustc's cleanup edge. Its vector must still be destroyed with the original
 layout. A nonempty vector takes the normal edge with the same obligation.
 The caller's `#[alaya::total]` requires termination on either path.
 [Independent replay](../../tests/differential/programs/MiniVec.lean)
-checks the exit tag and physical deallocation in both cases.
+checks the exit tag, the returned length and physical deallocation.
 
-This rule covers unit functions with `panic=unwind`, plain assertion
+This rule covers unit, integer and boolean results under `panic=unwind`,
+plain assertion
 failures, `panic!()`, literal messages, ordinary calls and non-unwinding
 destructor bodies. A literal is accepted only when the compiler's format
 constructor feeds the panic directly. A caller

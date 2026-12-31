@@ -1,15 +1,19 @@
-//! Preserve rustc's cleanup edges at explicitly unwind-aware unit functions.
+//! Preserve rustc's cleanup edges at explicitly unwind-aware functions.
 //! A checked callee can also have a normal-only signature. Lean selects the
 //! delivery rule from that signature, without trusting a caller-side guess.
 use super::{
-    Callee, Check, Constant, Destination, Expansion, Frame, Operand, RegisterResult, T, Terminator,
-    address, mir, rust_type_in,
+    Callee, Check, Constant, Destination, Expansion, Frame, Operand, RegisterResult, Statement, T,
+    Terminator, address, mir, rust_type_in,
 };
 
 use super::{DefId, MirOperand, Place, TyCtxt, ty};
 use rustc_hir::def::DefKind;
 use rustc_middle::mir::visit::{VisitPlacesWith, Visitor};
 use std::collections::HashSet;
+
+pub(super) fn supported(t: ty::Ty<'_>) -> bool {
+    t.is_unit() || t.is_integral() || t.is_bool()
+}
 
 /// Only compiler-provided panic entry points with no user-defined
 /// formatting or payload code can take the modeled cleanup edge.
@@ -191,19 +195,34 @@ impl<'tcx> Frame<'_, 'tcx> {
                 term
             });
         };
-        if !destination.ty(self.body, self.tcx).ty.is_unit() {
+        let ty = destination.ty(self.body, self.tcx).ty;
+        if !supported(ty) {
             return Ok(term);
         }
         let Terminator::Call(callee, args, Destination::Place(dest), normal) = term else {
             return Ok(term);
         };
         let flag = extra.scratch(rust_type_in(self.tcx, self.env, self.tcx.types.bool)?);
+        // Keep the private tagged observation contiguous. In particular,
+        // a panic cannot initialize or overwrite the MIR destination.
+        let delivered = if ty.is_unit() {
+            normal
+        } else {
+            let value = extra.scratch(rust_type_in(self.tcx, self.env, ty)?);
+            extra.append(
+                vec![Statement::Assign(
+                    dest.clone(),
+                    vec![Operand::Read(address(value, false))],
+                )],
+                Terminator::Goto(normal),
+            )
+        };
         let cleanup = extra.cleanup(*unwind);
         let dispatch = extra.append(
             Vec::new(),
             Terminator::Switch(
                 Operand::Read(address(flag, false)),
-                vec![(Constant::Int("0".into()), normal)],
+                vec![(Constant::Int("0".into()), delivered)],
                 cleanup,
             ),
         );

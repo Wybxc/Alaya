@@ -346,15 +346,21 @@ structure Root where
 structure Signature where
   parameters : List RustType
   result : RustType
-  /-- When enabled, the observation carries a one-bit outcome in front
-  of the borrowed fields. The Rust return place itself still has type (). -/
+  /-- The one-bit exit tag precedes both the Rust return payload and
+  the final borrowed fields. Only a normal exit initializes the caller's
+  destination. Unwinding uses zero padding in the observation. -/
   mayUnwind : Bool := false
   deriving BEq, ToExpr, Repr
 
 namespace Signature
 
+def unwindResult (l : Signature) : Bool :=
+  match l.result with
+  | .int .. | .bool .. => true
+  | t => t == .product ⟨0,1⟩ none []
+
 def observable (l : Signature) : Bool :=
-  (!l.mayUnwind || l.result == .product ⟨0,1⟩ none []) &&
+  (!l.mayUnwind || l.unwindResult) &&
   l.parameters.all RustType.parameter && (match l.result with
     | .never _ => true
     | t@(.projected _ _ _ true) | t@(.elementLoan _ _ _ true) =>
@@ -401,7 +407,7 @@ def resultChoices (l : Signature) : Option (List Int) :=
 
 def resultTypes (l : Signature) :=
   if l.returnsRef then [ScalarType.index l.tail.length] else
-  if l.mayUnwind then [⟨⟨1,1⟩,false,.boolean⟩] else l.result.scalars
+  if l.mayUnwind then ⟨⟨1,1⟩,false,.boolean⟩ :: l.result.scalars else l.result.scalars
 
 def outputs (l : Signature) :=
   l.resultTypes ++ (l.parameters.filter RustType.reference).flatMap (·.target.scalars)

@@ -86,6 +86,7 @@ alaya_ir::tagged! {
         "ghost" => Ghost(name: String),
         "result" => Result,
         "unwound" => Unwound,
+        "result_or_zero" => ResultOrZero,
         "result_field" => ResultField(index: usize),
         "final" => FinalValue(term: ProofTerm),
         "value" => Value(term: ProofTerm),

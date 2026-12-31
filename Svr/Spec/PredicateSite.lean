@@ -21,6 +21,7 @@ inductive Observation (L E : Type) where
   | ghost (name : String)
   | result
   | unwound
+  | resultOrZero
   | resultField (index : Nat)
   | finalValue (term : E)
   | value (term : E)
@@ -76,13 +77,18 @@ def Use.resolve (app : Use Place (PlaceExpr Op))
     | .unwound =>
       unless mayUnwind && outputWidth.isSome do throw "unwound() requires a may_unwind postcondition"
       return .unwound
+    | .resultOrZero =>
+      unless mayUnwind && outputWidth == some 2 do
+        throw "result_or_zero() requires a scalar may_unwind postcondition"
+      return .resultOrZero
     | .resultField i =>
-      if mayUnwind then throw "unwinding functions return unit"
+      if mayUnwind then throw "unwinding functions have no result fields"
       let some n := outputWidth | throw "result field requires a postcondition"
       unless i < n do throw "result field outside the returned value"
       return .resultField i
     | .result =>
-      unless !mayUnwind && outputWidth == some 1 do throw "result requires a scalar postcondition"
+      if mayUnwind then throw "use result_or_zero() with unwound() in a spatial postcondition"
+      unless outputWidth == some 1 do throw "result requires a scalar postcondition"
       return .result
   return ⟨app.fn,args⟩
 

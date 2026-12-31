@@ -374,6 +374,73 @@ pub fn update(x: &mut u8, ok: bool, pair: &mut (u8, u8)) {
                reject="unwound() requires a may_unwind postcondition")
 
 
+def check_unwind_results(root):
+    """A failed call cannot write a result. Its cleanup retains the old referent."""
+    strict = ("--lib", "--deny-unverified", "--no-search", "--release")
+    source = """
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::ensures((ok && unwound() == 0) || (!ok && unwound() == 1))]
+#[alaya::ensures(unwound() == 1 || result == 19)]
+pub fn maybe(ok: bool) -> i16 {
+    assert!(ok);
+    19
+}
+
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::ensures((ok && unwound() == 0 && *x == 19) || (!ok && unwound() == 1 && *x == old(*x)))]
+#[alaya::ensures(! (unwound() == 0 && !result))]
+pub fn set(x: &mut i16, ok: bool) -> bool {
+    *x = maybe(ok);
+    true
+}
+
+#[alaya::may_unwind]
+#[alaya::ensures((ok && unwound() == 0 && *x == 19) || (!ok && unwound() == 1 && *x == old(*x)))]
+#[alaya::ensures(unwound() == 1 || result)]
+pub fn run(x: &mut i16, ok: bool) -> bool {
+    set(x, ok)
+}
+
+#[alaya::ensures(result == x)]
+pub fn identity(x: u64) -> u64 { x }
+#[alaya::may_unwind]
+#[alaya::ensures(result == x)]
+pub fn marked(x: u64) -> u64 { identity(x) }
+"""
+    checked = driver(root, source, "build", *strict)
+    require("consumer::run [TWP inferred]" in checked.stderr, checked.stderr)
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    original = json.loads(path.read_bytes())
+
+    for which in ("switch", "dest", "payload"):
+        data = deepcopy(original)
+        blocks = next(f["body"]["blocks"] for f in data["functions"] if f["name"] == "consumer::set")
+        call = next(b["terminator"] for b in blocks if b["terminator"][0] == "call")
+        kind, _, flag, dispatch, cleanup = call[3]
+        require(kind == "outcome", call)
+        switch = blocks[dispatch]["terminator"]
+        save = blocks[switch[2][0][1]]["statements"][0]
+        if which == "switch":
+            switch[2][0][1], switch[-1] = cleanup, switch[2][0][1]
+            replay(root, data, "incorrect unwind branches")
+        else:
+            if which == "dest":
+                save[1]["local"] = 0
+            else:
+                save[2][0][1]["local"] = flag
+            replay(root, data, "incorrect normal result delivery")
+
+    for claim in ["result == 0", "!(result == 7)", "result == 0 || unwound() == 1"]:
+        bad = f"#[alaya::may_unwind] #[alaya::ensures({claim})] pub fn bad() -> i32 {{ panic!() }}"
+        driver(root, bad, "build", *strict, reject="contract verification failed for consumer::bad")
+    driver(root, source.replace("*x == old(*x)", "*x == 0", 1), "build", *strict,
+           reject="contract verification failed for consumer::set")
+    driver(root, source + "pub fn loses(ok: bool) -> i16 { maybe(ok) }", "build", *strict,
+           reject="caller cannot discard an unwind outcome")
+
+
 def check_nested_drop(root):
     """A complete object stays live for its outer callback and field glue."""
     source = """
@@ -959,6 +1026,7 @@ pub fn ordinary() {
     check_atomics(root)
     check_owners(root)
     check_exit_observations(root)
+    check_unwind_results(root)
     check_nested_drop(root)
     check_projections(root)
     check_captures(root)

@@ -18,6 +18,11 @@ Version 24 requires a rebuild of both programs and client artifacts.
 In an unwinding function the exit tag precedes the Rust result and the
 final reference fields. Earlier extractors could select the tag in place
 of the first final field, including in a postcondition on `&mut`.
+The version also participates in the client proof key. A scalar unwind
+observation has two entries before any final reference fields. The first
+is the exit tag. The second is the result, padded with zero on unwind.
+An `outcome` call writes its private observations and branches on the tag.
+Only the normal branch copies the payload into the Rust destination.
 
 Version 23 represents an atomic integer as `["atomic", kind]` behind a
 shared reference. `atomic_load` and `atomic_store` use the holder of a

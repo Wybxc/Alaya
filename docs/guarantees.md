@@ -133,6 +133,13 @@ loop](../examples/proof-mode/examples/serve.rs) satisfies WP without
 returning. Only TWP entails termination. A runner timeout alone settles
 neither safety nor termination.
 
+With [`#[alaya::may_unwind]`](programs/predicates.md#specify-both-exits)
+the contract covers a second permitted exit after verified cleanup.
+The final borrowed fields must satisfy the postcondition on either exit.
+TWP requires termination and allows that exceptional exit. To guarantee
+a normal return, exclude unwinding in the postcondition or omit the
+attribute. Panic hooks, dynamic payloads and aborts are outside this rule.
+
 The [mode selection](../Svr/Verification/Mode.lean) tries a total proof
 before a default partial proof. The kernel checks the selected judgment.
 A client assuming TWP cannot bind a provider whose checked guarantee is

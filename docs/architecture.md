@@ -518,6 +518,17 @@ requires an immediate move of a complete replacement of the same type.
 A tuple or plain record has separate checks for each projected receiver.
 Moving one field does not suppress its siblings' obligations.
 
+When the signature opts into [both exits](programs/predicates.md#specify-both-exits),
+the observation order is exit tag, Rust result, final reference fields.
+A unit result occupies no slots. The [frontend](../crates/svr-rustc/src/mir/unwind.rs)
+reserves private storage for the tag and any scalar payload. The
+[call rule](../Svr/Semantics/Call.lean) validates the dispatch, the
+normal copy and the cleanup edge. Exceptional return observes the tag
+and zero padding without reading the Rust return place. Only the normal
+copy initializes the Rust destination. A non-unwinding callee takes the
+ordinary direct return path. The [field contract elaborator](../crates/svr-rustc/src/spec/contract/exit.rs)
+generates obligations for each reachable read of `result` in a postcondition.
+
 The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
 [contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical
 predicate over slots. A [proof site](../crates/svr-ir/src/annotation.rs)

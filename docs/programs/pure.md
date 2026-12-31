@@ -392,10 +392,20 @@ An explicit total request fails if the stronger proof fails. Look for
 inferred guarantee is checked again when its inputs change.
 
 The set of allowed exits is independent of termination. By default,
-only normal returns satisfy the contract. A unit function marked
-`#[alaya::may_unwind]` may instead finish after verified cleanup. Its
+only normal returns satisfy the contract. A function returning `()`, an
+integer or a boolean may opt into verified cleanup with `#[alaya::may_unwind]`. Its
 postcondition applies on both exits, including for a total proof. The
 report states `normal and unwind exits` and includes `may_unwind` in JSON.
+
+Use `unwound()` only in postconditions. Its value is `0` on a normal
+return and `1` on unwinding. Reading `result` requires a normal return.
+The checker respects short-circuiting in `&&` and `||`. For example,
+`#[alaya::ensures(unwound() == 1 || result == 19)]` constrains only the
+normal result. Reversing the two operands would require a normal exit
+on every terminating path, because the left side would read `result`
+unconditionally. Both paths can observe final reference fields and
+compare them with `old(...)`. See [both exits](predicates.md#specify-both-exits)
+for the corresponding spatial contract.
 
 ## Loops
 

@@ -1,5 +1,7 @@
 //! Resolve ghost clauses using the typed expressions from the nested
 //! function. All bindings use HIR identities, including renamed variants.
+mod exit;
+
 use crate::layout::{Shape, rust_type};
 use crate::{Check, path};
 use alaya_elab::language::Associated;
@@ -950,7 +952,13 @@ pub(crate) fn read<'tcx>(
         }
         select_result(base - 1, clauses)?
     } else {
-        parse("ensures", &ctx)?
+        let mut clauses = parse("ensures", &ctx)?;
+        if let Some(tag) = ctx.outcome
+            && result.width() == 1
+        {
+            exit::check(&mut clauses, tag);
+        }
+        clauses
     };
     ctx.returned = None;
     ctx.post = false;

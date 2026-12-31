@@ -261,6 +261,11 @@ pub mod sequence {
     }
 
     #[logic]
+    pub fn measured(n: Int, raised: Int, value: Int) -> IProp {
+        empty(((n == 0 && raised == 1) || (0 < n && raised == 0)) && value == n)
+    }
+
+    #[logic]
     pub fn released() -> IProp {
         empty(0 == 0)
     }
@@ -428,9 +433,10 @@ pub fn replace_at(b: &mut MiniVec<u16>, i: usize, z: u16) -> u16 {
 #[alaya::may_unwind]
 #[alaya::spatial]
 #[requires(sequence::unit())]
-#[ensures(sequence::finished(n, unwound()))]
-pub fn require_present(n: usize) {
+#[ensures(sequence::measured(n, unwound(), result_or_zero()))]
+pub fn require_present(n: usize) -> usize {
     assert!(n > 0);
+    n
 }
 
 // Both the return edge and rustc's unwind cleanup have to run Drop.
@@ -439,9 +445,9 @@ pub fn require_present(n: usize) {
 #[alaya::may_unwind]
 #[alaya::spatial(xs)]
 #[requires(sequence::live(buffer(b.ptr), b.ptr, b.cap, xs))]
-#[ensures(sequence::finished(b.len, unwound()))]
-pub fn discard_checked(b: MiniVec<u16>) {
-    require_present(b.len);
+#[ensures(sequence::measured(b.len, unwound(), result_or_zero()))]
+pub fn discard_checked(b: MiniVec<u16>) -> usize {
+    require_present(b.len)
 }
 
 /// The first field may already have moved when cleanup starts.

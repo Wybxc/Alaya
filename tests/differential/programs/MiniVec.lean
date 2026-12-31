@@ -250,12 +250,12 @@ private def observed (n raised : Int) :=
 
 def checkLength : Resource.Contract := fun _ b =>
   ⟨fun _ _ => Alaya.BI.emp b,
-   fun _ s r => emptyFact b (observed (s 0) (r 0))⟩
+   fun _ s r => emptyFact b (observed (s 0) (r 0) ∧ r 1 = s 0)⟩
 
 def discard (xs : List Int) : Resource.Contract := fun _ b =>
   ⟨fun cell s => sep b (emptyFact b (0 < s 2 ∧ s 2 < 4611686018427387904))
       (cell (.array ty xs) (s 0) (s 2)),
-    fun _ s r => emptyFact b (observed (s 1) (r 0))⟩
+    fun _ s r => emptyFact b (observed (s 1) (r 0) ∧ r 1 = s 1)⟩
 
 theorem requirePresent :
     Realizes checked.«mini_vec::require_present».image checkLength :=
@@ -275,7 +275,7 @@ run_meta do
   Alaya.Language.audit [``requirePresent, ``discardChecked]
 
 -- Both the assertion failure and normal return must destroy the object.
-private def disposeOnExit (vs : List Int) : Option (Int × Nat) := do
+private def disposeOnExit (vs : List Int) : Option (Int × Int × Nat) := do
   let image := checked.«mini_vec::discard_checked».image
   guard image.body.cfg.signature.mayUnwind
   let (p,h) ← Radium.Heap.empty.reserve .heap (ty.layout.physical.array 4)
@@ -284,10 +284,11 @@ private def disposeOnExit (vs : List Int) : Option (Int × Nat) := do
   let args := ofFields [Radium.Handle.observe p, Int.ofNat vs.length, 4]
   let (.returned r,t) := image.runIn 1200 h [] args | none
   guard (!t.alive p)
-  return (r 0,live t)
+  guard (r.data.length == 2)
+  return (r 0,r 1,live t)
 
-#guard disposeOnExit [] == some (1,0)
-#guard disposeOnExit [42,96] == some (0,0)
+#guard disposeOnExit [] == some (1,0,0)
+#guard disposeOnExit [42,96] == some (0,2,0)
 
 def batchContract (xs ys : List Int) : Resource.Contract := fun _ b =>
   ⟨fun cell s => sep b

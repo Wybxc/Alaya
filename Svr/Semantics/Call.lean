@@ -223,22 +223,34 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
       return ((i : Int), ⟨⟨pc, moved, storage⟩, [.transfer src dst (some i)]⟩)
     return .call slot xs ⟨lent,0,[],.pointer dst choices,bases⟩
   | .outcome dst flag dispatch cleanup =>
-    unless b.cfg.signature.mayUnwind && abi.result == .product ⟨0,1⟩ none [] do
-      throw "expected an unwind-aware unit call"
-    let dest ← locate b refs .write dst
-    unless dest.type == abi.result do throw "incompatible unit destination"
+    unless b.cfg.signature.mayUnwind && abi.unwindResult do
+      throw "expected an unwind-aware unit or scalar call"
     if !abi.mayUnwind then
-      return .call slot xs ⟨lent,dest.base,[],.direct (← nextEdge pc refs),bases⟩
-    -- Deliver the logical exit tag separately from the Rust return
-    -- place. Only a fresh compiler temporary can drive this switch.
+      let dest ← locate b refs .write dst
+      unless dest.type == abi.result do throw "incompatible return type"
+      return .call slot xs ⟨lent,dest.base,dest.type.scalars,.direct (← nextEdge pc refs),bases⟩
+    -- The call writes a private tagged observation. Validate the dispatch
+    -- and the unique normal copy before allowing it to reach a Rust place.
     let some ⟨[],.switch (.read (.copy p)) [(0,n)] other⟩ := b.cfg.blocks[dispatch]?
       | throw "invalid unwind dispatch"
     unless p == .direct flag && flag > b.cfg.signature.parameters.length &&
-        n == next && other == cleanup do throw "incorrect unwind branches"
+        flag != dst.local && other == cleanup do throw "incorrect unwind branches"
     let out ← locate b refs .write p
     unless out.type == .bool ⟨1,1⟩ do throw "expected a boolean outcome slot"
+    if abi.result.scalars.isEmpty then
+      unless n == next && (← locate b refs .write dst).type == abi.result do
+        throw "incompatible unit destination or unwind branch"
+    else
+      let some ⟨[.assign target [.read (.copy payload)]],.jump cont⟩ := b.cfg.blocks[n]?
+        | throw "missing normal result delivery"
+      unless n != cleanup && cont == next && target == dst && payload == .direct (flag+1) &&
+          payload.local != dst.local do throw "incorrect normal result delivery"
+      let tmp ← locate b refs .write payload
+      let target ← resolve b (← get).storage refs dst
+      unless tmp.base == out.base + 1 && tmp.type == abi.result && target.type == abi.result do
+        throw "incompatible unwind payload"
     let edge ← nextEdge ⟨dispatch,0⟩ refs
-    return .call slot xs ⟨lent,out.base,out.type.scalars,.direct edge,bases⟩
+    return .call slot xs ⟨lent,out.base,abi.resultTypes,.direct edge,bases⟩
   | .value dst =>
     if abi.mayUnwind then throw "caller cannot discard an unwind outcome"
     if abi.returnsRef then throw "lost returned reference"
@@ -325,8 +337,13 @@ def finish (b : Body) (refs : Refs) (unwound : Bool := false) : Decode Action :=
   if unwound && !sig.mayUnwind then throw "unexpected unwind exit"
   let mut result := []
   if sig.mayUnwind then
-    unless sig.result == .product ⟨0,1⟩ none [] do throw "unwinding functions must return unit"
-    result := [.num (if unwound then 1 else 0)]
+    unless sig.unwindResult do throw "unsupported unwind result"
+    if unwound then
+      -- The Rust return place may be uninitialized on a cleanup edge.
+      result := .num 1 :: List.replicate sig.result.scalars.length (.num 0)
+    else
+      let x ← locate b refs .read (.direct 0)
+      result := .num 0 :: (List.range' x.base x.type.scalars.length).map Scalar.slot
   else if sig.returnsRef then
     let [r] := sig.bindings | throw "ambiguous returned loan"
     let some view := refs.find? (·.holder == 0) | throw "missing returned reference"

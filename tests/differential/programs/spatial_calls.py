@@ -573,6 +573,30 @@ pub fn require_present(n:usize){assert!(n>0);}
 pub fn discard_checked(b:Owner){ require_present(b.n); }
 """
     source = package(root, "cleanup", program)
+    scalar = """
+#[alaya::module]
+pub mod outcomes {
+    #[logic] pub fn unit() -> IProp { emp() }
+    #[logic] pub fn length(n:Int, flag:Int, value:Int) -> IProp {
+        empty((n == 0 && flag == 1 && value == 0) || (0 < n && flag == 0 && value == n))
+    }
+}
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::spatial]
+#[requires(outcomes::unit())]
+#[ensures(outcomes::length(n, unwound(), result_or_zero()))]
+pub fn check(n:usize) -> usize { assert!(n>0); n }
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::spatial]
+#[requires(outcomes::unit())]
+#[ensures(outcomes::length(n, unwound(), result_or_zero()))]
+pub fn choose(n:usize) -> usize { check(n) }
+"""
+    source.write_text(scalar)
+    verify(root, "cleanup")
+    source.write_text(program)
     verify(root, "cleanup")
     source.write_text(program.replace("#[alaya::may_unwind]", "#[alaya::total] #[alaya::may_unwind]"))
     verify(root, "cleanup")
@@ -599,7 +623,13 @@ pub fn discard_checked(b:Owner){ require_present(b.n); }
             .replace("sequence::observed(b.n,unwound())", "sequence::released()"),
          "caller cannot discard an unwind outcome"),
         ("pub fn check(n:usize) { assert!(n>0) }", "contract verification failed"),
-        ("#[alaya::may_unwind] pub fn check(n:usize)->usize { n }", "requires a unit return"),
+        ("#[alaya::may_unwind] pub fn check(n:usize)->(usize,usize) { (n, n) }",
+         "requires a unit, integer or boolean return"),
+        (scalar.replace("result_or_zero()", "result", 1), "use result_or_zero()"),
+        (scalar.replace("value == 0", "value == 1"), "contract verification failed for cleanup::check"),
+        (scalar.replace("check(n) }", "check(1) }"), "contract verification failed for cleanup::choose"),
+        (program.replace("observed(n,unwound())", "observed(n,result_or_zero())"),
+         "result_or_zero() requires a scalar"),
     ]:
         source.write_text(case)
         verify(root, "cleanup", reason)

@@ -51,10 +51,16 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
         Expr::Call(c)
             if c.attrs.is_empty()
                 && c.args.is_empty()
-                && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none()
-                    && p.path.is_ident("unwound")) =>
+                && let Expr::Path(p) = &*c.func
+                && p.attrs.is_empty()
+                && p.qself.is_none()
+                && (p.path.is_ident("unwound") || p.path.is_ident("result_or_zero")) =>
         {
-            return Ok(Argument::Unwound);
+            return Ok(if p.path.is_ident("unwound") {
+                Argument::Unwound
+            } else {
+                Argument::ResultOrZero
+            });
         }
         Expr::Call(c)
             if c.attrs.is_empty()
