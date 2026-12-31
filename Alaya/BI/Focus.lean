@@ -72,6 +72,7 @@ structure Selection where
   proof : Lean.Expr
 
 private abbrev Choose := Selection → MetaM (Option Selection)
+abbrev Equate := Lean.Expr → Lean.Expr → MetaM (Option Lean.Expr)
 
 /-- Visit each occurrence once, retaining a proof of its exact frame.
 The caller decides whether the rest of the selection can use that frame. -/
@@ -114,7 +115,7 @@ partial def footprint (c : Mode) (goal : Lean.Expr) : Lean.Expr :=
 /-- Inferring an argument from one occurrence is provisional until all
 the other requested occurrences fit. A failed choice must release both
 the selected occurrence and its mathematical metavariable assignments. -/
-private partial def selectWith (c : Mode) (p target : Lean.Expr) (next : Choose) :
+private partial def selectWith (c : Mode) (p target : Lean.Expr) (equate : Option Equate) (next : Choose) :
     MetaM (Option Selection) := do
   let state ← saveState
   let attempt := fun (candidate : Selection) => do
@@ -123,27 +124,38 @@ private partial def selectWith (c : Mode) (p target : Lean.Expr) (next : Choose)
     state.restore
     return none
   if let some a ← c.visit p attempt then return some a
+  if let some equal := equate then
+    let transport := fun (s : Selection) => do
+      if let some eq ← equal s.selected target then
+        let use := c.law ``ofEq #[s.selected,target,eq]
+        let moved := c.law ``mono #[s.selected,target,s.frame,s.frame,use,c.refl s.frame]
+        let proof := c.trans p (c.sep s.selected s.frame) (c.sep target s.frame) s.proof moved
+        if let some a ← next ⟨target,s.frame,proof⟩ then return some a
+      state.restore
+      return none
+    if let some a ← c.visit p transport then return some a
   let t := expose target
   if ← Meta.isDefEq t c.emp then
     if let some a ← next ⟨c.emp,p,c.law ``addUnit #[p]⟩ then return some a
     state.restore
   unless t.isAppOfArity ``Alaya.BI.sep 4 do return none
   let (x,y) := (t.appFn!.appArg!,t.appArg!)
-  c.selectWith p x fun first =>
-    c.selectWith first.frame y fun rest =>
+  c.selectWith p x equate fun first =>
+    c.selectWith first.frame y equate fun rest =>
       next ⟨t,rest.frame,c.law ``selectPair
         #[p,y,x,first.frame,rest.frame,first.proof,rest.proof]⟩
 
 /-- Select a subproduct even when its components are separated by a
 frame. Reassociation and each exchange are witnessed by BI theorems. -/
-def select (c : Mode) (p target : Lean.Expr) : MetaM (Option Selection) :=
-  c.selectWith p target fun s => pure (some s)
+def select (c : Mode) (p target : Lean.Expr) (equate : Option Equate := none) :
+    MetaM (Option Selection) :=
+  c.selectWith p target equate fun s => pure (some s)
 
 /-- Match a product without weakening. An optional equality procedure
 can rewrite an occurrence, but cannot replace it by an unrelated assertion.
 Definitional matches are preferred before asking for equality evidence. -/
 partial def align (c : Mode) (p q : Lean.Expr)
-    (equate : Lean.Expr → Lean.Expr → MetaM (Option Lean.Expr) := fun _ _ => pure none)
+    (equate : Equate := fun _ _ => pure none)
     (prove : Lean.Expr → MetaM (Option Lean.Expr) := fun _ => pure none) :
     MetaM (Option Lean.Expr) := do
   if ← Meta.isDefEq p q then return some (c.refl p)
@@ -179,12 +191,20 @@ partial def align (c : Mode) (p q : Lean.Expr)
     return some (c.law ``ofEq #[p,q,eq])
   return none
 
-def restore? (c : Mode) (p : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do
-  let some ⟨w,r,h⟩ ← c.focus (fun a => pure (a.isAppOfArity ``wand 4)) p | return none
-  let x := w.appFn!.appArg!
-  let q := w.appArg!
-  let some ⟨_,frame,arg⟩ ← c.select r x | return none
-  let proof := c.law ``restore #[p,q,x,r,frame,h,arg]
+/-- Discharge a restoration obligation with the actual resource. If the
+caller supplies equality evidence, it must justify every transported
+occurrence, including a value learned from a callee's postcondition. -/
+def restore? (c : Mode) (p : Lean.Expr) (equate : Option Equate := none) :
+    MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let find := fun (s : Selection) => do
+    let w := s.selected
+    unless w.isAppOfArity ``wand 4 do return none
+    let x := w.appFn!.appArg!
+    let q := w.appArg!
+    let some ⟨_,frame,arg⟩ ← c.select s.frame x equate | return none
+    let proof := c.law ``restore #[p,q,x,s.frame,frame,s.proof,arg]
+    return some (Selection.mk q frame proof)
+  let some ⟨q,frame,proof⟩ ← c.visit p find | return none
   if ← Meta.isDefEq frame c.emp then
     return some (q,c.trans p (c.sep q c.emp) q proof (c.law ``removeRight #[q]))
   return some (c.sep q frame,proof)

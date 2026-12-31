@@ -55,6 +55,18 @@ partial def sameArguments (p q : Expr) : MetaM (Option Expr) := do
   try return some (← Meta.mkAppM ``congr #[head,arg])
   catch _ => return none
 
+/-- A learned mathematical fact can relate entire models (for example,
+two sequences). Reuse it when arguments agree by calculation, without
+asking the arithmetic solver to interpret the model itself. -/
+def proveFact (goal : Expr) : MetaM (Option Expr) := do
+  if let some h ← arithmetic goal then return some h
+  let head := (expose goal).getAppFn
+  for decl in ← getLCtx do
+    if decl.isImplementationDetail || (expose decl.type).getAppFn != head then continue
+    if let some eq ← sameArguments decl.type goal then
+      return some (← Meta.mkAppM ``Eq.mp #[eq,decl.toExpr])
+  return none
+
 structure Rule where
   id : Svr.Spec.Member
   term : Expr
@@ -89,7 +101,7 @@ def instantiate (t : Task) (ctx : Context) (args : Array Expr)
 def Rule.discharge (r : Rule) : MetaM (Option Expr) := do
   let mut proof := r.term
   for p in r.premises do
-    let some h ← arithmetic p | return none
+    let some h ← proveFact p | return none
     proof := mkApp proof h
   return some proof
 

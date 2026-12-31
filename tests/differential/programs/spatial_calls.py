@@ -323,6 +323,29 @@ def choices(root):
         verify(root, "choices", reason)
 
 
+RESTORE = """
+#[alaya::module]
+pub mod guard {
+    #[logic]
+    pub fn loan(at: fn(Int, Int) -> IProp, value: Int) -> IProp {
+        sep(at(0,0), wand(at(0,value), emp()))
+    }
+    #[logic]
+    pub fn closed(value: Int) -> IProp { empty(value == value) }
+}
+
+#[alaya::total]
+#[alaya::spatial]
+#[requires(!data.is_empty())]
+#[requires(x == expected)]
+#[requires(guard::loan(cells(data), expected))]
+#[ensures(guard::closed(expected))]
+pub fn restore(data:&mut [u16], x:u16, expected:u16) {
+    let _ = expected;
+    data[0] = x;
+}
+"""
+
 FINAL = """
 #[alaya::module]
 pub mod states {
@@ -347,7 +370,11 @@ pub fn update(value: u16, pair: &mut (u16,u16)) -> u16 {
 
 def final_fields(root):
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["loans"]\n')
-    source = package(root, "loans", FINAL)
+    source = package(root, "loans", RESTORE)
+    verify(root, "loans")
+    source.write_text(RESTORE.replace("#[requires(x == expected)]", ""))
+    verify(root, "loans", "cannot establish the spatial conclusion")
+    source.write_text(FINAL)
     verify(root, "loans")
     for code, reason in [
         (FINAL.replace("pair.1 = value;", "pair.0 = value;"), "contract verification failed for loans::update"),

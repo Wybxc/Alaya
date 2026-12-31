@@ -137,7 +137,21 @@ impl<'a> Program<'a> {
                 })?
             };
         let origin = self.body.sources.get(label).copied()?;
-        let detail = if details.contains("operation contract")
+        let detail = if session.verbose {
+            details.to_owned()
+        } else if let Some((context, goal)) = details.split_once("\n⊢ ") {
+            // A single unfolded spatial hypothesis may exceed the usual
+            // diagnostic limit. Keep the conclusion visible as well.
+            let summary = |text: &str| {
+                let lines = text.lines().take(13).collect::<Vec<_>>();
+                if lines.len() > 12 {
+                    format!("{}\n…", lines[..12].join("\n"))
+                } else {
+                    text.to_owned()
+                }
+            };
+            format!("{}\n⊢ {}", summary(context), summary(goal))
+        } else if details.contains("operation contract")
             || details.contains("proof! at bb")
             || details.contains("unproved verification condition")
         {

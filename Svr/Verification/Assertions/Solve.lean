@@ -80,7 +80,7 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
   if req || (q.isAppOfArity ``Alaya.BI.sep 4 &&
       (expose q.appFn!.appArg!).isAppOfArity ``Alaya.BI.emptyFact 3) then
     let φ := if req then q.appFn!.appArg! else (expose q.appFn!.appArg!).appArg!
-    if let some h ← arithmetic φ then
+    if let some h ← proveFact φ then
       let next ← step before q.appArg!
       return {next with proof := c.law ``Resource.guardIntro #[before,q.appArg!,φ,h,next.proof]}
   for r in rules do
@@ -110,6 +110,34 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
         let use := c.quantified ``Alaya.BI.witness ty #[f,x]
         return {h with proof := c.trans (mkApp p.appArg! x) (mkApp f x) q h.proof use}
       return {next with proof := c.quantified ``Alaya.BI.unpack ty #[p.appArg!,q,next.proof]}
+  -- Try passing an intact predicate first. Unpacking it can lose the
+  -- relation that determines the callee's mathematical arguments.
+  if q.isAppOfArity ``Resource.invoke 6 || q.isAppOfArity ``Resource.pending 7 then
+    let a := q.getAppArgs
+    let (slot,views,args,k) := (a[2]!,a[3]!,a[4]!,a[5]!)
+    let state ← saveState
+    let ready ← try
+      let inst ← inferInstanceFor env c p slot views args a[6]?
+      let part := inst.part
+      let pre ← derive env c [] part.selected inst.input
+      let split := c.trans p (c.sep part.selected part.frame) (c.sep inst.input part.frame)
+        part.proof (c.law ``Alaya.BI.mono
+          #[part.selected,inst.input,part.frame,part.frame,pre.proof,c.refl part.frame])
+      pure (some (inst,split))
+    catch ex =>
+      state.restore
+      let canOpen := fun (x : Expr) => pure (x.isAppOfArity ``Alaya.BI.existsOf 4 ||
+        x.isAppOfArity ``ite 5 || x.isAppOfArity ``Alaya.BI.emptyFact 3)
+      unless (← c.focus canOpen p).isSome do throw ex
+      pure none
+    if let some (inst,split) := ready then
+      let frame := inst.part.frame
+      let next ← abstractOver `result (mkConst ``Values) fun r =>
+        abstractOver `returned (expose (mkApp inst.observed r)) fun _ =>
+          step (c.sep (mkApp inst.output r) frame) (mkApp k r)
+      let law := if q.isAppOf ``Resource.invoke then ``Resource.calling else ``Resource.preparing
+      let proof := c.law law #[p,frame,slot,views,args,k,inst.index,split,next.proof]
+      return {next with proof}
   if p.isAppOfArity ``Alaya.BI.existsOf 4 then
     let ty := p.getAppArgs[1]!
     let next ← abstractOver `witness ty (fun x => step (mkApp p.appArg! x) q)
@@ -162,21 +190,6 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
         return {next with proof}
       throwError "deallocation requires all initialized bytes of the allocation at {v}"
     throwError "deallocation requires the allocation ticket at {v}"
-  if q.isAppOfArity ``Resource.invoke 6 || q.isAppOfArity ``Resource.pending 7 then
-    let a := q.getAppArgs
-    let (slot,views,args,k) := (a[2]!,a[3]!,a[4]!,a[5]!)
-    let inst ← inferInstanceFor env c p slot views args a[6]?
-    let part := inst.part
-    let pre ← derive env c [] part.selected inst.input
-    let split := c.trans p (c.sep part.selected part.frame) (c.sep inst.input part.frame)
-      part.proof (c.law ``Alaya.BI.mono
-        #[part.selected,inst.input,part.frame,part.frame,pre.proof,c.refl part.frame])
-    let next ← abstractOver `result (mkConst ``Values) fun r =>
-      abstractOver `returned (expose (mkApp inst.observed r)) fun _ =>
-        step (c.sep (mkApp inst.output r) part.frame) (mkApp k r)
-    let law := if q.isAppOf ``Resource.invoke then ``Resource.calling else ``Resource.preparing
-    let proof := c.law law #[p,part.frame,slot,views,args,k,inst.index,split,next.proof]
-    return {next with proof}
   if q.isAppOfArity ``Resource.read 5 || q.isAppOfArity ``Resource.write 5 then
     let (cell,arg,k) := (q.getAppArgs[2]!,q.getAppArgs[3]!,q.appArg!)
     let matchesCell := fun a : Expr => do
@@ -195,10 +208,10 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
         return {next with proof := c.law ``Resource.reading #[p,r,cell,arg,k,v,split,next.proof]}
       let next ← step (c.sep (mkApp cell arg) r) k
       return {next with proof := c.law ``Resource.writing #[p,k,r,cell,v,arg,split,next.proof]}
-  if let some (out,h) ← c.restore? p then
+  if let some (out,h) ← c.restore? p (some sameArguments) then
     let next ← step out q
     return {next with proof := c.trans p out q h next.proof}
-  if let some proof ← c.align p q sameArguments arithmetic then return ⟨proof,[]⟩
+  if let some proof ← c.align p q sameArguments proveFact then return ⟨proof,[]⟩
   if let some h ← arithmetic (mkConst ``False) then
     return ⟨c.law ``Resource.absurd #[p,q,h],[]⟩
   missing p q
