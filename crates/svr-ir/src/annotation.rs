@@ -106,7 +106,8 @@ impl Assertion {
 
 alaya_ir::tagged! {
     pub enum Site<Callee> {
-        "assertion" => Assertion(site: Point, visible: Vec<Place>, assertion: Assertion, rules: Vec<Member>),
+        "assertion" => Assertion(site: Point, visible: Vec<Place>, assertion: Assertion, rules: Vec<Member>,
+            steps: Vec<(Option<ProofTerm>, ProofExpression)>),
         "proof" => Proof(site: Point, visible: Vec<Place>, steps: Vec<(Option<ProofTerm>, ProofExpression)>),
         "apply_spec" => ApplySpec(site: Point, visible: Vec<Place>,
             steps: Vec<(Option<ProofTerm>, ProofExpression)>, callee: Callee,
@@ -129,7 +130,7 @@ impl<A, C> Annotations<A, C> {
     /// and local proof steps do not change the published specification.
     pub fn predicate_contract(&self) -> Option<&Assertion> {
         self.proofs.iter().find_map(|site| match site {
-            Site::Assertion(_, _, assertion @ Assertion::Contract(..), _) => Some(assertion),
+            Site::Assertion(_, _, assertion @ Assertion::Contract(..), ..) => Some(assertion),
             _ => None,
         })
     }
@@ -140,11 +141,11 @@ impl<A, C> Annotations<A, C> {
         let local = self
             .proofs
             .iter()
-            .filter_map(|s| match s {
-                Site::Proof(_, _, steps) | Site::ApplySpec(_, _, steps, ..) => Some(steps),
-                Site::Assertion(..) => None,
+            .flat_map(|s| match s {
+                Site::Proof(_, _, steps)
+                | Site::ApplySpec(_, _, steps, ..)
+                | Site::Assertion(_, _, _, _, steps) => steps,
             })
-            .flatten()
             .flat_map(|(_, step)| {
                 let (owner, rules): (Option<&String>, &[Member]) = match step {
                     ProofExpression::Explicit(
@@ -161,7 +162,7 @@ impl<A, C> Annotations<A, C> {
             .proofs
             .iter()
             .filter_map(|site| match site {
-                Site::Assertion(_, _, p, rules) => {
+                Site::Assertion(_, _, p, rules, _) => {
                     Some(p.libraries().chain(rules.iter().map(|r| &r.0)))
                 }
                 _ => None,

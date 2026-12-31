@@ -20,6 +20,18 @@ fn annotation(attr: &Attribute, general: bool) -> Option<&Ident> {
     }
 }
 
+// Qualified applications and ghost binders refer to the proof library.
+// All other loop clauses use the ordinary place and formula elaborator.
+fn uses_library(attr: &Attribute) -> bool {
+    #[cfg(feature = "language")]
+    if let Ok(e) = attr.parse_args::<Expr>() {
+        return matches!(e, Expr::Closure(_))
+            || alaya_elab::language::inline::predicate::Application::new(e).is_ok();
+    }
+    let _ = attr;
+    false
+}
+
 fn instrument(e: &mut Expr, general: bool) -> Result<()> {
     let attrs = match e {
         Expr::While(w) => &mut w.attrs,
@@ -41,7 +53,7 @@ fn instrument(e: &mut Expr, general: bool) -> Result<()> {
         if let Some(name) = annotation(&a, general) {
             let args = &a.meta.require_list()?.tokens;
             location.get_or_insert(a.span());
-            if !general {
+            if !general || (name != "using" && !uses_library(&a)) {
                 steps.extend(quote!(#name!(#args);));
             } else if name == "using" {
                 rules.push(args.clone());
@@ -63,7 +75,7 @@ fn instrument(e: &mut Expr, general: bool) -> Result<()> {
     if general {
         let inv = assertion.ok_or_else(|| Error::new(span, "a spatial loop needs an invariant"))?;
         let rank = rank.unwrap_or_else(|| quote!(_));
-        steps = quote!(induct!(#inv, #rank #(, #rules)*););
+        steps = quote!(induct!(#inv, #rank #(, #rules)*); #steps);
     }
     let marker: Stmt = syn::parse2(quote_spanned!(span=> ::alaya::proof! { #steps }))?;
     match e {

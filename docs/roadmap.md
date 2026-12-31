@@ -303,7 +303,8 @@ docs/target-proofs/       目标证明与语言设计材料
 
 阶段 7 的[混合契约](../examples/proof-mode/examples/mixed.rs)支持在同一函数中组合切片谓词、
 整数条件和引用字段。局部 `proof!` 可以交错使用字段断言、用户谓词检查点、
-BI 引理和数学证明。[独立检查](../tests/differential/programs/Mixed.lean)重建完整规约并核对内存执行。
+BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loop.rs)可组合这三类不变量，
+显式或自动推导的整数度量与谓词度量共享良基归纳规则。[独立检查](../tests/differential/programs/Mixed.lean)重建完整规约并核对内存执行。
 
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |

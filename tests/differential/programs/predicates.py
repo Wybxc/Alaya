@@ -122,6 +122,22 @@ profile = "bi"
     ]:
         require(mixed.count(source) == 1, source)
         verify(mixed.replace(source, changed), error)
+    loop = (ROOT / "examples/proof-mode/examples/mixed_loop.rs").read_text().split("fn main()")[0]
+    verify(loop.replace("#[decreases(limit - done)]", ""), name="fill")
+    [body] = json.loads(artifact.read_bytes())["functions"]
+    require(body["evidence"]["public"]["correctness"] == "total", body["evidence"])
+    for source, changed, error in [
+        ("limit - done", "done", "invariant or decrease"),
+        ("*count += 1;", "", "preservation or exit failed"),
+        ("data[0] = done;", "data[0] = 0;", "preservation or exit failed"),
+        ("done <= limit", "done < limit", "from the spatial precondition"),
+        ("points_to(*count, done)", "sep(points_to(*count, done), own(*count))",
+         "overlap on the same field"),
+    ]:
+        require(loop.count(source) == 1, source)
+        verify(loop.replace(source, changed), error)
+    verify(loop.replace("#[alaya::total]", "").replace("limit - done", "0"),
+           "invariant or decrease")
     service = (ROOT / "examples/proof-mode/examples/serve.rs").read_text().split("fn main()")[0]
     verify(service, name="serve")
     [body] = json.loads(artifact.read_bytes())["functions"]

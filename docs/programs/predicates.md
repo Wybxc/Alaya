@@ -90,6 +90,15 @@ checker restores the private fields before taking the next machine step.
 
 ## Prove a loop
 
+The [counter example](../../examples/proof-mode/examples/mixed_loop.rs)
+uses three `#[invariant(...)]` attributes. One names the current cell
+predicate, one relates the borrowed counter to a local variable, and one
+bounds the variable. They share one control point, including the initial
+test when the loop runs zero times. A scalar `#[decreases(limit - done)]`
+uses the same natural-number interpretation as a field-only loop. Alaya
+can infer a measure for this example. If you specify one, every back edge
+must prove it decreases, even in a partial proof.
+
 The invariant describes two chains with disjoint resources. It relates
 their sequences by `reverse(todo) ++ done = reverse(xs)`. Arriving at the
 loop requires witnesses for `done` and `todo`. Proving a step starts

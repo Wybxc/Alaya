@@ -3,7 +3,7 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/11`. The full program retains the original control flow,
+`svr/program/12`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Each procedure records its requested correctness. Each
 public interface records the guarantee that clients may use. Regenerate old artifacts from Rust before replay.
@@ -13,6 +13,10 @@ determine the affected fields. The instruction
 `["arithmetic", destination, op, lhs, rhs, with_overflow]` writes one machine
 word and optionally a boolean overflow flag. Supported operators are
 `add`, `sub` and `mul`.
+
+Version 12 puts the fixed field and arithmetic clauses in the last array
+of an `assertion` marker. They share the predicate's header, visible
+places and loop back edges. Each loop can have at most one measure.
 
 Version 11 distinguishes `["shared", ...]` and `["mut", ...]` in
 pointer types and call arguments. For shared copies through an existing

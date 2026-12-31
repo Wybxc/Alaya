@@ -386,18 +386,18 @@ pub(crate) fn bind(
         tcx,
         owner: script.owner,
     };
-    if let Some(annotation) = alaya_elab::language::inline::predicate::annotation(&script.text)
-        .map_err(|e| e.to_string())?
+    let (header, steps) = if let Some(mut annotation) =
+        alaya_elab::language::inline::predicate::annotation(&script.text)
+            .map_err(|e| e.to_string())?
     {
-        let (assertion, rules) = predicate::bind(site, script, annotation)?;
-        return Ok(Site::Assertion(
-            [marker.block, marker.index],
-            std::mem::take(&mut marker.visible),
-            assertion,
-            rules,
-        ));
-    }
-    let steps = alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?;
+        let clauses = std::mem::take(&mut annotation.clauses);
+        (Some(predicate::bind(site, script, annotation)?), clauses)
+    } else {
+        (
+            None,
+            alaya_elab::language::inline::parse(&script.text).map_err(|e| e.to_string())?,
+        )
+    };
     let used = steps
         .iter()
         .map(|s| match &s.evidence {
@@ -405,7 +405,7 @@ pub(crate) fn bind(
             _ => usize::from(s.spatial_rule().is_some()),
         })
         .sum::<usize>();
-    if used != script.libraries.len() {
+    if header.is_none() && used != script.libraries.len() {
         return Err("spatial theorem must resolve to an Alaya proof module".into());
     }
     let mut libraries = script.libraries.iter();
@@ -535,9 +535,10 @@ pub(crate) fn bind(
     if script.target.is_some() {
         return Err("unused apply_spec target".into());
     }
-    Ok(Site::Proof(
-        [marker.block, marker.index],
-        std::mem::take(&mut marker.visible),
-        checked,
-    ))
+    let point = [marker.block, marker.index];
+    let visible = std::mem::take(&mut marker.visible);
+    Ok(match header {
+        Some((claim, rules)) => Site::Assertion(point, visible, claim, rules, checked),
+        None => Site::Proof(point, visible, checked),
+    })
 }

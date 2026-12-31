@@ -113,15 +113,25 @@ def graph (mode : Svr.Spec.Correctness) (base : Name) (imports : Imports) (u : S
       unless entrySpec.isNone && atEntry u.body.cfg pc do
         throwError "a unique predicate contract must precede executable statements"
       entrySpec := some a
-    | .invariant _ _ rank =>
-      if mode = .total && rank.isNone then
-        throwError "total correctness at {pc} requires a decreasing spatial measure"
+    | .invariant _ _ _ =>
       unless loops.any (fun i => rows[i]?.any (·.site.control.pc == pc)) do
         throwError "invariant at {pc} does not mark a loop header"
+      if !row.info.marks.steps.isEmpty then
+        let steps := row.info.marks.steps
+        let evidence ← markerEvidence imports pc steps
+        let checked ← proveChecked ((base ++ `marker).num index)
+          (mkApp (mkConst ``VC.Derivable) (toExpr steps)) evidence
+        markers := (index,checked) :: markers
       headers := headers.push index
   let some contract := entrySpec | throwError "missing predicate contract"
   unless loops.all headers.contains do
     throwError "a spatial loop needs an invariant"
+  -- A peeled entry and the stable back edge share the same source-level
+  -- measure. As on the field path, inference only proposes a candidate.
+  let mut rows := rows
+  for i in loops do
+    let some row := rows[i]? | throwError "missing loop header"
+    rows := rows.set! i {row with loop := Plan.propose mode u.body rows i}
   let code ← defineChecked (base ++ `source) (toExpr u)
   let body := mkApp (mkConst ``Source.body) code
   let lib ← defineChecked (base ++ `imports)

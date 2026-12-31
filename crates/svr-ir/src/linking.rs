@@ -90,8 +90,8 @@ impl ExtractedProcedure {
         let mut proofs = Vec::with_capacity(self.annotations.proofs.len());
         for site in self.annotations.proofs {
             proofs.push(match site {
-                Site::Assertion(at, visible, assertion, rules) => {
-                    Site::Assertion(at, visible, assertion, rules)
+                Site::Assertion(at, visible, assertion, rules, steps) => {
+                    Site::Assertion(at, visible, assertion, rules, steps)
                 }
                 Site::Proof(at, visible, steps) => Site::Proof(at, visible, steps),
                 Site::ApplySpec(at, visible, steps, callee, places, inputs, returned) => {

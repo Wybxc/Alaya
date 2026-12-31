@@ -169,7 +169,7 @@ private def limit (fixed : List Nat) (i : Nat) (delta : Int) (test : Scalar) :
   let endVal := if margin == 0 then bound else Scalar.bin .add bound (.num margin)
   return (i,if up then .bin .le (.slot i) endVal else .bin .le endVal (.slot i))
 
-private def propose (mode : Svr.Spec.Correctness) (body : Body) (rows : Array Row) (k : Nat) : Option LoopHint := do
+def propose (mode : Svr.Spec.Correctness) (body : Body) (rows : Array Row) (k : Nat) : Option LoopHint := do
   let header ← rows[k]?
   let next := paths rows k
   let (env,tests,claims) ← sample rows k next

@@ -26,7 +26,8 @@ structure Header where
   index : Nat
   vars : Bindings
   inv : Application
-  rank : Option Application
+  rank : Option (Sum Application Scalar)
+  view : Option Checkpoint
   rules : List Svr.Spec.Member
   stable : List Nat
 
@@ -56,11 +57,18 @@ def bind (g : Graph) (lib : Library) (fields : Option Constraints := none)
     let .invariant ns inv rank := a.claim | throwError "expected a loop invariant"
     let locals ← lib.binders ns inv
     let init := row.site.control.storage.initialized
-    return Header.mk index locals inv rank a.rules (fixed.filter init.contains)
+    let measure := rank.map Sum.inl <|> row.info.marks.rank.map Sum.inr
+    let measure := if measure.isSome || g.mode == .partial then measure else
+      let pc := row.site.control.pc
+      let hint := g.rows.findSome? fun r =>
+        if r.site.control.pc == pc then r.loop.bind (·.rank) else none
+      some (.inr (hint.getD (.num 0)))
+    return Header.mk index locals inv measure row.info.marks.header a.rules (fixed.filter init.contains)
   return ⟨g,lib,sig,vars,pre,post,headers,fields,facts⟩
 
 def stable (t : Task) (ctx : Context) (h : Header) (s : Scope) : MetaM Expr := do
   let mut p := mkConst ``True
+  if let some view := h.view then p := formula s view.formula
   for i in h.stable.reverse do p := mkAnd (← Meta.mkEq (s i) (ctx.input t.sig i)) p
   if let some spec := t.fields then
     p := mkAnd ((mkApp spec.pre ctx.seed).headBeta) p
@@ -69,8 +77,9 @@ def stable (t : Task) (ctx : Context) (h : Header) (s : Scope) : MetaM Expr := d
 def assertion (t : Task) (ctx : Context) (s : Scope) (p : Application) : MetaM Expr := do
   predicate t.lib ctx p (← ctx.arguments t.sig s p)
 
-def measure (t : Task) (ctx : Context) (s : Scope) (p : Application) : MetaM Expr := do
-  predicate t.lib ctx p (← ctx.arguments t.sig s p) true
+def measure (t : Task) (ctx : Context) (s : Scope) : Sum Application Scalar → MetaM Expr
+  | .inl p => do predicate t.lib ctx p (← ctx.arguments t.sig s p) true
+  | .inr r => return mkApp (mkConst ``Int.toNat) (math s r)
 
 def cut (t : Task) (graph : Reified) (ctx : Context) (h : Header) : MetaM Expr := do
   let some node := graph.nodes[h.index]? | throwError "missing loop proof"

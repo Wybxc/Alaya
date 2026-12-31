@@ -164,7 +164,10 @@ pub fn parse(script: &str) -> syn::Result<Vec<Step>> {
             claim: step.claim,
         }]);
     }
-    let block: syn::Block = syn::parse_str(&format!("{{{script}}}"))?;
+    parse_block(syn::parse_str(&format!("{{{script}}}"))?)
+}
+
+fn parse_block(block: syn::Block) -> syn::Result<Vec<Step>> {
     let mut steps = Vec::new();
     let mut facts = BTreeMap::new();
     for (i, stmt) in block.stmts.iter().enumerate() {

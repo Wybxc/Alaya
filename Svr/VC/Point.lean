@@ -165,9 +165,11 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
   let some .marker := b.cfg.statementAt c.pc | return {}
   let some script := scripts.find? (·.point == c.pc) | throw "missing proof script"
   let load := read b f c script.visible.contains
-  if let some spec := script.predicate then
-    unless script.call.isNone && script.steps.isEmpty do throw "ambiguous proof marker"
-    return { predicate := some (← observePredicate b f c script.visible.contains spec) }
+  let predicate ← script.predicate.mapM (observePredicate b f c script.visible.contains)
+  if let some spec := predicate then
+    if !spec.header then
+      unless script.call.isNone && script.steps.isEmpty do throw "ambiguous proof marker"
+      return {predicate}
   let address := fun p => do
     let .slot i ← load (.read p) | throw "expected an initialized scalar place"
     return i
@@ -191,10 +193,12 @@ def mark (scripts : List Svr.Spec.ProofSite) (b : Body) (f : LifetimeLogic.Permi
         rank := some (← load r)
       | _ => throw "a loop specification cannot contain local proof steps"
     -- Also check the assertion at any entry peeled before a stable back edge.
-    let some p := inv | return {rank}
+    if let some ⟨.invariant _ _ (some _),_⟩ := predicate then
+      if rank.isSome then throw "duplicate decreases measure"
+    let some p := inv | return {rank,predicate}
     p.check
     let view : Spatial.Checkpoint := ⟨p⟩
-    return {steps := [.spatial view],header := some view,rank}
+    return {steps := [.spatial view],header := some view,rank,predicate}
   if let some call := script.call then checkCall b script call load
   let mut prior : List Scalar := []
   let mut steps := []

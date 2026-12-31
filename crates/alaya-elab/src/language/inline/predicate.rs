@@ -60,6 +60,7 @@ pub struct Annotation {
     pub binders: Vec<String>,
     pub assertion: Application,
     pub kind: Kind,
+    pub clauses: Vec<super::Step>,
     pub rules: Vec<Member>,
 }
 
@@ -120,6 +121,7 @@ impl Annotation {
             binders,
             assertion,
             kind,
+            clauses: Vec::new(),
             rules,
         })
     }
@@ -162,10 +164,10 @@ impl syn::parse::Parse for Checkpoint {
 }
 
 pub fn annotation(script: &str) -> Result<Option<Annotation>> {
-    let Ok(block) = syn::parse_str::<syn::Block>(&format!("{{{script}}}")) else {
+    let Ok(mut block) = syn::parse_str::<syn::Block>(&format!("{{{script}}}")) else {
         return Ok(None);
     };
-    let [Stmt::Macro(stmt)] = block.stmts.as_slice() else {
+    let [Stmt::Macro(stmt), ..] = block.stmts.as_slice() else {
         return Ok(None);
     };
     let Some(id) = stmt.mac.path.get_ident() else {
@@ -181,7 +183,28 @@ pub fn annotation(script: &str) -> Result<Option<Annotation>> {
             "unexpected attribute on an assertion",
         ));
     }
-    stmt.mac
-        .parse_body_with(|p: ParseStream<'_>| Annotation::parse(p, &name))
-        .map(Some)
+    let mut header = stmt
+        .mac
+        .parse_body_with(|p: ParseStream<'_>| Annotation::parse(p, &name))?;
+    if block.stmts.len() > 1 {
+        if name != "induct" {
+            return Err(Error::new_spanned(
+                block,
+                "a function contract must stand alone",
+            ));
+        }
+        block.stmts.remove(0);
+        let span = block.brace_token.span.open();
+        header.clauses = super::parse_block(block)?;
+        if header.clauses.iter().any(|step| {
+            step.claim.is_some()
+                || !matches!(
+                    step.evidence,
+                    super::Evidence::Invariant(_) | super::Evidence::Decreases(_)
+                )
+        }) {
+            return Err(Error::new(span, "expected a loop invariant or a measure"));
+        }
+    }
+    Ok(Some(header))
 }

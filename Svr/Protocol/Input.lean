@@ -279,9 +279,9 @@ private def assertion (j : Json) : Except String (PredicateClaim Place ProofTerm
 
 private def script (j : Json) : Except String ProofSite := do
   match ← arr j with
-  | [.str "assertion", p, visible, value, rules] =>
+  | [.str "assertion", p, visible, value, rules, steps] =>
     let site := Svr.Spec.PredicateSite.mk (← assertion value) (← many member rules)
-    return ⟨← point p, ← many place visible, [], none, some site⟩
+    return ⟨← point p, ← many place visible, ← many step steps, none, some site⟩
   | [.str "proof", p, visible, steps] =>
     return ⟨← point p, ← many place visible, ← many step steps, none, none⟩
   | [.str "apply_spec", p, visible, steps, slot, places, inputs, returned] =>
@@ -382,7 +382,7 @@ private def procedure (f : Json) : Except String Procedure := do
   let markers ← f.getObjVal? "proofs"
   let scripts ← many script markers
   let predicate := (← arr markers).findSome? fun marker => do
-    let [.str "assertion",_,_,claim,_] ← (arr marker).toOption | none
+    let [.str "assertion",_,_,claim,_,_] ← (arr marker).toOption | none
     guard ((← arr claim |>.toOption).head? == some (.str "contract"))
     return claim
   let requested ← correctness f
@@ -408,7 +408,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/11" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/12" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries
