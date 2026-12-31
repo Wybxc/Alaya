@@ -46,7 +46,10 @@ private partial def firstWitness (c : Context) (p q : Expr) : MetaM (Option Expr
   try
     let (zs,body) ← openAll q #[]
     if zs.isEmpty then return none
-    let some _ ← c.select p (c.footprint body) | return none
+    let narrowed ← specialize? c body
+    let target := (narrowed.map Prod.fst).getD body
+    let some _ ← c.select p (c.footprint target) | return none
+    if narrowed.isSome then fillAbsent zs[0]! target
     let z ← instantiateMVars zs[0]!
     return if z.hasMVar then none else some z
   finally
@@ -62,6 +65,9 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     (before goal : Expr) : MetaM Answer := do
   let q := expose goal
   let step := derive env c rules
+  if let some (out,proof) ← specialize? c q then
+    let next ← step before out
+    return {next with proof := c.trans before out q next.proof proof}
   -- Never identify an explicit application with automatic success.
   if q.isAppOfArity ``ite 5 then
     let a := q.getAppArgs
@@ -113,6 +119,18 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     let f := ex.appArg!
     let next ← abstractOver `witness ty (fun x => step (c.sep (mkApp f x) r) q)
     return {next with proof := c.law ``Resource.unpackFrame #[p,q,r,ty,f,split,next.proof]}
+  if let some ⟨cond,r,split⟩ ← c.focus (fun x => pure (x.isAppOfArity ``ite 5)) p then
+    let a := cond.getAppArgs
+    let (test,yes,no) := (a[1]!,a[3]!,a[4]!)
+    let under (branch : Expr) := do
+      let here := c.sep branch r
+      if let some h ← arithmetic (mkConst ``False) then
+        return Answer.mk (c.law ``Resource.absurd #[here,q,h]) []
+      step here q
+    let left ← abstractOver `present test (fun _ => under yes)
+    let right ← abstractOver `absent (mkNot test) (fun _ => under no)
+    return ⟨c.law ``Resource.casesFrame
+      #[p,q,r,no,test,a[2]!,yes,split,left.proof,right.proof],left.used ++ right.used⟩
   if let some ⟨fact,r,split⟩ ← c.focus (fun x => pure (x.isAppOfArity ``Alaya.BI.emptyFact 3)) p then
     let φ := fact.appArg!
     let next ← abstractOver `learned φ (fun _ => step r q)

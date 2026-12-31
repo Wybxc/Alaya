@@ -88,7 +88,7 @@ theorem allocate {dst : Nat} {next : Int → SpatialProp}
   exact Complete.trans (kont r v (.cons step auth trace) effect (frozen.trans keeps)
     bounded retained ptr) (Stage.down earlier)
 
-theorem release {z : Int} (p : TypedStatement loans i c ps (.release ty value e) es qs)
+theorem release {z : Int} {nullable : Bool} (p : TypedStatement loans i c ps (.release nullable ty value e) es qs)
     (positive : 0 < value.eval s)
     (after : Continues loans i qs e bases s P K scope fee) :
     Executes loans i c ps bases s (blockCells inferInstance (cells bases) ty (value.eval s) z ∗ₙ P)
@@ -113,7 +113,7 @@ theorem release {z : Int} (p : TypedStatement loans i c ps (.release ty value e)
   have step : Step ⟨running i c f k,h⟩ (es ++ e.events) ⟨running i e.target f k,t⟩ :=
     p.actual hold (by
       change h.free .heap x.loc ty.layout.physical = some t at freed
-      simp [Semantics.advance,read,loc,freed,running,follow])
+      simp [Semantics.advance,read,Int.ne_of_gt positive,loc,freed,running,follow])
   have auth := Authorized.localStep (i := i) (gs := gs) (k := k)
     (t := t) (d := e.target) (p.permit more hold)
   have pin : ∀ w, Piece.Valid w (HeapStep.claim limit h x (HeapStep.scalar ty z)) → w = h :=

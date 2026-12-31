@@ -90,6 +90,13 @@ theorem spend_history (n : Nat) (q : HeapEffect) (k : (q.spend n).known) :
     q.known ∧ (q.spend n).count = n + q.count := by
   cases e : q.history <;> simp [spend,known,count,e] at *
 
+theorem release_covers (q : HeapEffect) : (q.spend 0).covers q := by
+  constructor
+  · simp only [spend,units]; omega
+  · intro k
+    obtain ⟨a,b⟩ := spend_history _ _ k
+    exact ⟨a,by omega⟩
+
 theorem external_covers (q : HeapEffect) (n : Nat) : (q.external n).covers q := by
   constructor
   · simp only [external]; split <;> omega

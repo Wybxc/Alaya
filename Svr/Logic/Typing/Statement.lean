@@ -61,6 +61,13 @@ theorem TypedStatement.moveAssign {base ts rhs} (p : TypedStatement loans i c ps
   obtain ⟨r,eval,store⟩ := Option.bind_eq_some_iff.mp write
   exact ⟨t,by simp [advance,eval,store], rest⟩
 
+theorem TypedStatement.moveNone {key ty}
+    (p : TypedStatement loans i c ps (.release true ty key e) es qs) (absent : key.eval s = 0) :
+    Moves i c s es (.release true ty key e) e s := by
+  intro f h k hold
+  have read := Knows.eval hold.known (e := key) (fun i hi => p.checked.1 i hi)
+  exact ⟨h,by simp [advance,read,absent],hold.same p.checked.2,Keeps.refl _ _,rfl⟩
+
 theorem TypedStatement.moveGuard {test} (p : TypedStatement loans i c ps (.guard test e) es qs)
     (ok : test.eval s = 1)
     : Moves i c s es (.guard test e) e s := by

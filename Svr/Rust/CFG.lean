@@ -128,7 +128,12 @@ def CFG.ownerRead (t : CFG) (owner : Place) (off : Nat) (field : RustType)
   match t.blocks[next]? with
   | some ⟨[.storeMember p k ty (.num 0)],.jump _⟩ =>
     p == owner && k == off && ty == field
-  | some ⟨[],.drop dst _⟩ => dst == dest
+  | some ⟨[],.drop dst after⟩ =>
+    -- When the drop can actually free the old allocation, its dangling
+    -- field must be overwritten before the enclosing object is observed.
+    dst == dest && (!field.ownsHeap || match t.blocks[after]? with
+      | some ⟨.storeMember p k ty _ :: _,_⟩ => p == owner && k == off && ty == field
+      | _ => false)
   | _ => false
 
 /-- Check the reverse edge too. A branch cannot enter midway through

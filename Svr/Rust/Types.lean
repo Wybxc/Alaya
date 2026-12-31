@@ -188,12 +188,12 @@ end
 /- One entry per ABI scalar. A by-value scalar box also transfers a
 ticket and the initialized pointee at its current pointer observation. -/
 mutual
-  def payloads : RustType → List (Option ScalarType)
-    | .boxed _ _ false v => [v]
+  def payloads : RustType → List (Option (Bool × ScalarType))
+    | .boxed _ _ nullable v => [v.map (nullable,·)]
     | .product _ _ fs => fieldPayloads fs
     | t => List.replicate t.scalars.length none
 
-  def fieldPayloads : List (Nat × RustType) → List (Option ScalarType)
+  def fieldPayloads : List (Nat × RustType) → List (Option (Bool × ScalarType))
     | [] => []
     | (_,ty) :: rest => ty.payloads ++ fieldPayloads rest
 end
@@ -320,7 +320,7 @@ def resultTypes (l : Signature) :=
 def outputs (l : Signature) :=
   l.resultTypes ++ (l.parameters.filter RustType.reference).flatMap (·.target.scalars)
 
-private def payloadSlots (ts : List (Option ScalarType)) :=
+private def payloadSlots (ts : List (Option (Bool × ScalarType))) :=
   ts.zipIdx.filterMap fun (t,i) => t.map (i,·)
 
 def heapInputs (l : Signature) :=

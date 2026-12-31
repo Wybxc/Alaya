@@ -90,4 +90,17 @@ pub fn pick(x: u32, y: u32) -> u32 {
     *kept
 }
 
+pub fn select(value: u32, keep: bool) -> Option<Box<u32>> {
+    if keep { Some(Box::new(value)) } else { None }
+}
+
+#[alaya::total]
+pub fn take_or_default(entry: Option<Box<u32>>, default: u32) -> u32 {
+    if let Some(b) = entry { *b } else { default }
+}
+
+pub fn optional(value: u32, keep: bool) -> u32 {
+    take_or_default(select(value, keep), 7)
+}
+
 fn main() {}

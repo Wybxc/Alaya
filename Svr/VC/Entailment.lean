@@ -19,6 +19,20 @@ theorem byCondition (φ : Prop) [Decidable φ] (yes : φ → P ⊢ₙ Q) (no : �
   · exact yes ‹_›
   · exact no ‹_›
 
+theorem takeYes (φ : Prop) [Decidable φ] (h : φ) : P ⊢ₙ (if φ then P else Q) := by
+  rw [ite_eq_left h]
+
+theorem takeNo (φ : Prop) [Decidable φ] (h : ¬φ) : Q ⊢ₙ (if φ then P else Q) := by
+  rw [ite_eq_right h]
+
+theorem casesFrame {S : A} (φ : Prop) [Decidable φ] (X : A)
+    (split : P ⊢ₙ (if φ then X else S) ∗ₙ R)
+    (yes : φ → X ∗ₙ R ⊢ₙ Q) (no : ¬φ → S ∗ₙ R ⊢ₙ Q) : P ⊢ₙ Q := by
+  refine Complete.trans split ?_
+  split
+  · exact yes ‹_›
+  · exact no ‹_›
+
 theorem absurd (h : False) : P ⊢ₙ Q := False.elim h
 
 theorem creating (cell : Cells A) (ty : ScalarType) (z : Int) (k : Int → A)
@@ -84,5 +98,6 @@ theorem unit (F : Unit → A) (proof : P ⊢ₙ F ()) :
     P ⊢ₙ Alaya.BI.existsOf b F := Complete.trans proof (BI.exists_intro ())
 
 end
-run_meta Alaya.Language.audit [``creating, ``disposing, ``reading, ``writing, ``calling, ``unpackFrame, ``both, ``byCondition]
+run_meta Alaya.Language.audit [``creating, ``disposing, ``reading, ``writing, ``calling, ``unpackFrame, ``both,
+  ``byCondition, ``takeYes, ``takeNo, ``casesFrame]
 end Svr.VC.Resource

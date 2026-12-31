@@ -146,7 +146,7 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     if !storage.initialized.contains x.base then return .jump (← nextEdge ⟨i,0⟩ refs)
     let value ← locate b refs .move place
     if let some ty := payload then
-      if !nullable then return .release ty (.slot value.base) (← nextEdge ⟨i,0⟩ refs)
+      return .release nullable ty (.slot value.base) (← nextEdge ⟨i,0⟩ refs)
     -- An initialized None is the only trivial drop for opaque owners.
     return .guard (.bin .eq (.slot value.base) (.num 0)) (← nextEdge ⟨i,0⟩ refs)
   | .loadMember owner off field dest i =>
@@ -215,8 +215,9 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
     let (p,t) ← h.allocate .heap ty.layout.physical (ty.encode z)
     let u ← storeFields t ((addresses.drop base).take 1) [Radium.Handle.observe p]
     follow es image f u k e next
-  | .release ty owner e => do
+  | .release nullable ty owner e => do
     let key ← evaluate h addresses owner
+    if nullable ∧ key = 0 then return ← follow es image f h k e next
     let t ← h.free .heap (Radium.Handle.location key) ty.layout.physical
     follow es image f t k e next
   | .loadIndex base src e => do

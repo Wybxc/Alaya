@@ -292,6 +292,10 @@ pub fn repeated(x:u32) -> Box<u32> {
     fresh(y)
 }
 pub fn indirect(x:u32) -> u32 { outer(x) }
+pub fn switch(a:Option<Box<u32>>, b:Option<Box<u32>>) -> (Option<Box<u32>>,Option<Box<u32>>) {
+    (b,a)
+}
+pub fn conditional(x: Option<Box<u32>>) { drop(switch(None,x)); }
 """
     checked = driver(root, owned, "build", *strict, "--release", "--no-search")
     require("consumer::indirect [TWP inferred]" in checked.stderr, checked.stderr)

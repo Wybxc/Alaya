@@ -246,7 +246,9 @@ value and provides a witness for each output value. Calling the function
 introduces fresh, arbitrary output values while retaining the caller's
 other resources. Tuples and structs transfer one occurrence per owned
 field. A partial move removes just that field. Automatic drop visits the
-remaining owners in declaration order. Ordinary `requires` and `ensures` clauses can further
+remaining owners in declaration order. For `Option<Box<u32>>` the
+empty branch carries `emp` and performs no release. The occupied
+branch carries the same two claims as a non-null box. Ordinary `requires` and `ensures` clauses can further
 constrain the scalar observations. A named predicate supplies the whole
 spatial footprint, so a client can rely on a specific payload relation.
 

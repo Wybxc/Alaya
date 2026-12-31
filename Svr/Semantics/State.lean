@@ -190,7 +190,7 @@ inductive Action where
   | clear (base width : Nat) (edge : Edge)
   | assign (base : Nat) (types : List ScalarType) (rhs : Rvalue) (edge : Edge)
   | allocate (base : Nat) (payload : ScalarType) (value : Scalar) (edge : Edge)
-  | release (payload : ScalarType) (owner : Scalar) (edge : Edge)
+  | release (nullable : Bool) (payload : ScalarType) (owner : Scalar) (edge : Edge)
   | loadIndex (base : Nat) (src : Index) (edge : Edge)
   | storeIndex (dst : Index) (value : Scalar) (edge : Edge)
   | guard (test : Scalar) (edge : Edge)

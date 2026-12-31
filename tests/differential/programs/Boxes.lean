@@ -68,7 +68,17 @@ theorem successive : Realizes checked.«boxes::successive».image successiveSpec
 
 theorem history : checked.«boxes::successive».interface.effect.history = some 249 := rfl
 
+def optionalSpec (z : Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => if s 0 = 0 then Alaya.BI.emp b else blockCells b cell ty (s 0) z,
+   fun _ _ _ => Alaya.BI.emp b⟩
+
+theorem takeOrDefault (z : Int) :
+    Realizes checked.«boxes::take_or_default».image (optionalSpec z) .total (.heap 0) :=
+  checked.«boxes::take_or_default».spatial z
+
 run_meta do
+  Svr.DependencyAudit.check [``takeOrDefault]
+    [``Resource.casesFrame, ``TypedStatement.moveNone, ``Executes.release] []
   Svr.DependencyAudit.check [``successive]
     [``Funds.resume, ``Completed.call, ``Completed.exit, ``Executes.call] []
   Svr.DependencyAudit.check [``roundtrip, ``replace]
@@ -76,7 +86,7 @@ run_meta do
      ``Memory.HeapSlot.create, ``Memory.HeapSlot.Owns.release, ``Funds.create,
      ``Resource.creating, ``Resource.disposing, ``Conditions.Checked.tracedSpec] []
   Svr.DependencyAudit.check [``pick] [``Resource.unpackFrame, ``Alaya.BI.witness, ``Executes.release] []
-  Alaya.Language.audit [``history, ``successive, ``pick, ``exchange, ``create, ``consume, ``roundtrip, ``replace]
+  Alaya.Language.audit [``takeOrDefault, ``history, ``successive, ``pick, ``exchange, ``create, ``consume, ``roundtrip, ``replace]
 
 private def live (h : Radium.Heap) := h.blocks.countP (·.contents.isSome)
 
@@ -109,5 +119,12 @@ private def repeated : Option (Int × Nat) := do
   return (r 0,live t)
 
 #guard repeated == some (57,0)
+
+private def optional (flag : Int) : Option (Int × Nat) := do
+  let (.returned r,t) := checked.«boxes::optional».image.runIn 300 .empty [] (ofFields [45,flag]) | none
+  return (r 0,live t)
+
+#guard optional 0 == some (7,0)
+#guard optional 1 == some (45,0)
 
 end Boxes

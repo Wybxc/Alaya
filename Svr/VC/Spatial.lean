@@ -93,9 +93,10 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
     let z := value.eval s
     require (ty.lo ≤ z ∧ z ≤ ty.hi) <|
       create cell ty z fun key => first ds (patch size s (List.range' dst 1) [key])
-  | .release ty value _ =>
+  | .release nullable ty value _ =>
     let key := value.eval s
-    require (0 < key) (dispose cell ty key (first ds s))
+    let drop := require (0 < key) (dispose cell ty key (first ds s))
+    if nullable then (if key = 0 then first ds s else drop) else drop
   | .loadIndex dst src _ =>
     let j := src.index.eval s
     require (0 ≤ j ∧ j < src.length.eval s) <|
@@ -303,8 +304,17 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
     exact Executes.advance p (p.moveSwitch choice) after
   | allocate =>
     exact learn fun valid => Executes.allocate p valid fun _ => direct ready _
-  | release =>
-    exact learn fun valid => choose fun z => Executes.release (z := z) p valid (direct ready s)
+  | release nullable ty key e =>
+    rw [action]
+    cases nullable with
+    | false =>
+      exact learn fun valid => choose fun z => Executes.release (z := z) p valid (direct ready s)
+    | true =>
+      simp only [ite_true]
+      split
+      · rename_i absent
+        exact (Executes.advance p (p.moveNone absent) (direct ready s)).weaken fee.release_covers
+      · exact learn fun valid => choose fun z => Executes.release (z := z) p valid (direct ready s)
   | loadIndex =>
     exact learn fun valid => choose fun v => Executes.load (v := v) p valid fun _ => direct ready _
   | storeIndex =>

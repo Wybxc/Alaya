@@ -182,15 +182,19 @@ def parameters (lib : Library) (sg : Svr.Rust.Signature) (claim : Option Annotat
     return (← lib.binders names pre, some pre, some post)
   return (sg.heapInputs.map fun (i,_) => (s!"payload{i}",mkConst ``Int), none, none)
 
-private def owners (ctx : Context) (s : Scope) (slots : List (Nat × ScalarType))
+private def owners (ctx : Context) (s : Scope) (slots : List (Nat × Bool × ScalarType))
     (values : List Expr) : MetaM Expr := do
   unless slots.length == values.length do throwError "missing ownership parameter"
   let mut chunks := []
-  for ((i,ty),z) in slots.zip values do
+  for ((i,nullable,ty),z) in slots.zip values do
     let key := s i
     let token := mkApp3 ctx.cells (toExpr (CellPath.allocation ty)) key (mkIntLit 0)
     let bytes := mkApp3 ctx.cells (toExpr (CellPath.member 0 ty)) key z
-    chunks := ctx.sep token bytes :: chunks
+    let owned := ctx.sep token bytes
+    let claim ← if nullable then
+        Meta.mkAppM ``ite #[mkIntEq key (mkIntLit 0),ctx.emp,owned]
+      else pure owned
+    chunks := claim :: chunks
   let first :: rest := chunks | return ctx.emp
   return rest.foldl (fun r p => ctx.sep p r) first
 

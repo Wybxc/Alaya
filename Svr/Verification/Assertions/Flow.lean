@@ -111,10 +111,12 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let k ← Meta.withLocalDeclD `pointer (mkConst ``Int) fun key =>
           do Meta.mkLambdaFVars #[key] (← next (writeFields s base [key]))
         pure (guard (valid z ty) (ctx.law ``Resource.create #[ctx.cells,toExpr ty,z,k]))
-      | .release ty value _ => do
+      | .release nullable ty value _ => do
         let key := math s value
-        pure (guard (mkIntLT (mkIntLit 0) key)
-          (ctx.law ``Resource.dispose #[ctx.cells,toExpr ty,key,← next s]))
+        let tail ← next s
+        let drop := guard (mkIntLT (mkIntLit 0) key)
+          (ctx.law ``Resource.dispose #[ctx.cells,toExpr ty,key,tail])
+        if nullable then Meta.mkAppM ``ite #[mkIntEq key (mkIntLit 0),tail,drop] else pure drop
       | .loadIndex base src _ => do
         let i := math s src.index
         let cont ← Meta.withLocalDeclD `value (mkConst ``Int) fun v => do

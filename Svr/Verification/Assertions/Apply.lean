@@ -13,6 +13,42 @@ private partial def unknown (ty : Expr) : MetaM Expr := do
     return mkApp4 (mkConst ``Prod.mk [0,0]) x y (← unknown x) (← unknown y)
   Meta.mkFreshExprMVar ty
 
+/-- Specialize only those conditional resources whose tags are already
+proved. The returned entailment restores the declared assertion, including
+conditions nested inside a product. -/
+partial def specialize? (c : Context) (goal : Expr) : MetaM (Option (Expr × Expr)) := do
+  let q := expose goal
+  if q.isAppOfArity ``ite 5 then
+    let a := q.getAppArgs
+    let (test,yes,no) := (a[1]!,a[3]!,a[4]!)
+    if test.hasMVar then return none
+    if let some h ← arithmetic test then
+      return some (yes,c.law ``Resource.takeYes #[yes,no,test,a[2]!,h])
+    if let some h ← arithmetic (mkNot test) then
+      return some (no,c.law ``Resource.takeNo #[yes,no,test,a[2]!,h])
+  if q.isAppOfArity ``Alaya.BI.sep 4 then
+    let (l,r) := (q.appFn!.appArg!,q.appArg!)
+    let left ← specialize? c l
+    let right ← specialize? c r
+    if left.isNone && right.isNone then return none
+    let (x,hx) := left.getD (l,c.refl l)
+    let (y,hy) := right.getD (r,c.refl r)
+    return some (c.sep x y,c.law ``Alaya.BI.mono #[x,l,y,r,hx,hy])
+  return none
+
+/-- A missing branch may hide a payload binder completely. Instantiate
+only unused integer variables and replay the full proof with that term. -/
+def fillAbsent (term remaining : Expr) : MetaM Unit := do
+  -- A projection out of a tuple must not keep its absent siblings alive.
+  let visible ← Core.transform (← instantiateMVars remaining) (post := fun e => do
+    if let .proj ``Prod i pair := e then
+      if pair.isAppOfArity ``Prod.mk 4 then return .done pair.getAppArgs[i+2]!
+    return .done e)
+  let needed ← Meta.getMVars visible
+  for m in ← Meta.getMVars term do
+    if !needed.contains m && (← Meta.isDefEq (← m.getType) (mkConst ``Int)) then
+      m.assign (mkIntLit 0)
+
 structure Instance where
   index : Expr
   input : Expr
@@ -42,9 +78,12 @@ def inferInstanceFor (env : ScopeOfProof) (c : Context) (p slot views input : Ex
     | some x => pure x
     | none => unknown (← Meta.whnf (mkApp (mkConst ``Resource.Procedure.Ghost) slot))
   let (pre,post) ← instantiateSpec c slot g views input
-  let target := c.footprint pre
+  let narrowed ← specialize? c pre
+  let projected := (narrowed.map Prod.fst).getD pre
+  let target := c.footprint projected
   let some part ← c.select p target
     | throwError "cannot satisfy the spatial precondition of {slot}\nneed {target}\nhave {p}"
+  if known.isNone && narrowed.isSome then fillAbsent g projected
   let index ← instantiateMVars g
   if index.hasMVar then throwError "cannot infer the mathematical arguments of {slot} from {p}"
   let part : Mode.Selection := ⟨← instantiateMVars part.selected,← instantiateMVars part.frame,
