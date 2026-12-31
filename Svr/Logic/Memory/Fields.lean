@@ -79,6 +79,15 @@ theorem Keeps.load (k : Keeps h t xs) (d : ∀ y ∈ xs, Apart y x) (a : Availab
   obtain ⟨v,atX⟩ := a.2
   simp [Field.load, (k atX d).read, atX.read]
 
+/-- A call with an additional BI footprint may change unrelated bytes.
+Only the caller's fixed fields outside the loan are needed on return. -/
+def KeepsOn (h t : Radium.Heap) (visible lent : Fields) : Prop :=
+  ∀ x ∈ visible, (∀ y ∈ lent, Apart y x) → Available h x →
+    Available t x ∧ x.load t = x.load h
+
+theorem Keeps.onFields (k : Keeps h t ys) : KeepsOn h t xs ys :=
+  fun _ _ dis ok => ⟨k.available dis ok, k.load dis ok⟩
+
 theorem Keeps.loads (k : Keeps h t xs) (d : Disjoint xs ys) (a : Ready h ys) :
     loadFields t ys = loadFields h ys := by
   induction ys with

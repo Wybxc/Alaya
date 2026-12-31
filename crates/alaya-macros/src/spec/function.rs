@@ -184,23 +184,20 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
         params.push(quote!(#id: #ty));
     }
     let helper = quote::format_ident!("__alaya_operation_{index}");
+    let resources = Tokens::new();
     #[cfg(feature = "language")]
-    if arg.attrs.iter().any(|a| named(a, "spatial")) {
+    let resources = if arg.attrs.iter().any(|a| named(a, "spatial")) {
         let script = spatial_script(&mut arg.attrs, sig, false)?;
-        if !arg.attrs.is_empty() {
-            return Err(Error::new_spanned(
-                arg,
-                "unexpected attribute on spatial operation",
-            ));
-        }
-        return Ok(Some(quote! {
+        let marker = quote::format_ident!("__alaya_resources_{index}");
+        quote! {
             #[allow(dead_code, unused_variables, clippy::too_many_arguments)]
-            fn #helper(#(#params),*) {
-                #total
+            fn #marker(#(#params),*) {
                 ::alaya::proof! { #script }
             }
-        }));
-    }
+        }
+    } else {
+        resources
+    };
     let mut requires = Vec::new();
     let mut ensures = Vec::new();
     for attr in std::mem::take(&mut arg.attrs) {
@@ -226,6 +223,7 @@ fn operation(index: usize, arg: &mut syn::PatType) -> Result<Option<Tokens>> {
             #total
             ::alaya::spec::Clauses { requires:[#(#requires),*], ensures:[#(#ensures),*] }
         }
+        #resources
     }))
 }
 
@@ -337,9 +335,8 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
         .iter()
         .any(|a| ["requires", "ensures", "using"].iter().any(|s| named(a, s)))
     {
-        for helper in operations.into_iter().rev() {
-            f.block.stmts.insert(0, parse_quote!(#helper));
-        }
+        let helpers: syn::Block = syn::parse2(quote!({ #(#operations)* }))?;
+        f.block.stmts.splice(0..0, helpers.stmts);
         return Ok(());
     }
     let sig = &f.sig;

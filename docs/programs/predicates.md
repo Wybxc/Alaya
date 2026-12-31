@@ -88,6 +88,16 @@ initialized cells at that location. A BI rule must return exactly the
 selected footprint, including when the logic allows weakening. The
 checker restores the private fields before taking the next machine step.
 
+The same example passes the replacement operation to `twice_by`. Its
+`fn` parameter declares a predicate, scalar bounds, a fixed loan and
+`#[total]` together. Each call instantiates the ghost argument from the
+current cell. The second call uses the counter returned by the first,
+and the final result still uses the earlier observation. During a call
+SVR protects the other private fields and the caller's separated frame.
+On return it checks the addresses and contents of the loans before
+installing the result. A client can replay this proof with only the
+callback's interface. Linking checks the concrete provider.
+
 ## Prove a loop
 
 The [counter example](../../examples/proof-mode/examples/mixed_loop.rs)

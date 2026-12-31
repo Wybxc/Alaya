@@ -52,23 +52,35 @@ pub(crate) fn collect(
         .iter_local_def_id()
         .filter_map(|id| contract::total_owner(tcx, id))
         .collect();
+    // A predicate marker has no executable result, unlike the typed
+    // helper checking the fixed clauses. Join them by owner and ABI slot.
+    let mut resources = HashMap::new();
+    let mut resource_ids = HashSet::new();
+    for id in tcx.iter_local_def_id() {
+        if let Some(i) = contract::resource_index(tcx, id) {
+            let key = (tcx.parent(id.to_def_id()), i);
+            resource_ids.insert(id);
+            let body = bodies.remove(&id).ok_or("missing operation metadata")??;
+            let [site] = body.markers.as_slice() else {
+                return Err("expected one operation contract marker".into());
+            };
+            let script = scripts
+                .remove(&site.key)
+                .filter(|s| s.owner == id)
+                .ok_or("unresolved operation contract")?;
+            if resources
+                .insert(key, inline::operation(tcx, site, &script)?)
+                .is_some()
+            {
+                return Err("duplicate operation predicate".into());
+            }
+        }
+    }
     let mut operations = HashMap::new();
     for id in tcx.iter_local_def_id() {
         if let Some(i) = contract::operation_index(tcx, id) {
             let key = (tcx.parent(id.to_def_id()), i);
-            let predicate = if scripts.values().any(|s| s.owner == id) {
-                let body = bodies.remove(&id).ok_or("missing operation metadata")??;
-                let [site] = body.markers.as_slice() else {
-                    return Err("expected one operation contract marker".into());
-                };
-                let script = scripts
-                    .remove(&site.key)
-                    .filter(|s| s.owner == id)
-                    .ok_or("unresolved operation contract")?;
-                Some(inline::operation(tcx, site, &script)?)
-            } else {
-                None
-            };
+            let predicate = resources.remove(&key);
             if operations
                 .insert(
                     key,
@@ -84,6 +96,9 @@ pub(crate) fn collect(
             }
         }
     }
+    if !resources.is_empty() {
+        return Err("operation predicate without a typed signature".into());
+    }
     let mut pending = VecDeque::new();
     let mut visited = HashSet::new();
     let mut obligations = vec![];
@@ -95,6 +110,7 @@ pub(crate) fn collect(
         if !matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
             || helpers.values().any(|&h| h == id)
             || operations.values().any(|h| h.id == id)
+            || resource_ids.contains(&id)
             || (descriptor(tcx, id) && !guarantees.contains_key(&id.to_def_id()))
         {
             continue;

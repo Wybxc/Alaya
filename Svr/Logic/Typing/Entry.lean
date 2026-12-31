@@ -66,7 +66,7 @@ theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCo
   have count : (sg.byValue.map s.get).length = (locals.take sg.valueTypes.length).length := by
     simp [Nat.min_eq_left vsize,← byVal.1,sg]
   obtain ⟨u,write,written,reads,kept,shape⟩ := storeFields_rule live count (vtypes.symm ▸ byVal.fits valid)
-  have initialized := sel.restore r.ready written kept
+  have initialized := sel.restore r.ready written kept.onFields
   have apart := Above.disjoint r.above args.ready
   have old : Keeps h u locals := fun a dis => kept (r.keeps a (by simp))
     (fun y hy => dis y (sel.subset hy))

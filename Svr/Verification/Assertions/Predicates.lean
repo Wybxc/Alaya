@@ -170,15 +170,15 @@ def Context.restrict (ctx : Context) (fields : Option Constraints) (goal : Expr)
   return ctx.sep (ctx.law ``Alaya.BI.emptyFact #[claim]) goal
 
 def contract (lib : Library) (sg : Svr.Rust.Signature) (pre post : Application)
-    (args : Bindings) (fields : Option Constraints := none) : MetaM Expr :=
+    (args : Bindings) (fields : Option Constraints := none) (normalized := false) : MetaM Expr :=
   withContext args fun ctx => do
     let input := ctx.input sg
     let ps := #[ctx.cells,ctx.seed]
     let pre ← predicate lib ctx pre (← ctx.arguments sg input pre)
     let post ← Meta.withLocalDeclD `out (mkConst ``Values) fun out => do
       let term ← predicate lib ctx post (← ctx.arguments sg input post (some (vals out 0)))
-      Meta.mkLambdaFVars (ps.push out) (ctx.restrict fields term (some out) false)
-    let conditions := mkApp3 (mkConst ``Conditions.mk) ctx.carrier (← Meta.mkLambdaFVars ps (ctx.restrict fields pre none false)) post
+      Meta.mkLambdaFVars (ps.push out) (ctx.restrict fields term (some out) normalized)
+    let conditions := mkApp3 (mkConst ``Conditions.mk) ctx.carrier (← Meta.mkLambdaFVars ps (ctx.restrict fields pre none normalized)) post
     Meta.mkLambdaFVars #[ctx.carrier,ctx.bi] conditions
 
 end Svr.Verification.Assertions

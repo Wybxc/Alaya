@@ -84,13 +84,13 @@ theorem Selects.other (p : Selects xs ids ys) (a : Ready h xs) {i : Nat}
   exact (p.2 j _ (List.getElem?_eq_getElem bound)).trans (List.getElem?_eq_getElem hj)
 
 theorem Selects.restore (p : Selects xs ids ys) (a : Ready h xs)
-    (fields : Ready t ys) (preserve : Keeps h t ys) : Ready t xs := by
+    (fields : Ready t ys) (preserve : KeepsOn h t xs ys) : Ready t xs := by
   refine ⟨?_,a.apart⟩
   intro x hx
   obtain ⟨i,atX⟩ := List.mem_iff_getElem?.mp hx
   by_cases mem : i ∈ ids
   · exact fields.valid x (List.mem_iff_getElem?.mpr ⟨_,(p.atIndex mem).symm.trans atX⟩)
-  · exact preserve.available (p.other a atX mem) (a.valid x hx)
+  · exact (preserve x hx (p.other a atX mem) (a.valid x hx)).1
 
 theorem slice {α : Type} (xs : List α) (i n : Nat) (bounded : i+n ≤ xs.length) :
     Selects xs (List.range' i n) ((xs.drop i).take n) := by

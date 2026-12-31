@@ -66,19 +66,20 @@ theorem Knows.select (k : Knows h xs init s) (sel : Selects xs ids ys) (all : id
   simpa [Fields.load,eq,src] using read
 
 theorem Knows.unchanged (k : Knows h xs init s) (a : Ready h xs)
-    (sel : Selects xs ids ys) (kept : Keeps h t ys) (mem : i ∈ init) (other : i ∉ ids) :
+    (sel : Selects xs ids ys) (kept : KeepsOn h t xs ys) (mem : i ∈ init) (other : i ∉ ids) :
     Fields.load t xs i = some (s i) := by
   obtain ⟨x,atX,read⟩ := k.field mem
-  have eq := Keeps.load kept (sel.other a atX other) (a.valid x (List.mem_of_getElem? atX))
+  have hx := List.mem_of_getElem? atX
+  have eq := (kept x hx (sel.other a atX other) (a.valid x hx)).2
   simp [Fields.load,atX,eq,read]
 
 theorem Knows.cleared (k : Knows h xs init s) (a : Ready h xs)
-    (sel : Selects xs ids ys) (kept : Keeps h t ys)
+    (sel : Selects xs ids ys) (kept : KeepsOn h t xs ys)
     {next : List Nat} (ok : ∀ i ∈ next, i ∈ init ∧ i ∉ ids) : Knows t xs next s :=
   fun i hi => k.unchanged a sel kept (ok i hi).1 (ok i hi).2
 
 theorem Knows.changed (k : Knows h xs init s) (a : Ready h xs)
-    (sel : Selects xs ids ys) (kept : Keeps h t ys)
+    (sel : Selects xs ids ys) (kept : KeepsOn h t xs ys)
     {vs : List Int} (stored : loadFields t ys = some vs)
     {next : List Nat} (ok : ∀ i ∈ next, i ∈ init ∨ i ∈ ids)
     {n : Nat} (size : xs.length = n) :

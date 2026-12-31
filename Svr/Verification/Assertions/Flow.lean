@@ -86,13 +86,14 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         unless slot.mode.covers t.graph.mode do
           throwError "call at {row.site.control.pc} only guarantees partial correctness"
         let .direct _ := d.resume | throwError "spatial calls require a by-value return"
-        unless d.loans.isEmpty do throwError "expected scalar and slice arguments for a spatial call"
         let vs := args.map (math s)
         let input := mkApp (mkConst ``ofFields) (← Meta.mkListLit (mkConst ``Int) vs)
         let views := ctx.law ``Spatial.projectCells #[ctx.cells,toExpr d.bases]
         let k ← Meta.withLocalDeclD `result (mkConst ``Values) fun r => do
           let result := (List.range d.result.length).map (vals r)
-          Meta.mkLambdaFVars #[r] (← next (writeFields s d.dest result))
+          let resumed := fun j =>
+            if j ∈ d.loans then vals r (slot.signature.resultWidth + d.loans.idxOf j) else s j
+          Meta.mkLambdaFVars #[r] (← next (writeFields resumed d.dest result))
         let goal := ctx.law ``Resource.invoke #[slot.term,views,input,k]
         pure (guard (bounds (slot.signature.inputs.zip vs)) goal)
       | .jump _ | .clear .. => next s

@@ -62,6 +62,11 @@ structure Certified where
   slots : List Slot
   lib : Expr
 
+/-- Keep a small contract at call sites. Its agreement with the public
+ABI is checked once when the procedure family enters the environment. -/
+def compact (declared projected : Resource.Contract) (_ : declared = projected) :
+    Resource.Contract := projected
+
 private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
     (pre post : Application) (vars : Bindings) (fields : Option Constraints) : MetaM (Expr × Expr) := do
   let api ← withBindings vars fun args => do
@@ -69,8 +74,14 @@ private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg :
     let spec ← contract lib sg pre post args fields
     defineChecked (base ++ `spec) (← Meta.mkLambdaFVars xs spec)
   let ty := ghostType vars
-  let family ← Meta.withLocalDeclD `index ty fun w =>
-    Meta.mkLambdaFVars #[w] (mkAppN api ((project w vars).map Prod.snd).toArray)
+  let family ← Meta.withLocalDeclD `index ty fun w => do
+    let args := project w vars
+    let declared := mkAppN api (args.map Prod.snd).toArray
+    let body ← if fields.isSome then do
+        let projected ← contract lib sg pre post args fields true
+        pure (mkApp3 (mkConst ``compact) declared projected (← Meta.mkEqRefl declared))
+      else pure declared
+    Meta.mkLambdaFVars #[w] body
   let slot ← defineChecked (base ++ `interface)
     (mkApp4 (mkConst ``Resource.Procedure.mk) (toExpr sg) ty family (toExpr mode))
   return (api,slot)

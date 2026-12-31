@@ -191,14 +191,13 @@ theorem store {dst : Index} {value : Scalar} {v : Int}
   obtain ⟨t,written,fresh,stored,kept,shape⟩ := Memory.store live fits
   have stable := Memory.shape_active shape
   have apart := free.2
-  rw [protectedFields.fields] at apart
-  have ready := Indexed.unchanged hold (v := v) (apart.smaller (List.subset_append_left ..)) kept same
+  have ready := Indexed.unchanged hold (v := v) (apart.smaller protectedFields.visible) kept same
   have frozen : PreservesFields saved h t := by
     apply PreservesFields.of_keeps kept
     apply Memory.Disjoint.symm
     rintro y hy z hz
     obtain rfl := List.mem_singleton.mp hz
-    exact apart y (List.mem_append_right _ hy)
+    exact apart y (protectedFields.saved hy)
   obtain ⟨_,more,go⟩ := after
   have step : Step ⟨running i c f k,h⟩ (es ++ e.events) ⟨running i e.target f k,t⟩ :=
     p.actual hold (by simp [Semantics.advance,loc,read,written,running,follow])

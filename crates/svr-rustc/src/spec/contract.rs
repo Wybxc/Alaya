@@ -118,6 +118,14 @@ pub(crate) struct OperationSource {
 }
 
 pub(crate) fn operation_index(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<usize> {
+    helper_index(tcx, id, "__alaya_operation_")
+}
+
+pub(crate) fn resource_index(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<usize> {
+    helper_index(tcx, id, "__alaya_resources_")
+}
+
+fn helper_index(tcx: TyCtxt<'_>, id: LocalDefId, prefix: &str) -> Option<usize> {
     if tcx.def_kind(id) != DefKind::Fn
         || !crate::generated_by(
             tcx,
@@ -129,7 +137,7 @@ pub(crate) fn operation_index(tcx: TyCtxt<'_>, id: LocalDefId) -> Option<usize> 
     }
     tcx.item_name(id.to_def_id())
         .as_str()
-        .strip_prefix("__alaya_operation_")?
+        .strip_prefix(prefix)?
         .parse()
         .ok()
 }
@@ -163,7 +171,7 @@ pub(crate) fn operations(
             .collect::<Check<_>>()?;
         let result = rust_type(tcx, op.output())?;
         let source = helpers.get(&(owner, idx));
-        let (requires, ensures) = if let Some(helper) = source.filter(|s| s.predicate.is_none()) {
+        let (requires, ensures) = if let Some(helper) = source {
             let args = op
                 .inputs()
                 .iter()

@@ -106,6 +106,31 @@ def resumed (n : Nat) (s : Values) (d : Delivery) (width : Nat) (r : Values) :=
   let z := patch n s d.loans (r.data.drop width)
   patch n z (List.range' d.dest d.result.length) (r.data.take d.result.length)
 
+theorem Memory.Holds.resumeOn {b c f h s} (a : Holds b f h c s)
+    {image : Image} {args : List Scalar} {d : Delivery} {lent : Fields}
+    {r : Values} {t : Radium.Heap} {e : Edge}
+    (check : CallFits b c image.body.cfg.signature args d)
+    (choice : e ∈ continuations d.resume) (fields : chooseFields f.fields d.loans = some lent)
+    (retained : Retained image.body.cfg.signature lent t r) (kept : KeepsOn h t f.fields lent) (valid : fits r 0 image.body.cfg.signature.outputs)
+    (arity : r.data.length = image.body.cfg.signature.outputs.length) :
+    ∃ u, storeFields t ((f.fields.drop d.dest).take d.result.length)
+        (r.data.take d.result.length) = some u ∧
+      Holds b f u e.target (resumed b.fields.length s d image.body.cfg.signature.resultWidth r) ∧
+      Keeps t u f.fields ∧ u.active = t.active := by
+  obtain ⟨_,_,_,_,_,_,wt,layout,_,arms⟩ := check
+  have sel := choose_iff.mp fields
+  have ready := sel.restore a.ready retained.ready kept
+  have known := Knows.changed a.known a.ready sel kept retained.contents
+    (next := c.storage.initialized) (fun _ hi => .inl hi) a.length
+  have after : Holds b f t c _ := ⟨a.types,ready,known,a.old,a.placed⟩
+  have count : (r.data.take d.result.length).length = d.result.length := by
+    have size := congrArg List.length layout
+    simp only [List.length_take] at size ⊢
+    omega
+  obtain ⟨u,store,holds,frame,sz⟩ := after.store wt
+    ⟨_,count,fits_take valid layout⟩ (arms e choice)
+  exact ⟨u,store,holds,frame,sz⟩
+
 theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
     {image : Image} {args : List Scalar} {d : Delivery} {lent : Fields}
     {r : Values} {t : Radium.Heap} {e : Edge}
@@ -117,18 +142,9 @@ theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
         (r.data.take d.result.length) = some u ∧
       Holds b f u e.target (resumed b.fields.length s d image.body.cfg.signature.resultWidth r) ∧
       Keeps h u f.fields ∧ u.active = h.active := by
-  obtain ⟨_,_,_,_,_,_,wt,layout,_,arms⟩ := check
+  obtain ⟨u,store,holds,frame,sz⟩ := a.resumeOn check choice fields result.retained
+    (Keeps.onFields result.kept) valid arity
   have sel := choose_iff.mp fields
-  have ready := sel.restore a.ready result.retained.ready result.kept
-  have known := Knows.changed a.known a.ready sel result.kept result.retained.contents
-    (next := c.storage.initialized) (fun _ hi => .inl hi) a.length
-  have after : Holds b f t c _ := ⟨a.types,ready,known,a.old,a.placed⟩
-  have count : (r.data.take d.result.length).length = d.result.length := by
-    have size := congrArg List.length layout
-    simp only [List.length_take] at size ⊢
-    omega
-  obtain ⟨u,store,holds,frame,sz⟩ := after.store wt
-    ⟨_,count,fits_take valid layout⟩ (arms e choice)
   refine ⟨u,store,holds,?_,sz.trans result.restored⟩
   intro reg v atH apart
   exact frame (result.kept atH (fun x hx => apart x (sel.subset hx))) apart

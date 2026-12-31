@@ -41,4 +41,46 @@ pub fn replace(data: &mut [u16], i: usize, count: &mut u16, value: u16) -> u16 {
     old
 }
 
+/// Use only the callback's public contract. Its first return value
+/// and the updated counter must survive the second invocation.
+#[alaya::total]
+#[alaya::spatial(previous)]
+#[requires(contents::slot(cells(data), i, previous))]
+#[requires(i < data.len())]
+#[requires(*count <= u16::MAX - 2)]
+#[requires(own(*count))]
+#[ensures(contents::exchange(cells(data), i, value, previous, result))]
+#[ensures(points_to(*count,old(*count)+2))]
+pub fn twice_by(
+    data: &mut [u16],
+    i: usize,
+    count: &mut u16,
+    value: u16,
+    #[total]
+    #[spatial(previous)]
+    #[requires(contents::slot(cells(data), i, previous))]
+    #[requires(i < data.len())]
+    #[requires(*count < u16::MAX)]
+    #[requires(own(*count))]
+    #[ensures(contents::exchange(cells(data), i, value, previous, result))]
+    #[ensures(points_to(*count,old(*count)+1))]
+    put: fn(data: &mut [u16], i: usize, count: &mut u16, value: u16) -> u16,
+) -> u16 {
+    let prior = put(data, i, count, 0);
+    put(data, i, count, value);
+    prior
+}
+
+#[alaya::total]
+#[alaya::spatial(previous)]
+#[requires(contents::slot(cells(data), i, previous))]
+#[requires(i < data.len())]
+#[requires(*count <= u16::MAX - 2)]
+#[requires(own(*count))]
+#[ensures(contents::exchange(cells(data), i, value, previous, result))]
+#[ensures(points_to(*count,old(*count)+2))]
+pub fn twice(data: &mut [u16], i: usize, count: &mut u16, value: u16) -> u16 {
+    twice_by(data, i, count, value, replace)
+}
+
 fn main() {}

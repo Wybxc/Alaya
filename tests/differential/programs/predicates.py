@@ -107,6 +107,18 @@ profile = "bi"
 
     artifact = work / "target/alaya/contracts/independent/lib.json"
     mixed = (ROOT / "examples/proof-mode/examples/mixed.rs").read_text().split("fn main()")[0]
+    definitions, provider, callback, _ = mixed.split("#[alaya::total]")
+    operation = definitions + "#[alaya::total]" + callback
+    for source, changed, error in [
+        ("    #[total]", "", "only guarantees partial correctness"),
+        ("    put(data, i, count, value);", "", "cannot establish the spatial conclusion"),
+        ("    prior\n}", "    0\n}", "cannot establish the spatial conclusion"),
+        ("<= u16::MAX - 2", "< u16::MAX", "cannot establish the spatial conclusion"),
+        ("old(*count)+1", "old(*count)+2", "cannot establish the spatial conclusion"),
+    ]:
+        require(operation.count(source) == 1, source)
+        verify(operation.replace(source, changed), error)
+    mixed = definitions + "#[alaya::total]" + provider.split("///")[0]
     verify(mixed, name="replace")
     for source, changed, error in [
         ("old(*count)+1", "old(*count)+2", "cannot establish the spatial conclusion"),

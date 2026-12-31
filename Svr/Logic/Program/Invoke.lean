@@ -56,7 +56,6 @@ theorem Executes.call {scope : Scope} {mode : Correctness}
     (target : i.target slot = some callee) (capacity : callee.cost ≤ i.reserve)
     (sig : i.body.imports[slot]? = some callee.body.cfg.signature)
     (views : Selects i.body.cfg.signature.slices d.bases callee.body.cfg.signature.slices)
-    (direct : d.loans = [])
     (valid : fits (values s args) 0 callee.body.cfg.signature.inputs)
     (arity : (values s args).data.length = callee.body.cfg.signature.inputs.length)
     (provider : Conditions.Checked callee api mode) (covers : scope ≤ .full mode)
@@ -71,16 +70,15 @@ theorem Executes.call {scope : Scope} {mode : Correctness}
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked
   obtain ⟨read,lent,fields,supplies⟩ := hold.lend check
-  have empty : lent = [] := by rw [direct] at fields; exact (Option.some.inj fields).symm
-  subst lent
+  have subset := (choose_iff.mp fields).subset
   obtain ⟨passed,selected,matched⟩ := selectTypes types views
   have selected' : chooseFields f.bases d.bases = some passed := roots.symm ▸ choose_iff.mpr selected
   let input := values s args
-  let a : Boundary.Arguments := ⟨input,passed⟩
+  let a : Boundary.Arguments := ⟨input,lent ++ passed⟩
   let sg := callee.body.cfg.signature
-  have nil : sg.ownedTypes = [] := supplies.types.symm
-  have fixed : Conditions.fixed sg a = [] := by simp [Conditions.fixed,nil]
-  have bases : Conditions.bases sg a = passed := by simp [Conditions.bases,nil,a]
+  have len : sg.ownedTypes.length = lent.length := by simp [sg,← supplies.types]
+  have fixed : Conditions.fixed sg a = lent := by simp [Conditions.fixed,len,a]
+  have bases : Conditions.bases sg a = passed := by simp [Conditions.bases,len,a]
   have accepted : Conditions.Accepts sg a := by
     refine ⟨valid,arity,?_,?_,?_⟩
     · rw [fixed]; exact supplies.types
@@ -92,9 +90,8 @@ theorem Executes.call {scope : Scope} {mode : Correctness}
   have budget := room.mono capacity
   obtain ⟨g,t,entry,roots',ready⟩ := enterWith passed provider.layout
     (budget.mono (Nat.le_add_right _ _)) supplies valid
-  have startExec : start callee h passed input (saved :: k) =
+  have startExec : start callee h (lent ++ passed) input (saved :: k) =
       some ⟨running callee callee.body.entry g (saved :: k),t⟩ := by
-    simp only [List.nil_append] at entry
     simp [start,input,entry]
   have push := p.actual (k := k) (events := es) hold (d := ⟨running callee callee.body.entry g
       (saved :: k),t⟩) (by
@@ -102,29 +99,25 @@ theorem Executes.call {scope : Scope} {mode : Correctness}
     simp [Semantics.advance,target,fields,read,selected',startExec,saved])
   have auth := Authorized.push (gs := gs) (p.covers.atPoint p.permits hold)
     checked initial startExec
-  have entered := protectedFields.push hold.ready ready
+  obtain ⟨rest,entered,returnedFields⟩ := protectedFields.push hold.ready subset ready
   let post := api.post (cells passed) input
   let continuationFrame := Alaya.BI.saved inferInstance (returned inferInstance sg post) after
   have child := run a accepted
   rw [bases] at child
   rw [projectCells_eq selected]
-  refine authorizedStep push auth (fun _ => Piece.valid_single.mp) (enterChange limit ready) _ ?_
+  refine authorizedStep push auth (fun _ => Piece.valid_single.mp) (enterChange limit (List.Subset.trans subset protectedFields.visible) ready) _ ?_
   intro substep pushed
   refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp)
     (child g t (saved :: k) suspended ready.holds roots' matched (budget.after ready.spent)
       _ _ entered (continuationFrame ∗ₙ extra) E Φ substep (covers (scope.down ok pushed)) ?_)
   intro r u trace restored keep obs retained ptr
   obtain ⟨e,choice,live,more,go⟩ := next r.observation obs
-  have still : PreservesFields limit.fields h u :=
-    PreservesFields.trans (.of_keeps ready.saved (by simp [Memory.Disjoint])) keep
-  obtain ⟨same,preserved⟩ := protectedFields.split still
+  obtain ⟨same,preserved⟩ := returnedFields keep
   have restoredActive := restored.trans ready.restore
-  have caller := same.restore hold
   change Retained sg (borrowed callee.body g) u r.observation at retained
-  rw [show borrowed callee.body g = [] from ready.borrowed] at retained ptr
-  have result : Delivered callee u [] r.observation u := ⟨retained,Keeps.refl u [],rfl⟩
-  obtain ⟨v,write,hold',unchanged,active⟩ := caller.resume check (resume_member choice)
-    fields result obs.1 obs.2
+  rw [show borrowed callee.body g = lent from ready.borrowed] at retained ptr
+  obtain ⟨v,write,hold',unchanged,active⟩ := hold.resumeOn check (resume_member choice)
+    fields retained same obs.1 obs.2
   have deliver : DeliveryFits i.body sg d := check.2.2.2.2.2.2.2.2.1
   obtain ⟨_,route,installed⟩ := deliver.deliver hold.placed hold.types
     (choose_iff.mp fields) supplies.ready ptr choice

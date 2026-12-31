@@ -83,8 +83,8 @@ theorem Holds.clear (a : Holds b f h c s) {base width : Nat} {e : Edge}
       Holds b f t e.target s ∧ Keeps h t f.fields ∧ t.active = h.active := by
   have sel := slice f.fields base width (a.length.symm ▸ ok.1)
   obtain ⟨t,zero,ready,kept,shape⟩ := clearFields_rule (sel.ready a.ready List.nodup_range')
-  exact ⟨t,zero,⟨a.types,sel.restore a.ready ready kept,
-    Knows.cleared a.known a.ready sel kept ok.2,a.old,a.placed⟩,kept.weaken sel.subset,shape_active shape⟩
+  exact ⟨t,zero,⟨a.types,sel.restore a.ready ready kept.onFields,
+    Knows.cleared a.known a.ready sel kept.onFields ok.2,a.old,a.placed⟩,kept.weaken sel.subset,shape_active shape⟩
 
 theorem Holds.store (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {e : Edge}
     (wt : Writes b base ts) (v : TypedValue ts)
@@ -98,8 +98,8 @@ theorem Holds.store (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {e
   have count : v.data.length = ((f.fields.drop base).take ts.length).length := by simp [sel.1,v.width]
   obtain ⟨t,write,ready,reads,kept,shape⟩ := storeFields_rule (sel.ready a.ready List.nodup_range')
     count (by rw [types]; exact v.valid)
-  exact ⟨t,write,⟨a.types,sel.restore a.ready ready kept,
-    Knows.changed a.known a.ready sel kept reads after a.length,a.old,a.placed⟩,
+  exact ⟨t,write,⟨a.types,sel.restore a.ready ready kept.onFields,
+    Knows.changed a.known a.ready sel kept.onFields reads after a.length,a.old,a.placed⟩,
     kept.weaken sel.subset,shape_active shape⟩
 
 theorem Holds.assign (a : Holds b f h c s) {base : Nat} {ts : List ScalarType} {rhs : Rvalue} {e : Edge}

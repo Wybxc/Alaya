@@ -6,7 +6,9 @@ fields as such a cell, even if a forged view points into a live frame. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics Svr.Rust Memory Noel Ghost Jingle.Std
 
-/-- The finite set of saved fields is exact even for uninitialized slots. -/
+/-- Every current or suspended field remains inside the execution guard,
+including uninitialized slots. A loan can appear in several guard frames
+but it belongs only to the innermost active frame. -/
 def PreservesFields (xs : Fields) (h t : Radium.Heap) : Prop :=
   ∀ x ∈ xs, ∀ {v}, At h x.region v → At t x.region v
 
@@ -45,7 +47,7 @@ def extendFrame (limit g : Frame) : Frame :=
 
 structure Suspended (f limit : Frame) (xs : Fields) (h : Radium.Heap) : Prop where
   below : limit.first ≤ f.first
-  fields : limit.fields = f.fields ++ xs
+  fields : f.fields ++ xs ⊆ limit.fields
   pending : Ready h xs
   apart : Memory.Disjoint f.fields xs
   older : ∀ x ∈ xs, Before f.first x.region
@@ -61,31 +63,54 @@ theorem Suspended.pop (stack : Suspended f limit xs h) :
     PreservesFields xs h (h.close f.first) :=
   fun x hx _ live => live.close (stack.older x hx)
 
-theorem Suspended.push {b s} (stack : Suspended f limit xs h)
-    (ready : Ready h f.fields) (entry : Entered b s h [] g t) :
-    Suspended g (extendFrame limit g) limit.fields t := by
-  have all : Ready h limit.fields := by
-    rw [stack.fields]
-    exact ready_append.mpr ⟨ready,stack.pending,stack.apart⟩
-  have older : ∀ x ∈ limit.fields, Before g.first x.region := by
+theorem Suspended.visible (stack : Suspended f limit xs h) : f.fields ⊆ limit.fields :=
+  fun _ mem => stack.fields (List.mem_append_left _ mem)
+
+theorem Suspended.saved (stack : Suspended f limit xs h) : xs ⊆ limit.fields :=
+  fun _ mem => stack.fields (List.mem_append_right _ mem)
+
+/-- Suspend the complement of the subobjects passed as loans. Other
+bytes owned by a user predicate belong to neither private frame. -/
+theorem Suspended.push {b s lent} (stack : Suspended f limit xs h)
+    (ready : Ready h f.fields) (part : lent ⊆ f.fields) (entry : Entered b s h lent g t) :
+    ∃ rest, Suspended g (extendFrame limit g) rest t ∧
+      ∀ {u}, PreservesFields rest t u → KeepsOn h u f.fields lent ∧ PreservesFields xs h u := by
+  classical
+  let rest := (f.fields ++ xs).filter fun x => decide (∀ y ∈ lent, Apart y x)
+  have member (x) : x ∈ rest ↔ x ∈ f.fields ++ xs ∧ (∀ y ∈ lent, Apart y x) := by
+    simp only [rest,List.mem_filter,decide_eq_true_eq]
+  have all : Ready h (f.fields ++ xs) := ready_append.mpr ⟨ready,stack.pending,stack.apart⟩
+  have sub : rest ⊆ f.fields ++ xs := fun _ hx => ((member _).mp hx).1
+  have ok : Ready h rest :=
+    ⟨fun x hx => all.valid x (sub hx),all.apart.sublist (List.filter_sublist)⟩
+  have older : ∀ x ∈ rest, Before g.first x.region := by
     intro x mem
-    obtain ⟨_,live⟩ := (all.valid x mem).2
+    obtain ⟨_,live⟩ := (ok.valid x mem).2
     rw [entry.first]
     exact live.bound
-  refine ⟨Nat.min_le_right ..,rfl,Keeps.ready entry.saved (by simp [Memory.Disjoint]) all,?_,older⟩
-  exact fun x hx y hy => entry.outside (older y hy) (by simp) x hx
-
-theorem Suspended.split (stack : Suspended f limit xs h) (keep : PreservesFields limit.fields h t) :
-    PreservesFields f.fields h t ∧ PreservesFields xs h t := by
-  rw [stack.fields] at keep
-  exact ⟨keep.subset (List.subset_append_left ..),keep.subset (List.subset_append_right ..)⟩
+  refine ⟨rest,⟨Nat.min_le_right ..,?_,Keeps.ready entry.saved (by simp [Memory.Disjoint]) ok,
+    ?_,older⟩,?_⟩
+  · intro x hx
+    exact (List.mem_append.mp hx).elim (List.mem_append_left _)
+      (fun mem => List.mem_append_right _ (stack.fields (sub mem)))
+  · exact fun x hx y hy => entry.outside (older y hy) ((member y).mp hy).2 x hx
+  · intro u keep
+    have still : PreservesFields rest h u :=
+      PreservesFields.trans (.of_keeps entry.saved (by simp [Memory.Disjoint])) keep
+    constructor
+    · intro x hx free live
+      obtain ⟨repr,v,prior⟩ := live
+      have after := still x ((member x).mpr ⟨List.mem_append_left _ hx,free⟩) prior
+      exact ⟨⟨repr,v,after⟩,by simp [Field.load,after.read,prior.read]⟩
+    · exact still.subset fun x hx => (member x).mpr
+        ⟨List.mem_append_right _ hx, fun y hy => stack.apart y (part hy) x hx⟩
 
 theorem Suspended.localChange (stack : Suspended f limit xs h)
     (kept : Keeps h t f.fields) (stable : t.active = h.active) :
     Changes ((Piece.auth h).join (executing h (outside limit)))
       ((Piece.auth t).join (executing t (outside limit))) :=
   Indexed.preserve fun _ free prior => kept.asset stable
-    (free.2.smaller (by rw [stack.fields]; exact List.subset_append_left ..)) prior
+    (free.2.smaller stack.visible) prior
 
 theorem Suspended.closeChange (stack : Suspended f limit xs h) :
     Changes ((Piece.auth h).join (executing h (outside limit)))
@@ -130,14 +155,15 @@ private theorem enclosing {a : Asset} (outer : outside (extendFrame limit g) a) 
     exact ⟨i,Nat.lt_of_lt_of_le lt (Nat.min_le_left ..),p⟩
   | allocation => exact Nat.lt_of_lt_of_le outer.1 (Nat.min_le_left ..)
 
-theorem enterChange {b s} (limit : Frame) (entry : Entered b s h [] g t) :
+theorem enterChange {b s lent} (limit : Frame) (sub : lent ⊆ limit.fields)
+    (entry : Entered b s h lent g t) :
     Changes ((Piece.auth h).join (executing h (outside limit)))
       ((Piece.auth t).join (executing t (outside (extendFrame limit g)))) := by
   refine Indexed.transition ?_
   intro a outer live
   have frame : Framed (· = a) t g :=
     entry.protect (by rintro _ rfl; exact live)
-      (by intro asset _; cases asset <;> simp [Outside])
+      (by rintro _ rfl; exact outer.2.smaller sub)
   exact ⟨frame.intact a rfl,combine outer ⟨frame.older a rfl,frame.free a rfl⟩⟩
 
 theorem Suspended.resumeChange (stack : Suspended f limit xs h) (g : Frame)
@@ -147,7 +173,7 @@ theorem Suspended.resumeChange (stack : Suspended f limit xs h) (g : Frame)
   refine Indexed.transition ?_
   intro a frame live
   have outer := enclosing frame
-  exact ⟨kept.asset active (outer.2.smaller (by rw [stack.fields]; exact List.subset_append_left ..))
+  exact ⟨kept.asset active (outer.2.smaller stack.visible)
     live,outer⟩
 
 end Svr.Logic.Spatial

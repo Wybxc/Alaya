@@ -51,7 +51,7 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
   | .call k args d =>
     match slots[k]?, d.resume with
     | some p, .direct _ =>
-      if Memory.Selects sig.slices d.bases p.signature.slices ∧ d.loans = [] ∧
+      if Memory.Selects sig.slices d.bases p.signature.slices ∧
           args.length = p.signature.inputs.length ∧ p.mode.covers mode then
         let input := values s args
         require (fits input 0 p.signature.inputs) <|
@@ -138,7 +138,7 @@ theorem fieldAt {p : Checkpoint} {q : SpatialFormula} (fit : p.Fits i.body c)
   intro f h k gs hold roots types room limit saved stack extra start accounts E Φ stage member kont
   have free : Memory.External (outside limit) f.fields := by
     intro a ha
-    exact ha.2.smaller (by rw [stack.fields]; exact List.subset_append_left ..)
+    exact ha.2.smaller stack.visible
   obtain ⟨expose,collect⟩ := Checkpoint.access fit ok hold free start.config accounts m
   refine before (Complete.trans (BI.sep_mono_left expose) BasicUpdate.frame_right) ?_
   refine Checkpoint.localRule (View.atSlot (f.fields[·]?)) s fit.1 balanced same rule fun _ fact => ?_
@@ -250,8 +250,8 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
           unfold invoke pending
           simp only [← same]
           refine choose fun g => Executes.call (api := slot.family g SpatialProp inferInstance)
-            p target capacity sig ok.1 ok.2.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2.2)) ?_
-          · simpa [values,ofFields] using ok.2.2.1
+            p target capacity sig ok.1 valid ?_ (checked g) (Scope.trans le (Scope.covers ok.2.2)) ?_
+          · simpa [values,ofFields] using ok.2.1
           · intro r obs
             refine ⟨e,by rw [route]; rfl,?_⟩
             rw [vector_eq obs]
