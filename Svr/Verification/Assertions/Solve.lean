@@ -49,6 +49,7 @@ private partial def firstWitness (c : Context) (p q : Expr) : MetaM (Option Expr
     let narrowed ← specialize? c body
     let target := (narrowed.map Prod.fst).getD body
     let some _ ← c.select p (c.footprint target) | return none
+    inferEqualities zs[0]! target
     if narrowed.isSome then fillAbsent zs[0]! target
     let z ← instantiateMVars zs[0]!
     return if z.hasMVar then none else some z

@@ -455,7 +455,40 @@ pub fn set(x: &mut Option<Box<borrower::Pair<u32>>>, v: u32) -> u32 {
         verify(root, "writer", "contract verification failed for writer::set")
 
 
+def equalities(root):
+    """Two ghosts are fixed by a chain of equations outside the footprint."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["equations"]\n')
+    program = """
+#[alaya::module]
+pub mod relation {
+    #[logic]
+    pub fn agrees(x:Int,a:Int,b:Int) -> IProp {
+        empty(a == b && b == x)
+    }
+    #[logic]
+    pub fn output(z:Int,a:Int) -> IProp { empty(z == a) }
+    #[logic]
+    pub fn same(x:Int) -> IProp { empty(x == x) }
+}
+#[alaya::spatial(a,b)]
+#[requires(relation::agrees(x,a,b))]
+#[ensures(relation::output(result,a))]
+pub fn duplicate(x:u16) -> u16 { x }
+#[alaya::spatial]
+#[requires(relation::same(x))]
+#[ensures(relation::output(result,x))]
+pub fn invoke(x:u16) -> u16 { duplicate(x) }
+"""
+    source = package(root, "equations", program)
+    verify(root, "equations")
+    # Guessing a witness never discharges the side conditions.
+    source.write_text(program.replace("b == x", "b == x && a == 0"))
+    verify(root, "equations", "contract verification failed for equations::invoke")
+
+
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        equalities(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         optional_projection(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

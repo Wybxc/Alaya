@@ -36,14 +36,46 @@ partial def specialize? (c : Context) (goal : Expr) : MetaM (Option (Expr × Exp
     return some (c.sep x y,c.law ``Alaya.BI.mono #[x,l,y,r,hx,hy])
   return none
 
-/-- A missing branch may hide a payload binder completely. Instantiate
-only unused integer variables and replay the full proof with that term. -/
-def fillAbsent (term remaining : Expr) : MetaM Unit := do
+private def reduceProjections (remaining : Expr) : MetaM Expr := do
   -- A projection out of a tuple must not keep its absent siblings alive.
-  let visible ← Core.transform (← instantiateMVars remaining) (post := fun e => do
+  Core.transform (← instantiateMVars remaining) (post := fun e => do
     if let .proj ``Prod i pair := e then
       if pair.isAppOfArity ``Prod.mk 4 then return .done pair.getAppArgs[i+2]!
     return .done e)
+
+/-- A ghost can be fixed by an equality in the precondition without
+occurring in its footprint. Use only bare unknowns and known values.
+The caller must still establish every equality in the original assertion. -/
+def inferEqualities (term remaining : Expr) : MetaM Unit := do
+  let mut holes ← Meta.getMVars term
+  if holes.isEmpty then return
+  let remaining ← reduceProjections remaining
+  for _ in [:holes.size] do
+    visit holes remaining
+    let pending ← Meta.getMVars term
+    if pending.size == holes.size then break
+    holes := pending
+where
+  visit (holes : Array MVarId) (e : Expr) : MetaM Unit := do
+    let a := expose e
+    if a.isAppOfArity ``Alaya.BI.sep 4 || a.isAppOfArity ``And 2 then
+      visit holes a.appFn!.appArg!
+      visit holes a.appArg!
+    else if a.isAppOfArity ``Alaya.BI.emptyFact 3 then
+      visit holes a.appArg!
+    else if a.isAppOfArity ``Eq 3 then
+      let x ← instantiateMVars a.appFn!.appArg!
+      let y ← instantiateMVars a.appArg!
+      if x.hasMVar != y.hasMVar then
+        let (hole,value) := if x.hasMVar then (x,y) else (y,x)
+        let .mvar m ← Meta.whnf hole | return
+        if holes.contains m then discard <| Meta.isDefEq hole value
+  partial_fixpoint
+
+/-- A missing branch may hide a payload binder completely. Instantiate
+only unused integer variables and replay the full proof with that term. -/
+def fillAbsent (term remaining : Expr) : MetaM Unit := do
+  let visible ← reduceProjections remaining
   let needed ← Meta.getMVars visible
   for m in ← Meta.getMVars term do
     if !needed.contains m && (← Meta.isDefEq (← m.getType) (mkConst ``Int)) then
@@ -83,7 +115,9 @@ def inferInstanceFor (env : ScopeOfProof) (c : Context) (p slot views input : Ex
   let target := c.footprint projected
   let some part ← c.select p target
     | throwError "cannot satisfy the spatial precondition of {slot}\nneed {target}\nhave {p}"
-  if known.isNone && narrowed.isSome then fillAbsent g projected
+  if known.isNone then
+    inferEqualities g projected
+    if narrowed.isSome then fillAbsent g projected
   let index ← instantiateMVars g
   if index.hasMVar then throwError "cannot infer the mathematical arguments of {slot} from {p}"
   let part : Mode.Selection := ⟨← instantiateMVars part.selected,← instantiateMVars part.frame,
