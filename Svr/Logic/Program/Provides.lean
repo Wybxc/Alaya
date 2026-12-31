@@ -10,7 +10,7 @@ structure Provides (image : Image) (api : PublicSpec) : Prop where
   signature : image.body.cfg.signature = api.signature
   checked : WellFormed image.body
   enough : Enough image
-  invoke : ∀ s, api.contract.pre s → Invoke image s (api.contract.post s)
+  invoke : ∀ s, api.contract.pre s → Invoke image s (api.contract.post s) image.cost (.full api.mode)
 
 namespace Provides
 variable {image : Image} {api : PublicSpec}
@@ -24,8 +24,8 @@ theorem outputs (p : Provides image api) : Representable api.signature.outputs :
   exact p.checked.2.2.2.2.2
 
 theorem call (p : Provides image api) {s : Values} {K : Values → Prop} (h : api.contract.call s K) :
-    Invoke image s fun r => fits r 0 image.body.cfg.signature.outputs ∧
-      r.data.length = image.body.cfg.signature.outputs.length ∧ K r := by
+    Invoke image s (fun r => fits r 0 image.body.cfg.signature.outputs ∧
+      r.data.length = image.body.cfg.signature.outputs.length ∧ K r) image.cost (.full api.mode) := by
   refine (p.invoke s h.1).mono ?_
   intro r post
   rw [p.signature]
@@ -35,7 +35,7 @@ theorem refine {impl : PublicSpec} (p : Provides image impl) (h : Refines impl a
     Provides image api := by
   refine ⟨p.signature.trans h.signature,p.checked,p.enough,?_⟩
   intro s pre
-  exact (p.invoke s (h.pre s pre)).mono fun r post => h.post s r pre post
+  exact ((p.invoke s (h.pre s pre)).restrict (Spatial.Scope.covers h.guarantee)).mono fun r post => h.post s r pre post
 
 end Provides
 

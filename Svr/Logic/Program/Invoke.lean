@@ -36,19 +36,20 @@ private theorem resumePost (sg : Svr.Rust.Signature) (post k : Values → Spatia
 
 /-- Save the continuation when replacing one verified contract by another.
 No machine step is added. The postcondition is obtained from the same run. -/
-theorem Executes.adapt {loans i c ps xs s} {P : SpatialProp} {K after : Values → SpatialProp}
-    (run : Executes loans i c ps xs s P K) :
+theorem Executes.adapt {scope : Scope} {loans i c ps xs s} {P : SpatialProp} {K after : Values → SpatialProp}
+    (run : Executes loans i c ps xs s P K scope) :
     Executes loans i c ps xs s (Alaya.BI.obligations inferInstance P
-      (returned inferInstance i.body.cfg.signature K) after) after := by
-  intro f h k gs hold roots types room limit outer protectedFields extra startState accounts E Φ kont
+      (returned inferInstance i.body.cfg.signature K) after) after scope := by
+  intro f h k gs hold roots types room limit outer protectedFields extra startState accounts E Φ stage ok kont
   refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp)
-    (run f h k gs hold roots types room limit outer protectedFields _ E Φ ?_)
+    (run f h k gs hold roots types room limit outer protectedFields _ E Φ stage ok ?_)
   intro r u trace closed keep obs retained ptr
   refine Complete.trans (BI.sep_mono_right (Complete.trans BI.sep_assoc.mpr
     (BI.sep_mono_left (resumePost _ K after r.observation obs))))
     (kont r u trace closed keep obs retained ptr)
 
-theorem Executes.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
+theorem Executes.call {scope : Scope} {mode : Correctness}
+    {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
     {slot : Nat} {s : Values} {args : List Scalar} {d : Delivery} {es : Events}
     {xs : Fields} {api : Conditions SpatialProp} {K after : Values → SpatialProp}
     (p : Instruction loans i c ps (.call slot args d) es qs)
@@ -58,15 +59,15 @@ theorem Executes.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs
     (direct : d.loans = [])
     (valid : fits (values s args) 0 callee.body.cfg.signature.inputs)
     (arity : (values s args).data.length = callee.body.cfg.signature.inputs.length)
-    (provider : Conditions.Checked callee api)
+    (provider : Conditions.Checked callee api mode) (covers : scope ≤ .full mode)
     (next : ∀ r, Observed callee.body.cfg.signature r →
       ∃ e, continuation r d.resume = some e ∧ Continues loans i qs e xs
-        (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) (after r) K) :
+        (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) (after r) K scope) :
     Executes loans i c ps xs s
       (let view := projectCells inferInstance (cells xs) d.bases
        Alaya.BI.obligations inferInstance (api.pre view (values s args))
-         (returned inferInstance callee.body.cfg.signature (api.post view (values s args))) after) K := by
-  intro f h k gs hold roots types room limit outer protectedFields extra startState accounts E Φ kont
+         (returned inferInstance callee.body.cfg.signature (api.post view (values s args))) after) K scope := by
+  intro f h k gs hold roots types room limit outer protectedFields extra startState accounts E Φ stage ok kont
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked
   obtain ⟨read,lent,fields,supplies⟩ := hold.lend check
@@ -108,9 +109,10 @@ theorem Executes.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs
   rw [bases] at child
   rw [projectCells_eq selected]
   refine authorizedStep push auth (fun _ => Piece.valid_single.mp) (enterChange limit ready) _ ?_
+  intro substep pushed
   refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp)
     (child g t (saved :: k) suspended ready.holds roots' matched (budget.after ready.spent)
-      _ _ entered (continuationFrame ∗ₙ extra) E Φ ?_)
+      _ _ entered (continuationFrame ∗ₙ extra) E Φ substep (covers (scope.down ok pushed)) ?_)
   intro r u trace restored keep obs retained ptr
   obtain ⟨e,choice,live,more,go⟩ := next r.observation obs
   have still : PreservesFields limit.fields h u :=
@@ -134,13 +136,15 @@ theorem Executes.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs
   have memory := active.trans restoredActive
   refine authorizedStep resume restore (fun _ => Piece.valid_single.mp)
     (protectedFields.resumeChange g unchanged active) _ ?_
+  intro tail resumedAt
   refine Complete.trans (BI.sep_mono_right (Complete.trans BI.sep_assoc.mpr
     (BI.sep_mono_left (resumePost sg post after r.observation obs))))
     (go f v k gs hold' roots types (room.restore memory) limit outer
-      (protectedFields.advance frozen) extra E Φ ?_)
+      (protectedFields.advance frozen) extra E Φ tail ⟨substep,scope.down ok pushed,resumedAt⟩ ?_)
   intro out z steps closed preserved' bounds result pointer
-  exact kont out z (.cons push auth (trace.trans (.cons resume restore steps)))
-    (closed.trans (Radium.Heap.close_congr memory _)) (frozen.trans preserved') bounds result pointer
+  exact Complete.trans (kont out z (.cons push auth (trace.trans (.cons resume restore steps)))
+    (closed.trans (Radium.Heap.close_congr memory _)) (frozen.trans preserved') bounds result pointer)
+    (Complete.trans (Stage.down pushed) (Stage.down resumedAt))
 
 run_meta Alaya.Language.audit [``Executes.call, ``Executes.adapt]
 end Svr.Logic.Spatial

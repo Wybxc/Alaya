@@ -1,4 +1,5 @@
 import Svr.Spec.Contract
+import Svr.Spec.Correctness
 import Svr.Spec.Assertion
 import Svr.Semantics.Storage
 
@@ -47,6 +48,7 @@ structure PublicSpec where
   after : Declaration := none
   beforeFits : Declaration.Fits signature.ownedTypes signature.tail before
   afterFits : Declaration.Fits signature.ownedTypes (finalSlots signature) after
+  mode : Correctness := .total
 
 /-- Even a function with no explicit postcondition must return a loan
 of a subobject with the declared pointee type. -/
@@ -81,6 +83,7 @@ abbrev Interface := List PublicSpec
 the order of mutable arguments. -/
 structure Refines (implementation api : PublicSpec) : Prop where
   signature : implementation.signature = api.signature
+  guarantee : implementation.mode.covers api.mode
   pre : ∀ s, api.contract.pre s → implementation.contract.pre s
   post : ∀ s r, api.contract.pre s → implementation.contract.post s r → api.contract.post s r
 

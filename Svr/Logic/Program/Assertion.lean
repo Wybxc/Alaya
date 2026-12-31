@@ -27,26 +27,28 @@ def Observed (sg : Svr.Rust.Signature) (v : Values) :=
 frame R. A provider must return both to its actual continuation. Other
 bytes may change when justified by the provider's assertion. -/
 def Executes (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
-    (bases : Fields) (s : Values) (P : SpatialProp) (K : Values → SpatialProp) : Prop :=
+    (bases : Fields) (s : Values) (P : SpatialProp) (K : Values → SpatialProp)
+    (scope : Scope := .full .total) : Prop :=
   ∀ f h k gs, Holds i.body f h c s → f.bases = bases →
     bases.map Field.type = i.body.cfg.signature.slices →
     Room h i.reserve →
     ∀ limit saved, Suspended f limit saved h → ∀ R : SpatialProp,
     let start : Machine := ⟨running i c f k,h⟩
     let stack := ⟨loans,ps⟩ :: gs
-    ∀ (E : CoPset) (Φ : Output → SpatialProp),
+    ∀ (E : CoPset) (Φ : Output → SpatialProp) (stage : Stage), stage ∈ scope →
       (∀ r t, Audited start stack ⟨.returning r k,t⟩ gs →
         t.active = (h.close f.first).active →
         PreservesFields saved h t →
         Observed i.body.cfg.signature r.observation →
         Retained i.body.cfg.signature (borrowed i.body f) t r.observation →
         ReturnsValue i.body.cfg.signature (borrowed i.body f) r →
-        owns (outside limit) t gs ∗ₙ K r.observation ∗ₙ R ⊢ₙ twp world E (.active (.returning r k)) Φ) →
-      owns (outside limit) h stack ∗ₙ P ∗ₙ R ⊢ₙ twp world E (.active start.config) Φ
+        owns (outside limit) t gs ∗ₙ K r.observation ∗ₙ R ⊢ₙ stage.check E (.active (.returning r k)) Φ) →
+      owns (outside limit) h stack ∗ₙ P ∗ₙ R ⊢ₙ stage.check E (.active start.config) Φ
 
 def Continues (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge)
-    (bases : Fields) (s : Values) (P : SpatialProp) (K : Values → SpatialProp) : Prop :=
-  ∃ qs, Permits ps (requests loans e.events) qs ∧ Executes loans i e.target qs bases s P K
+    (bases : Fields) (s : Values) (P : SpatialProp) (K : Values → SpatialProp)
+    (scope : Scope := .full .total) : Prop :=
+  ∃ qs, Permits ps (requests loans e.events) qs ∧ Executes loans i e.target qs bases s P K scope.prior
 
 namespace Executes
 
@@ -54,16 +56,23 @@ variable {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissions}
   {s z : Values} {P R : SpatialProp} {K : Values → SpatialProp} {bases : Fields}
   {a : Action} {es : Events} {e : Edge}
 
-theorem strengthen (sub : R ⊢ₙ P) (run : Executes loans i c ps bases s P K) :
-    Executes loans i c ps bases s R K := by
-  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ kont
+variable {scope : Scope}
+
+theorem restrict {A} (run : Executes loans i c ps bases s P K scope) (sub : A ≤ scope) :
+    Executes loans i c ps bases s P K A := by
+  intro f h k gs hold roots types room limit saved active extra start stack E Φ t ok
+  exact run f h k gs hold roots types room limit saved active extra E Φ t (sub ok)
+
+theorem strengthen (sub : R ⊢ₙ P) (run : Executes loans i c ps bases s P K scope) :
+    Executes loans i c ps bases s R K scope := by
+  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   exact Complete.trans (BI.sep_mono_right (BI.sep_mono_left sub))
-    (run f h k gs hold roots types room limit saved protectedFields extra E Φ kont)
+    (run f h k gs hold roots types room limit saved protectedFields extra E Φ stage ok kont)
 
 theorem advance (p : Instruction loans i c ps a es qs) (move : Moves i c s es a e z)
-    (after : Continues loans i qs e bases z P K) :
-    Executes loans i c ps bases s P K := by
-  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ kont
+    (after : Continues loans i qs e bases z P K scope) :
+    Executes loans i c ps bases s P K scope := by
+  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨_,more,next⟩ := after
   obtain ⟨t,action,ready,frame,stable⟩ := move f h k hold
   have step := p.actual hold action
@@ -71,17 +80,17 @@ theorem advance (p : Instruction loans i c ps a es qs) (move : Moves i c s es a 
     (t := t) (d := e.target) (p.permit more hold)
   have frozen := PreservesFields.of_keeps frame protectedFields.apart
   refine authorizedStep step auth (fun _ => Piece.valid_single.mp)
-    (protectedFields.localChange frame stable) _ (next f t k gs ready roots types
-      (room.restore stable) limit saved (protectedFields.advance frozen) extra E Φ ?_)
+    (protectedFields.localChange frame stable) _ (fun child earlier => next f t k gs ready roots types
+      (room.restore stable) limit saved (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
   intro r u trace active keeps bounded retained ptr
-  exact kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _))
-    (frozen.trans keeps) bounded retained ptr
+  exact Complete.trans (kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _))
+    (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
 theorem ret {xs : List Scalar} (p : Instruction loans i c ps (.ret xs) es qs)
     (allowed : Returned i.body.cfg.signature qs)
     (observed : Observed i.body.cfg.signature (values s xs)) :
-    Executes loans i c ps bases s (K (values s xs)) K := by
-  intro f h k gs hold _ _ _ limit saved protectedFields extra start stack E Φ kont
+    Executes loans i c ps bases s (K (values s xs)) K scope := by
+  intro f h k gs hold _ _ _ limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨read,ptr,out⟩ := hold.exit p.checked
   let r := output i.body.cfg.signature (f.pointers i.body c) (values s xs)
   have step : Step ⟨running i c f k,h⟩ es ⟨.returning r k,h.close f.first⟩ :=
@@ -89,8 +98,8 @@ theorem ret {xs : List Scalar} (p : Instruction loans i c ps (.ret xs) es qs)
   have auth := Authorized.pop (i := i) (gs := gs) (k := k)
     (r := r) (p.covers.atPoint p.permits hold) allowed
   exact authorizedStep step auth (fun _ => Piece.valid_single.mp)
-    protectedFields.closeChange _ (kont r _ (.cons step auth (.refl _ _)) rfl
-      protectedFields.pop observed out.retained ptr)
+    protectedFields.closeChange _ (fun _ earlier => Complete.trans (kont r _ (.cons step auth (.refl _ _)) rfl
+      protectedFields.pop observed out.retained ptr) (Stage.down earlier))
 
 private theorem group (f : Frame) (h : Radium.Heap) (gs : Accounts) (x : Field) (v : Int)
     (rest : SpatialProp) :
@@ -118,12 +127,12 @@ theorem load {dst : Nat} {src : Index} {v : Int}
     (p : Instruction loans i c ps (.loadIndex dst src e) es qs)
     (valid : 0 ≤ src.index.eval s ∧ src.index.eval s < src.length.eval s)
     (next : src.element.lo ≤ v ∧ v ≤ src.element.hi → Continues loans i qs e bases
-      (patch i.body.fields.length s (List.range' dst 1) [v]) P K) :
+      (patch i.body.fields.length s (List.range' dst 1) [v]) P K scope) :
     Executes loans i c ps bases s
       (cells bases src.slot (src.index.eval s) v ∗ₙ
         (cells bases src.slot (src.index.eval s) v -∗ₙ
-          (Connectives.pure (src.element.lo ≤ v ∧ v ≤ src.element.hi) →ₙ P))) K := by
-  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ kont
+          (Connectives.pure (src.element.lo ≤ v ∧ v ≤ src.element.hi) →ₙ P))) K scope := by
+  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨used,slot,write,init⟩ := p.checked
   obtain ⟨x,hx,ty⟩ := root (src := src) types slot
   have loc := Indexed.resolve (src := src) hold used (by rw [roots,hx]) ty valid
@@ -144,23 +153,24 @@ theorem load {dst : Nat} {src : Index} {v : Int}
   have frozen := PreservesFields.of_keeps keep protectedFields.apart
   refine authorizedStep step auth (fun _ => Piece.valid_single.mp)
     (protectedFields.localChange keep stable) _ ?_
+  intro child earlier
   refine Complete.trans (BI.sep_mono_right (Complete.trans BI.sep_assoc.mpr
     (BI.sep_mono_left (Complete.trans BI.wand_elim_right (BI.pure_imp_elim typed)))))
     (go f t k gs ready roots types (room.restore stable) limit saved
-      (protectedFields.advance frozen) extra E Φ ?_)
+      (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
   intro r u trace active keeps bounded retained ptr
-  exact kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _))
-    (frozen.trans keeps) bounded retained ptr
+  exact Complete.trans (kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _))
+    (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
 theorem store {dst : Index} {value : Scalar} {v : Int}
     (p : Instruction loans i c ps (.storeIndex dst value e) es qs)
     (valid : 0 ≤ dst.index.eval s ∧ dst.index.eval s < dst.length.eval s)
     (fits : dst.element.lo ≤ value.eval s ∧ value.eval s ≤ dst.element.hi)
-    (after : Continues loans i qs e bases s P K) :
+    (after : Continues loans i qs e bases s P K scope) :
     Executes loans i c ps bases s
       (cells bases dst.slot (dst.index.eval s) v ∗ₙ
-        (cells bases dst.slot (dst.index.eval s) (value.eval s) -∗ₙ P)) K := by
-  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ kont
+        (cells bases dst.slot (dst.index.eval s) (value.eval s) -∗ₙ P)) K scope := by
+  intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨used,slot,source,same⟩ := p.checked
   obtain ⟨x,hx,ty⟩ := root (src := dst) types slot
   have loc := Indexed.resolve (src := dst) hold used (by rw [roots,hx]) ty valid
@@ -190,14 +200,15 @@ theorem store {dst : Index} {value : Scalar} {v : Int}
     fun _ ok => Piece.valid_single.mp (Piece.valid_join.mp ok).1
   refine authorizedStep step auth pin
     (Indexed.writeChange free fresh stored kept stable) _ ?_
+  intro child earlier
   rw [← group]
   refine Complete.trans (BI.sep_mono_right
     (Complete.trans BI.sep_assoc.mpr (BI.sep_mono_left BI.wand_elim_right)))
     (go f t k gs ready roots types (room.restore stable) limit saved
-      (protectedFields.advance frozen) extra E Φ ?_)
+      (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
   intro r u trace active keeps bounded retained ptr
-  exact kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _))
-    (frozen.trans keeps) bounded retained ptr
+  exact Complete.trans (kont r u (.cons step auth trace) (active.trans (Radium.Heap.close_congr stable _))
+    (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
 end Executes
 

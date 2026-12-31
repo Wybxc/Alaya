@@ -106,10 +106,10 @@ theorem hasView {image : Image} {ty : ScalarType} {s r : Values}
   rw [width,cells]
 
 theorem returnedView {image : Image} {api : PublicSpec} {ty : ScalarType}
-    (p : Provides image api) (abi : ReturnedView api.signature ty)
+    (p : Provides image api) (proved : api.mode = .total) (abi : ReturnedView api.signature ty)
     (s : Values) (pre : api.contract.pre s) :
     ∃ r, Execution image s r ∧ api.contract.post s r ∧ HasView image ty s r := by
-  obtain ⟨r,run,correct⟩ := p.execute s pre
+  obtain ⟨r,run,correct⟩ := p.execute proved s pre
   exact ⟨r,run,correct,hasView run (by rw [p.signature]; exact abi)
     (by rw [p.signature]; exact correct.1) (by rw [p.signature]; exact correct.2.1)
     (by rw [p.signature]; exact correct.2.2.1)⟩

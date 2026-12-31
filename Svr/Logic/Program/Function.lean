@@ -21,19 +21,20 @@ def privateFrame : LocalAssertion := fun _ F => guardAt F
 
 /-- Derived statement judgment, in the role of Radium's `stmt_wp`.
 It covers the current MIR statement or terminator through return to the
-saved stack. `Triple` passes the remaining execution to Noel's `twp`. -/
+saved stack. `Triple` passes the remaining execution to the current Noel stage. -/
 def StmtWP (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
     (s : Values) (K : Values → Prop) (credit : Nat := i.reserve)
-    (input : LocalAssertion := privateFrame) : Prop :=
+    (input : LocalAssertion := privateFrame) (scope : Scope := .full .total) : Prop :=
   ∀ f h k gs F, Holds i.body f h c s → Room h credit →
     Memory.Framed F h f →
     let state : Machine := ⟨running i c f k,h⟩
     let accounts := ⟨loans,ps⟩ :: gs
-    Fragment state accounts (input f F state accounts) (Returns i.body f h k gs K) (guardAt F)
+    Fragment state accounts (input f F state accounts) (Returns i.body f h k gs K) (guardAt F) scope
 
 def Follows (loans : Schedule) (i : Image) (ps : Permissions) (e : Edge)
-    (s : Values) (K : Values → Prop) (credit : Nat := i.reserve) : Prop :=
-  ∃ qs, Permits ps (requests loans e.events) qs ∧ StmtWP loans i e.target qs s K credit
+    (s : Values) (K : Values → Prop) (credit : Nat := i.reserve)
+    (scope : Scope := .full .total) : Prop :=
+  ∃ qs, Permits ps (requests loans e.events) qs ∧ StmtWP loans i e.target qs s K credit privateFrame scope.prior
 
 def ReturnedTo (image : Image) (h : Radium.Heap) (lent : Fields)
     (k : Stack) (gs : Accounts) (K : Values → Prop) : Outcome := fun m hs =>
@@ -42,18 +43,29 @@ def ReturnedTo (image : Image) (h : Radium.Heap) (lent : Fields)
 
 /-- A spatial contract can be instantiated under any existing call
 stack with any disjoint private data in the caller. -/
-def Invoke (image : Image) (s : Values) (K : Values → Prop) (budget : Nat := image.cost) : Prop :=
+def Invoke (image : Image) (s : Values) (K : Values → Prop) (budget : Nat := image.cost)
+    (scope : Scope := .full .total) : Prop :=
   ∀ h lent k gs F, Supplies image.body.cfg.signature h lent s → Room h budget →
     Intact F h → External F lent →
     ∃ loans m, validateSchedule image.body loans = .ok () ∧
       Trace [] (acquire image.body) (roots image.body) ∧
       start image h lent s k = some m ∧
-      Intact F m.heap ∧ Triple F m (⟨loans,roots image.body⟩ :: gs) (ReturnedTo image h lent k gs K)
+      Intact F m.heap ∧ Triple F m (⟨loans,roots image.body⟩ :: gs) (ReturnedTo image h lent k gs K) scope
 
 variable {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissions}
-  {s : Values} {K Q : Values → Prop} {n : Nat}
+  {s : Values} {K Q : Values → Prop} {n : Nat} {scope : Scope}
 
-theorem Invoke.mono (p : Invoke i s K n) (f : ∀ r, K r → Q r) : Invoke i s Q n := by
+theorem StmtWP.restrict {A} {I : LocalAssertion} (p : StmtWP loans i c ps s K n I scope)
+    (sub : A ≤ scope) : StmtWP loans i c ps s K n I A :=
+  fun f h k gs F a b ready => (p f h k gs F a b ready).restrict sub
+
+theorem Invoke.restrict {A} (p : Invoke i s K n scope) (sub : A ≤ scope) :
+    Invoke i s K n A := by
+  intro h lent k gs F supplies budget intact free
+  obtain ⟨schedule,x,checked,initial,begin,safe,rule⟩ := p h lent k gs F supplies budget intact free
+  exact ⟨schedule,x,checked,initial,begin,safe,rule.restrict sub⟩
+
+theorem Invoke.mono (p : Invoke i s K n scope) (f : ∀ r, K r → Q r) : Invoke i s Q n scope := by
   intro h lent k gs F supplies budget intact free
   obtain ⟨schedule,x,checked,initial,begin,safe,rule⟩ := p h lent k gs F supplies budget intact free
   refine ⟨schedule,x,checked,initial,begin,safe,rule.mono ?_⟩
@@ -63,8 +75,8 @@ theorem Invoke.mono (p : Invoke i s K n) (f : ∀ r, K r → Q r) : Invoke i s Q
 theorem StmtWP.invoke (ok : WellFormed i.body) (pre : fits s 0 i.body.cfg.signature.inputs)
     (schedule : validateSchedule i.body loans = .ok ())
     (initial : Trace [] (acquire i.body) (roots i.body))
-    (p : StmtWP loans i i.body.entry (roots i.body) (gather s i.body.cfg.signature.order) K n) :
-    Invoke i s K (objectCost i.body.cfg.objects + n) := by
+    (p : StmtWP loans i i.body.entry (roots i.body) (gather s i.body.cfg.signature.order) K n privateFrame scope) :
+    Invoke i s K (objectCost i.body.cfg.objects + n) scope := by
   intro h lent k gs F supplies budget intact free
   obtain ⟨f,t,entry,ready⟩ := Memory.enter ok (budget.mono (Nat.le_add_right ..)) supplies pre
   refine ⟨loans,⟨running i i.body.entry f k,t⟩,schedule,initial,by simp [start,entry],
@@ -108,7 +120,7 @@ theorem Instruction.permit (p : Instruction loans i c ps a es qs)
 
 theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values}
     (move : Moves i c s es a e z)
-    (after : Follows loans i qs e z K n) : StmtWP loans i c ps s K n := by
+    (after : Follows loans i qs e z K n scope) : StmtWP loans i c ps s K n privateFrame scope := by
   intro f h k gs F hold budget external
   obtain ⟨rs,more,next⟩ := after
   obtain ⟨t,action,ready,frame,stable⟩ := move f h k hold
@@ -120,7 +132,7 @@ theorem Instruction.localStep (p : Instruction loans i c ps a es qs) {z : Values
 
 theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret xs) es qs)
     (allowed : Returned i.body.cfg.signature qs) (ok : K (values s xs)) :
-    StmtWP loans i c ps s K n := by
+    StmtWP loans i c ps s K n privateFrame scope := by
   intro f h k gs F hold _ external
   obtain ⟨read,ptr,out⟩ := hold.exit p.checked
   let r := output i.body.cfg.signature (f.pointers i.body c) (values s xs)
@@ -130,7 +142,7 @@ theorem Instruction.ret {xs : List Scalar} (p : Instruction loans i c ps (.ret x
     external.close (Triple.done ⟨_,rfl,rfl,out,ptr,ok⟩)
 
 theorem Instruction.jump (p : Instruction loans i c ps (.jump e) es qs)
-    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
+    (after : Follows loans i qs e s K n scope) : StmtWP loans i c ps s K n privateFrame scope :=
   p.localStep (fun _ h _ hold => ⟨h,rfl,hold.same p.checked,Keeps.refl _ _,rfl⟩) after
 
 theorem Instruction.moveClear {base width} (p : Instruction loans i c ps (.clear base width e) es qs)
@@ -140,7 +152,7 @@ theorem Instruction.moveClear {base width} (p : Instruction loans i c ps (.clear
   exact ⟨t,by simp [advance,write],rest⟩
 
 theorem Instruction.clear {base width} (p : Instruction loans i c ps (.clear base width e) es qs)
-    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
+    (after : Follows loans i qs e s K n scope) : StmtWP loans i c ps s K n privateFrame scope :=
   p.localStep (p.moveClear) after
 
 theorem Instruction.moveAssign {base ts rhs} (p : Instruction loans i c ps (.assign base ts rhs e) es qs)
@@ -154,8 +166,8 @@ theorem Instruction.moveAssign {base ts rhs} (p : Instruction loans i c ps (.ass
 theorem Instruction.assign {base ts rhs} (p : Instruction loans i c ps (.assign base ts rhs e) es qs)
     (ok : fits (values s (exactFields rhs)) 0 ts)
     (after : Follows loans i qs e
-      (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) K n) :
-    StmtWP loans i c ps s K n :=
+      (patch i.body.fields.length s (List.range' base ts.length) (values s (exactFields rhs)).data) K n scope) :
+    StmtWP loans i c ps s K n privateFrame scope :=
   p.localStep (p.moveAssign ok) after
 
 theorem Instruction.moveGuard {test} (p : Instruction loans i c ps (.guard test e) es qs)
@@ -167,7 +179,7 @@ theorem Instruction.moveGuard {test} (p : Instruction loans i c ps (.guard test 
 
 theorem Instruction.guard {test} (p : Instruction loans i c ps (.guard test e) es qs)
     (ok : test.eval s = 1)
-    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
+    (after : Follows loans i qs e s K n scope) : StmtWP loans i c ps s K n privateFrame scope :=
   p.localStep (p.moveGuard ok) after
 
 theorem chosen {key : Int} {cases : List (Int × Edge)} {other : Option Edge}
@@ -191,7 +203,7 @@ theorem Instruction.moveSwitch {test cases other} (p : Instruction loans i c ps 
 
 theorem Instruction.switch {test cases other} (p : Instruction loans i c ps (.switch test cases other) es qs)
     (choice : Semantics.select (test.eval s) cases (some other) = some e)
-    (after : Follows loans i qs e s K n) : StmtWP loans i c ps s K n :=
+    (after : Follows loans i qs e s K n scope) : StmtWP loans i c ps s K n privateFrame scope :=
   p.localStep (p.moveSwitch choice) after
 
 end Svr.Logic

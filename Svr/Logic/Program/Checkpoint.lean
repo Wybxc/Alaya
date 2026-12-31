@@ -30,7 +30,7 @@ def input (p : Checkpoint) (s : Values) : LocalAssertion := fun f F c gs m =>
 
 variable {b : Body} {c : Control} {f : Frame} {s : Values} {h : Radium.Heap}
   {F : Footprint} {p : Checkpoint} {i : Image} {loans : Schedule}
-  {ps : LifetimeLogic.Permissions} {K : Values → Prop} {n : Nat}
+  {ps : LifetimeLogic.Permissions} {K : Values → Prop} {n : Nat} {scope : Scope}
 
 private theorem access (fit : p.Fits b c) (ok : p.formula.holds s)
     (ready : Holds b f h c s) (outer : Framed F h f) (cfg : Config) (gs : Accounts) (m : Model) :
@@ -47,8 +47,8 @@ private theorem access (fit : p.Fits b c) (ok : p.formula.holds s)
 /-- Entry, including every back edge, must reestablish the assertion
 using the current observation and the actual initialized frame. -/
 theorem establish (fit : p.Fits i.body c) (ok : p.formula.holds s)
-    (next : StmtWP loans i c ps s K n (p.input s)) :
-    StmtWP loans i c ps s K n := by
+    (next : StmtWP loans i c ps s K n (p.input s) scope) :
+    StmtWP loans i c ps s K n privateFrame scope := by
   intro f h k gs F ready room outer
   exact Fragment.enter (fun m => (access fit ok ready outer _ _ m).1)
     (next f h k gs F ready room outer)
@@ -87,19 +87,19 @@ private theorem localRule {A : Type} [b : BI A] [Jingle.BIAffine A] {G U R goal 
 theorem applyRule {dst : SpatialFormula} (fit : p.Fits i.body c)
     (balanced : dst.balanced = true) (same : p.formula.keys.Perm dst.keys)
     (proof : Entails p.formula dst)
-    (next : dst.holds s → StmtWP loans i c ps s K n) :
-    StmtWP loans i c ps s K n (p.input s) := by
+    (next : dst.holds s → StmtWP loans i c ps s K n privateFrame scope) :
+    StmtWP loans i c ps s K n (p.input s) scope := by
   intro f h k gs F ready room outer
   constructor
-  intro m E Q R cont
+  intro m E Q R stage ok cont
   refine localRule (View.atSlot (f.fields[·]?)) s fit.1 balanced same proof fun entry fact => ?_
   exact (Fragment.enter (fun m => (access fit entry ready outer _ _ m).2)
-    (next fact f h k gs F ready room outer)).run E Q R cont
+    (next fact f h k gs F ready room outer)).run E Q R stage ok cont
 
 /-- Automatic assertions and explicit lemma applications share the cut. -/
 theorem use (fit : p.Fits i.body c)
-    (next : p.formula.holds s → StmtWP loans i c ps s K n) :
-    StmtWP loans i c ps s K n (p.input s) :=
+    (next : p.formula.holds s → StmtWP loans i c ps s K n privateFrame scope) :
+    StmtWP loans i c ps s K n (p.input s) scope :=
   p.applyRule fit fit.1 (.refl _) (.refl _) next
 
 end Checkpoint

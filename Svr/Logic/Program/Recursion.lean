@@ -52,7 +52,8 @@ theorem StmtWP.loop {loans : Schedule} (wf : WellFounded smaller)
     ∀ a c ps x, inv a c ps x → StmtWP loans i c ps x K n :=
   StmtWP.invariant wf inv (fun _ _ _ _ => privateFrame) body
 
-theorem Invoke.weaken (p : Invoke i s K n) (extra : n ≤ m) : Invoke i s K m :=
+theorem Invoke.weaken {scope : Scope} (p : Invoke i s K n scope) (extra : n ≤ m) :
+    Invoke i s K m scope :=
   fun h xs k gs F args space => p h xs k gs F args (space.mono extra)
 
 /-- A mutually recursive family of calls. The induction hypothesis is

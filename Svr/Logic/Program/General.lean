@@ -114,18 +114,20 @@ private theorem finish {E : CoPset} {r : Output} {t : Radium.Heap} {f : Frame}
 
 /-- The only way a user assertion enters a verified spec is through a
 statement derivation on the same physical function and the same arguments. -/
-structure Checked (i : Image) (api : Conditions SpatialProp) : Prop where
+structure Checked (i : Image) (api : Conditions SpatialProp) (mode : Correctness := .total) : Prop where
   layout : WellFormed i.body
   runs : ∃ loans, validateSchedule i.body loans = .ok () ∧
     LifetimeLogic.Trace [] (acquire i.body) (roots i.body) ∧
     ∀ a : Arguments, Accepts i.body.cfg.signature a →
       let xs := bases i.body.cfg.signature a
       Executes loans i i.body.entry (roots i.body) xs (gather a.input i.body.cfg.signature.order)
-        (api.pre (cells xs) a.input) (api.post (cells xs) a.input)
+        (api.pre (cells xs) a.input) (api.post (cells xs) a.input) (.full mode)
 
-theorem Checked.tracedSpec (ok : Checked i api)
+variable {mode : Correctness}
+
+theorem Checked.tracedSpec (ok : Checked i api mode)
     (bound : ∀ h, G h → Room h n) (enough : i.cost ≤ n) :
-    Satisfies i (api.traced i n G) := by
+    Satisfies i (api.traced i n G) mode := by
   obtain ⟨loans,valid,initial,run⟩ := ok.runs
   refine ⟨rfl,?_⟩
   intro a E
@@ -145,6 +147,7 @@ theorem Checked.tracedSpec (ok : Checked i api)
       start i h a.lent a.input = some ⟨running i i.body.entry f [],t⟩ := by
     rw [fixed,bases,List.take_append_drop] at beginExec
     simp [start,beginExec]
+  refine Stage.close fun stage atStage => ?_
   refine instruction (fun h => Piece.Valid h client) rfl ?_ ?_ ?_
   · intro h
     exact Complete.trans (BI.sep_mono_right
@@ -163,6 +166,7 @@ theorem Checked.tracedSpec (ok : Checked i api)
       refine Complete.trans (BI.sep_mono_left (Memory.update (beginChange ready read (G := G))))
         (Complete.trans BasicUpdate.frame_right (Complete.trans (basic_to_shift (E := E))
           (MaskedUpdate.mono (Complete.trans BI.sep_assoc.mp (BI.sep_mono_right ?_)))))
+      refine Stage.advance fun child earlier => ?_
       refine before (Complete.trans (BI.sep_mono_left
         (Complete.trans BI.emp_sep.mpr
           (Complete.trans (BI.sep_mono_left (acquireAccount initial loans []))
@@ -171,15 +175,16 @@ theorem Checked.tracedSpec (ok : Checked i api)
       have space := ((bound h guard).mono enough).after ready.spent
       refine Complete.trans (BI.sep_mono_right BI.sep_emp.mpr)
         (run a accepted f u [] [] ready.holds slots accepted.2.2.2.2 space f []
-          (.initial ..) (Alaya.BI.emp inferInstance) E _ ?_)
+          (.initial ..) (Alaya.BI.emp inferInstance) E _ child ((Scope.full mode).down atStage earlier) ?_)
       intro r v path close _ _ result ptr
       have restored := close.trans ready.restore
       have trace : Trace i a G r := ⟨initial,h,loans,_,v,guard,valid,started,path,restored⟩
       exact Complete.trans (BI.sep_mono_right BI.sep_emp.mp)
-        (finish ((bound h guard).restore restored) trace ready.borrowed result ptr)
+        (Complete.trans (finish ((bound h guard).restore restored) trace ready.borrowed result ptr)
+          Stage.of_total)
 
-theorem Checked.satisfies (ok : Checked i api) (enough : i.cost ≤ n) :
-    Satisfies i (api.spec i.body.cfg.signature n) := by
+theorem Checked.satisfies (ok : Checked i api mode) (enough : i.cost ≤ n) :
+    Satisfies i (api.spec i.body.cfg.signature n) mode := by
   refine (ok.tracedSpec (G := (Room · n)) (fun _ h => h) enough).consequence rfl
     (fun _ => Complete.refl) ?_
   exact fun _ _ => Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp

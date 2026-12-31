@@ -100,6 +100,23 @@ inductive Earlier : Stage → Stage → Prop where
 
 variable {a b : Stage} {E : CoPset} {e : Expr} {Q : Output → SpatialProp}
 
+def residual : Stage → Family lang SpatialProp
+  | .total => FP.least (stepWP world)
+  | .observe (.node f) => fun q => all fun j => (f j).approx q
+
+theorem roll : stepWP world a.residual ⟨E,e,Q⟩ ⊢ₙ a.check E e Q := by
+  cases a with
+  | total => exact (twp_unfold world E e Q).mpr
+  | observe d => cases d; exact Complete.refl
+
+theorem advance {P : SpatialProp} (h : ∀ t, Earlier t a → P ⊢ₙ check t E e Q) :
+    P ⊢ₙ a.residual ⟨E,e,Q⟩ := by
+  cases a with
+  | total => exact h _ .total
+  | observe d =>
+    cases d with
+    | node f => exact BI.forall_intro fun j => h _ (.child f j)
+
 theorem down (h : Earlier a b) : b.check E e Q ⊢ₙ a.check E e Q := by
   cases h with
   | total => exact Complete.refl

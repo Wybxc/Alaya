@@ -38,7 +38,7 @@ theorem readModifyRelease (atField : xs[i]? = some x) (atIndex : vs[i]? = some v
   refine Complete.trans BI.sep_assoc.mpr ?_
   refine Complete.trans (BI.sep_mono_left BI.sep_symm) ?_
   refine Complete.trans BI.sep_assoc.mp ?_
-  refine sequence (Complete.trans (BI.sep_mono_left (read x v)) (twp_frame world _)) ?_
+  refine sequence (mode := .total) (Complete.trans (BI.sep_mono_left (read x v)) (twp_frame world _)) ?_
   intro before
   refine BI.pure_elim (Svr.Semantics.Values.get before.observation 0 = v) ?_ fun eq => ?_
   · exact Complete.trans (BI.sep_mono_right BIAffine.drop) (Complete.trans BI.sep_emp.mp

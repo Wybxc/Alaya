@@ -100,9 +100,9 @@ end Exposable
 
 /-- Keep the exposed assertion across an arbitrary open computation. The
 postcondition and audit trace must still be delivered for every result. -/
-theorem Triple.frame {F : Footprint} {c : Machine} {gs : Accounts} {post : Outcome}
-    {p : Piece} (ok : Exposable F c.heap p) (run : Triple (grant F p) c gs post) :
-    Triple F c gs post := by
+theorem Triple.frame {scope : Scope} {F : Footprint} {c : Machine} {gs : Accounts} {post : Outcome}
+    {p : Piece} (ok : Exposable F c.heap p) (run : Triple (grant F p) c gs post scope) :
+    Triple F c gs post scope := by
   refine run.cut ?_
   intro m
   refine Complete.trans ok.expose (BasicUpdate.mono ?_)
@@ -197,11 +197,11 @@ theorem project {b c f h s F ids} (ready : Holds b f h c s) (external : Framed F
 
 /-- Recover the selected assertions from physical loads and carry them
 outside the provider's execution token until its audited return. -/
-theorem Partition.frame {p : Partition} {b f h c s d} {lent : Fields} {F : Footprint}
+theorem Partition.frame {scope : Scope} {p : Partition} {b f h c s d} {lent : Fields} {F : Footprint}
     {cfg gs post} (plan : p.Fits b c d) (ready : Holds b f h c s)
     (external : Framed F h f) (loans : chooseFields f.fields d.loans = some lent)
-    (invoke : ∀ G, Intact G h → External G lent → Triple G ⟨cfg,h⟩ gs post) :
-    Triple F ⟨cfg,h⟩ gs post := by
+    (invoke : ∀ G, Intact G h → External G lent → Triple G ⟨cfg,h⟩ gs post scope) :
+    Triple F ⟨cfg,h⟩ gs post scope := by
   have valid : AvailableAt b c p.kept := ⟨plan.2.1,fun i hi => (plan.2.2 i hi).2⟩
   obtain ⟨xs,sel,fields⟩ := project ready external valid
   refine Triple.frame fields (invoke _ (fields.intact external.intact) ?_)

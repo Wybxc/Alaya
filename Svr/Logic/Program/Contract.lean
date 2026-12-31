@@ -84,10 +84,10 @@ private theorem finish {h t : Svr.Semantics.Radium.Heap} {r : Output}
       · exact MaskedUpdate.mono (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
           (BI.sep_mono_left (BI.pure_intro ⟨trace,post,sig ▸ ptr⟩))))
 
-theorem tracedAt (sig : i.body.cfg.signature = api.signature)
-    (run : api.contract.pre a.input → Invoke i a.input (api.contract.post a.input) n)
+theorem tracedAt {mode : Correctness} (sig : i.body.cfg.signature = api.signature)
+    (run : api.contract.pre a.input → Invoke i a.input (api.contract.post a.input) n (.full mode))
     (bound : ∀ h, G h → Room h n) :
-    (traced i api n G).pre a ⊢ₙ twp world E (.call i a) ((traced i api n G).post a) := by
+    (traced i api n G).pre a ⊢ₙ programWP mode E (.call i a) ((traced i api n G).post a) := by
   refine BI.pure_elim (Accepts api a)
     (Complete.trans (BI.sep_mono_right BIAffine.drop) BI.sep_emp.mp) fun accepted => ?_
   refine Complete.trans (Complete.trans (BI.sep_mono_left BIAffine.drop) BI.emp_sep.mp) ?_
@@ -100,6 +100,7 @@ theorem tracedAt (sig : i.body.cfg.signature = api.signature)
     exact run accepted.1 h a.lent [] [] (exterior h a.lent)
       (by rw [sig]; exact supplies) (bound h guard)
       (fun _ ha => ha.1) (fun _ ha => ha.2)
+  refine Stage.close fun stage atStage => ?_
   refine instruction (fun h => Piece.Valid h client) rfl (fun h => Memory.lookup h client) ?_ ?_
   · intro h ok
     obtain ⟨_,_,_,_,start,_⟩ := invoke h ok
@@ -112,19 +113,20 @@ theorem tracedAt (sig : i.body.cfg.signature = api.signature)
       cases Option.some.inj (start.symm.trans actual)
       refine ⟨rfl,Complete.trans (enterStep (Piece.admits (Memory.traverse.mp stored).1.symm) safe)
         (Complete.trans (basic_to_shift (E := E)) (MaskedUpdate.mono (BI.sep_mono_right ?_)))⟩
+      refine Stage.advance fun child earlier => ?_
       refine Complete.trans BI.emp_sep.mpr ?_
       refine before (Complete.trans (BI.sep_mono_left (acquireAccount initial loans []))
         (Complete.trans BasicUpdate.frame_right (BasicUpdate.mono BI.sep_symm))) ?_
-      refine rule.prove E _ ?_
+      refine rule.prove E _ ((Scope.full mode).down atStage earlier) ?_
       rintro ⟨cfg,u⟩ gs ⟨r,eq,saved,result,ptr,post⟩ trace
       change cfg = _ at eq
       subst cfg gs
       have done : CallTrace i a G r := ⟨initial,h,loans,m,u,guard,checked,start,trace,result⟩
       rw [owns,ownedAccounts,BI.sep_emp.to_eq]
-      exact finish (bound h guard) sig result done ptr post
+      exact Complete.trans (finish (bound h guard) sig result done ptr post) Stage.of_total
 
 theorem verified (p : Provides i api) (budget : i.cost ≤ n)
-    (bound : ∀ h, G h → Room h n) : Satisfies i (traced i api n G) :=
+    (bound : ∀ h, G h → Room h n) : Satisfies i (traced i api n G) api.mode :=
   ⟨p.signature,fun a _ => tracedAt p.signature (fun ok => (p.invoke a.input ok).weaken budget) bound⟩
 
 private theorem input_fields (ok : Accepts api a) :
@@ -164,9 +166,9 @@ def typedBy (api : PublicSpec) (budget : Values → Nat) : FunctionSpec where
   pre a := (typedSpec api (budget a.input)).pre a
   post a := (typedSpec api (budget a.input)).post a
 
-theorem typedBy_rule {budget : Values → Nat} (sig : i.body.cfg.signature = api.signature)
-    (run : ∀ s, api.contract.pre s → Invoke i s (api.contract.post s) (budget s)) :
-    Satisfies i (typedBy api budget) := by
+theorem typedBy_rule {mode : Correctness} {budget : Values → Nat} (sig : i.body.cfg.signature = api.signature)
+    (run : ∀ s, api.contract.pre s → Invoke i s (api.contract.post s) (budget s) (.full mode)) :
+    Satisfies i (typedBy api budget) mode := by
   refine ⟨sig,?_⟩
   intro a E
   have call := tracedAt (api := api) (a := a) (E := E)
@@ -175,7 +177,7 @@ theorem typedBy_rule {budget : Values → Nat} (sig : i.body.cfg.signature = api
   refine BI.pure_elim (Accepts api a) Jingle.BI.sep_elim_left fun accepted => ?_
   rw [input_fields accepted]
   simp only [space,Memory.fields,Memory.owns_join]
-  refine Complete.trans call (mono fun r => ?_)
+  refine Complete.trans call (programWP.mono fun r => ?_)
   refine BI.pure_elim (api.contract.post a.input r.observation)
     (Complete.trans Jingle.BI.sep_elim_left (BI.pure_mono fun h => h.2.1)) fun post => ?_
   rw [output_fields accepted post]
@@ -183,11 +185,11 @@ theorem typedBy_rule {budget : Values → Nat} (sig : i.body.cfg.signature = api
   exact BI.sep_mono_left (BI.pure_mono And.right)
 
 theorem typed (p : Provides i api) (budget : i.cost ≤ n) :
-    Satisfies i (typedSpec api n) :=
+    Satisfies i (typedSpec api n) api.mode :=
   typedBy_rule (budget := fun _ => n) p.signature (fun s ok => (p.invoke s ok).weaken budget)
 
 def SpatialTheorem (image : Image) (spec : PublicSpec) : Prop :=
-  ∀ [_m : Model] n, image.cost ≤ n → Satisfies image (typedSpec spec n)
+  ∀ [_m : Model] n, image.cost ≤ n → Satisfies image (typedSpec spec n) spec.mode
 
 omit model in
 theorem spatialTheorem (p : Provides i api) : SpatialTheorem i api :=
@@ -195,7 +197,7 @@ theorem spatialTheorem (p : Provides i api) : SpatialTheorem i api :=
 
 theorem pureFrame (p : Provides i api) (pureABI : api.signature.roots = [])
     (x : Values) (input : api.contract.pre x) (F : SpatialProp) :
-    space i.cost ∗ₙ F ⊢ₙ twp world E (.call i ⟨x,[]⟩) (fun r =>
+    space i.cost ∗ₙ F ⊢ₙ programWP api.mode E (.call i ⟨x,[]⟩) (fun r =>
       (Connectives.pure (api.contract.post x r.observation) ∗ₙ space i.cost) ∗ₙ F) := by
   have own : api.signature.owners = [] := by
     unfold Svr.Rust.Signature.owners
@@ -214,7 +216,7 @@ theorem pureFrame (p : Provides i api) (pureABI : api.signature.roots = [])
   simp only [(BI.pure_emp accepts).to_eq,BI.emp_sep.to_eq,inputs,
     Svr.Rust.Signature.tail,pureABI,List.flatMap_nil,List.map_nil,space,
     Memory.fields,Memory.owns_join,Piece.fields,Piece.join_unit] at call
-  refine Complete.trans (BI.sep_mono_left (Complete.trans call (mono ?_))) (twp_frame world F)
+  refine Complete.trans (BI.sep_mono_left (Complete.trans call (programWP.mono ?_))) (programWP.frame F)
   intro r
   exact BI.sep_mono (BI.pure_mono And.left) Jingle.BI.sep_elim_left
 

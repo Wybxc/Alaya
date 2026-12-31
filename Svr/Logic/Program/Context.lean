@@ -22,18 +22,18 @@ def forFragment [Model] (G : Memory.Footprint) (c : Machine) (gs : Accounts) (po
     (fun r : Completion c gs post => owns G r.val.1.heap r.val.2)
     (fun r => BasicUpdate.upd (k r)))
 
-theorem through [Model] {G : Memory.Footprint} {c : Machine} {gs : Accounts}
-    {post : Outcome} (run : Triple G c gs post)
+theorem through [Model] {scope : Scope} {stage : Stage} (ok : stage ∈ scope) {G : Memory.Footprint} {c : Machine} {gs : Accounts}
+    {post : Outcome} (run : Triple G c gs post scope)
     {src R : SpatialProp} {E : CoPset} {Q : Output → SpatialProp}
     {k : Completion c gs post → SpatialProp}
     (arrange : src ⊢ₙ forFragment G c gs post k)
     (cont : ∀ x : Completion c gs post,
-      k x ∗ₙ R ⊢ₙ twp world E (.active x.val.1.config) Q) :
-    src ∗ₙ R ⊢ₙ twp world E (.active c.config) Q := by
+      k x ∗ₙ R ⊢ₙ stage.check E (.active x.val.1.config) Q) :
+    src ∗ₙ R ⊢ₙ stage.check E (.active c.config) Q := by
   let q := fun r : Completion c gs post => owns G r.val.1.heap r.val.2
   let next := fun r : Completion c gs post => BasicUpdate.upd (k r)
   refine before (Complete.trans (BI.sep_mono_left arrange) BasicUpdate.frame_right) ?_
-  refine Complete.trans BI.sep_assoc.mp (run.run E Q (Alaya.BI.saved inferInstance q next ∗ₙ R) ?_)
+  refine Complete.trans BI.sep_assoc.mp (run.run E Q (Alaya.BI.saved inferInstance q next ∗ₙ R) stage ok ?_)
   intro d hs h trace
   let x : Completion c gs post := ⟨(d, hs), h, trace⟩
   refine Complete.trans BI.sep_assoc.mpr ?_
@@ -41,13 +41,13 @@ theorem through [Model] {G : Memory.Footprint} {c : Machine} {gs : Accounts}
     (cont x)
 
 /-- The verifier fixes the guards, the permitted returns and the trace. -/
-theorem Triple.cut {F G : Memory.Footprint} {c : Machine} {gs : Accounts} {post : Outcome}
+theorem Triple.cut {scope : Scope} {F G : Memory.Footprint} {c : Machine} {gs : Accounts} {post : Outcome}
     (arrange : ∀ [_m : Model],
       owns F c.heap gs ⊢ₙ forFragment G c gs post (fun x => owns F x.val.1.heap x.val.2))
-    (run : Triple G c gs post) : Triple F c gs post := by
+    (run : Triple G c gs post scope) : Triple F c gs post scope := by
   constructor
-  intro m E Q R cont
-  exact through run arrange (fun x => cont _ _ x.property.1 x.property.2)
+  intro m E Q R stage ok cont
+  exact through ok run arrange (fun x => cont _ _ x.property.1 x.property.2)
 
 
 end Svr.Logic.Spatial

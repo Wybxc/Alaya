@@ -17,7 +17,7 @@ theorem resume_member {r : Values} {d : Delivery} {e : Edge} (choice : continuat
     rw [eq,continuation] at choice
     simpa [continuations] using chosen choice
 
-theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
+theorem Instruction.call {scope : Scope} {loans : Schedule} {i callee : Image} {c : Control} {ps qs : Permissions}
     {slot n m : Nat} {s : Values} {K : Values → Prop} {args : List Scalar} {d : Delivery} {es : Events}
     (p : Instruction loans i c ps (.call slot args d) es qs)
     (flat : d.bases = [])
@@ -30,8 +30,8 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
       fits r 0 callee.body.cfg.signature.outputs ∧
       r.data.length = callee.body.cfg.signature.outputs.length ∧
       ∃ e, continuation r d.resume = some e ∧ Follows loans i qs e
-        (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K n) m) :
-    StmtWP loans i c ps s K n := by
+        (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K n scope) m scope.prior) :
+    StmtWP loans i c ps s K n privateFrame scope := by
   intro f h k gs F a space external
   have check : CallFits i.body c callee.body.cfg.signature args d := by
     simpa only [Checked,sig] using p.checked
@@ -42,17 +42,17 @@ theorem Instruction.call {loans : Schedule} {i callee : Image} {c : Control} {ps
     fits r 0 callee.body.cfg.signature.outputs ∧
     r.data.length = callee.body.cfg.signature.outputs.length ∧
     ∃ e, continuation r d.resume = some e ∧ Follows loans i qs e
-      (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K n
+      (resumed i.body.fields.length s d callee.body.cfg.signature.resultWidth r) K n scope
   let post := ReturnedTo callee h lent (saved :: k) suspended after
   have run : ∀ G, Intact G h → External G lent →
-      Triple G ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs) post := by
+      Triple G ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs) post scope := by
     intro G intact free
     obtain ⟨schedule,m,valid,acquire,begin,safe,invoke⟩ :=
       provider h lent (saved :: k) suspended G supplies (space.mono sub) intact free
     have push : Step ⟨running i c f k,h⟩ es m :=
       p.actual a (by unfold saved at begin; simp [advance,target,fields,read,flat,show chooseFields f.bases [] = some [] from rfl,begin])
     exact Triple.step push (.push (p.covers.atPoint p.permits a) valid acquire begin) safe invoke
-  have call : Triple F ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs) post := by
+  have call : Triple F ⟨running i c f k,h⟩ (⟨loans,ps⟩ :: gs) post scope := by
     cases view with
     | none =>
       exact run F external.intact fun x hx =>

@@ -104,5 +104,9 @@ theorem of_program {mode : Correctness} {s : Stage} (ok : s ∈ Scope.full mode)
     exact Complete.trans (programWP.weaken (r := .partial) (.inl rfl) E e Q)
       (Depth.of_wp d ⟨E,e,Q⟩)
 
+theorem of_total {s : Stage} :
+    twp world E e Q ⊢ₙ check s E e Q :=
+  of_program (mode := .total) (fun _ => rfl)
+
 end Stage
 end Svr.Logic.Spatial
