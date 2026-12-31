@@ -9,7 +9,7 @@ pub mod lambda {
         ty: Tp,
         ht: proof!(typed(src, term, ty)),
         hs: proof!(env(src, dst, sigma)),
-    ) -> proof!(typed(dst, sub(sigma, term), ty)) {
+    ) -> proof!(typed(dst, Tm::sub(sigma, term), ty)) {
         match term {
             Var(i) => {
                 let image = Typing::image(hs, Typing::var_inv(ht));
@@ -18,7 +18,7 @@ pub mod lambda {
             Abs(a, body) => {
                 let (b, (arrow, hbody)) = Typing::abs_inv(ht);
                 let lifted: proof!(env(cons(a, src), cons(a, dst), up(sigma))) = Typing::lift(hs);
-                let under: proof!(typed(cons(a, dst), sub(up(sigma), body), b)) =
+                let under: proof!(typed(cons(a, dst), Tm::sub(up(sigma), body), b)) =
                     substitution(hbody, lifted);
                 let lam = Typing::abstract_term(under);
                 let original = Typing::cast_type(lam, Eq::symm(arrow));
@@ -26,8 +26,8 @@ pub mod lambda {
             }
             App(f, x) => {
                 let (domain, (hf, hx)) = Typing::app_inv(ht);
-                let left: proof!(typed(dst, sub(sigma, f), arr(domain, ty))) = substitution(hf, hs);
-                let right: proof!(typed(dst, sub(sigma, x), domain)) = substitution(hx, hs);
+                let left: proof!(typed(dst, Tm::sub(sigma, f), arr(domain, ty))) = substitution(hf, hs);
+                let right: proof!(typed(dst, Tm::sub(sigma, x), domain)) = substitution(hx, hs);
                 let app = Typing::apply_term(left, right);
                 Typing::cast_term(app, Eq::symm(Tm::sub_app(sigma, f, x)))
             }
@@ -61,7 +61,7 @@ pub mod lambda {
                         let (domain_eq, hbody) = Typing::arrow_inv(function);
                         let argument: proof!(typed(ctx, x, a)) = Typing::cast_type(hx, domain_eq);
                         let image = Typing::singleton(argument);
-                        let beta: proof!(typed(ctx, sub(single(x), body), ty)) =
+                        let beta: proof!(typed(ctx, Tm::sub(single(x), body), ty)) =
                             substitution(hbody, image);
                         Typing::cast_term(beta, Eq::symm(shape))
                     }

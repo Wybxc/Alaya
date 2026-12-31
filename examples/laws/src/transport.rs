@@ -8,7 +8,7 @@ pub mod lambda {
         ty: Tp,
         ht: proof!(typed(src, term, ty)),
         hs: proof!(env(src, dst, sigma)),
-    ) -> proof!(typed(dst, sub(sigma, term), ty)) {
+    ) -> proof!(typed(dst, Tm::sub(sigma, term), ty)) {
         match term {
             Var(i) => {
                 let image = Typing::image(hs, Typing::var_inv(ht));
