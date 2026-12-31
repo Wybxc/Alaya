@@ -73,7 +73,8 @@ theorem localStep {src dst trace} (p : TypedStep loans i src s trace dst z)
     (next : Executes loans i dst.control dst.live bases z P K scope.prior) :
     Executes loans i src.control src.live bases s P K scope := by
   intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
-  obtain ⟨t,step,auth,ready,frame,stable⟩ := p f h k gs hold
+  obtain ⟨t,step,auth,ready,frame,shape⟩ := p f h k gs hold
+  have stable := Memory.shape_active shape
   have frozen := PreservesFields.of_keeps frame protectedFields.apart
   refine authorizedStep step auth (fun _ => Piece.valid_single.mp)
     (protectedFields.localChange frame stable) _ (fun child earlier => next f t k gs ready roots types
@@ -157,7 +158,8 @@ theorem load {dst : Nat} {src : Index} {v : Int}
   have fits : fits (ofFields [v]) 0 [src.element] := by
     have bound := TypedPlace.bounds read
     rw [← ty]; exact ⟨bound.1,bound.2,trivial⟩
-  obtain ⟨t,store,ready,keep,stable⟩ := hold.store write ⟨[v],rfl,fits⟩ init
+  obtain ⟨t,store,ready,keep,shape⟩ := hold.store write ⟨[v],rfl,fits⟩ init
+  have stable := Memory.shape_active shape
   change storeFields h ((f.fields.drop dst).take 1) [v] = some t at store
   have typed : src.element.lo ≤ v ∧ v ≤ src.element.hi := ⟨fits.1,fits.2.1⟩
   obtain ⟨_,more,go⟩ := next typed

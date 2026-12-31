@@ -69,6 +69,9 @@ theorem shape_active (same : Shape t = Shape h) : t.active = h.active := by
   funext i
   rw [eq,eq,same]
 
+theorem shape_length (same : Shape t = Shape h) : t.blocks.length = h.blocks.length := by
+  simpa only [Shape,List.length_map] using congrArg List.length same
+
 theorem shape_high (same : Shape t = Shape h) : t.high = h.high :=
   active_high (shape_active same)
 

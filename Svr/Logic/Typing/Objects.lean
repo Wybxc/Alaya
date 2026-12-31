@@ -106,6 +106,7 @@ structure Reserved (h t : Radium.Heap) (os : List RustType) (xs : Fields) : Prop
   above : Above h.blocks.length xs
   keeps : Keeps h t []
   spent : t.high ≤ h.high + objectCost os
+  count : t.blocks.length = h.blocks.length + os.length
   grew : h.blocks.length ≤ t.blocks.length
   restore : (t.close h.blocks.length).active = h.active
   placed : Placed os xs
@@ -115,7 +116,7 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     ∃ xs t, reserveObjects h os = some (xs,t) ∧ Reserved h t os xs := by
   induction os generalizing h with
   | nil =>
-    refine ⟨[],h,rfl,⟨rfl,Ready.nil _,by simp [Above],Keeps.refl _ _,Nat.le_refl _,Nat.le_refl _,?_,.nil⟩⟩
+    refine ⟨[],h,rfl,⟨rfl,Ready.nil _,by simp [Above],Keeps.refl _ _,Nat.le_refl _,rfl,Nat.le_refl _,?_,.nil⟩⟩
     funext i
     by_cases lt : i < h.blocks.length
     · unfold Radium.Heap.active
@@ -138,7 +139,7 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     have sep := ok.above.disjoint root
     have keep : Keeps h t [] := fun a _ => fresh.frame a
     refine ⟨locateFields p ty ++ ys, u,?_, ⟨?_, ready_append.mpr ⟨head,ok.ready,sep.symm⟩,
-      ?_, keep.trans ok.keeps, ?_, ?_, ?_,?_⟩⟩
+      ?_, keep.trans ok.keeps, ?_, ?_, ?_, ?_,?_⟩⟩
     · simp [reserveObjects,Radium.Heap.reserve,Layout.physical] at alloc ⊢
       simp [alloc,rest]
     · simp [ok.types,objectTypes,locateFields,RustType.scalars,Function.comp_def]
@@ -152,6 +153,7 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
       have := ok.spent
       have := fresh.room
       omega
+    · rw [ok.count,fresh.length,List.length_cons]; omega
     · have := ok.grew
       rw [fresh.length] at this
       omega

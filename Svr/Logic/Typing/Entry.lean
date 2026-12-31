@@ -19,6 +19,7 @@ structure Entered (b : Body) (s : Values) (h : Radium.Heap) (loans : Fields)
     (f : Frame) (t : Radium.Heap) : Prop where
   holds : Holds b f t b.entry (gather s b.cfg.signature.order)
   borrowed : f.fields.take b.cfg.signature.ownedTypes.length = loans
+  count : t.blocks.length = h.blocks.length + b.cfg.objects.length
   spent : t.high ≤ h.high + objectCost b.cfg.objects
   restore : (t.close f.first).active = h.active
   first : f.first = h.blocks.length
@@ -101,7 +102,7 @@ theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCo
     · exact Above.apart r.above prior x m
   have unchanged : Keeps h u [] := fun a _ => old a (Above.apart r.above a.bound)
   refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg,← loanlen],rfl,
-    ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,rfl,unchanged,exterior,?_,?_⟩⟩
+    ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,?_,rfl,unchanged,exterior,?_,?_⟩⟩
   · change (loans ++ locals).map Field.type = _
     rw [List.map_append,args.types,r.types]
     rfl
@@ -109,6 +110,7 @@ theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCo
     intro x mem
     obtain ⟨_,_,a⟩ := args.ready.valid x mem
     exact a.bound
+  · exact (shape_length shape).trans r.count
   · rw [shape_high shape]; exact r.spent
   · exact (Radium.Heap.close_congr (shape_active shape) _).trans r.restore
   · intro x hx

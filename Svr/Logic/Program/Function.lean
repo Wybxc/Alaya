@@ -92,7 +92,8 @@ theorem TypedStep.stmt {src dst es z} (p : TypedStep loans i src s es dst z)
     (next : StmtWP loans i dst.control dst.live z K n privateFrame scope.prior) :
     StmtWP loans i src.control src.live s K n privateFrame scope := by
   intro f h k gs F hold budget external
-  obtain ⟨t,step,auth,ready,frame,stable⟩ := p f h k gs hold
+  obtain ⟨t,step,auth,ready,frame,shape⟩ := p f h k gs hold
+  have stable := Memory.shape_active shape
   have protectedFrame := external.step frame stable
   refine Triple.step step auth
     protectedFrame.intact ((next f t k gs F ready (budget.restore stable) protectedFrame).mono ?_)

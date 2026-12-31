@@ -32,7 +32,7 @@ def Moves (i : Image) (c : Control) (s : Values) (es : Events) (a : Action)
     (e : Edge) (z : Values) : Prop :=
   ∀ f h k, Holds i.body f h c s →
       ∃ t, advance i f h k es a c (f.pointers i.body c) f.fields (f.pointers i.body) = follow es i f t k e ∧
-        Holds i.body f t e.target z ∧ Keeps h t f.fields ∧ t.active = h.active
+        Holds i.body f t e.target z ∧ Keeps h t f.fields ∧ Shape t = Shape h
 
 theorem TypedStatement.permit (p : TypedStatement loans i c ps a es qs)
     {rs : Permissions} (more : Permits qs (requests loans e.events) rs)

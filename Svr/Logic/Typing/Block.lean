@@ -26,7 +26,7 @@ def TypedStep (loans : Schedule) (i : Image) (before : TypingContext) (s : Value
          let dst := Machine.mk (running i after.control f k) t
          Step src events dst ∧
          Authorized src (⟨loans,before.live⟩ :: gs) events dst (⟨loans,after.live⟩ :: gs) ∧
-         Holds i.body f t after.control z ∧ Keeps h t f.fields ∧ t.active = h.active
+         Holds i.body f t after.control z ∧ Keeps h t f.fields ∧ Shape t = Shape h
 
 variable {loans : Schedule} {i : Image} {s z : Values}
 
@@ -60,7 +60,7 @@ theorem execute (block : TypedBlock loans i a s xs b z) {f h}
     (hold : Holds i.body f h a.control s) (k : Stack) (gs : Accounts) :
     ∃ t, Audited ⟨running i a.control f k,h⟩ (⟨loans,a.live⟩ :: gs)
         ⟨running i b.control f k,t⟩ (⟨loans,b.live⟩ :: gs) ∧
-      Holds i.body f t b.control z ∧ Keeps h t f.fields ∧ t.active = h.active := by
+      Holds i.body f t b.control z ∧ Keeps h t f.fields ∧ Shape t = Shape h := by
   induction block generalizing h with
   | nil => exact ⟨h,.refl _ _,hold,Keeps.refl _ _,rfl⟩
   | cons step _ ih =>

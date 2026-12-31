@@ -129,7 +129,7 @@ theorem Memory.Holds.resumeOn {b c f h s} (a : Holds b f h c s)
     omega
   obtain ⟨u,store,holds,frame,sz⟩ := after.store wt
     ⟨_,count,fits_take valid layout⟩ (arms e choice)
-  exact ⟨u,store,holds,frame,sz⟩
+  exact ⟨u,store,holds,frame,shape_active sz⟩
 
 theorem Memory.Holds.resume {b c f h s} (a : Holds b f h c s)
     {image : Image} {args : List Scalar} {d : Delivery} {lent : Fields}
