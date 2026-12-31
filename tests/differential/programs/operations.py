@@ -51,6 +51,30 @@ pub fn bind_both(n:u16)->u16 { dispatch::combine(dec,n,dec) }
 """
 
 
+CALLBACK = """
+#[alaya::ensures(result == a && run.0 == b)]
+pub fn rotate<F: FnMut(u16) -> u16>(
+    a: u16, b: u16,
+    #[operation(fn(s: &mut (u16,), x: u16) -> u16)]
+    #[ensures(result == old(s.0) && s.0 == x)]
+    run: &mut F,
+) -> u16 {
+    run(a);
+    run(b)
+}
+"""
+
+CLOSURE = """
+#[alaya::ensures(result == (x, y))]
+pub fn close(x:u16, y:u16) -> (u16, u16) {
+    let mut n = 0;
+    let mut f = move |v: u16| { let old = n; n = v; old };
+    let first = dispatch::rotate(x,y,&mut f);
+    (first, f(0))
+}
+"""
+
+
 def downstream(root):
     def package(name, deps=""):
         dest = root / name
@@ -74,6 +98,7 @@ alaya = {{ path = "{ROOT}/crates/alaya" }}
         require("PANIC" not in err and "panicked" not in err and (
             result.returncode == 0 if reject is None else
             result.returncode == 101 and reject in err), (reject, err[-1600:]))
+        return err
 
     def artifact(area, name):
         p = root / f"target/alaya/{area}/{name}/lib.json"
@@ -124,6 +149,26 @@ alaya = {{ path = "{ROOT}/crates/alaya" }}
     for name in ["restricted", "keep"]:
         provider.write_text(SUPPLIER.replace("reduce(n,dec)", f"reduce(n,{name})"))
         verify("supplier", "operation contract")
+
+    # Require one provider-independent proof, even though the runtime
+    # environment changes between both invocations.
+    client.write_text(CALLBACK)
+    require("dispatch::rotate [WP]" in verify("dispatch"), "unexpected guarantee")
+    frozen = artifact("clients", "dispatch")
+    provider.write_text(CLOSURE)
+    require("supplier::close [WP]" in verify("supplier"), "strengthened a partial promise")
+    [reused] = [c for c in artifact("clients", "supplier")["clients"]
+                if c["name"] == "dispatch::rotate"]
+    require([reused] == frozen["clients"], "binding changed the callback client")
+    client.write_text("#[alaya::total]\n" + CALLBACK)
+    verify("dispatch", "total correctness required")
+    client.write_text(CALLBACK.replace("#[operation", "#[total] #[operation"))
+    require("supplier::close [TWP inferred]" in verify("supplier"), "lost a total guarantee")
+    provider.write_text(CLOSURE.replace("n = v;", "n = 0;"))
+    verify("supplier", "operation contract")
+    provider.write_text(CLOSURE.replace("let mut n = 0;", "let mut n = 0; let keep = x;")
+                        .replace("n = v;", "n = if v == 0 { keep } else { v };"))
+    verify("supplier", "incompatible reference type")
 
 
 if __name__ == "__main__":
