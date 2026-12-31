@@ -328,6 +328,56 @@ pub fn get(a: &Atomic) -> u16 { a.load(Ordering::SeqCst) }
     require(b["terminator"][0] == "call", b)
 
 
+def check_nested_drop(root):
+    """A complete object stays live for its outer callback and field glue."""
+    source = """
+pub struct Child { pub left: u8, pub right: u8 }
+impl Drop for Child {
+    fn drop(&mut self) { self.right = self.left; }
+}
+pub struct Middle { pub value: Child, pub enabled: bool }
+impl Drop for Middle {
+    fn drop(&mut self) { self.value.left = 4; }
+}
+pub struct Parent { pub rest: Middle, pub other: Child }
+impl Drop for Parent {
+    fn drop(&mut self) { self.rest.enabled = false; }
+}
+pub fn consume(data: Parent) -> u8 { data.rest.value.left }
+pub fn move_to(data: Parent) -> Parent { data }
+pub fn replace(slot: &mut Parent, data: Parent) { *slot = data; }
+#[alaya::may_unwind]
+pub fn discard(data: Parent) { assert!(data.rest.enabled); }
+
+pub struct Items { pub one: Box<u8>, pub two: Box<u8>, pub count: u8 }
+impl Drop for Items {
+    fn drop(&mut self) { self.count = 0; }
+}
+pub fn close(x: Items) -> u8 { x.count }
+pub fn refresh(slot: &mut Items, other: Items) { *slot = other; }
+"""
+    checked = driver(root, source, "build", "--lib", "--release", "--deny-unverified", "--no-search")
+    require("consumer::discard" in checked.stderr and "normal and unwind exits" in checked.stderr,
+            checked.stderr)
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    original = json.loads(path.read_bytes())
+
+    def blocks(data, name):
+        return next(f["body"]["blocks"] for f in data["functions"] if f["name"] == f"consumer::{name}")
+
+    # Keep the outer call and skip its first child. A complete record
+    # cannot silently turn into an arbitrary subset of fields here.
+    for name, kind in [("consume", "destroy"), ("close", "drop")]:
+        data = deepcopy(original)
+        body = blocks(data, name)
+        parent = body[0]["terminator"]
+        require(parent[0] == "destroy", parent)
+        first = body[parent[-1]]["terminator"]
+        require(first[0] == kind, first)
+        parent[-1] = first[-1]
+        replay(root, data, "invalid field destructor order")
+
+
 def check_owners(root):
     strict = ("--lib", "--deny-unverified")
     source = """
@@ -862,6 +912,7 @@ pub fn ordinary() {
     check_shared(root)
     check_atomics(root)
     check_owners(root)
+    check_nested_drop(root)
     check_projections(root)
     check_captures(root)
     check_client_replay(root)

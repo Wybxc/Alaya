@@ -50,9 +50,18 @@ end Svr.Rust
 namespace Svr.Semantics
 open Svr.Rust
 
+/-- A destructor that has taken responsibility for the whole object.
+Its fields must be destroyed in declaration order. An empty list means
+that the borrowed owner must be replaced before ordinary code resumes. -/
+structure PendingDrop where
+  owner : Place
+  remaining : List Place
+  deriving DecidableEq, Lean.ToExpr, Repr
+
 structure Storage where
   vacant : List Nat
   initialized : List Nat
+  pending : Option PendingDrop := none
   deriving DecidableEq, Lean.ToExpr, Repr
 
 def validateStorage (cfg : CFG) : Except String Unit := do
@@ -81,7 +90,7 @@ private theorem mem_retire (id : Nat) (xs : List Nat) : id ∈ retire id xs := b
 reactivating and retiring temporaries recovers the same control state
 regardless of the order of their storage markers. -/
 def Storage.entry (cfg : CFG) : Storage :=
-  ⟨cfg.managed.foldr retire [], List.range (cfg.signature.ownedTypes.length + cfg.signature.valueTypes.length)⟩
+  ⟨cfg.managed.foldr retire [], List.range (cfg.signature.ownedTypes.length + cfg.signature.valueTypes.length), none⟩
 
 /-- A move invalidates exactly the scalar leaves of its projection.
 The object's allocation and all disjoint fields remain live. -/

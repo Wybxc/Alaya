@@ -111,11 +111,10 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
       let dst ← locate b refs .write dest
       return .assign dst.base dst.type.scalars (.fields [.num 0]) (← nextEdge pc refs)
     let xs ← readFor b refs place.type es
-    if place.type.hasDestructor && place.view.holder.isSome &&
-        b.cfg.replacement p dest then
-      -- The preceding destructor returned the physical fields to the
-      -- loan. Consume their old drop flag only in the replacement move.
-      modify fun f => { f with storage := f.storage.taken place.base place.type.scalars.length }
+    if (← get).storage.pending.isSome then
+      -- The pending operation check permits only the replacement move.
+      modify fun f => {f with storage :=
+        {(f.storage.taken place.base place.type.scalars.length) with pending := none}}
     let dst ← locate b refs .write dest
     let types := dst.type.scalars
     unless xs.length == types.length do throw "incompatible assignment width"
@@ -321,12 +320,11 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     let storage := (← get).storage
     let x ← resolve b storage refs place
     let .boxed _ _ nullable payload := x.type | throw "unsupported destructor"
-    if !storage.initialized.contains x.base then return .jump (← nextEdge ⟨i,0⟩ refs)
-    let value ← locate b refs .move place
+    unless ← beginDrop b refs place x do return .jump (← nextEdge ⟨i,0⟩ refs)
     if let some ty := payload then
-      return .release nullable ty (.slot value.base) (← nextEdge ⟨i,0⟩ refs)
+      return .release nullable ty (.slot x.base) (← nextEdge ⟨i,0⟩ refs)
     -- An initialized None is the only trivial drop for opaque owners.
-    return .guard (.bin .eq (.slot value.base) (.num 0)) (← nextEdge ⟨i,0⟩ refs)
+    return .guard (.bin .eq (.slot x.base) (.num 0)) (← nextEdge ⟨i,0⟩ refs)
   | .loadMember owner off field dest i =>
     if field.scalar?.any ScalarType.isAddress &&
         !b.cfg.ownerRead owner off field dest i then
@@ -345,6 +343,19 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
 
 private def instruction (b : Body) (c : Control) : Decode Action := do
   let some block := b.cfg.blocks[c.pc.block]? | throw s!"unknown basic block bb{c.pc.block}"
+  if let some task := c.storage.pending then
+    unless c.pc.statement == 0 do throw "invalid continuation after drop"
+    if task.remaining.isEmpty then
+      let some (.assign dst [.read (.move src)]) := block.statements.head?
+        | throw "missing replacement move after drop"
+      let old ← resolve b c.storage c.refs task.owner
+      unless dst == task.owner && (← resolve b c.storage c.refs src).type == old.type do
+        throw "incompatible reassignment after drop"
+    else
+      unless block.statements.isEmpty do throw "interrupted field destruction"
+      match block.terminator with
+      | .destroy .. | .drop .. => pure ()
+      | _ => throw "missing field destructor"
   if c.pc.statement == block.statements.length then
     terminator b c.refs block.terminator
   else

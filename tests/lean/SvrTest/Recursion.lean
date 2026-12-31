@@ -12,7 +12,7 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
 private def pc (bb idx : Nat) (written := false) : Control :=
-  ⟨⟨bb,idx⟩,[],⟨[],if written then [0,1] else [0]⟩⟩
+  ⟨⟨bb,idx⟩,[],{vacant := [], initialized := if written then [0,1] else [0]}⟩
 
 private def edge (bb idx : Nat) (written := false) := Edge.mk (pc bb idx written) []
 private def scalar : ScalarType := ⟨⟨1,1⟩,false,.integer⟩

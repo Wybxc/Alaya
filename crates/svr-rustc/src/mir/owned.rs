@@ -260,8 +260,9 @@ impl<'tcx> Frame<'_, 'tcx> {
             return Ok(());
         }
         if let Some(drop) = self.destructor(ty, calls)? {
-            out.push((place, Some(drop)));
-            return Ok(());
+            // Drop::drop borrows the complete object. The compiler
+            // follows it with each field's own glue in declaration order.
+            out.push((place.clone(), Some(drop)));
         }
         let fields = match ty.kind() {
             ty::Tuple(fs) => fs.iter().collect::<Vec<_>>(),

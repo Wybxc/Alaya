@@ -263,10 +263,50 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
       return .call slot xs ⟨lent,result.base,result.type.scalars,.direct edge,bases⟩
     return .call slot xs ⟨lent,result.base,result.type.scalars,.direct (← nextEdge pc refs),bases⟩
 
+mutual
+  /-- The verifier reconstructs drop glue from the type, independent of
+  which calls the compiler submitted. Offsets do not determine the order. -/
+  private def dropOrder (place : Place) : RustType → List Place
+    | .boxed .. => [place]
+    | .product _ _ fs d => (if d then [place] else []) ++ dropChildren place 0 fs
+    | _ => []
+
+  private def dropChildren (p : Place) (i : Nat) : List (Nat × RustType) → List Place
+    | [] => []
+    | (_,t) :: rest => dropOrder (p.field i) t ++ dropChildren p (i+1) rest
+end
+
+/-- A record stays initialized while its compiled drop glue runs.
+Only the pending fields are accessible before retirement. A borrowed
+record has one more obligation, a whole-value replacement. -/
+def beginDrop (b : Body) (refs : Refs) (p : Place) (x : Located) : Decode Bool := do
+  let storage := (← get).storage
+  let (owner,remaining) ← match storage.pending with
+    | none => do
+      if !storage.hasValue x.base x.type then return false
+      let todo := (dropOrder p x.type).drop 1
+      if todo.isEmpty && x.view.holder.isNone then
+        let _ ← locate b refs .move p
+        return true
+      if x.view.holder.isNone then
+        let _ ← resolve b storage refs p true
+        if x.base < b.cfg.signature.ownedTypes.length then throw "cannot drop a borrowed field"
+      pure (p,todo)
+    | some task => do
+      let expected :: rest := task.remaining | throw "missing replacement move after drop"
+      unless p == expected do throw "invalid field destructor order"
+      pure (task.owner,rest)
+  let _ ← locate b refs .lend p
+  let root ← resolve b storage refs owner
+  let after := if remaining.isEmpty && root.view.holder.isNone then
+      {(storage.taken root.base root.type.scalars.length) with pending := none}
+    else {storage with pending := some ⟨owner,remaining⟩}
+  modify fun f => {f with storage := after}
+  return true
+
 /-- Invoke the compiler-selected `Drop::drop(&mut self)` on the same
-physical locations. Its return has unit type. Moving the whole position
-into this call clears its drop flag for the continuation. No NLL loan
-is fabricated for the compiler's implicit receiver. -/
+physical locations. Its return has unit type. No NLL loan is fabricated
+for the compiler's implicit receiver. -/
 def bindDestroy (b : Body) (refs : Refs) (slot : Nat) (place : Place)
     (next : Nat) : Decode Action := do
   let some abi := b.imports[slot]? | throw "unknown destructor slot"
@@ -276,19 +316,7 @@ def bindDestroy (b : Body) (refs : Refs) (slot : Nat) (place : Place)
       abi.parameters == [.pointer ⟨8,8⟩ .exclusive x.type] &&
       abi.result == .product ⟨0,1⟩ none [] do
     throw "incompatible destructor or receiver"
-  if x.view.holder.isSome then
-    -- Assignment through &mut drops the old value in place. The caller
-    -- still owns the locations and has to reinitialize every field.
-    let some block := b.cfg.blocks[next]? | throw "missing reassignment after drop"
-    let some (.assign dst [.read (.move src)]) := block.statements.head?
-      | throw "missing replacement move after drop"
-    unless place == dst && (← resolve b storage refs src).type == x.type &&
-        b.cfg.replacement ⟨next,0⟩ place do throw "incompatible reassignment after drop"
-    let _ ← locate b refs .lend place
-    pure ()
-  else
-    if !storage.hasValue x.base x.type then return .jump (← nextEdge ⟨next,0⟩ refs)
-    let _ ← locate b refs .move place
+  unless ← beginDrop b refs place x do return .jump (← nextEdge ⟨next,0⟩ refs)
   let fields := List.range' x.base x.type.scalars.length
   return .call slot (fields.map Scalar.slot) ⟨fields,0,[],.direct (← nextEdge ⟨next,0⟩ refs),[]⟩
 

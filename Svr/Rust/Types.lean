@@ -294,8 +294,7 @@ mutual
         ((n == 1 && l.size == 0) || [1,2,4,8,16].contains l.size)
     | .product l name fs d =>
       l.valid && name.all (!·.isEmpty) && validFields l fs &&
-      (!d || (name.isSome && !(leavesOf fs).isEmpty &&
-        (dropSlotsOf fs).isEmpty && !(leavesOf fs).any (fun leaf => leaf.type.isOwner)))
+      (!d || (name.isSome && !(leavesOf fs).isEmpty))
     | .pointer l k target => l == ⟨8,8⟩ && valid target && (!target.isAtomic || k == .shared)
 
   def validFields (l : Layout) : List (Nat × RustType) → Bool

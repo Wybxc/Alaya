@@ -10,7 +10,7 @@ open scoped Noel.Logic
 
 private def byte : ScalarType := ⟨⟨1,1⟩,false,.integer⟩
 private def two := Span.mk 0 2
-private def m : Storage := ⟨[],[0,1]⟩
+private def m : Storage := {vacant := [], initialized := [0,1]}
 private def first : Permissions := [⟨.loan 0,none,4,⟨0,1⟩,⟨0,1⟩,true,false⟩]
 
 #guard LocationType.initialization m two == .full

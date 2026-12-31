@@ -176,6 +176,34 @@ private def dropFields (ss : List Statement) (release : Bool := true) : Option S
 #guard dropFields [.live 3,.assign (.direct 3) [.read (.move (.direct 1))],.dead 3] ==
   some "bb0[3]: retiring a record without calling its destructor"
 
+-- The outer callback runs before the inner record callbacks. Neither
+-- the order in memory nor intermediate live flags may reorder that work.
+private def parent := RustType.product ⟨5,1⟩ (some "Parent")
+  [(3,record),(2,byte),(0,.product ⟨2,1⟩ none [(0,record)])] true
+
+private def parentPlan (children : List BasicBlock) (runParent : Bool := true) : Option String :=
+  let sig : Svr.Rust.Signature := ⟨[parent],byte,false⟩
+  let start := if runParent then Terminator.destroy 0 (.direct 1) 1 else .jump 1
+  let b : Body := ⟨⟨sig,[],⟨[.assign (.direct 0) [.num 0]],start⟩ :: children⟩,
+    [glue parent,glue record]⟩
+  match Plan.build ⟨b,[],[]⟩ with
+  | .ok _ => none
+  | .error msg => some msg
+
+private def front : BasicBlock := ⟨[],.destroy 1 first 2⟩
+private def back : BasicBlock := ⟨[],.destroy 1 last 3⟩
+private def done : BasicBlock := ⟨[],.ret⟩
+
+#guard parent.valid
+#guard parentPlan [front,back,done] == none
+#guard parentPlan [done] == some "bb1[0]: missing field destructor"
+#guard parentPlan [back,front,done] == some "bb1[0]: invalid field destructor order"
+#guard parentPlan [front,front,done] == some "bb2[0]: invalid field destructor order"
+#guard parentPlan [{front with statements := [.nop]},back,done] ==
+  some "bb1[0]: interrupted field destruction"
+#guard parentPlan [front,back,done] false ==
+  some "bb1[0]: cannot partially move a record with a destructor"
+
 run_meta Alaya.Language.audit [``Svr.Semantics.Storage.dead, ``Svr.Semantics.Storage.fresh, ``forget_disjoint,
   ``retired_register]
 

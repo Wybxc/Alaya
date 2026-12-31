@@ -119,12 +119,8 @@ pub(crate) fn rust_type_in<'tcx>(
                         .map_err(|_| format!("{ty}: cannot resolve field type"))
                 })
                 .collect::<Check<Vec<_>>>()?;
-            if def.has_dtor(tcx)
-                && (def.repr().packed() || fs.iter().any(|f| f.needs_drop(tcx, env)))
-            {
-                return Err(format!(
-                    "{ty}: Drop needs an aligned record with trivial field glue"
-                ));
+            if def.has_dtor(tcx) && def.repr().packed() {
+                return Err(format!("{ty}: Drop needs an aligned record"));
             }
             TypeKind::Struct(
                 if args.is_empty() {
