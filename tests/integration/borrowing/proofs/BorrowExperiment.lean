@@ -91,6 +91,7 @@ theorem replacement (raw : Bool) (s : Values) (pre : incrementSpec.contract.pre 
     Svr.Rust.RustType.target, Svr.Rust.RustType.pointee?, Svr.Rust.RustType.leaves,
     Svr.Rust.RustType.leavesOf, Svr.Rust.RustType.scalar?, Svr.Rust.RustType.scalars,
     Svr.Rust.ScalarType.lo, Svr.Rust.ScalarType.hi, Svr.Rust.ScalarType.word,
+    Svr.Rust.ScalarType.isAddress,
     Svr.Rust.Integer.signed, Radium.IntType.min, Radium.IntType.max, Radium.IntType.modulus,
     Radium.Width.bytes, Radium.Width.log] at post
   change valid (r 0, r 1) ∧ max (r 0) (r 1) = max (s 0) (s 1) + 1
@@ -120,6 +121,7 @@ theorem nested (raw : Bool) (s : Values) (pre : scopedSpec.contract.pre s) :
     Svr.Rust.RustType.target, Svr.Rust.RustType.pointee?, Svr.Rust.RustType.leaves,
     Svr.Rust.RustType.leavesOf, Svr.Rust.RustType.scalar?, Svr.Rust.RustType.scalars,
     Svr.Rust.ScalarType.lo, Svr.Rust.ScalarType.hi, Svr.Rust.ScalarType.word,
+    Svr.Rust.ScalarType.isAddress,
     Svr.Rust.Integer.signed, Radium.IntType.min, Radium.IntType.max, Radium.IntType.modulus,
     Radium.Width.bytes, Radium.Width.log] at post
   dsimp only [maximum]
