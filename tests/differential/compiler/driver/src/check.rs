@@ -36,10 +36,11 @@ fn shape(m: &Value) -> Check<String> {
 }
 
 fn models(declarations: &Value, types: &Value) -> Check<()> {
-    // The two signed widths share a sort. Check both sides of the projection.
+    // Several machine integers share a sort. Check both sides of the projection.
     let expected = [
         ("integer", "integer", "i64"),
         ("word", "word", "i32"),
+        ("small", "small", "u16"),
         ("index", "index", "usize"),
         ("tree", "tree", "model_registry::expression::Expr"),
         ("boxed", "boxed", "Box<model_registry::expression::Expr>"),

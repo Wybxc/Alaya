@@ -13,7 +13,7 @@ structure Loan (α : Type) where
   onRelease : α
 
 def OwnWord (r : Registry) (x : Int32) (z : Int) : Prop :=
-  r.word = ⟨.int, .signed, .value⟩ ∧ x.toInt = z
+  r.word = ⟨.int, .integer, .value⟩ ∧ x.toInt = z
 
 def OwnPair (r : Registry) (v : Int32 × Int32) (p : Pair) : Prop :=
   r.pair = ⟨.pair .int .int, .product, .value⟩ ∧ OwnWord r v.1 p.1 ∧ OwnWord r v.2 p.2

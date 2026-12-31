@@ -21,7 +21,7 @@
   "integer": {
     "model": "int",
     "ownership": "value",
-    "projection": "signed"
+    "projection": "integer"
   },
   "pair": {
     "model": {
@@ -46,6 +46,11 @@
     },
     "ownership": "exclusive",
     "projection": "loan"
+  },
+  "small": {
+    "model": "int",
+    "ownership": "value",
+    "projection": "integer"
   },
   "tree": {
     "model": "expr",
@@ -80,6 +85,6 @@
   "word": {
     "model": "int",
     "ownership": "value",
-    "projection": "signed"
+    "projection": "integer"
   }
 }

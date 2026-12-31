@@ -44,7 +44,8 @@ def binary (r : Registry) (tag : String) (x y : Option Expr) : Option Expr := do
 Missing, ill-sorted, or ambiguous cases fail on the corresponding value. -/
 def interpret (r : Registry) : Tree → Option Expr
   | .const n => do
-    guard (r.integer = ⟨.int, .signed, .value⟩ ∧ r.tree.lookup "Const" 1 = some "Const")
+    guard (r.integer = ⟨.int, .integer, .value⟩ ∧ r.small = ⟨.int, .integer, .value⟩ ∧
+      r.tree.lookup "Const" 1 = some "Const")
     return .const n.toInt
   | .var i => do
     guard (r.index = ⟨.nat, .natural, .value⟩ ∧ r.tree.lookup "Var" 1 = some "Var")

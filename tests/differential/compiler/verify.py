@@ -197,6 +197,9 @@ def main():
                     ("word: Declaration<i32>", "word: Declaration<i64>")):
             unchanged("models")
             reject("model-registry", "Rust model mismatch for integer")
+        with change(library, ("small: Declaration<u16>", "small: Declaration<i16>")):
+            unchanged("models")
+            reject("model-registry", "Rust model mismatch for small")
         with change(library, ("field_loan: owned()", "field_loan: value()")):
             reject("model-registry", "models.json differs")
         with change(selectors, ("larger_mut as select_larger", "first as select_larger")):

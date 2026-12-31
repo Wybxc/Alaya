@@ -20,7 +20,7 @@ structure Case where
   deriving DecidableEq, Lean.FromJson, Lean.ToExpr
 
 inductive Projection where
-  | signed
+  | integer
   | natural
   | deref
   | product
@@ -42,6 +42,7 @@ structure Declaration where
 
 structure Registry where
   integer : Declaration
+  small : Declaration
   index : Declaration
   boxed : Declaration
   tree : Declaration
