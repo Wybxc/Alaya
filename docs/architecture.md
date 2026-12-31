@@ -287,6 +287,17 @@ two actual calls, checks both return orders and keeps an unrelated byte.
 Ordinary sequential contracts still require exclusive ownership of their
 fields throughout the call. Concurrent clients must justify interference.
 
+The [two-thread rule](../Svr/Logic/Program/Interleaving.lean) checks
+interference after each physical reduction. The invariant relates the
+heap and both threads' current expressions. Each thread retains a Noel
+ghost fragment for its own expression. The [pool proof](../Svr/Logic/Program/Pool.lean)
+indexes reachable states by finite scheduling histories. It covers
+every scheduling choice, without putting an encoding requirement on
+the expressions. WP needs progress and preservation at every step.
+TWP also requires each participant to decrease its own rank whenever
+it runs. The [reader and writer proof](../tests/lean/SvrTest/Interleaving.lean)
+allows a write between two reads and proves the result in both modes.
+
 The [compiler adapter](../crates/svr-rustc/src/layout.rs) asks rustc for
 sizes, alignments, physical field offsets and enum representations on
 supported 64-bit little-endian targets. [Places](../Svr/Semantics/Place.lean)
