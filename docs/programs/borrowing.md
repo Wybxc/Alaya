@@ -174,14 +174,37 @@ the result is `b(m)` and the new maximum is `b(b(m))`.
 `nested_frame` supplies the frame rule. With input `(4, 4)` and limit
 `6`, both implementations return `5`, with final pairs `(4, 6)` and `(6, 4)`.
 
+## Shared references
+
+[The shared-reference example](../../examples/getting-started/examples/shared.rs)
+passes a tuple to `inspect`, copies and projects its readers, then updates
+the tuple after the last read. The contract promises a bound on the
+result. The caller also gets preservation of *both* fields from the
+signature. The checker adds and proves those equations for every
+fixed-field `&T` argument, including function pointer contracts. An
+[independent client](../../tests/differential/programs/Shared.lean)
+checks them again from the public specification.
+
+Reads may overlap. Writes must avoid every outstanding reader and a
+two-phase reservation cannot activate until overlapping readers leave.
+The [inclusion rules](../../LifetimeLogic/Inclusion.lean) apply at any
+depth. Each child is restricted to its parent's current view. The
+[restoration rules](../../Svr/Logic/Places/Borrow.lean) keep the
+sibling fields and reconstruct a product with the final child value.
+
+The current call ABI lends distinct fields to different parameters. Two
+readers can coexist locally, but a single call cannot pass overlapping
+loans as two parameters. Interior mutability, escaping shared references
+and shared slices need additional rules.
+
 ## Scope
 
 The [heap interpretation](../../Svr/Logic/Memory/Interpretation.lean) gives
 allocation metadata and disjoint byte regions independent resources.
 The [borrow rules](../../LifetimeLogic/Noel/Borrow.lean) can restore
 arbitrary assertions. The current automatic interface uses typed fields. The raw fragment permits sealing an exclusive typed
-projection and recovering it once. General pointer arithmetic, shared
-borrowing, arbitrary allocation and concurrency remain outside the fragment.
+projection and recovering it once. General pointer arithmetic,
+arbitrary allocation and concurrency remain outside the fragment.
 
 The proof starts at the normalized CFG and compiler loan facts. The
 [extra inspection](../../tests/differential/compiler/driver/src/borrow.rs) run by

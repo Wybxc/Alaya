@@ -43,9 +43,9 @@ def project (h : Radium.Heap) (x : Address) : List Projection → Option Address
   | .deref :: rest => do project h (← x.deref h) rest
 
 def storePointer (h : Radium.Heap) (x y : Address) : Option Radium.Heap := do
-  let .pointer l raw target := x.type | none
+  let .pointer l kind target := x.type | none
   guard (l == ⟨8,8⟩ && target == y.type)
-  unless raw do
+  unless kind == .raw do
     guard (0 < y.loc.addr && y.loc.aligned target.layout.physical &&
       h.alive y.loc && h.inBounds y.loc target.layout.size)
   x.region.write h (← y.pointer)

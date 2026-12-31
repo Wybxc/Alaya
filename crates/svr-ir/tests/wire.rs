@@ -431,7 +431,7 @@ fn attachment_rejects_incomplete_or_stale_results_atomically() {
                 .loans
                 .push(Loan {
                     id: 0,
-                    region: 0,
+                    region: Some(0),
                     issued: [0, 0],
                     activation: None,
                     ends: vec![],

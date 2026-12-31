@@ -101,11 +101,13 @@ theorem absent_forbids {ps : Permissions} {holder offset width : Nat} {shared ow
 
 def roots (b : Body) : Permissions :=
   b.cfg.signature.bindings.reverse.map fun r =>
-    ⟨.input r.holder, none, r.holder, ⟨r.base,r.width⟩, ⟨r.base,r.width⟩, true, false⟩
+    ⟨.input r.holder, none, r.holder, ⟨r.base,r.width⟩, ⟨r.base,r.width⟩, true,
+      b.cfg.declarations[r.holder]?.any RustType.readOnly⟩
 
 def acquire (b : Body) : List Operation :=
   b.cfg.signature.bindings.map fun r =>
-    .borrow (.input r.holder) r.holder none r.base ⟨r.base,r.width⟩ true false
+    .borrow (.input r.holder) r.holder none r.base ⟨r.base,r.width⟩ true
+      (b.cfg.declarations[r.holder]?.any RustType.readOnly)
 
 /-- A trace must account for every event in order. In particular an end
 request first closes the live children, never the parent of a live child. -/

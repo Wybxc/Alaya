@@ -309,14 +309,13 @@ its loan and receives the final contents alongside the result.
   structural equality, `!`, `&&`, `||` and `==>`, and refer to constants or
   enum variants. Arithmetic in clauses is mathematical. Typed literals
   must still fit their Rust types.
-- Local assignments, `if`, simple `match`, direct calls, [function pointer parameters](../proof-mode.md#call-an-operation-twice), exclusive loans,
-  reborrows and certain returned scalar projections are supported. A
+- Local assignments, `if`, simple `match`, direct calls, [function pointer parameters](../proof-mode.md#call-an-operation-twice), [shared loans](borrowing.md#shared-references),
+  exclusive loans, reborrows and certain returned scalar projections are supported. A
   diverging call such as a failed assertion requires an impossible path.
   The [planner](../../Svr/VC/Plan.lean) handles loops when it can find
   a stable header and an invariant. A total proof also needs a decrease
   on each reachable back edge.
-  Unrestricted pointer operations, shared loans and
-  generic bodies remain outside this automated path.
+  Unrestricted pointer operations and generic bodies remain outside this automated path.
 - For indexed memory, [predicate contracts](predicates.md) add a
   user-defined spatial assertion to the ABI conditions. They can use a
   recursively defined invariant and a mathematical natural-valued rank.

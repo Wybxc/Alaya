@@ -43,13 +43,22 @@ private def clauses (bindings : Clause.Bindings) (cs : List Clause) :
     if let .error err := p.check then throwError "{err}"
   return (← Clause.conjunction bindings plain,view)
 
+/-- The typed ABI freezes every shared field, including for `fn` slots
+and separately compiled declarations. The proof must still establish
+these equalities on every return. They never depend on a host hint. -/
+def postconditions (sg : Svr.Rust.Signature) (post : List Clause) : List Clause :=
+  sg.frozen.foldr (fun (input,offset) clauses =>
+    let out := sg.inputs.length + sg.resultWidth + offset
+    let eq := Clause.scalar (.bin .eq (.slot out) (.slot input))
+    eq :: clauses) post
+
 /-- Providers and separately compiled clients have the same contract
 interpreter. The kernel checks that each footprint fits the public ABI. -/
 def specification (bindings : Clause.Bindings) (sg : Svr.Rust.Signature) (pre post : List Clause)
     (mode : Correctness) :
     MetaM Lean.Expr := do
   let (requires,before) ← clauses bindings pre
-  let (ensures,after) ← clauses bindings post
+  let (ensures,after) ← clauses bindings (postconditions sg post)
   let spec := mkApp4 (mkConst ``PublicSpec.clauses) (toExpr sg) requires ensures (toExpr mode)
   if before.isNone && after.isNone then return spec
   unless Svr.Spec.Declaration.Fits sg.ownedTypes sg.tail before do

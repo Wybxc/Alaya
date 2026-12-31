@@ -18,6 +18,8 @@ def nextEdge (pc : Point) (refs : Refs) : Decode Edge := do
 def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located := do
   let storage := (← get).storage
   let x ← resolve b storage refs p
+  if kind != .read && (b.cfg.declarations[p.local]?.any RustType.readOnly) then
+    throw "exclusive access through a shared reference"
   let width := x.type.scalars.length
   if kind == .write then
     modify fun f => {f with storage := storage.written b.fields.length x.base width}
@@ -57,10 +59,10 @@ def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
     return (List.range' x.base x.type.scalars.length).map Scalar.slot
   | e => do return [← operand b refs e]
 
-def register (b : Body) (h : Nat) (raw : Bool) : Decode RustType := do
+def register (b : Body) (h : Nat) (kind : PointerKind) : Decode RustType := do
   (← get).storage.require h true
   let some (.pointer _ mode ty) := b.cfg.declarations[h]? | throw s!"expected pointer _{h}"
-  if mode != raw then throw "wrong pointer kind"
+  if mode != kind then throw "wrong pointer kind"
   return ty
 
 /-- Resolve the origin of a mutable slice descriptor. The reference register
@@ -100,14 +102,15 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
   for (arg,ty) in args.zip abi.parameters do
     match arg with
     | .value a =>
-      if ty.pointee?.isSome || ty.element?.isSome then throw "expected a mutable argument"
+      if ty.pointee?.isSome || ty.element?.isSome then throw "expected a loan argument"
       let values ← readValue b refs a
       unless values.length == ty.scalars.length do throw "incompatible value argument"
       if let .read p := a then
         let x ← resolve b (← get).storage refs p.place
         unless x.type == ty do throw "incompatible value argument type"
       xs := xs ++ values
-    | .mutable h =>
+    | .loan h shared =>
+      if shared != ty.readOnly then throw "loan kind differs from signature"
       if ty.element?.isSome then
         let (slot,x) ← sliceLocation b refs h
         unless x.type == ty && !bases.contains slot do throw "incompatible or repeated slice argument"
@@ -115,10 +118,12 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
         bases := bases ++ [slot]
         xs := xs ++ [.slot x.base]
         continue
-      let field ← locate b refs .lend (.indirect h)
+      unless (b.cfg.declarations[h]?.any (· == ty)) do throw "incompatible reference type"
+      let field ← locate b refs (if shared then .read else .lend) (.indirect h)
       unless ty.reference && ty.target == field.type do throw "incompatible borrowed type"
       let indices := List.range' field.base field.type.scalars.length
-      if indices.any lent.contains then throw "overlapping mutable arguments"
+      if indices.any lent.contains then
+        throw (if shared then "overlapping loans require a shared ABI view" else "overlapping mutable arguments")
       lent := lent ++ indices
       holders := h :: holders
       xs := xs ++ indices.map Scalar.slot
@@ -126,7 +131,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
   match dest with
   | .reference dst =>
     let [src] := holders | throw "ambiguous returned reference"
-    unless abi.returnsRef && (← register b dst false) == abi.result.target do
+    unless abi.returnsRef && (← register b dst .exclusive) == abi.result.target do
       throw "unexpected returned reference"
     let storage := (← get).storage
     let choices ← abi.projections.mapM fun i => do

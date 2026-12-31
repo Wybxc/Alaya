@@ -8,7 +8,9 @@ open Svr.Rust Lean
 
 structure Loan where
   id : Nat
-  region : Nat
+  /-- Copies of a shared reference inherit their parent's protection.
+  They have a checked live range but no separate compiler region. -/
+  region : Option Nat
   issued : Point
   activation : Option Point
   ends : List Point

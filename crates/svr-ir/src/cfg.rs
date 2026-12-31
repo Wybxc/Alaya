@@ -90,6 +90,7 @@ alaya_ir::tagged! {
 alaya_ir::tagged! {
     pub enum LoanArgument {
         "mut" => Mutable(local: usize),
+        "shared" => Shared(local: usize),
     }
 }
 

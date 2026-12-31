@@ -5,7 +5,7 @@ namespace SvrTest.Schedule
 open Svr.Rust Svr.Semantics Svr.VC Svr.Logic
 
 private def byte : RustType := .int ⟨1,1⟩ .u8
-private def ptr : RustType := .pointer ⟨8,8⟩ false byte
+private def ptr : RustType := .pointer ⟨8,8⟩ .exclusive byte
 private def block : BasicBlock :=
   ⟨[.borrow 4 (.direct 1),
     .assign (.indirect 4) [.num 17],
@@ -17,7 +17,7 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
 private def input (n : Nat) : Source :=
-  ⟨body,[⟨0,98,⟨0,0⟩,none,[⟨0,n⟩]⟩],[]⟩
+  ⟨body,[⟨0,some 98,⟨0,0⟩,none,[⟨0,n⟩]⟩],[]⟩
 
 private def error? (t : Source) :=
   match Plan.build t with
@@ -49,7 +49,7 @@ private def reuse : Source :=
     .assign (.indirect 5) [.num 12],
     .assign (.direct 0) [.read (.copy (.direct 2))]]
   ⟨⟨⟨⟨[byte,byte],byte⟩,[byte,ptr,ptr],[⟨stmts,.ret⟩]⟩,[]⟩,
-    [⟨0,99,⟨0,0⟩,none,[⟨0,1⟩]⟩, ⟨1,100,⟨0,1⟩,none,[⟨0,4⟩]⟩],[]⟩
+    [⟨0,some 99,⟨0,0⟩,none,[⟨0,1⟩]⟩, ⟨1,some 100,⟨0,1⟩,none,[⟨0,4⟩]⟩],[]⟩
 
 #guard error? reuse == none
 example : (match (image reuse).run 6 (ofFields [1,1]) with
@@ -59,7 +59,7 @@ example : (match (image reuse).run 6 (ofFields [1,1]) with
 -- Swapping the compiler's numbering leaves both the program and its
 -- observable behavior untouched. The logical token follows the new table.
 private def reordered : Source := {reuse with loans :=
-  [⟨0,100,⟨0,1⟩,none,[⟨0,4⟩]⟩, ⟨1,99,⟨0,0⟩,none,[⟨0,1⟩]⟩]}
+  [⟨0,some 100,⟨0,1⟩,none,[⟨0,4⟩]⟩, ⟨1,some 99,⟨0,0⟩,none,[⟨0,1⟩]⟩]}
 
 example (fuel : Nat) (s : Values) :
     (image reuse).run fuel s = (image reordered).run fuel s := rfl

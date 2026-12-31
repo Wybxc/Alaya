@@ -47,6 +47,12 @@ structure ScalarType where
 /-- A reference is returned as a field index only in the external value ABI. -/
 def ScalarType.index (length : Nat) : ScalarType := ⟨⟨8,8⟩,false,.tag length⟩
 
+/-- The pointer kind is part of the ABI and of type equality. A raw
+pointer requires recovery even when its pointee is identical. -/
+inductive PointerKind where
+  | exclusive | shared | raw
+  deriving DecidableEq, Repr, ToExpr
+
 inductive RustType where
   | int (layout : Layout) (kind : Integer)
   | bool (layout : Layout)
@@ -59,7 +65,7 @@ inductive RustType where
   | slice (layout element : Layout) (kind : Integer)
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
-  | pointer (layout : Layout) (raw : Bool) (pointee : RustType)
+  | pointer (layout : Layout) (kind : PointerKind) (pointee : RustType)
   deriving Repr, ToExpr
 
 namespace RustType
@@ -118,7 +124,11 @@ def pointee? : RustType → Option RustType
 def target (t : RustType) := t.pointee?.getD t
 
 def reference : RustType → Bool
-  | .pointer _ false _ => true
+  | .pointer _ .exclusive _ | .pointer _ .shared _ => true
+  | _ => false
+
+def readOnly : RustType → Bool
+  | .pointer _ .shared _ => true
   | _ => false
 
 def scalar? : RustType → Option ScalarType
@@ -219,7 +229,7 @@ def element? : RustType → Option ScalarType
 
 def parameter : RustType → Bool
   | .operation _ | .slice .. => true
-  | .pointer _ false t => t.observable
+  | .pointer _ .exclusive t | .pointer _ .shared t => t.observable
   | t => t.observable
 
 end RustType
@@ -240,7 +250,7 @@ namespace Signature
 def observable (l : Signature) : Bool :=
   l.parameters.all RustType.parameter && (match l.result with
     | .never _ => true
-    | .operation _ | .slice .. => false
+    | .operation _ | .slice .. | .pointer _ .shared _ => false
     | t => t.parameter)
 
 def slices (l : Signature) := l.parameters.filterMap RustType.element?
@@ -255,6 +265,13 @@ def roots (l : Signature) : List Root :=
 
 def tail (l : Signature) : List Nat :=
   l.roots.flatMap fun r => (List.range r.width).map (r.base + ·)
+
+/-- Pairs of public input slots and indices in the returned loan tail that must
+be returned unchanged. Only types without interior mutability are admitted. -/
+def frozen (l : Signature) : List (Nat × Nat) :=
+  let readonly := l.roots.filter fun r => l.parameters[r.holder-1]?.any RustType.readOnly
+  let keys := readonly.flatMap fun r => (List.range r.width).map (r.base + ·)
+  l.tail.zipIdx.filter fun (i,_) => keys.contains i
 
 def returnsRef (l : Signature) := l.result.reference
 

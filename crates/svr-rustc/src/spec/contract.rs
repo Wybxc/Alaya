@@ -239,9 +239,7 @@ fn structural<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> bool {
 }
 
 fn shape_of<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
-    if let ty::Ref(_, inner, mutability) = ty.kind()
-        && mutability.is_mut()
-    {
+    if let ty::Ref(_, inner, _) = ty.kind() {
         Shape::of(tcx, inner)
     } else {
         Shape::of(tcx, ty)

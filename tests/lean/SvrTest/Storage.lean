@@ -12,7 +12,7 @@ private def ptr : Nat := 2
 private def child : Nat := 3
 private def byte : RustType := .int ⟨1,1⟩ .u8
 private def pair : RustType := .product ⟨2,1⟩ none [(0,byte),(1,byte)]
-private def pointer : RustType := .pointer ⟨8,8⟩ false byte
+private def pointer : RustType := .pointer ⟨8,8⟩ .exclusive byte
 private def writePair : Statement := .assign (.direct localPair) [.num 4,.num 8]
 private def readSlot (i : Nat) : Statement :=
   .assign (.direct 0) [.read (.copy ⟨localPair,[.field (i-1)]⟩)]
@@ -81,7 +81,7 @@ private def nested : Source :=
     .borrow child (.indirect ptr), .dead ptr, .assign (.direct 0) [.read (.copy (.indirect child))],
     .dead child, .dead localPair]
   let ss := Statement.live localPair :: ss
-  ⟨code ss, [⟨0,10,⟨0,4⟩,none,[⟨0,8⟩]⟩,⟨1,11,⟨0,5⟩,none,[⟨0,8⟩]⟩], []⟩
+  ⟨code ss, [⟨0,some 10,⟨0,4⟩,none,[⟨0,8⟩]⟩,⟨1,some 11,⟨0,5⟩,none,[⟨0,8⟩]⟩], []⟩
 
 -- Parent register storage ends first. The child still reads its original
 -- allocation. The NLL schedule later releases child and then parent.

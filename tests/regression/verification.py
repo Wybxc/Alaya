@@ -189,6 +189,60 @@ pub fn inferred(n: u8) -> u8 { count(n) }
     print("Checked default WP, explicit and inferred TWP, calls and receipt rejection", flush=True)
 
 
+def check_shared(root):
+    strict = ("--lib", "--deny-unverified")
+    source = """
+#[alaya::ensures(result == *x)]
+pub fn peek(x: &u8) -> u8 { *x }
+#[alaya::ensures(result == old(*x) && *x == 42)]
+pub fn write(x: &mut u8) -> u8 {
+    let a = &*x;
+    let b = a;
+    let result = peek(b);
+    *x = 42;
+    result
+}
+pub fn choose(x:&u8, take:bool) -> u8 {
+    let y = x;
+    if take { *y } else { 0 }
+}
+#[alaya::total]
+pub fn repeated(x:&u8, n:u8) {
+    let mut i = 0;
+    #[invariant(i <= n)]
+    while i < n { let y = x; let _z = *y; i += 1; }
+}
+"""
+    driver(root, source, "build", *strict)
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    data = json.loads(path.read_bytes())
+
+    def select(name):
+        d = deepcopy(data)
+        return d, next(f for f in d["functions"] if f["name"] == "consumer::" + name)
+
+    d, f = select("peek")
+    f["body"]["blocks"][0]["statements"].append(
+        ["assign", {"local": 1, "projection": ["deref"]}, [["int", "0"]]])
+    replay(root, d, "exclusive access through a shared reference")
+    d, f = select("write")
+    parent = next(l for l in f["loans"] if l["region"] is not None)
+    parent["region"] = None
+    replay(root, d, "only shared references can inherit a loan")
+    d, f = select("write")
+    copies = [l for l in f["loans"] if l["region"] is None]
+    require(len(copies) >= 2, copies)
+    copies[0]["ends"] = []
+    replay(root, d, "return with a live child")
+    d, f = select("write")
+    call = f["body"]["blocks"][0]["terminator"]
+    require(call[0] == "call" and call[2][0][0] == "shared", call)
+    call[2][0][0] = "mut"
+    replay(root, d, "loan kind differs from signature")
+    driver(root, source.replace("result == *x", "result != *x"), "check", *strict,
+           reject="contract verification failed for consumer::peek")
+
+
 def check_recursion(root):
     strict = ("--lib", "--deny-unverified")
     body = """#[alaya::ensures(result == 0)]
@@ -356,7 +410,7 @@ def mutate(root, data):
 
     result = {"local": 0, "projection": []}
     old, _ = item("one")
-    for version in (f"svr/program/{n}" for n in range(1, 10)):
+    for version in (f"svr/program/{n}" for n in range(1, 11)):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
@@ -561,6 +615,7 @@ pub fn ordinary() {
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
     check_modes(root)
     check_recursion(root)
+    check_shared(root)
     check_client_replay(root)
     check_increase(root)
     check_views(root)
@@ -652,7 +707,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/10", data["format"])
+    require(data["format"] == "svr/program/11", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

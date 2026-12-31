@@ -60,7 +60,7 @@ example : (match callSwap.run 7 s with
 -- Supply arbitrary fields directly at a nested call boundary. All three
 -- inputs have two readable bytes with the expected values and types.
 private def testView (shapes : List RustType) : Option Result := do
-  let sig : Signature := ⟨[.pointer ⟨8,8⟩ false pair],.product ⟨0,1⟩ none []⟩
+  let sig : Signature := ⟨[.pointer ⟨8,8⟩ .exclusive pair],.product ⟨0,1⟩ none []⟩
   let image := Image.root ⟨"read",⟨⟨sig,[],[⟨[],.ret⟩]⟩,[]⟩,[]⟩
   let (fields,h) ← reserveObjects .empty shapes
   let t ← storeFields h fields s.data

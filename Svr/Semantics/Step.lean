@@ -19,11 +19,13 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   let kept := if width == 0 then refs else forget refs base width
   return .clear base width (← nextEdge pc kept)
 
-private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) (raw : Bool) :
+private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) (kind : PointerKind) :
     Decode Located := do
   let storage := (← get).storage
   let x ← resolve b storage refs src
-  let target ← register b holder raw
+  let target ← register b holder kind
+  if kind != .shared && b.cfg.declarations[src.local]?.any RustType.readOnly then
+    throw "exclusive borrow through a shared reference"
   if x.type.scalars.isEmpty || target != x.type then throw "invalid borrowed place"
   storage.check x.base x.type.scalars.length
   return x
@@ -64,30 +66,29 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     if flag && !(types[1]?.any (·.validity == .boolean)) then throw "expected a boolean overflow flag"
     return .assign dst.base types (.arithmetic op a b' flag) (← nextEdge pc refs)
   | .borrow h src =>
-    let x ← if let some ty := b.cfg.declarations[h]? then do
-        if ty.element?.isSome then do
-          unless src.projection.isEmpty && b.cfg.signature.parameters.length < h do
-            throw "invalid slice reborrow"
-          (← get).storage.require h true
-          let (_,x) ← sliceLocation b refs src.local
-          unless x.type == ty do throw "slice reborrow changes element type"
-          pure x
-        else borrowAddress b refs h src false
-      else throw "unknown borrow destination"
+    let some ty := b.cfg.declarations[h]? | throw "unknown borrow destination"
+    let x ← if ty.element?.isSome then do
+        unless src.projection.isEmpty && b.cfg.signature.parameters.length < h do
+          throw "invalid slice reborrow"
+        (← get).storage.require h true
+        let (_,x) ← sliceLocation b refs src.local
+        unless x.type == ty do throw "slice reborrow changes element type"
+        pure x
+      else borrowAddress b refs h src (if ty.readOnly then .shared else .exclusive)
     let w := x.type.scalars.length
-    emit (.reserve p h x.view x.base w)
+    emit (.reserve p h x.view x.base w ty.readOnly)
     return .jump (← nextEdge pc (install refs ⟨.borrowed p,h,x.base,w⟩))
   | .raw h src =>
-    let x ← borrowAddress b refs h src true
+    let x ← borrowAddress b refs h src .raw
     if x.view.holder.isNone || x.type.scalars.length != 1 then throw "invalid raw projection"
     emit (.seal h x.view x.base)
     return .jump (← nextEdge pc (install refs ⟨.raw h,h,x.base,1⟩))
   | .recover src dst =>
-    unless (← register b src true) == (← register b dst false) do throw "invalid raw recovery"
+    unless (← register b src .raw) == (← register b dst .exclusive) do throw "invalid raw recovery"
     emit (.recover src dst)
     return .jump (← nextEdge pc (← relocate (← get).storage refs src dst none))
   | .transfer src dst =>
-    unless (← register b src false) == (← register b dst false) do throw "invalid reference transfer"
+    unless (← register b src .exclusive) == (← register b dst .exclusive) do throw "invalid reference transfer"
     emit (.transfer src dst none)
     return .jump (← nextEdge pc (← relocate (← get).storage refs src dst none))
 

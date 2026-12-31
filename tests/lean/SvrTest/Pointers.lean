@@ -8,7 +8,7 @@ open Svr.Rust Svr.Semantics
 
 private def byte : RustType := .int ⟨1,1⟩ .u8
 private def pair : RustType := .product ⟨2,1⟩ none [(0,byte),(1,byte)]
-private def refTo (t : RustType) : RustType := .pointer ⟨8,8⟩ false t
+private def refTo (t : RustType) : RustType := .pointer ⟨8,8⟩ .exclusive t
 private def node : RustType := .product ⟨16,8⟩ (some "Node") [(0,byte),(8,refTo pair)]
 
 #guard node.valid && !node.observable
@@ -69,7 +69,7 @@ private def projectLeft : Body :=
 
 private def caller := Image.root ⟨"caller",
   ⟨⟨⟨[refTo pair],byte⟩,[refTo byte],[
-     ⟨[],.call 0 [.mutable 1] (.reference 2) 1⟩,
+     ⟨[],.call 0 [.loan 1 false] (.reference 2) 1⟩,
      ⟨[.assign (.indirect 2) [.num 99], .assign (.direct 0) [.read (.copy (.indirect 2))]],.ret⟩]⟩,
     [projectLeft.cfg.signature]⟩,["projectLeft"]⟩ [⟨"projectLeft",projectLeft,[]⟩]
 

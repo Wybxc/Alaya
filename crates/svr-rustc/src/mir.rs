@@ -1,6 +1,7 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
 mod operations;
+mod shared;
 mod slices;
 use super::layout::{Shape, rust_type};
 use crate::{Check, identity};
@@ -336,9 +337,10 @@ impl<'tcx> Frame<'_, 'tcx> {
             }
             return Ok(Statement::Raw(dest.local.index(), from));
         }
-        if let R::Ref(_, mir::BorrowKind::Mut { .. }, source) = r {
+        if let R::Ref(_, mir::BorrowKind::Mut { .. } | mir::BorrowKind::Shared, source) = r {
             if self.body.local_decls[source.local].ty.is_raw_ptr() {
-                if !matches!(source.projection[..], [ProjectionElem::Deref])
+                if !matches!(r, R::Ref(_, mir::BorrowKind::Mut { .. }, _))
+                    || !matches!(source.projection[..], [ProjectionElem::Deref])
                     || !dest.projection.is_empty()
                     || !self.reference(dest.local)
                     || self.reservations.contains(&loc)
@@ -347,8 +349,10 @@ impl<'tcx> Frame<'_, 'tcx> {
                 }
                 return Ok(Statement::Recover(source.local.index(), dest.local.index()));
             }
-            if !self.reservations.contains(&loc) {
-                return Err("untracked mutable borrow".into());
+            if !self.reservations.contains(&loc)
+                && !(self.shared(source.local) && self.shared(dest.local))
+            {
+                return Err("untracked reference borrow".into());
             }
             if self.slice(source.local)
                 && self.slice(dest.local)
@@ -367,6 +371,17 @@ impl<'tcx> Frame<'_, 'tcx> {
                 return Err("expected a nonempty loan in a reference local".into());
             }
             return Ok(Statement::Borrow(dest.local.index(), from));
+        }
+        if let R::Use(MirOperand::Copy(src) | MirOperand::Move(src), _) = r
+            && src.projection.is_empty()
+            && dest.projection.is_empty()
+            && self.shared(src.local)
+            && self.shared(dest.local)
+        {
+            return Ok(Statement::Borrow(
+                dest.local.index(),
+                address(src.local.index(), true),
+            ));
         }
         if let R::Use(MirOperand::Move(src), _) = r
             && self.reference(src.local)
@@ -462,12 +477,20 @@ impl<'tcx> Frame<'_, 'tcx> {
                     if arg.node.ty(self.body, self.tcx).is_fn_ptr() {
                         bindings.push((i, &arg.node));
                         operands.push(Argument::Value(Operand::Unit));
-                    } else if let MirOperand::Move(place) = &arg.node
+                    } else if let MirOperand::Move(place) | MirOperand::Copy(place) = &arg.node
                         && place.projection.is_empty()
                         && self.reference(place.local)
                     {
                         let l = place.local.index();
-                        operands.push(Argument::Loan(LoanArgument::Mutable(l)));
+                        let loan = if self.shared(place.local) {
+                            LoanArgument::Shared(l)
+                        } else {
+                            if matches!(arg.node, MirOperand::Copy(_)) {
+                                return Err("cannot copy a mutable loan".into());
+                            }
+                            LoanArgument::Mutable(l)
+                        };
+                        operands.push(Argument::Loan(loan));
                     } else {
                         operands.push(Argument::Value(self.operand(&arg.node)?));
                     }
@@ -492,7 +515,7 @@ fn point(l: Location) -> [usize; 2] {
 
 fn pointee<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
     match ty.kind() {
-        ty::Ref(_, inner, mutability) if mutability.is_mut() => Shape::of(tcx, inner),
+        ty::Ref(_, inner, _) => Shape::of(tcx, inner),
         _ => Shape::of(tcx, ty),
     }
 }
@@ -544,6 +567,9 @@ pub(super) fn capture<'tcx>(
             owners += 1;
         }
     }
+    if matches!(body.return_ty().kind(), ty::Ref(_, _, m) if !m.is_mut()) {
+        return Err("escaping shared references require a retained loan".into());
+    }
     if body.return_ty().is_ref() && (owners != 1 || result.width() != 1) {
         return Err("returning a loan requires one input owner and a scalar projection".into());
     }
@@ -581,11 +607,11 @@ pub(super) fn capture<'tcx>(
             .collect();
         deaths.sort();
         if !reservations.insert(loc) {
-            return Err("multiple mutable loans at one MIR point".into());
+            return Err("multiple loans at one MIR point".into());
         }
         events.push(Loan {
             id: idx.index(),
-            region: loan.region().index(),
+            region: Some(loan.region().index()),
             issued: point(loc),
             activation,
             ends: deaths,
@@ -623,6 +649,7 @@ pub(super) fn capture<'tcx>(
     // Keep back edges in the extracted graph. Invariants and termination
     // belong to the verifier, after place and permission resolution.
     frame.visible_places(&mut markers)?;
+    frame.derived_loans(&blocks, &mut events);
     let function = ExtractedProcedure {
         name: super::label(tcx, id.to_def_id()),
         operations: Vec::new(),

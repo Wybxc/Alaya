@@ -53,8 +53,9 @@ private def rustType : Nat → Json → Except String RustType
       | [.str "enum",.str path,n,.bool s] => pure (.enumeration l path (← n.getNat?) s)
       | [.str "tuple",fs] => pure (.product l none (← many field fs))
       | [.str "struct",.str path,fs] => pure (.product l (some path) (← many field fs))
-      | [.str "mut",t] => pure (.pointer l false (← rustType fuel t))
-      | [.str "raw",t] => pure (.pointer l true (← rustType fuel t))
+      | [.str "mut",t] => pure (.pointer l .exclusive (← rustType fuel t))
+      | [.str "shared",t] => pure (.pointer l .shared (← rustType fuel t))
+      | [.str "raw",t] => pure (.pointer l .raw (← rustType fuel t))
       | _ => throw "invalid Rust type"
     unless ty.valid do throw "invalid Rust layout"
     return ty
@@ -165,7 +166,8 @@ private def operand (j : Json) : Except String Operand := do
 private def proofTerm : Json → Except String ProofTerm := placed op id none 128
 
 private def argument (j : Json) : Except String Argument := do
-  if let [.str "mut", h] ← arr j then return .mutable (← h.getNat?)
+  if let [.str "mut", h] ← arr j then return .loan (← h.getNat?) false
+  if let [.str "shared", h] ← arr j then return .loan (← h.getNat?) true
   return .value (← operand j)
 
 private def destination (j : Json) : Except String Destination := do
@@ -220,7 +222,7 @@ private def block (j : Json) : Except String BasicBlock := do
 
 private def loan (j : Json) : Except String Loan := do
   fields j ["id","region","issued","ends","activation"]
-  return ⟨← (← j.getObjVal? "id").getNat?, ← (← j.getObjVal? "region").getNat?,
+  return ⟨← (← j.getObjVal? "id").getNat?, ← opt Json.getNat? (← j.getObjVal? "region"),
     ← point (← j.getObjVal? "issued"), ← opt point (← j.getObjVal? "activation"),
     ← many point (← j.getObjVal? "ends")⟩
 
@@ -407,7 +409,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/10" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/11" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

@@ -44,6 +44,7 @@ alaya_ir::tagged! {
         "tuple" => Tuple(fields: Vec<Field>),
         "struct" => Struct(path: String, fields: Vec<Field>),
         "mut" => Mutable(pointee: Box<RustType>),
+        "shared" => Shared(pointee: Box<RustType>),
         "raw" => Raw(pointee: Box<RustType>),
     }
 }
@@ -57,7 +58,7 @@ pub struct RustType {
 
 impl RustType {
     pub fn is_reference(&self) -> bool {
-        matches!(self.kind, TypeKind::Mutable(_))
+        matches!(self.kind, TypeKind::Mutable(_) | TypeKind::Shared(_))
     }
 }
 

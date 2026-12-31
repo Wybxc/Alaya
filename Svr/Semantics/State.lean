@@ -79,8 +79,9 @@ def resolve (b : Body) (storage : Storage) (refs : Refs) (place : Place) : Excep
   let id := place.local
   let some ty := b.cfg.declarations[id]? | throw s!"unknown local _{id}"
   let (holder,ty,field,projs) ← match ty,place.projection with
-    | .pointer _ false target,.deref :: rest => pure (some id,target,0,rest)
-    | .pointer _ true _,_ => throw "raw access requires recovery"
+    | .pointer _ .exclusive target,.deref :: rest
+    | .pointer _ .shared target,.deref :: rest => pure (some id,target,0,rest)
+    | .pointer _ .raw _,_ => throw "raw access requires recovery"
     | .pointer ..,_ => throw "expected a dereferenced reference"
     | _,_ => do
       storage.require id false
@@ -112,7 +113,7 @@ inductive Access where
 
 inductive Event where
   | access (kind : Access) (place : View) (base width : Nat)
-  | reserve (point : Point) (holder : Nat) (src : View) (base width : Nat)
+  | reserve (point : Point) (holder : Nat) (src : View) (base width : Nat) (shared : Bool)
   | seal (holder : Nat) (src : View) (base : Nat)
   | recover (src dst : Nat)
   | transfer (src dst : Nat) (index : Option Nat)

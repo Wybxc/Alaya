@@ -296,6 +296,11 @@ docs/target-proofs/       目标证明与语言设计材料
 [部分移动](../examples/getting-started/examples/partial_move.rs)覆盖字段移动、传参、读取兄弟字段和补齐整个对象。
 数组组合、复制和免析构条件已有 Lean 规则，Rust 前端支持范围仍以实际示例为准。
 
+阶段 6 已接通[共享引用](../examples/getting-started/examples/shared.rs)、重借用、
+[生命周期包含](../LifetimeLogic/Inclusion.lean)与[带恢复条件的字段投影](../Svr/Logic/Places/Borrow.lean)。
+固定字段规约为 `&T` 自动证明原值保持，实际发生释放时才读取最终值。
+当前调用约定仍要求同一调用内各引用参数的足迹互不重叠，尚未支持内部可变性。
+
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |
 | 1 | 统一 WP/TWP 判断、接口和导出 | 默认 WP，显式 total，既有 TWP 证明可弱化 |

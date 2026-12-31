@@ -23,12 +23,18 @@ private def issues (b : Body) (loans : Schedule) :=
 
 private def checkEndpoints (b : Body) (loans : Schedule) : Except String Unit := do
   for loan in loans do
+    if loan.region.isNone then
+      let some (.borrow dst src) := b.cfg.statementAt loan.issued
+        | throw "missing shared copy"
+      unless loan.activation.isNone && b.cfg.declarations[dst]?.any RustType.readOnly &&
+          b.cfg.declarations[src.local]?.any RustType.readOnly do
+        throw "only shared references can inherit a loan"
     unless loan.ends.all b.cfg.pointValid do throw "invalid loan or NLL endpoint"
     unless loan.ends.Nodup do throw "repeated loan endpoint"
     if let some p := loan.activation then
       unless b.cfg.pointValid p do throw "invalid loan activation"
 
-/-- Each compiler fact identifies a real borrow. The converse also holds
+/-- Each schedule entry identifies a borrow or shared copy. The converse also holds
 for borrows in blocks that a particular execution never reaches. -/
 def validateSchedule (b : Body) (loans : Schedule) : Except String Unit := do
   issues b loans
@@ -77,10 +83,10 @@ def enter (loans : Schedule) (pc : Point) : Notices :=
 
 def request (loans : Schedule) : Event → Operation
   | .access kind p base width => .access (kind == .read) p.holder p.offset ⟨base,width⟩
-  | .reserve point h p base width =>
+  | .reserve point h p base width shared =>
     let id := reservation loans point
     .borrow (.loan id) h p.holder p.offset ⟨base,width⟩
-      (loans[id]?.any fun loan => loan.activation.isNone) false
+      (loans[id]?.any fun loan => loan.activation.isNone) shared
   | .seal h p base => .borrow (.projection h) h p.holder p.offset ⟨base,1⟩ false false
   | .recover src dst => .recover src dst
   | .transfer src dst i => .move src dst (i.map (⟨·,1⟩))

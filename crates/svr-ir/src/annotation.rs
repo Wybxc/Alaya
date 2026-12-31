@@ -7,12 +7,13 @@ use crate::{
 use alaya_ir::program::Law;
 use serde::{Deserialize, Serialize};
 
-/// A rustc loan and the program points selected by region inference.
+/// A rustc loan has a region. A copy or a projection through an existing
+/// shared loan has a derived lifetime and carries no new compiler region.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Loan {
     pub id: usize,
-    pub region: usize,
+    pub region: Option<usize>,
     pub issued: Point,
     pub activation: Option<Point>,
     pub ends: Vec<Point>,

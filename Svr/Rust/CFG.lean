@@ -48,7 +48,7 @@ abbrev Operand := PlaceExpr TestOp OperandPlace
 
 inductive Argument where
   | value (operand : Operand)
-  | mutable (holder : Nat)
+  | loan (holder : Nat) (shared : Bool)
   deriving ToExpr
 
 inductive Destination where
