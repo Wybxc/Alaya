@@ -22,7 +22,7 @@ def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located
     throw "exclusive access through a shared reference"
   let width := x.type.scalars.length
   if kind == .write then
-    if !x.type.optionalLoan && x.type.scalars.zipIdx.any (fun (t,i) => t.isOwner && storage.initialized.contains (x.base+i)) then
+    if x.type.projectedRoot?.isNone && x.type.scalars.zipIdx.any (fun (t,i) => t.isOwner && storage.initialized.contains (x.base+i)) then
       throw "overwriting an owner requires a checked drop or a move"
     modify fun f => {f with storage := storage.written b.fields.length x.base width}
   else
@@ -71,7 +71,7 @@ def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
 also change nullability via Some or its checked elimination. -/
 private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand) :
     Decode (List Scalar) := do
-  if ty.optionalLoan then throw "a projected loan cannot be moved as an owner"
+  if ty.projectedRoot?.isSome then throw "a projected loan cannot be moved as an owner"
   unless ty.scalars.any ScalarType.isAddress do
     let fields ← readValue b refs value
     unless fields.length == ty.scalars.length do throw "incompatible field width"
@@ -149,10 +149,11 @@ def projectionRoot (b : Body) (refs : Refs) (holder : Nat) (kind : Access) :
   let some root := t.projectedRoot? | throw "expected a projected loan"
   let state := (← get).storage
   let view : View := ⟨some holder,0⟩
-  let base ← address state refs view 1
-  unless b.fields[base]? == root.scalar? do throw "incompatible lending root"
-  state.check base 1
-  emit (.access kind view base 1)
+  let width := root.scalars.length
+  let base ← address state refs view width
+  unless (b.fields.drop base).take width == root.scalars do throw "incompatible lending root"
+  state.check base width
+  emit (.access kind view base width)
   return base
 
 /-- Bind one whole argument per MIR operand. Only here is an aggregate
@@ -246,7 +247,7 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
       if sig.ownedTypes.length ≤ i && (i < out || out + sig.resultWidth ≤ i) &&
           b.fields[i]?.any ScalarType.isOwner then
         let temporary := b.cfg.locals.zipIdx.any fun (ty,k) =>
-          ty.optionalLoan && b.cfg.base (sig.parameters.length+k+1) == i
+          ty.projectedRoot?.isSome && b.cfg.base (sig.parameters.length+k+1) == i
         unless temporary do throw "live owner at return"
   storage.check 0 sig.ownedTypes.length
   return .ret (result ++ (List.range sig.ownedTypes.length).map Scalar.slot)

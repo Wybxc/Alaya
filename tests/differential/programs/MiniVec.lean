@@ -183,4 +183,59 @@ private def resize (vs : List Int) : Option (List Int) := do
 #guard resize [33,44] == some [33,44]
 #guard resize [33,44,55] == some [33,44,55]
 
+def get (xs : List Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => sep b
+      (emptyFact b ((s 1 = xs.length ∧ s 1 ≤ s 2) ∧ s 2 < 4611686018427387904))
+      (cell (.array ty xs) (s 0) (s 2)),
+    fun cell s r => sep b
+      (emptyFact b (((r 1 = s 0 ∧ r 2 = s 1) ∧ r 3 = s 2) ∧
+        (((s 3 < s 1 ∧ 0 < r 0) ∧ r 0 = s 0 + s 3 * 2) ∨ (s 1 ≤ s 3 ∧ r 0 = 0))))
+      (cell (.array ty xs) (s 0) (s 2))⟩
+
+def update (xs : List Int) (x : Int) (ys : List Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => sep b
+      (emptyFact b (((s 3 = xs.length ∧ s 1 = (xs ++ x :: ys).length) ∧ s 1 ≤ s 2) ∧
+        s 2 < 4611686018427387904))
+      (cell (.array ty (xs ++ x :: ys)) (s 0) (s 2)),
+    fun cell s r => sep b
+      (emptyFact b (((r 1 = s 0 ∧ r 2 = s 1) ∧ r 3 = s 2) ∧ r 0 = x))
+      (cell (.array ty (xs ++ s 4 :: ys)) (s 0) (s 2))⟩
+
+theorem getMut (xs : List Int) : Realizes checked.«mini_vec::get_mut».image (get xs) :=
+  checked.«mini_vec::get_mut».spatial xs
+
+theorem replaceAt (xs : List Int) (x : Int) (ys : List Int) :
+    Realizes checked.«mini_vec::replace_at».image (update xs x ys) :=
+  checked.«mini_vec::replace_at».spatial xs x ys
+
+run_meta do
+  Svr.DependencyAudit.check [``Clients.checked.«mini_vec::replace_at».cfg]
+    [``Resource.calling, ``Resource.atOffset] [``checked.«mini_vec::get_mut».provides]
+  Svr.DependencyAudit.check [``replaceAt] [``Resource.lending, ``Executes.formIndex,
+    ``Svr.Logic.Memory.Buffer.readAt, ``Executes.loadBuffer, ``Executes.storeBuffer] []
+  Alaya.Language.audit [``getMut, ``replaceAt]
+
+private def element (vs : List Int) (i : Nat) : Option (Int × List Int) := do
+  let lend := checked.«mini_vec::get_mut».image
+  let (p,h) ← Radium.Heap.empty.reserve .heap (ty.layout.physical.array 4)
+  let data : Fields := (List.range vs.length).map fun j : Nat => ⟨p.offset ty.layout.physical j,ty⟩
+  let (roots,h) ← reserveObjects h lend.body.cfg.signature.owners
+  let v := [Radium.Handle.observe p,Int.ofNat vs.length,4]
+  let h ← storeFields h (roots ++ data) (v ++ vs)
+  let (.returned r,t) := lend.runIn 600 h roots (ofFields (v ++ [Int.ofNat i])) | none
+  guard ((← loadFields t roots) == v && (← loadFields t data) == vs)
+  if i ≥ vs.length then
+    guard (r 0 == 0)
+    return (0,vs)
+  guard (Radium.Handle.location (r 0) == p.offset ty.layout.physical i)
+  let change := checked.«mini_vec::replace_at».image
+  let (.returned old,u) := change.runIn 1200 t roots (ofFields (v ++ [Int.ofNat i,77])) | none
+  guard ((← loadFields u roots) == v && live u == live h)
+  return (old 0,← loadFields u data)
+
+#guard element [] 0 == some (0,[])
+#guard element [10,20,30] 1 == some (20,[10,77,30])
+#guard element [10,20,30] 3 == some (0,[10,20,30])
+#guard element [10,20,30,40] 3 == some (40,[10,20,30,77])
+
 end MiniVecChecks

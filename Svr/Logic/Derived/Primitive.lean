@@ -66,6 +66,10 @@ def Checked (b : Body) (c : Control) : Action → Prop
     ty.Representable ∧ ty.layout.physical.wellFormed = true ∧ 0 < ty.layout.size
   | .release _ _ key e =>
     (∀ i ∈ reads key, i ∈ c.storage.initialized) ∧ NoNewFields c e
+  | .formIndex dst _ base index e =>
+    (∀ i ∈ reads base, i ∈ c.storage.initialized) ∧
+    (∀ i ∈ reads index, i ∈ c.storage.initialized) ∧
+    Writes b dst [.address false] ∧ InitializedAfter c dst 1 e
   | .loadIndex base src e =>
     (∀ i ∈ reads src.slot.base ++ (reads src.index ++ reads src.length), i ∈ c.storage.initialized) ∧
     src.slot.element b.cfg.signature.slices = some src.element ∧

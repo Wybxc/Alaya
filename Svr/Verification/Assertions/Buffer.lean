@@ -84,14 +84,46 @@ the frame are left alone. -/
 private def interior (c : Context) (p cell key i ty : Expr) (stride : Nat) :
     MetaM (Option Alaya.BI.Mode.Selection) := do
   c.focus (fun target => do
-    unless target.getAppNumArgs ≥ 3 && target.appFn!.appFn!.appFn! == cell do return false
+    unless target.getAppNumArgs ≥ 3 do return false
     let path := target.appFn!.appFn!.appArg!
     unless path.isAppOfArity ``CellPath.array 2 && path.appFn!.appArg! == ty do return false
+    -- A callee projects its slice ids. Array paths are unchanged, but
+    -- the two cell functions agree only after applying this path.
+    unless ← Meta.isDefEq target.appFn!.appFn! (mkApp cell path) do return false
     let some (before,_,_) ← decompose path.appArg! | return false
     let base := target.appFn!.appArg!
     let addr := mkApp2 (mkConst ``Int.add) base
       (mkApp2 (mkConst ``Int.mul) (lengthOf before) (toExpr (stride : Int)))
     return (← arithmetic (mkAnd (mkIntEq i (mkIntLit 0)) (mkIntEq key addr))).isSome) p
+
+def borrowElement (t : Task) (c : Context) (p q : Expr)
+    (step : Expr → Expr → MetaM Answer) : MetaM Answer := do
+  let a := q.getAppArgs
+  let (cell,ty,key,i,k) := (a[2]!,a[3]!,a[4]!,a[5]!,q.appArg!)
+  let some element := t.graph.rows.findSome? fun row =>
+      match row.info.action with
+      | .formIndex _ element .. => if toExpr element == ty then some element else none
+      | _ => none
+    | throwError "unknown borrowed element type"
+  let cap ← Meta.mkFreshExprMVar (mkConst ``Int)
+  let values ← Meta.mkFreshExprMVar ints
+  let block := mkApp3 cell (mkApp2 (mkConst ``CellPath.array) ty values) key cap
+  let some s ← c.select p block (some sameArguments)
+    | throwError "element loan requires ownership of the buffer at {key}"
+  let xs ← instantiateMVars values
+  let capacity ← instantiateMVars cap
+  if xs.hasMVar || capacity.hasMVar then throwError "unresolved buffer contents or capacity"
+  let some bound ← arithmetic (mkIntLT i (lengthOf xs))
+    | throwError "element loan requires an initialized element at {i} in {xs}"
+  let addr := mkApp2 (mkConst ``Int.add) key
+    (mkApp2 (mkConst ``Int.mul) i (toExpr (element.layout.size : Int)))
+  let split ← instantiateMVars s.proof
+  let retained ← instantiateMVars block
+  let next ← abstractOver `address (valid addr (.address false)) fun _ =>
+    step (c.sep retained s.frame) (mkApp k addr)
+  let proof := c.law ``Resource.lending
+    #[p,s.frame,cell,ty,key,i,k,capacity,xs,bound,split,next.proof]
+  return {next with proof}
 
 def rawAccess (t : Task) (c : Context) (p q : Expr)
     (step : Expr → Expr → MetaM Answer) : MetaM Answer := do

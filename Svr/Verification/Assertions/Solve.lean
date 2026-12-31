@@ -196,6 +196,9 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
         return {next with proof}
       throwError "deallocation requires all initialized bytes of the allocation at {v}"
     throwError "deallocation requires the allocation ticket at {v}"
+  if q.isAppOfArity ``Resource.borrowBuffer 7 then
+    let .body t := env | throwError "an element loan requires an actual program point"
+    return ← borrowElement t c p q step
   if q.isAppOfArity ``Resource.rawRead 7 || q.isAppOfArity ``Resource.rawWrite 8 then
     let .body t := env | throwError "a raw access requires an actual program point"
     return ← rawAccess t c p q step

@@ -97,6 +97,16 @@ theorem read (l : LayoutOf x ty cap) (own : x.Owns h v)
     (by simpa only [encode_append,encode_cons,List.append_assoc] using own)).1
   exact ⟨by simp only [Field.load,here.read]; exact decode,ok⟩
 
+theorem readAt (l : LayoutOf x ty cap) (own : x.Owns h v)
+    (stored : Contents ty xs v) {i : Nat} (hi : i < xs.length) :
+    (slot x ty i).load h = some xs[i] := by
+  have parts : Contents ty (xs.take i ++ xs[i] :: xs.drop (i + 1)) v := by
+    rw [← List.drop_eq_getElem_cons hi,List.take_append_drop]
+    exact stored
+  have loaded := (read l own parts).1
+  rw [List.length_take_of_le (Nat.le_of_lt hi)] at loaded
+  exact loaded
+
 /-- `ys` is the part at and after the write. The empty case initializes
 one element in the spare capacity. A write beyond the prefix would leave
 a hole and has no corresponding rule. -/

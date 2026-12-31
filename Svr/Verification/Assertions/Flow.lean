@@ -137,6 +137,13 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let drop := guard (mkIntLT (mkIntLit 0) key)
           (ctx.law ``Resource.dispose #[ctx.cells,toExpr ty,key,tail])
         if nullable then Meta.mkAppM ``ite #[mkIntEq key (mkIntLit 0),tail,drop] else pure drop
+      | .formIndex base ty ptr index _ => do
+        let i := math s index
+        let k ← Meta.withLocalDeclD `pointer (mkConst ``Int) fun key =>
+          do Meta.mkLambdaFVars #[key] (← next (writeFields s base [key]))
+        let range := mkAnd (mkIntLE (mkIntLit 0) i)
+          (mkIntLT i (mkIntLit (Int.ofNat (2^63 / ty.layout.size))))
+        pure (guard range (ctx.law ``Resource.borrowBuffer #[ctx.cells,toExpr ty,math s ptr,i,k]))
       | .loadIndex base src _ => do
         let i := math s src.index
         let cont ← Meta.withLocalDeclD `value (mkConst ``Int) fun v => do

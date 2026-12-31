@@ -58,6 +58,7 @@ inductive Destination where
 
 inductive IndexBase where
   | slice (holder : Nat)
+  | element (holder : Nat)
   | buffer (pointer : Place)
   deriving ToExpr
 
@@ -76,6 +77,7 @@ inductive Statement where
   | storeIndex (base : IndexBase) (index value : Operand)
   | arithmetic (dest : Place) (op : Arithmetic) (lhs rhs : Operand) (withOverflow : Bool)
   | borrow (holder : Nat) (source : Place)
+  | lendIndex (holder root : Nat) (base : IndexBase) (index : Operand)
   | borrowPrefix (holder source : Nat)
   | pack (holder : Nat)
   | unpack (source holder : Nat)

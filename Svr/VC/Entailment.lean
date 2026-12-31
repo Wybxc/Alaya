@@ -107,6 +107,18 @@ theorem atOffset (ty : ScalarType) (base key i : Int) (xs : List Int)
     (h : i = 0 ∧ key = base + (xs.length : Int) * ty.layout.size) :
     AtIndex ty base key i xs.length := Or.inr h
 
+theorem lending (cell : Cells A) (ty : ScalarType) (key i : Int) (next : Int → A)
+    (cap : Int) (xs : List Int) (inside : i < (xs.length : Int))
+    (focus : P ⊢ₙ cell (.array ty xs) key cap ∗ₙ R)
+    (after : let addr := key + i * ty.layout.size
+             (ScalarType.address false).lo ≤ addr ∧ addr ≤ (ScalarType.address false).hi →
+               cell (.array ty xs) key cap ∗ₙ R ⊢ₙ next addr) :
+    P ⊢ₙ borrowBuffer cell ty key i next := by
+  refine Complete.trans ?_ (Alaya.BI.witness b _ cap)
+  refine Complete.trans ?_ (Alaya.BI.witness b _ xs)
+  refine guardIntro _ inside (Complete.trans focus (BI.sep_mono_right ?_))
+  exact BI.wand_intro (BI.pure_imp_intro fun valid => Complete.trans BI.sep_symm (after valid))
+
 theorem readingRange (cell : Cells A) (base key i : Int) (ty : ScalarType) (next : Int → A)
     (cap : Int) (xs : List Int) (v : Int) (ys : List Int) (keep : Bool)
     (offset : AtIndex ty base key i xs.length)

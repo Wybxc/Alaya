@@ -1,12 +1,13 @@
-//! A thin reference to a field at byte zero can retain a conservative
-//! loan of the entire optional owner. The MIR option still stores the
-//! native pointer, and extracting Some checks it against that owner.
+//! A thin reference can retain a loan of an entire owner. A prefix
+//! reference shares its box address. An array element stores a distinct
+//! checked address, with the lifetime of the enclosing record.
 use super::{
     AggregateKind, Check, Frame, Location, MirOperand, Place, ProjectionElem as P, R, S, Statement,
     T, TyCtxt, TypingEnv, address, mir, number, rust_type_in, ty,
 };
 use crate::layout::{boxed, nominal};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use svr_ir::cfg::IndexBase;
 use svr_ir::types::{Field, Layout, RustType, TypeKind};
 
 type Ty<'tcx> = ty::Ty<'tcx>;
@@ -36,7 +37,7 @@ fn downcast(p: Place<'_>) -> bool {
     matches!(p.projection[..], [P::Deref, P::Downcast(_, v), P::Field(f,_)] if v.index() == 1 && f.index() == 0)
 }
 
-fn prefix<'tcx>(
+fn projection<'tcx>(
     tcx: TyCtxt<'tcx>,
     env: TypingEnv<'tcx>,
     reference: Ty<'tcx>,
@@ -50,8 +51,29 @@ fn prefix<'tcx>(
     if lenders.next().is_some() {
         return Err("ambiguous lender for optional reference".into());
     }
+    let value = optional(tcx, reference).ok_or("expected Option<&mut T>")?;
+    let layout = tcx
+        .layout_of(env.as_query_input(reference))
+        .map_err(|_| "unknown optional reference layout")?;
+    if layout.size.bytes() != 8 || layout.align.bytes() != 8 {
+        return Err("expected a thin optional reference".into());
+    }
     let Some((inner, true)) = boxed(tcx, root) else {
-        return Err("expected a loan of an optional box".into());
+        let owner = rust_type_in(tcx, env, root)?;
+        let element = rust_type_in(tcx, env, value)?;
+        let TypeKind::Struct(_, fields) = &owner.kind else {
+            return Err("expected a loan of an optional box or a buffer record".into());
+        };
+        if !fields
+            .iter()
+            .any(|f| matches!(&f.ty.kind, TypeKind::DataPtr(true,t) if **t == element))
+        {
+            return Err("lending record has no matching buffer".into());
+        }
+        return Ok(RustType {
+            kind: TypeKind::ElementLoan(Box::new(owner), Box::new(element), true),
+            layout: Layout { size: 8, align: 8 },
+        });
     };
     let ty::Adt(def, args) = inner.kind() else {
         return Err("expected a boxed record".into());
@@ -68,11 +90,7 @@ fn prefix<'tcx>(
     let field = tcx
         .try_normalize_erasing_regions(env, field.ty(tcx, args))
         .map_err(|_| "cannot resolve first field")?;
-    let value = optional(tcx, reference).ok_or("expected Option<&mut T>")?;
-    let layout = tcx
-        .layout_of(env.as_query_input(reference))
-        .map_err(|_| "unknown optional reference layout")?;
-    if field != value || layout.size.bytes() != 8 || layout.align.bytes() != 8 {
+    if field != value {
         return Err("expected a thin reference to the first field".into());
     }
     Ok(RustType {
@@ -84,6 +102,7 @@ fn prefix<'tcx>(
 #[derive(Default)]
 pub(super) struct Projections {
     pub(super) types: BTreeMap<mir::Local, RustType>,
+    elements: HashMap<Location, (mir::Local, mir::Local)>,
 }
 
 impl Projections {
@@ -100,18 +119,18 @@ impl Projections {
         if optional(tcx, body.return_ty()).is_some() {
             plan.types.insert(
                 mir::RETURN_PLACE,
-                prefix(tcx, env, body.return_ty(), body.args_iter().map(ty))?,
+                projection(tcx, env, body.return_ty(), body.args_iter().map(ty))?,
             );
         }
         let mut fields = Vec::new();
-        for data in body.basic_blocks.iter() {
+        for (block, data) in body.basic_blocks.iter_enumerated() {
             if let T::Call {
                 destination, args, ..
             } = &data.terminator.kind
                 && destination.projection.is_empty()
                 && optional(tcx, ty(destination.local)).is_some()
             {
-                let result = prefix(
+                let result = projection(
                     tcx,
                     env,
                     ty(destination.local),
@@ -119,13 +138,55 @@ impl Projections {
                 )?;
                 plan.insert(destination.local, result)?;
             }
-            for s in &data.statements {
+            for (index, s) in data.statements.iter().enumerate() {
                 let S::Assign(pair) = &s.kind else { continue };
                 let (dest, r) = &**pair;
                 if !dest.projection.is_empty() {
                     continue;
                 }
                 match r {
+                    // rustc does not issue a loan for the raw dereference.
+                    // Fuse only an immediately following mutable reborrow.
+                    // Its real NLL site carries the check and reservation.
+                    R::Ref(_, mir::BorrowKind::Mut { .. }, p)
+                        if matches!(p.projection[..], [P::Deref])
+                            && ty(p.local).is_raw_ptr()
+                            && let Some(ret) = plan.types.get(&mir::RETURN_PLACE)
+                            && let TypeKind::ElementLoan(root, el, true) = &ret.kind =>
+                    {
+                        let next = index + 1;
+                        let Some(S::Assign(pair)) = data.statements.get(next).map(|s| &s.kind)
+                        else {
+                            return Err("expected immediate element reborrow".into());
+                        };
+                        let (dest2, R::Ref(_, mir::BorrowKind::Mut { .. }, src)) = &**pair else {
+                            return Err("expected immediate element reborrow".into());
+                        };
+                        if src.local != dest.local
+                            || !matches!(src.projection[..], [P::Deref])
+                            || !dest2.projection.is_empty()
+                        {
+                            return Err("unexpected element reborrow".into());
+                        }
+                        let lender = body
+                            .args_iter()
+                            .find(|l| ty(*l).is_ref())
+                            .ok_or("missing lender")?;
+                        plan.elements.insert(
+                            Location {
+                                block,
+                                statement_index: next,
+                            },
+                            (lender, p.local),
+                        );
+                        plan.insert(
+                            dest2.local,
+                            RustType {
+                                kind: TypeKind::ElementLoan(root.clone(), el.clone(), false),
+                                layout: ret.layout.clone(),
+                            },
+                        )?;
+                    }
                     R::Ref(_, mir::BorrowKind::Mut { .. }, p)
                         if downcast(*p)
                             && mutable(ty(p.local))
@@ -173,13 +234,20 @@ impl Projections {
         loop {
             let before = plan.types.len();
             for &(dst, src) in &fields {
-                if let Some(t) = plan.types.get(&src)
-                    && let TypeKind::Projected(root, el, _) = &t.kind
-                {
+                if let Some(t) = plan.types.get(&src) {
+                    let kind = match &t.kind {
+                        TypeKind::Projected(root, el, _) => {
+                            TypeKind::Projected(root.clone(), el.clone(), false)
+                        }
+                        TypeKind::ElementLoan(root, el, _) => {
+                            TypeKind::ElementLoan(root.clone(), el.clone(), false)
+                        }
+                        _ => continue,
+                    };
                     plan.insert(
                         dst,
                         RustType {
-                            kind: TypeKind::Projected(root.clone(), el.clone(), false),
+                            kind,
                             layout: t.layout.clone(),
                         },
                     )?;
@@ -227,6 +295,25 @@ impl<'tcx> Frame<'_, 'tcx> {
         dst: Place<'tcx>,
         r: &R<'tcx>,
     ) -> Check<Option<Statement>> {
+        let following = Location {
+            statement_index: loc.statement_index + 1,
+            ..loc
+        };
+        if self.projections.elements.contains_key(&following) && !self.reservations.contains(&loc) {
+            return Ok(Some(Statement::Nop));
+        }
+        if let Some(&(lender, pointer)) = self.projections.elements.get(&loc) {
+            if !self.reservations.contains(&loc) {
+                return Err("element reborrow lacks a compiler loan".into());
+            }
+            let (base, index) = self.buffer(Place::from(pointer))?;
+            return Ok(Some(Statement::LendIndex(
+                dst.local.index(),
+                lender.index(),
+                base,
+                index,
+            )));
+        }
         let target = self.projections.types.get(&dst.local);
         if dst.projection.is_empty()
             && let Some(t) = target
@@ -240,25 +327,30 @@ impl<'tcx> Frame<'_, 'tcx> {
                         address(p.local.index(), true),
                     )));
                 }
-                (TypeKind::Projected(_, _, false), R::Ref(_, mir::BorrowKind::Mut { .. }, p))
-                    if self.reservations.contains(&loc)
-                        && (matches!(p.projection[..], [P::Deref])
-                            || matches!(p.projection[..],[P::Deref,P::Deref,P::Field(i,_)] if i.index()==0)) =>
+                (
+                    TypeKind::Projected(_, _, false) | TypeKind::ElementLoan(_, _, false),
+                    R::Ref(_, mir::BorrowKind::Mut { .. }, p),
+                ) if self.reservations.contains(&loc)
+                    && (matches!(p.projection[..], [P::Deref])
+                        || matches!(p.projection[..],[P::Deref,P::Deref,P::Field(i,_)] if i.index()==0)) =>
                 {
                     return Ok(Some(Statement::BorrowPrefix(
                         dst.local.index(),
                         p.local.index(),
                     )));
                 }
-                (TypeKind::Projected(_, _, false), R::Use(MirOperand::Move(p), _))
-                    if payload(*p) =>
-                {
+                (
+                    TypeKind::Projected(_, _, false) | TypeKind::ElementLoan(_, _, false),
+                    R::Use(MirOperand::Move(p), _),
+                ) if payload(*p) => {
                     return Ok(Some(Statement::Unpack(p.local.index(), dst.local.index())));
                 }
-                (TypeKind::Projected(_, _, true), R::Aggregate(kind, ops))
-                    if dst.local == mir::RETURN_PLACE
-                        && let AggregateKind::Adt(id, v, ..) = &**kind
-                        && Some(*id) == self.tcx.lang_items().option_type() =>
+                (
+                    TypeKind::Projected(_, _, true) | TypeKind::ElementLoan(_, _, true),
+                    R::Aggregate(kind, ops),
+                ) if dst.local == mir::RETURN_PLACE
+                    && let AggregateKind::Adt(id, v, ..) = &**kind
+                    && Some(*id) == self.tcx.lang_items().option_type() =>
                 {
                     return match (v.index(), ops.raw.as_slice()) {
                         (0, []) => Ok(Some(Statement::Assign(address(0, false), vec![number(0)]))),
@@ -273,15 +365,43 @@ impl<'tcx> Frame<'_, 'tcx> {
         }
         if let R::Discriminant(p) = r
             && p.projection.is_empty()
-            && self
-                .projections
-                .types
-                .get(&p.local)
-                .is_some_and(|t| matches!(t.kind, TypeKind::Projected(_, _, true)))
+            && self.projections.types.get(&p.local).is_some_and(|t| {
+                matches!(
+                    t.kind,
+                    TypeKind::Projected(_, _, true) | TypeKind::ElementLoan(_, _, true)
+                )
+            })
         {
             return Ok(Some(Statement::IsSome(
                 self.place(dst)?.0,
                 address(p.local.index(), false),
+            )));
+        }
+        let element = |place: Place<'tcx>| {
+            matches!(place.projection[..], [P::Deref])
+                && self
+                    .projections
+                    .types
+                    .get(&place.local)
+                    .is_some_and(|t| matches!(t.kind, TypeKind::ElementLoan(_, _, false)))
+        };
+        if let R::Use(MirOperand::Copy(p) | MirOperand::Move(p), _) = r
+            && element(*p)
+        {
+            return Ok(Some(Statement::LoadIndex(
+                self.place(dst)?.0,
+                IndexBase::Element(p.local.index()),
+                number(0),
+            )));
+        }
+        if element(dst) {
+            let R::Use(op, _) = r else {
+                return Err("expected a scalar element value".into());
+            };
+            return Ok(Some(Statement::StoreIndex(
+                IndexBase::Element(dst.local.index()),
+                number(0),
+                self.operand(op)?,
             )));
         }
         if let R::Use(MirOperand::Copy(p) | MirOperand::Move(p), _) = r

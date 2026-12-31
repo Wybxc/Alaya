@@ -123,7 +123,7 @@ impl Pointers {
 }
 
 impl<'tcx> Frame<'_, 'tcx> {
-    fn buffer(&self, p: Place<'tcx>) -> Check<(IndexBase, Operand)> {
+    pub(super) fn buffer(&self, p: Place<'tcx>) -> Check<(IndexBase, Operand)> {
         if p.projection.is_empty() && self.pointers.offsets.contains(&p.local) {
             let base = address(p.local.index(), false);
             return Ok((

@@ -57,6 +57,11 @@ private def rustType : Nat → Json → Except String RustType
           let some ty := t.scalar? | throw "expected a scalar element"
           pure (.dataPtr l wr ty)
         | _ => throw "expected an integer or boolean pointer element"
+      | [.str "element_loan",root,element,.bool opt] => do
+        let ty ← rustType fuel element
+        unless ty matches .int .. | .bool .. do throw "invalid loan element"
+        let some el := ty.scalar? | throw "invalid loan element"
+        pure (.elementLoan l (← rustType fuel root) el opt)
       | [.str "projected",.str owner,.str value,.bool opt] => pure (.projected l owner value opt)
       | [.str "box",.str path,.bool nullable,inner] => do
         let payload ← match inner with
@@ -195,6 +200,7 @@ private def destination (j : Json) : Except String Destination := do
 private def indexBase (j : Json) : Except String IndexBase := do
   match ← arr j with
   | [.str "slice", h] => return .slice (← h.getNat?)
+  | [.str "element", h] => return .element (← h.getNat?)
   | [.str "buffer", p] => return .buffer (← place p)
   | _ => throw "invalid indexed storage"
 
@@ -229,6 +235,8 @@ private def statement (j : Json) : Except String Statement := do
       | _ => throw "invalid arithmetic operation"
     return .arithmetic (← place dst) op (← operand lhs) (← operand rhs) flag
   | [.str "borrow", dst, src] => return .borrow (← dst.getNat?) (← place src)
+  | [.str "lend_index", dst, owner, base, i] =>
+    return .lendIndex (← dst.getNat?) (← owner.getNat?) (← indexBase base) (← operand i)
   | [.str "borrow_prefix", dst, src] => return .borrowPrefix (← dst.getNat?) (← src.getNat?)
   | [.str "pack", src] => return .pack (← src.getNat?)
   | [.str "unpack", src, dst] => return .unpack (← src.getNat?) (← dst.getNat?)
@@ -510,7 +518,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/19" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/20" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

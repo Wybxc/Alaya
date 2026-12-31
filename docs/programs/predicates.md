@@ -430,6 +430,21 @@ ensures the byte offset stays within that allocation and leaves its
 identity unchanged. After a store the prefix and tail are still owned at
 `p`. A numerical equality alone grants no access.
 
+`get_mut` takes an opaque initialized prefix. It returns `None` past
+the end and the address `p + i * 2` for an in-bounds `u16`. Creating a
+reference requires a live initialized slot even when no load follows in
+the source. The loan keeps the entire lender unavailable until the
+returned reference expires. Its physical pointer still identifies just
+one element. `replace_at` gives a decomposition of the same prefix and
+uses the public contract of `get_mut` to prove the old value, replacement,
+unchanged surrounding elements and restored record fields.
+
+This projection currently supports a thin `Option<&mut T>`, one mutable
+record lender and a mutable raw pointer to a plain scalar. SVR checks
+the compiler's reborrow site, the lifetime of the lender and the buffer
+assertion separately. It does not infer that an arbitrary raw pointer
+belongs to a record from its Rust lifetime.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and

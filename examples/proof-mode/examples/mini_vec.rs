@@ -75,6 +75,7 @@ pub mod sequence {
             block(p, c, xs),
         )
     }
+
     #[logic]
     pub fn same(
         block: fn(Int, Int, List<Int>) -> IProp,
@@ -108,6 +109,87 @@ pub mod sequence {
         sep(
             empty(q == p && m == n && d == c && r == x),
             block(p, c, append(xs, cons(z, nil()))),
+        )
+    }
+
+    #[logic]
+    pub fn initialized(
+        block: fn(Int, Int, List<Int>) -> IProp,
+        p: Int,
+        n: Int,
+        c: Int,
+        xs: List<Int>,
+    ) -> IProp {
+        sep(
+            empty(n == ofNat(length(xs)) && n <= c && c < 4611686018427387904),
+            block(p, c, xs),
+        )
+    }
+
+    #[logic]
+    pub fn element(
+        block: fn(Int, Int, List<Int>) -> IProp,
+        p: Int,
+        n: Int,
+        c: Int,
+        q: Int,
+        m: Int,
+        d: Int,
+        i: Int,
+        r: Int,
+        xs: List<Int>,
+    ) -> IProp {
+        sep(
+            empty(
+                q == p
+                    && m == n
+                    && d == c
+                    && ((i < n && 0 < r && r == p + i * 2) || (n <= i && r == 0)),
+            ),
+            block(p, c, xs),
+        )
+    }
+
+    #[logic]
+    pub fn at_index(
+        block: fn(Int, Int, List<Int>) -> IProp,
+        p: Int,
+        n: Int,
+        c: Int,
+        i: Int,
+        before: List<Int>,
+        x: Int,
+        tail: List<Int>,
+    ) -> IProp {
+        sep(
+            empty(
+                i == ofNat(length(before))
+                    && n == ofNat(length(append(before, cons(x, tail))))
+                    && n <= c
+                    && c < 4611686018427387904,
+            ),
+            block(p, c, append(before, cons(x, tail))),
+        )
+    }
+
+    #[logic]
+    pub fn updated(
+        block: fn(Int, Int, List<Int>) -> IProp,
+        p: Int,
+        n: Int,
+        c: Int,
+        q: Int,
+        m: Int,
+        d: Int,
+        before: List<Int>,
+        x: Int,
+        tail: List<Int>,
+        z: Int,
+        r: Int,
+    ) -> IProp {
+        sep(
+            empty(q == p && m == n && d == c && r == x),
+            block(p, c, append(before, cons(z, tail))),
         )
     }
 
@@ -273,6 +355,38 @@ pub fn grow(b: &mut MiniVec<u16>, n: usize) {
     }
     b.ptr = new.ptr;
     b.cap = n;
+}
+
+#[alaya::spatial(xs)]
+#[requires(sequence::initialized(buffer(b.ptr), b.ptr, b.len, b.cap, xs))]
+#[ensures(sequence::element(
+    buffer(b.ptr), b.ptr, b.len, b.cap, final_value(b.ptr), final_value(b.len), final_value(b.cap), i, result, xs
+))]
+pub fn get_mut(b: &mut MiniVec<u16>, i: usize) -> Option<&mut u16> {
+    if i >= b.len {
+        None
+    } else {
+        // SAFETY: i is in the initialized prefix and the exclusive
+        // loan of the vector lasts through all uses of this element.
+        Some(unsafe { &mut *b.ptr.wrapping_add(i) })
+    }
+}
+
+#[alaya::total]
+#[alaya::spatial(before, x, tail)]
+#[requires(sequence::at_index(buffer(b.ptr), b.ptr, b.len, b.cap, i, before, x, tail))]
+#[ensures(sequence::updated(
+    buffer(b.ptr), b.ptr, b.len, b.cap, final_value(b.ptr), final_value(b.len), final_value(b.cap), before, x, tail, z, result
+))]
+pub fn replace_at(b: &mut MiniVec<u16>, i: usize, z: u16) -> u16 {
+    match get_mut(b, i) {
+        Some(p) => {
+            let old = *p;
+            *p = z;
+            old
+        }
+        None => 0,
+    }
 }
 
 fn main() {}

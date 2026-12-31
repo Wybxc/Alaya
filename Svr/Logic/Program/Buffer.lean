@@ -66,6 +66,67 @@ variable [Model] {loans : Schedule} {i : Image} {c : Control} {ps qs : Permissio
   {es : Events} {e : Edge} {scope : Scope} {fee : HeapEffect}
   {key capacity : Int} {before tail : List Int}
 
+/-- Forming a reference requires a live, initialized element even if the
+reference will never be dereferenced. Keep the allocation intact and return
+the observed address of this slot to the continuation. -/
+theorem formIndex {dst : Nat} {ty : ScalarType} {base index : Scalar} {xs : List Int}
+    (p : TypedStatement loans i c ps (.formIndex dst ty base index e) es qs)
+    (valid : 0 ≤ index.eval s ∧ index.eval s < Int.ofNat (2^63 / ty.layout.size))
+    (inside : index.eval s < (xs.length : Int))
+    (next : let addr := base.eval s + index.eval s * ty.layout.size
+            (ScalarType.address false).lo ≤ addr ∧ addr ≤ (ScalarType.address false).hi →
+              Continues loans i qs e bases
+                (patch i.body.fields.length s (List.range' dst 1) [addr]) P K scope fee) :
+    let addr := base.eval s + index.eval s * ty.layout.size
+    Executes loans i c ps bases s
+      (cells bases (.array ty xs) (base.eval s) capacity ∗ₙ
+        (cells bases (.array ty xs) (base.eval s) capacity -∗ₙ
+          (Connectives.pure ((ScalarType.address false).lo ≤ addr ∧
+            addr ≤ (ScalarType.address false).hi) →ₙ P))) K scope fee := by
+  intro addr f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
+  obtain ⟨fromPtr,fromIndex,write,init⟩ := p.checked
+  let x := Buffer.atKey ty (base.eval s) capacity
+  simp only [cells,CellPath.project,BI.sep_assoc.to_eq]
+  rw [HeapStep.group]
+  refine BI.pure_elim _ (Complete.trans Jingle.BI.sep_elim_left
+    (Complete.trans Jingle.BI.sep_elim_left (HeapStep.inspect limit h x _))) ?_
+  intro owned
+  obtain ⟨bytes,live,layout,contents⟩ := owned.1
+  have small : (index.eval s).toNat < xs.length := by omega
+  have le := Nat.le_trans (Nat.le_of_lt small) (contents.bound layout.layout live)
+  have read := Buffer.readAt layout.layout live contents small
+  have bound := (layout.address le).2
+  have obs := layout.observe le
+  rw [Int.toNat_of_nonneg valid.1] at bound obs
+  have readPtr := hold.known.eval (e := base) (fun j hj => fromPtr j hj)
+  have readIndex := hold.known.eval (e := index) (fun j hj => fromIndex j hj)
+  have accept : Buffer.payload ty (base.eval s) capacity xs bytes := ⟨layout,contents⟩
+  have fit : fits (ofFields [addr]) 0 [.address false] := ⟨bound.1,bound.2,trivial⟩
+  obtain ⟨t,store,ready,kept,shape⟩ := hold.store write ⟨[addr],rfl,fit⟩ init
+  change storeFields h ((f.fields.drop dst).take 1) [addr] = some t at store
+  obtain ⟨_,more,go⟩ := next bound
+  have step : Step ⟨running i c f k,h⟩ (es ++ e.events) ⟨running i e.target f k,t⟩ := by
+    apply p.actual hold
+    simp only [Buffer.slot, Int.toNat_of_nonneg valid.1] at read obs
+    simp only [Semantics.advance,readPtr,readIndex,guard,Option.bind_eq_bind,Option.bind_some]
+    rw [ite_eq_left valid]
+    simp [layout.location,read,obs,
+      addr,store,running,follow]
+  have auth := Authorized.localStep (i := i) (gs := gs) (k := k)
+    (t := t) (d := e.target) (p.permit more hold)
+  have frozen := PreservesFields.of_keeps kept protectedFields.apart
+  refine authorizedStep step auth HeapStep.pinned
+    (HeapStep.observe owned live accept protectedFields kept (shape_active shape)) _ ?_
+  intro child earlier
+  rw [← HeapStep.group]
+  refine Complete.trans (BI.sep_mono_right (Complete.trans BI.sep_assoc.mpr
+    (BI.sep_mono_left (Complete.trans BI.wand_elim_right (BI.pure_imp_elim bound)))))
+    (go f t k gs ready roots types (room.change shape) limit saved
+      (protectedFields.advance frozen) extra E Φ child ⟨stage,ok,earlier⟩ ?_)
+  intro r u trace active keeps bounded retained ptr
+  exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active shape)
+    (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
+
 theorem loadBuffer {addr : Int} {dst : Nat} {src : Index} {v : Int} {keep : Bool}
     (p : TypedStatement loans i c ps (.loadIndex dst src e) es qs)
     (valid : 0 ≤ src.index.eval s ∧ src.index.eval s < src.length.eval s)

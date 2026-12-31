@@ -14,13 +14,13 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   let base := b.cfg.base id
   let width := t.scalars.length
   let old := (← get).storage
-  if !t.optionalLoan && t.scalars.zipIdx.any (fun (ty,i) => ty.isOwner && old.initialized.contains (base+i)) then
+  if t.projectedRoot?.isNone && t.scalars.zipIdx.any (fun (ty,i) => ty.isOwner && old.initialized.contains (base+i)) then
     throw "retiring a live owner without a checked drop"
   modify fun f => {f with storage := f.storage.change id base width live}
   if t.pointee?.isSome || t.element?.isSome then
     let kept := if live then refs.filter (·.holder != id) else refs
     return .clear base 0 (← nextEdge pc kept)
-  let refs := if t.optionalLoan && live then refs.filter (·.holder != id) else refs
+  let refs := if t.projectedRoot?.isSome && live then refs.filter (·.holder != id) else refs
   let kept := if width == 0 then refs else forget refs base width
   return .clear base width (← nextEdge pc kept)
 
@@ -68,6 +68,12 @@ private def indexed (b : Body) (refs : Refs) (base : IndexBase) (i : Scalar)
     (kind : Access) : Decode Index := do
   match base with
   | .slice h => slice b refs h i kind
+  | .element h =>
+    let x ← locate b refs .read (.direct h)
+    let .elementLoan _ _ ty false := x.type | throw "expected a borrowed element"
+    let _ ← projectionRoot b refs h kind
+    unless i matches .num 0 do throw "an element loan covers one cell"
+    return ⟨.buffer (.slot x.base) ty,ty,.num 1,i⟩
   | .buffer p =>
     let x ← locate b refs .read p
     let .dataPtr _ wr ty := x.type | throw "expected a scalar data pointer"
@@ -163,7 +169,34 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let w := x.type.scalars.length
     emit (.reserve p h x.view x.base w ty.readOnly)
     return .jump (← nextEdge pc (install refs ⟨.borrowed p,h,x.base,w⟩))
+  | .lendIndex h root base i =>
+    let .buffer pbase := base | throw "expected a raw buffer"
+    let x ← locate b refs .read pbase
+    let .dataPtr _ true el := x.type | throw "expected a mutable buffer"
+    let lender ← register b root .exclusive
+    let idx ← operand b refs i
+    let dest ← locate b refs .write (.direct h)
+    unless dest.type == .elementLoan ⟨8,8⟩ lender el false do throw "wrong lending root or element"
+    let storage := (← get).storage
+    let w := lender.scalars.length
+    let view : View := ⟨some root,0⟩
+    let start ← address storage refs view w
+    storage.check start w
+    emit (.reserve p h view start w false)
+    return .formIndex dest.base el (.slot x.base) idx
+      (← nextEdge pc (install refs ⟨.borrowed p,h,start,w⟩))
   | .borrowPrefix h src =>
+    if let some ty@(.elementLoan _ owner _ false) := b.cfg.declarations[h]? then
+      let x ← locate b refs .read (.direct src)
+      let y ← locate b refs .write (.direct h)
+      unless x.type == ty do throw "incompatible element reborrow"
+      let w := owner.scalars.length
+      let view : View := ⟨some src,0⟩
+      let start ← address (← get).storage refs view w
+      (← get).storage.check start w
+      emit (.reserve p h view start w false)
+      return .assign y.base y.type.scalars (.fields [.slot x.base])
+        (← nextEdge pc (install refs ⟨.borrowed p,h,start,w⟩))
     let some ty@(.projected _ _ _ false) := b.cfg.declarations[h]?
       | throw "expected a projected loan"
     let storage := (← get).storage
@@ -178,6 +211,14 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let next ← nextEdge pc (install refs ⟨.borrowed p,h,base,1⟩)
     return .guard (.bin .ne (.slot base) (.num 0)) next
   | .pack src =>
+    if let some (.elementLoan l owner el false) := b.cfg.declarations[src]? then
+      unless b.cfg.signature.result == .elementLoan l owner el true do throw "wrong element result"
+      let _ ← projectionRoot b refs src .lend
+      let x ← locate b refs .read (.direct src)
+      let y ← locate b refs .write (.direct 0)
+      emit (.transfer src 0 none)
+      let moved ← relocate (← get).storage refs src 0 none
+      return .assign y.base y.type.scalars (.fields [.slot x.base]) (← nextEdge pc moved)
     let some (.projected l root el false) := b.cfg.declarations[src]?
       | throw "expected a projected loan"
     unless b.cfg.signature.result == .projected l root el true do throw "wrong projection result"
@@ -188,6 +229,14 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     return .assign dst.base dst.type.scalars (.fields [.slot base]) (← nextEdge pc moved)
   | .unpack src dst =>
     let x ← locate b refs .move (.direct src)
+    if let .elementLoan l owner el true := x.type then
+      let _ ← projectionRoot b refs src .lend
+      let y ← locate b refs .write (.direct dst)
+      unless y.type == .elementLoan l owner el false do throw "wrong loan element type"
+      emit (.transfer src dst none)
+      let moved ← relocate (← get).storage refs src dst none
+      -- A nonoptional address is representable only when it is nonzero.
+      return .assign y.base y.type.scalars (.fields [.slot x.base]) (← nextEdge pc moved)
     let .projected l root el true := x.type | throw "expected an optional projection"
     unless b.cfg.declarations[dst]? == some (.projected l root el false) do
       throw "wrong projection type"
@@ -341,6 +390,14 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
     let key ← evaluate h addresses owner
     if nullable ∧ key = 0 then return ← follow es image f h k e next
     let t ← h.free .heap (Radium.Handle.location key) ty.layout.physical
+    follow es image f t k e next
+  | .formIndex dest ty base ix e => do
+    let ptr ← evaluate h addresses base
+    let i ← evaluate h addresses ix
+    guard (0 ≤ i ∧ i < Int.ofNat (2^63 / ty.layout.size))
+    let loc := (Radium.Handle.location ptr).offset ty.layout.physical i
+    let _ ← Field.load ⟨loc,ty⟩ h
+    let t ← storeFields h ((addresses.drop dest).take 1) [Radium.Handle.observe loc]
     follow es image f t k e next
   | .loadIndex base src e => do
     let field ← src.resolve f h addresses

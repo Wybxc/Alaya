@@ -89,6 +89,7 @@ inductive RustType where
   /-- A field at offset zero behind an optional thin box. Its access
   capability covers the whole owner. The option also stores the actual
   pointer (or the null niche) in the frame. -/
+  | elementLoan (layout : Layout) (root : RustType) (element : ScalarType) (optional : Bool)
   | projected (layout : Layout) (owner element : String) (optional : Bool)
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
@@ -106,6 +107,7 @@ mutual
     | .slice a x i, .slice b y j => a == b && x == y && i == j
     | .dataPtr a x t, .dataPtr b y u => a == b && x == y && t == u
     | .boxed a p x u, .boxed b q y v => a == b && p == q && x == y && u == v
+    | .elementLoan a r x u, .elementLoan b s y v => a == b && same r s && x == y && u == v
     | .projected a p x u, .projected b q y v => a == b && p == q && x == y && u == v
     | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
     | .pointer a r x, .pointer b s y => a == b && r == s && same x y
@@ -123,6 +125,7 @@ instance : BEq RustType := ⟨same⟩
 mutual
   theorem same_iff (x y : RustType) : same x y = true ↔ x = y := by
     cases x <;> cases y <;> simp [same,and_assoc]
+    · rw [same_iff]; simp
     · rw [sameFields_iff]; simp
     · rw [same_iff]; simp
 
@@ -145,14 +148,15 @@ instance : LawfulBEq RustType where
   rfl := (same_iff _ _).mpr rfl
 
 def layout : RustType → Layout
-  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .dataPtr l .. | .boxed l .. | .projected l .. | .enumeration l .. | .product l .. | .pointer l .. => l
+  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .dataPtr l .. | .elementLoan l .. | .boxed l .. | .projected l .. | .enumeration l .. | .product l .. | .pointer l .. => l
 
 def projectedRoot? : RustType → Option RustType
+  | .elementLoan _ root .. => some root
   | .projected _ owner .. => some (.boxed ⟨8,8⟩ owner true none)
   | _ => none
 
 def optionalLoan : RustType → Bool
-  | .projected _ _ _ true => true
+  | .projected _ _ _ true | .elementLoan _ _ _ true => true
   | _ => false
 
 def pointee? : RustType → Option RustType
@@ -173,6 +177,7 @@ def readOnly : RustType → Bool
 def scalar? : RustType → Option ScalarType
   | .int l kind => some ⟨l,kind.signed,.integer⟩
   | .bool l => some ⟨l,false,.boolean⟩
+  | .elementLoan _ _ _ opt => some (.address opt)
   | .projected _ _ _ true => some (.address true)
   | .dataPtr l .. => some ⟨l,false,.rawAddress⟩
   | .boxed l _ nullable _ => some ⟨l,false,.address nullable⟩
@@ -248,6 +253,8 @@ mutual
     | .bool l => l.valid && l.size == 1
     | .operation l => l == ⟨8,8⟩
     | .slice l el k => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
+    | .elementLoan l root el _ => l == ⟨8,8⟩ && valid root && !root.scalars.isEmpty &&
+        el.layout.valid && el.layout.size > 0 && !el.isAddress
     | .projected l owner el _ => l == ⟨8,8⟩ && !owner.isEmpty && !el.isEmpty
     | .dataPtr l _ t => l == ⟨8,8⟩ && t.layout.valid && t.layout.size > 0 && !t.isAddress
     | .boxed l name _ payload => l == ⟨8,8⟩ && !name.isEmpty &&
@@ -270,7 +277,7 @@ mutual
   observations. Physical addresses can also hold pointer-valued fields. -/
   def observable : RustType → Bool
     | .product _ _ fs => observableFields fs
-    | .projected .. | .pointer .. | .never .. | .operation .. | .slice .. => false
+    | .projected .. | .elementLoan .. | .pointer .. | .never .. | .operation .. | .slice .. => false
     | _ => true
 
   def observableFields : List (Nat × RustType) → Bool
@@ -279,7 +286,7 @@ mutual
 end
 
 def localType : RustType → Bool
-  | .projected .. => true
+  | .projected .. | .elementLoan .. => true
   | .operation _ | .slice .. => true
   | .never _ => true
   | .pointer _ _ t => t.observable
@@ -312,7 +319,7 @@ namespace Signature
 def observable (l : Signature) : Bool :=
   l.parameters.all RustType.parameter && (match l.result with
     | .never _ => true
-    | t@(.projected _ _ _ true) =>
+    | t@(.projected _ _ _ true) | t@(.elementLoan _ _ _ true) =>
       match l.parameters.filter RustType.reference with
       | [.pointer _ .exclusive root] => t.projectedRoot? == some root
       | _ => false

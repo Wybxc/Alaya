@@ -3,7 +3,7 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/19`. The full program retains the original control flow,
+`svr/program/20`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Each procedure records its requested correctness. Each
 public interface records the guarantee that clients may use. Regenerate old artifacts from Rust before replay.

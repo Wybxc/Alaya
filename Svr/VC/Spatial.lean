@@ -100,6 +100,15 @@ structure WriteRange where
   before : List Int
   tail : List Int
 
+def borrowBuffer (cell : Cells A) (ty : ScalarType) (key i : Int) (next : Int → A) :=
+  Alaya.BI.existsOf b fun cap : Int =>
+    Alaya.BI.existsOf b fun xs : List Int =>
+      let addr := key + i * ty.layout.size
+      require (i < (xs.length : Int)) <|
+        cell (.array ty xs) key cap ∗ₙ (cell (.array ty xs) key cap -∗ₙ
+          (Connectives.pure ((ScalarType.address false).lo ≤ addr ∧
+            addr ≤ (ScalarType.address false).hi) →ₙ next addr))
+
 /-- A raw address can be justified by a single cell or by a whole
 allocation. Both alternatives must explain the same physical index. -/
 def rawRead (cell : Cells A) (key i : Int) (ty : ScalarType) (next : Int → A) :=
@@ -183,6 +192,10 @@ def action (cap : Nat) (mode : Correctness) (slots : List Procedure) (sig : Svr.
     let key := value.eval s
     let drop := require (0 < key) (dispose cell ty key (first ds s))
     if nullable then (if key = 0 then first ds s else drop) else drop
+  | .formIndex dst ty base index _ =>
+    let j := index.eval s
+    require (0 ≤ j ∧ j < Int.ofNat (2^63 / ty.layout.size)) <|
+      borrowBuffer cell ty (base.eval s) j fun addr => first ds (patch size s (List.range' dst 1) [addr])
   | .loadIndex dst src _ =>
     let j := src.index.eval s
     require (0 ≤ j ∧ j < src.length.eval s) <|
@@ -421,6 +434,9 @@ theorem sound (cap : Nat) {mode : Correctness} (le : scope ≤ .full mode) {es a
       · rename_i absent
         exact (Executes.advance p (p.moveNone absent) (direct ready s)).weaken fee.release_covers
       · exact learn fun valid => choose fun z => Executes.release (z := z) p valid (direct ready s)
+  | formIndex =>
+    exact learn fun valid => choose fun capacity => choose fun xs => learn fun inside =>
+      Executes.formIndex (capacity := capacity) (xs := xs) p valid inside fun _ => direct ready _
   | loadIndex dst src e =>
     rw [action]
     refine learn fun valid => ?_

@@ -262,7 +262,7 @@ def Returned (layout : Signature) (ps : Permissions) : Prop :=
   if layout.returnsRef || (layout.result.optionalLoan && ps.head?.any (·.holder == 0)) then
     match layout.bindings, ps with
     | [r], p :: more =>
-      p.holder = 0 ∧ p.view.width = 1 ∧ p.view.Inside ⟨r.base,r.width⟩ ∧
+      p.holder = 0 ∧ p.view.width = (if layout.returnsRef then 1 else r.width) ∧ p.view.Inside ⟨r.base,r.width⟩ ∧
         Chain r.holder p.token (p :: more)
     | _, _ => False
   else ∀ p ∈ ps, p.parent = none ∧ p.ready = true ∧ (match p.token with

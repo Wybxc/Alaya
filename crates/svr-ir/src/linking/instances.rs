@@ -53,6 +53,10 @@ impl Substitution<'_> {
                 }
                 self.nominal(path)?;
             }
+            TypeKind::ElementLoan(root, el, _) => {
+                self.ty(root)?;
+                self.ty(el)?;
+            }
             TypeKind::Projected(root, el, _) => {
                 self.nominal(root)?;
                 self.nominal(el)?;

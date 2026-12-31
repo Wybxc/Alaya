@@ -536,6 +536,44 @@ pub unsafe fn fill(p:*mut u32,c:usize,i:usize,z:u32) {
         verify(root, "tail", reason)
 
 
+def element_loans(root):
+    """Forming the reference needs initialized bytes, even before use."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["lending"]\n')
+    program = """
+pub struct Storage { ptr:*mut u32, len:usize, cap:usize }
+
+#[alaya::module]
+pub mod view {
+    #[logic]
+    pub fn stored(a:fn(Int,Int,List<Int>)->IProp,p:Int,n:Int,c:Int,xs:List<Int>) -> IProp {
+        sep(empty(n == ofNat(length(xs)) && n <= c && c < 2305843009213693952), a(p,c,xs))
+    }
+    #[logic]
+    pub fn item(a:fn(Int,Int,List<Int>)->IProp,p:Int,n:Int,c:Int,i:Int,r:Int,xs:List<Int>) -> IProp {
+        sep(empty((i < n && 0 < r && r == p + i * 4) || (n <= i && r == 0)), a(p,c,xs))
+    }
+}
+
+#[alaya::spatial(xs)]
+#[requires(view::stored(buffer(a.ptr),a.ptr,a.len,a.cap,xs))]
+#[ensures(view::item(buffer(a.ptr),a.ptr,a.len,a.cap,index,result,xs))]
+pub fn fetch(a:&mut Storage,index:usize) -> Option<&mut u32> {
+    if index >= a.len { None } else { Some(unsafe { &mut *a.ptr.wrapping_add(index) }) }
+}
+"""
+    source = package(root, "lending", program)
+    verify(root, "lending")
+    for case, reason in [
+        (program.replace("index >= a.len", "index >= a.cap"), "requires an initialized element"),
+        (program.replace("index >= a.len", "index > a.len"), "requires an initialized element"),
+        (program.replace("n == ofNat", "n >= ofNat"), "requires an initialized element"),
+        (program.replace("i * 4", "i * 2"), "contract verification failed"),
+        (program.replace("r == 0", "r == p"), "contract verification failed"),
+    ]:
+        source.write_text(case)
+        verify(root, "lending", reason)
+
+
 def interior(root):
     """Recover the original allocation through a checked interior address."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["inside"]\n')
@@ -720,6 +758,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        element_loans(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         interior(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

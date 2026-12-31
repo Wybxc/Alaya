@@ -72,6 +72,7 @@ pub enum Arithmetic {
 alaya_ir::tagged! {
     pub enum IndexBase {
         "slice" => Slice(holder: usize),
+        "element" => Element(holder: usize),
         "buffer" => Buffer(pointer: Place),
     }
 }
@@ -94,6 +95,7 @@ alaya_ir::tagged! {
         "raw" => Raw(local: usize, from: Place),
         "recover" => Recover(source: usize, destination: usize),
         "borrow" => Borrow(local: usize, from: Place),
+        "lend_index" => LendIndex(destination: usize, root: usize, base: IndexBase, index: Operand),
         "borrow_prefix" => BorrowPrefix(destination: usize, source: usize),
         "pack" => Pack(source: usize),
         "unpack" => Unpack(source: usize, destination: usize),

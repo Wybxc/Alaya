@@ -40,6 +40,7 @@ alaya_ir::tagged! {
         "never" => Never,
         "operation" => Operation,
         "slice" => Slice(element: Box<RustType>),
+        "element_loan" => ElementLoan(root: Box<RustType>, element: Box<RustType>, optional: bool),
         "projected" => Projected(owner: String, element: String, optional: bool),
         "box" => Boxed(pointee: String, nullable: bool, payload: Option<Box<RustType>>),
         "enum" => Enum(path: String, variants: usize, signed: bool),
