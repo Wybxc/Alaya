@@ -11,7 +11,7 @@ open scoped Noel.Logic
 private def byte : ScalarType := ⟨⟨1,1⟩,false,.integer⟩
 private def two := Span.mk 0 2
 private def m : Storage := ⟨[],[0,1]⟩
-private def first : Permissions := [⟨.loan 0,none,4,⟨0,1⟩,⟨0,1⟩,true⟩]
+private def first : Permissions := [⟨.loan 0,none,4,⟨0,1⟩,⟨0,1⟩,true,false⟩]
 
 #guard LocationType.initialization m two == .full
 #guard LocationType.initialization (m.taken 0 1) two == .partial
@@ -47,6 +47,7 @@ run_meta Alaya.Language.audit [``TypedRvalue.value,``TypedStatement.preserve,
   ``TypedBlock.execute,``TypedBlock.append,``TypedBlock.stmt,``Executes.block,
   ``TypedFunction.weaken,``TypedFunction.frame,``TypedFunction.consequence,
   ``TypedValue.append,``SemanticType.Copy.product,
+  ``TypedPlace.reborrowLeft,``TypedPlace.reborrowRight,``TypedPlace.closeLeft,
   ``TypedPlace.product_owns,``TypedPlace.cell_eq,``TypedPlace.copy,``TypedPlace.focus,
   ``observeTyped,``writeTyped,``LocationType.moved,``LocationType.sibling,
   ``LocationType.hole,``LocationType.putBack,``LocationType.exclusive,``LocationType.check_iff]

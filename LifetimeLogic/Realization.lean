@@ -16,9 +16,10 @@ requiring siblings to be popped in stack order. -/
 def ExtendsGraph (size : Nat) (p : Permission) (older : Permissions) : Prop :=
   p.view.width > 0 ∧ p.view.Inside p.footprint ∧ p.footprint.base + p.footprint.width ≤ size ∧
   (p.parent = none ∨ ∃ q ∈ older, p.parent = some q.token ∧ q.ready = true ∧
-    p.footprint.Inside q.view) ∧
+    p.footprint.Inside q.view ∧ (q.readOnly = true → p.readOnly = true)) ∧
   ∀ q ∈ older, p.token ≠ q.token ∧ p.holder ≠ q.holder ∧
-    (p.parent = q.parent → p.footprint.overlaps q.footprint = false)
+    (p.parent = q.parent → p.footprint.overlaps q.footprint = false ∨
+      (p.readOnly = true ∧ Permissions.blocksRead q = false))
 
 instance (n : Nat) (p : Permission) (ps : Permissions) : Decidable (ExtendsGraph n p ps) := by
   unfold ExtendsGraph
@@ -96,7 +97,7 @@ theorem Realizes.located {k : Region} {mem : Memory V} {s : Nat → V}
     (allowed : Permitted ps shared (some holder) offset width owner span) :
     ∃ r ∈ rs, r.holder = holder ∧ owner = some r.token ∧ span.Inside r.view ∧
       ∀ i < width, mem ⟨k,span.base+i⟩ = some (s (span.base+i)) := by
-  rcases allowed.1 with ⟨bad, _⟩ | ⟨p, hp, eq, _, token, le, rfl⟩
+  rcases allowed.1 with ⟨bad, _⟩ | ⟨p, hp, eq, _, _, token, le, rfl⟩
   · contradiction
   obtain ⟨⟨lo, hi⟩, bound⟩ := h.graph.1.member hp
   refine ⟨p.reference, h.graph.2.symm ▸ List.mem_map_of_mem hp,
@@ -144,8 +145,8 @@ theorem Trace.observe {ops : List Operation} (h : Trace ps ops qs) (k : Region) 
     | release mem id ready none =>
       exact ⟨_, .release (.release mem id ready none) mem id later⟩
     | access a => exact ⟨_, .pending (.access a) rfl later⟩
-    | borrow a b c => exact ⟨_, .pending (.borrow a b c) rfl later⟩
-    | activate a b c => exact ⟨_, .pending (.activate a b c) rfl later⟩
+    | borrow a b c d => exact ⟨_, .pending (.borrow a b c d) rfl later⟩
+    | activate a b c d => exact ⟨_, .pending (.activate a b c d) rfl later⟩
     | recover a b c d e => exact ⟨_, .pending (.recover a b c d e) rfl later⟩
     | move a b c d e f g => exact ⟨_, .pending (.move a b c d e f g) rfl later⟩
 

@@ -1,6 +1,6 @@
 import LifetimeLogic.Loan
 
-/-! Executable exclusive permissions over finite ranges of storage. The
+/-! Executable read and write permissions over finite ranges of storage. The
 client selects the loan identifiers and program points. Expiration is a
 request to return a permission, and can fail if a child is still live. -/
 namespace LifetimeLogic
@@ -20,40 +20,53 @@ def available (ps : Permissions) (parent : Option Token) (span : Span) : Bool :=
 /-- A reservation permits shared reads through the parent until activation.
 The reserved holder itself cannot be used yet. Sealed projections always
 block the parent, including before recovery. -/
+def blocksRead (p : Permission) : Bool :=
+  !p.readOnly && match p.token with
+  | .loan _ => p.ready
+  | _ => true
+
 def readable (ps : Permissions) (parent : Option Token) (span : Span) : Bool :=
   !ps.any fun p => p.parent == parent && p.footprint.overlaps span &&
-    match p.token with
-    | .loan _ => p.ready
-    | _ => true
+    blocksRead p
+
+def allowed (shared : Bool) := if shared then readable else available
 
 def resolve (ps : Permissions) (holder : Option Nat) (offset width : Nat)
-    (allowed : Permissions → Option Token → Span → Bool) :
+    (shared : Bool) :
     Except String (Option Token × Span) := do
   let (parent, span) ← match holder with
     | none => pure (none, ⟨offset, width⟩)
     | some h => do
       let p ← lookup ps h
+      if p.readOnly && !shared then throw "exclusive access through a shared loan"
       unless offset + width ≤ p.view.width do throw "access outside borrowed place"
       pure (some p.token, ⟨p.view.base + offset, width⟩)
-  if width > 0 && !allowed ps parent span then throw "access to a suspended place"
+  if width > 0 && !allowed shared ps parent span then throw "access to a suspended place"
   return (parent, span)
 
 def access (ps : Permissions) (holder : Option Nat) (offset width : Nat) :=
-  resolve ps holder offset width available
+  resolve ps holder offset width false
 
 def read (ps : Permissions) (holder : Option Nat) (offset width : Nat) :=
-  resolve ps holder offset width readable
+  resolve ps holder offset width true
 
 def grant (ps : Permissions) (id : Token) (holder : Nat) (parent : Option Nat)
-    (offset width : Nat) (ready : Bool) : Except String Permissions := do
+    (offset width : Nat) (ready : Bool) (shared : Bool := false) : Except String Permissions := do
   if width == 0 || ps.any (fun p => p.token == id || p.holder == holder) then
     throw "duplicate or empty loan"
-  let (owner, span) ← access ps parent offset width
-  return ⟨id, owner, holder, span, span, ready⟩ :: ps
+  if shared && !ready then throw "shared loans must be active"
+  let (owner, span) ← resolve ps parent offset width shared
+  return ⟨id, owner, holder, span, span, ready, shared⟩ :: ps
+
+/-- A read can cross a two-phase reservation. Activation waits for all
+overlapping readers, including ones created after the reservation. -/
+def conflicts (p q : Permission) : Bool :=
+  q.token != p.token && q.parent == p.parent && q.footprint.overlaps p.footprint
 
 def activate (ps : Permissions) (id : Nat) : Except String Permissions := do
   let some p := ps.find? (·.token == .loan id) | throw "activation without reservation"
   if p.ready then throw "loan activated twice"
+  if ps.any (conflicts p) then throw "activation with an overlapping loan"
   return ps.map fun q => if q.token == p.token then {q with ready := true} else q
 
 /-- A sealed projection cannot be read, reborrowed or moved until its

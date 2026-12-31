@@ -66,7 +66,7 @@ theorem Covers.located {loans b c ps f h} (p : Realization loans b c h f ps)
       Memory.PointsInto b f r ∧ owner = some (reference loans r).token ∧ span.Inside ⟨r.base, r.width⟩ ∧
       ∀ i < width, span.base+i ∈ c.storage.initialized ∧
         Resident h f (span.base+i) (observeCells h f (span.base+i)) := by
-  rcases access.1 with ⟨bad, _⟩ | ⟨perm, hp, eq, _, token, le, rfl⟩
+  rcases access.1 with ⟨bad, _⟩ | ⟨perm, hp, eq, _, _, token, le, rfl⟩
   · contradiction
   have mem : perm.reference ∈ liveRefs loans c ps :=
     p.covers.1.2.symm ▸ List.mem_map_of_mem hp
@@ -101,11 +101,11 @@ theorem absent_forbids {ps : Permissions} {holder offset width : Nat} {shared ow
 
 def roots (b : Body) : Permissions :=
   b.cfg.signature.bindings.reverse.map fun r =>
-    ⟨.input r.holder, none, r.holder, ⟨r.base,r.width⟩, ⟨r.base,r.width⟩, true⟩
+    ⟨.input r.holder, none, r.holder, ⟨r.base,r.width⟩, ⟨r.base,r.width⟩, true, false⟩
 
 def acquire (b : Body) : List Operation :=
   b.cfg.signature.bindings.map fun r =>
-    .borrow (.input r.holder) r.holder none r.base ⟨r.base,r.width⟩ true
+    .borrow (.input r.holder) r.holder none r.base ⟨r.base,r.width⟩ true false
 
 /-- A trace must account for every event in order. In particular an end
 request first closes the live children, never the parent of a live child. -/

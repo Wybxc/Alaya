@@ -27,6 +27,7 @@ theorem restore (k : Region) (s : Nat → Int) (F : iProp σ) :
   rintro ⟨finals, observed⟩
   exact only_field observed ▸ observed
 
-run_meta Alaya.Language.audit [``Authority.inhabit, ``Authority.exclusive, ``same_slot, ``restore]
+run_meta Alaya.Language.audit [``Authority.inhabit, ``Authority.exclusive, ``same_slot, ``restore,
+  ``Borrow.reborrowAt, ``Borrow.finishNested, ``Borrow.refocus]
 
 end LifetimeLogicTest.Ownership

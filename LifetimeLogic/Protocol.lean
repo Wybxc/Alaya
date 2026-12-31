@@ -1,20 +1,21 @@
 import LifetimeLogic.Permissions
 
-/-! Relational rules for the exclusive borrow graph. The premises quantify
+/-! Relational rules for the borrow graph. The premises quantify
 over parents and interfering children independently of the list searches
 performed by the executable checker. -/
 namespace LifetimeLogic
 open Permissions
 
-/-- A read can cross a pending two-phase reservation. A live loan, an
-input capability and a sealed projection all exclude overlapping reads. -/
+/-- Reads may overlap with other shared loans or an inactive two-phase
+reservation. Exclusive actions require a clear footprint. -/
 def Compatible (shared : Bool) (p : Permission) : Prop :=
-  shared = true ∧ p.ready = false ∧ ∃ id, p.token = .loan id
+  shared = true ∧ (p.readOnly = true ∨ (p.ready = false ∧ ∃ id, p.token = .loan id))
 
 def Permitted (ps : Permissions) (shared : Bool) (holder : Option Nat)
     (offset width : Nat) (owner : Option Token) (span : Span) : Prop :=
   ((holder = none ∧ owner = none ∧ span = ⟨offset, width⟩) ∨
-    ∃ p ∈ ps, holder = some p.holder ∧ p.ready = true ∧ owner = some p.token ∧
+    ∃ p ∈ ps, holder = some p.holder ∧ p.ready = true ∧
+      (p.readOnly = true → shared = true) ∧ owner = some p.token ∧
       offset + width ≤ p.view.width ∧ span = ⟨p.view.base + offset, width⟩) ∧
   ∀ child ∈ ps, child.parent = owner → width > 0 → child.footprint.overlaps span →
     Compatible shared child
@@ -24,7 +25,7 @@ carry the actual address supplied by the language semantics. -/
 inductive Operation where
   | access (shared : Bool) (holder : Option Nat) (offset : Nat) (span : Span)
   | borrow (id : Token) (holder : Nat) (parent : Option Nat) (offset : Nat)
-      (span : Span) (ready : Bool)
+      (span : Span) (ready shared : Bool)
   | activate (id : Nat)
   | recover (src dst : Nat)
   | move (src dst : Nat) (part : Option Span)
@@ -35,12 +36,13 @@ inductive Legal (ps : Permissions) : Operation → Permissions → Prop where
   | access {shared holder offset span owner} :
       Permitted ps shared holder offset span.width owner span →
       Legal ps (.access shared holder offset span) ps
-  | borrow {id holder parent offset span ready owner} :
+  | borrow {id holder parent offset span ready shared owner} :
       span.width ≠ 0 → (∀ p ∈ ps, p.token ≠ id ∧ p.holder ≠ holder) →
-      Permitted ps false parent offset span.width owner span →
-      Legal ps (.borrow id holder parent offset span ready)
-        (⟨id, owner, holder, span, span, ready⟩ :: ps)
+      (shared = true → ready = true) → Permitted ps shared parent offset span.width owner span →
+      Legal ps (.borrow id holder parent offset span ready shared)
+        (⟨id, owner, holder, span, span, ready, shared⟩ :: ps)
   | activate {id p} : p ∈ ps → p.token = .loan id → p.ready = false →
+      (∀ q ∈ ps, conflicts p q = false) →
       Legal ps (.activate id)
         (ps.map fun q => if q.token == p.token then {q with ready := true} else q)
   | recover {src dst p} : p ∈ ps → p.holder = src → p.token = .projection src →
@@ -66,8 +68,8 @@ def Operation.apply (ps : Permissions) : Operation → Except String Permissions
     let (_, found) ← (if shared then read else Permissions.access) ps h off span.width
     if found != span then throw "access does not match runtime address"
     return ps
-  | .borrow id h parent off span ready => do
-    let next ← grant ps id h parent off span.width ready
+  | .borrow id h parent off span ready shared => do
+    let next ← grant ps id h parent off span.width ready shared
     unless next.head?.map Permission.view == some span do
       throw "borrow does not match runtime address"
     return next

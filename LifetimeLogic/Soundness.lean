@@ -16,21 +16,22 @@ theorem lookup_sound {h : Nat} {p : Permission} (ok : lookup ps h = .ok p) :
     exact ⟨List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
 
 private theorem allowed_sound {shared : Bool} {owner : Option Token} {span : Span}
-    (h : (if shared then readable else available) ps owner span = true) :
+    (h : allowed shared ps owner span = true) :
     ∀ p ∈ ps, p.parent = owner → p.footprint.overlaps span → Compatible shared p := by
   intro p mem parent overlap
   cases shared with
-  | false => simp [suspended p mem parent overlap] at h
+  | false => simp [allowed,suspended p mem parent overlap] at h
   | true =>
-    simp [readable] at h
+    simp [allowed,readable] at h
     have pending := h p mem parent overlap
-    cases eq : p.token <;> simp_all [Compatible]
+    cases mode : p.readOnly with
+    | true => exact ⟨rfl,Or.inl mode⟩
+    | false => cases eq : p.token <;> simp_all [Compatible,blocksRead]
 
 theorem resolve_sound {shared : Bool} {holder : Option Nat} {offset width : Nat}
     {owner : Option Token} {span : Span}
-    (ok : resolve ps holder offset width (if shared then readable else available) = .ok (owner,span)) :
+    (ok : resolve ps holder offset width shared = .ok (owner,span)) :
     Permitted ps shared holder offset width owner span := by
-  generalize hf : (if shared then readable else available) = allow at ok
   cases holder with
   | none =>
     simp [resolve, Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
@@ -39,7 +40,7 @@ theorem resolve_sound {shared : Bool} {holder : Option Nat} {offset width : Nat}
     refine ⟨.inl ⟨rfl,rfl,rfl⟩, ?_⟩
     intro p mem par pos
     apply allowed_sound _ p mem par
-    rw [hf]; simp_all
+    simp_all
   | some h =>
     cases found : lookup ps h with
     | error => simp [resolve, found, Bind.bind, Except.bind] at ok
@@ -47,23 +48,24 @@ theorem resolve_sound {shared : Bool} {holder : Option Nat} {offset width : Nat}
       obtain ⟨mem, holder, ready⟩ := lookup_sound found
       simp [resolve, found, Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
       split at ok <;> try simp at ok
+      split at ok <;> try simp at ok
       split at ok <;> simp at ok
       rcases ok with ⟨rfl, rfl⟩
       subst h
-      refine ⟨.inr ⟨p, mem, rfl, ready, rfl, by assumption, rfl⟩, ?_⟩
+      refine ⟨.inr ⟨p, mem, rfl, ready, by simp_all, rfl, by assumption, rfl⟩, ?_⟩
       intro q hq par pos
       apply allowed_sound _ q hq par
-      rw [hf]; simp_all
+      simp_all
 
 private theorem access_sound {shared : Bool} {h : Option Nat} {off : Nat} {span : Span}
     (ok : Operation.apply ps (.access shared h off span) = .ok qs) :
     Legal ps (.access shared h off span) qs := by
   rw [Operation.apply] at ok
   have eq : (if shared then read else Permissions.access) ps h off span.width =
-      resolve ps h off span.width (if shared then readable else available) := by
+      resolve ps h off span.width shared := by
     cases shared <;> rfl
   rw [eq] at ok
-  cases found : resolve ps h off span.width (if shared then readable else available) with
+  cases found : resolve ps h off span.width shared with
   | error => simp [found, Bind.bind, Except.bind] at ok
   | ok pair =>
     rcases pair with ⟨owner,actual⟩
@@ -73,8 +75,8 @@ private theorem access_sound {shared : Bool} {h : Option Nat} {off : Nat} {span 
     exact .access (resolve_sound found)
 
 private theorem borrow_sound {id : Token} {h : Nat} {parent : Option Nat} {off : Nat}
-    {span : Span} {ready : Bool} (ok : Operation.apply ps (.borrow id h parent off span ready) = .ok qs) :
-    Legal ps (.borrow id h parent off span ready) qs := by
+    {span : Span} {ready shared : Bool} (ok : Operation.apply ps (.borrow id h parent off span ready shared) = .ok qs) :
+    Legal ps (.borrow id h parent off span ready shared) qs := by
   rw [Operation.apply, grant] at ok
   simp [Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
   split at ok <;> try simp at ok
@@ -82,7 +84,8 @@ private theorem borrow_sound {id : Token} {h : Nat} {parent : Option Nat} {off :
     split at ok <;> simp at ok
     subst qs
     split at grantOk <;> try simp at grantOk
-    cases found : access ps parent off span.width with
+    split at grantOk <;> try simp at grantOk
+    cases found : resolve ps parent off span.width shared with
     | error => simp [found] at grantOk
     | ok pair =>
       rcases pair with ⟨owner,actual⟩
@@ -90,17 +93,18 @@ private theorem borrow_sound {id : Token} {h : Nat} {parent : Option Nat} {off :
       subst result
       simp_all
       subst_vars
-      exact .borrow (by simp_all) (by simp_all) (resolve_sound (shared := false) found)
+      exact .borrow (by simp_all) (by simp_all) (by simp_all) (resolve_sound found)
 
 private theorem activate_sound {id : Nat} (ok : activate ps id = .ok qs) :
     Legal ps (.activate id) qs := by
   unfold activate at ok
   split at ok <;> simp [Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
   next p found =>
+    split at ok <;> try contradiction
     split at ok <;> first | contradiction | simp only [Except.ok.injEq] at ok
     subst qs
     simpa using Legal.activate (id := id) (List.mem_of_find?_eq_some found)
-      (by simpa using List.find?_some found) (by simp_all)
+      (by simpa using List.find?_some found) (by simp_all) (by simp_all)
 
 private theorem recover_sound {src dst : Nat} (ok : recover ps src dst = .ok qs) :
     Legal ps (.recover src dst) qs := by

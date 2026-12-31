@@ -80,8 +80,8 @@ def request (loans : Schedule) : Event → Operation
   | .reserve point h p base width =>
     let id := reservation loans point
     .borrow (.loan id) h p.holder p.offset ⟨base,width⟩
-      (loans[id]?.any fun loan => loan.activation.isNone)
-  | .seal h p base => .borrow (.projection h) h p.holder p.offset ⟨base,1⟩ false
+      (loans[id]?.any fun loan => loan.activation.isNone) false
+  | .seal h p base => .borrow (.projection h) h p.holder p.offset ⟨base,1⟩ false false
   | .recover src dst => .recover src dst
   | .transfer src dst i => .move src dst (i.map (⟨·,1⟩))
 

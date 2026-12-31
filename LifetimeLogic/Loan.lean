@@ -31,6 +31,7 @@ structure Permission where
   footprint : Span
   view : Span
   ready : Bool
+  readOnly : Bool
   deriving DecidableEq, Repr, Lean.ToExpr
 
 abbrev Permissions := List Permission
