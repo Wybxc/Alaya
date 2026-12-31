@@ -233,6 +233,29 @@ then reorders those assertions by the same permutation as the links.
 An unrelated allocation remains framed. A stale pointer to a reused
 address cannot access the new node.
 
+## Allocate and release a box
+
+The [boxes example](../../examples/proof-mode/examples/boxes.rs) verifies a
+factory, a consuming read, a client and two simultaneous allocations.
+Run it from the repository with
+`cargo alaya build -m examples/proof-mode/Cargo.toml --example boxes --no-search --deny-unverified`.
+
+For an integer or boolean `Box`, `allocation(result)` denotes a function
+from a pointer observation and zero to the exclusive allocation ticket.
+`cells(*result)` denotes the typed bytes at that address. A returned
+`Box<u32>` containing `x` passes both to the caller with
+`memory::owner(allocation(result), cells(*result), result, x)`.
+Reading requires the typed bytes. An implicit drop or `drop(b)` needs both
+parts. After release even an identical numerical address cannot authorize
+a second read with the old pointer.
+
+The published heap budget includes padding and any space skipped when
+the allocator places a new object above a live stack frame. The proof
+requires enough address space and fresh identities on entry. The same
+bound applies to WP and TWP. The current caller rule permits more reads,
+writes and releases after a call. Further allocation needs a bound on
+the number of allocation identities used by that callee.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and
@@ -243,9 +266,8 @@ exported definitions. The caller must provide enough spatial information
 to infer each ghost. For operation refinement the index map must depend
 only on the promised ghost parameters and work for all actual inputs.
 Imported predicates may combine fixed field loans and indexed cells.
-The owned example moves previously allocated nodes. Creating a fresh
-allocation, dropping a nonempty chain and invoking a capturing closure
-require further execution rules.
+The owned example moves previously allocated nodes. Dropping a nonempty
+chain and invoking a capturing closure require further execution rules.
 
 For ordinary mutable fields use [field assertions](../proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement).
 For numeric contracts and functions with no written specification see

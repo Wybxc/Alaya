@@ -158,6 +158,7 @@ the address transported in the pointer itself. Both denote typed bytes. -/
 inductive CellPath where
   | slice (slot : Nat)
   | member (offset : Nat) (type : ScalarType)
+  | allocation (type : ScalarType)
   deriving DecidableEq, Repr, ToExpr
 
 instance (i : Nat) : OfNat CellPath i := ⟨.slice i⟩
@@ -165,6 +166,7 @@ instance (i : Nat) : OfNat CellPath i := ⟨.slice i⟩
 def CellPath.element (types : List ScalarType) : CellPath → Option ScalarType
   | .slice i => types[i]?
   | .member _ ty => some ty
+  | .allocation _ => none
 
 structure Index where
   slot : CellPath
@@ -178,6 +180,7 @@ def elementAt (root : Field) (i : Int) : Field :=
 
 def CellPath.project (xs : Fields) (key : Int) : CellPath → Option Field
   | .slice i => xs[i]?.map (elementAt · key)
+  | .allocation _ => none
   | .member off ty => some ⟨(Radium.Handle.location key).shift off,ty⟩
 
 inductive Action where
@@ -186,6 +189,8 @@ inductive Action where
   | jump (edge : Edge)
   | clear (base width : Nat) (edge : Edge)
   | assign (base : Nat) (types : List ScalarType) (rhs : Rvalue) (edge : Edge)
+  | allocate (base : Nat) (payload : ScalarType) (value : Scalar) (edge : Edge)
+  | release (payload : ScalarType) (owner : Scalar) (edge : Edge)
   | loadIndex (base : Nat) (src : Index) (edge : Edge)
   | storeIndex (dst : Index) (value : Scalar) (edge : Edge)
   | guard (test : Scalar) (edge : Edge)

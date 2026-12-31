@@ -70,7 +70,7 @@ def readValue (b : Body) (refs : Refs) : Operand → Decode (List Scalar)
 /-- The same non-null handle represents Box and Some. Extracting it
 from an option still has to establish the destination's nonzero bound. -/
 def readFor (b : Body) (refs : Refs) (ty : RustType) (args : List Operand) : Decode (List Scalar) := do
-  let .boxed _ name nullable := ty | do
+  let .boxed _ name nullable payload := ty | do
     if ty.scalars.any ScalarType.isAddress then throw "assign individual owner fields separately"
     return (← args.mapM (readValue b refs)).flatten
   let [value] := args | throw "expected one owner operand"
@@ -80,8 +80,8 @@ def readFor (b : Body) (refs : Refs) (ty : RustType) (args : List Operand) : Dec
     return [.num 0]
   | .read (.move p) =>
     let x ← locate b refs .move p
-    let .boxed _ other _ := x.type | throw "expected an owned pointer"
-    unless name == other do throw "different owned pointee types"
+    let .boxed _ other _ content := x.type | throw "expected an owned pointer"
+    unless name == other && content == payload do throw "different owned pointee types"
     return [.slot x.base]
   | _ => throw "expected a moved owner or None"
 

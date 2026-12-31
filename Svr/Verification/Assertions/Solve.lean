@@ -94,6 +94,27 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     return ← inlineAt t c p q
       (fun rs a b => do (← derive env c rs a b).check rs)
       (fun after => step after q.appArg!)
+  if q.isAppOfArity ``Resource.create 6 || q.isAppOfArity ``Resource.dispose 6 then
+    let a := q.getAppArgs
+    let (views,ty,v,k) := (a[2]!,a[3]!,a[4]!,a[5]!)
+    let ticket := mkApp views (mkApp (mkConst ``CellPath.allocation) ty)
+    let bytes := mkApp views (mkApp2 (mkConst ``CellPath.member) (mkNatLit 0) ty)
+    if q.isAppOf ``Resource.create then
+      let next ← abstractOver `fresh (mkConst ``Int) fun key =>
+        abstractOver `bounds (valid key (.address false)) fun _ =>
+          let block := c.sep (mkApp2 ticket key (mkIntLit 0)) (mkApp2 bytes key v)
+          step (c.sep block p) (mkApp k key)
+      return {next with proof := c.law ``Resource.creating #[p,views,ty,v,k,next.proof]}
+    if let some ⟨_,r,split⟩ ← c.focus (Meta.isDefEq · (mkApp2 ticket v (mkIntLit 0))) p then
+      let matchesCell := fun atom : Expr => do
+        if !atom.isApp then return false
+        Meta.isDefEq atom.appFn! (mkApp bytes v)
+      if let some ⟨atom,s,used⟩ ← c.focus matchesCell r then
+        let next ← step s k
+        let proof := c.law ``Resource.disposing #[p,k,r,s,views,ty,v,atom.appArg!,split,used,next.proof]
+        return {next with proof}
+      throwError "deallocation requires all initialized bytes of the allocation at {v}"
+    throwError "deallocation requires the allocation ticket at {v}"
   if q.isAppOfArity ``Resource.invoke 6 || q.isAppOfArity ``Resource.pending 7 then
     let a := q.getAppArgs
     let (slot,views,args,k) := (a[2]!,a[3]!,a[4]!,a[5]!)

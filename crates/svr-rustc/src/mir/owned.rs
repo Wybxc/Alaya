@@ -59,6 +59,19 @@ impl<'tcx> Frame<'_, 'tcx> {
     }
 
     fn member(&self, p: Place<'tcx>) -> Check<Option<Field>> {
+        if matches!(p.projection[..], [ProjectionElem::Deref])
+            && !self.reference(p.local)
+            && let Shape::Boxed {
+                nullable: false,
+                payload: Some(ty),
+                ..
+            } = &self.shapes[p.local.index()]
+        {
+            return Ok(Some(Field {
+                offset: 0,
+                ty: ty.clone(),
+            }));
+        }
         let [ProjectionElem::Deref, ProjectionElem::Field(i, _)] = p.projection[..] else {
             return Ok(None);
         };
@@ -134,7 +147,7 @@ impl<'tcx> Frame<'_, 'tcx> {
             let Some(field) = self.member(*src)? else {
                 continue;
             };
-            if !matches!(field.ty.kind, TypeKind::Boxed(_, true)) {
+            if !matches!(field.ty.kind, TypeKind::Boxed(_, true, _)) {
                 continue;
             }
             let at = Location {
@@ -190,6 +203,15 @@ impl<'tcx> Frame<'_, 'tcx> {
                 self.place(*p)?.0,
             )));
         }
+        if let R::Use(MirOperand::Copy(src) | MirOperand::Move(src), _) = rhs
+            && let Some(field) = self.member(*src)?
+        {
+            return Ok(Some(Statement::ReadMember(
+                self.place(dst)?.0,
+                address(src.local.index(), false),
+                field,
+            )));
+        }
         if let Some(field) = self.member(dst)? {
             let R::Use(op, _) = rhs else {
                 return Err("expected a scalar operand for a box field".into());
@@ -227,6 +249,41 @@ impl<'tcx> Frame<'_, 'tcx> {
                 self.place(*destination)?.0,
                 next,
             )));
+        }
+        if let T::Call {
+            func,
+            args,
+            destination,
+            target: Some(target),
+            ..
+        } = t
+            && let Some((def, _)) = func.const_fn_def()
+            && let [arg] = &args[..]
+        {
+            if self.tcx.def_kind(def) == DefKind::AssocFn
+                && self.tcx.item_name(def).as_str() == "new"
+                && let imp = self.tcx.parent(def)
+                && matches!(self.tcx.def_kind(imp), DefKind::Impl { of_trait: false })
+                && self
+                    .tcx
+                    .try_normalize_erasing_regions(
+                        ty::TypingEnv::fully_monomorphized(),
+                        self.tcx.type_of(imp).instantiate_identity(),
+                    )
+                    .is_ok_and(|ty| matches!(ty.kind(), ty::Adt(def, _) if def.is_box()))
+            {
+                return Ok(Some(Terminator::NewBox(
+                    self.operand(&arg.node)?,
+                    self.place(*destination)?.0,
+                    target.index(),
+                )));
+            }
+            if self.tcx.is_diagnostic_item(rustc_span::sym::mem_drop, def)
+                && let MirOperand::Move(place) = arg.node
+                && matches!(self.shapes[place.local.index()], Shape::Boxed { .. })
+            {
+                return Ok(Some(Terminator::Drop(self.place(place)?.0, target.index())));
+            }
         }
         if let T::Drop { place, target, .. } = t {
             if let Some(field) = self.member(*place)? {

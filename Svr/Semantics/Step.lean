@@ -39,8 +39,10 @@ physical heap and accounted for by the spatial load/store rule. -/
 private def memberIndex (b : Body) (refs : Refs) (p : Place) (off : Nat)
     (field : RustType) (access : Access) : Decode Index := do
   let x ← locate b refs access p
-  let .boxed _ _ false := x.type | throw "expected a nonnull box"
+  let .boxed _ _ false payload := x.type | throw "expected a nonnull box"
   let some ty := field.scalar? | throw "expected a scalar box field"
+  if let some inner := payload then
+    unless off == 0 && ty == inner do throw "invalid scalar box projection"
   unless field.valid && ty.layout.size > 0 && off % ty.layout.align == 0 &&
       off + ty.layout.size < 2^63 do throw "invalid box field layout"
   return ⟨.member off ty,ty,.num ((ScalarType.address false).hi + 1),.slot x.base⟩
@@ -60,10 +62,16 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     return .assign dst.base types (.fields xs) (← nextEdge pc refs)
   | .isSome dest source =>
     let x ← locate b refs .read source
-    let .boxed _ _ true := x.type | throw "expected an optional box"
+    let .boxed _ _ true _ := x.type | throw "expected an optional box"
     let dst ← locate b refs .write dest
     unless dst.type == .int ⟨8,8⟩ .isize do throw "expected an isize discriminant"
     return .assign dst.base dst.type.scalars (.fields [.bin .ne (.slot x.base) (.num 0)]) (← nextEdge pc refs)
+  | .readMember dest owner off field =>
+    if field.scalar?.any ScalarType.isAddress then throw "cannot copy an owned field"
+    let src ← memberIndex b refs owner off field .read
+    let dst ← locate b refs .write dest
+    unless dst.type == field do throw "wrong destination type for box field"
+    return .loadIndex dst.base src (← nextEdge pc refs)
   | .storeMember owner off field value =>
     if field.scalar?.any ScalarType.isAddress &&
         !(p.statement == 0 && b.cfg.ownerWrite p.block owner off field) then
@@ -126,14 +134,20 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
   | .ret => finish b refs
   | .unreachable => return .fault
   | .jump i => return .jump (← nextEdge ⟨i,0⟩ refs)
+  | .newBox value dest i =>
+    let z ← operand b refs value
+    let dst ← locate b refs .write dest
+    let .boxed _ _ false (some payload) := dst.type | throw "expected a box of a scalar"
+    return .allocate dst.base payload z (← nextEdge ⟨i,0⟩ refs)
   | .drop place i =>
     let storage := (← get).storage
     let x ← resolve b storage refs place
-    let .boxed .. := x.type | throw "unsupported destructor"
+    let .boxed _ _ nullable payload := x.type | throw "unsupported destructor"
     if !storage.initialized.contains x.base then return .jump (← nextEdge ⟨i,0⟩ refs)
-    -- An initialized None is the only trivial drop for these owners.
-    -- A live non-null owner must run its destructor.
     let value ← locate b refs .move place
+    if let some ty := payload then
+      if !nullable then return .release ty (.slot value.base) (← nextEdge ⟨i,0⟩ refs)
+    -- An initialized None is the only trivial drop for opaque owners.
     return .guard (.bin .eq (.slot value.base) (.num 0)) (← nextEdge ⟨i,0⟩ refs)
   | .loadMember owner off field dest i =>
     if field.scalar?.any ScalarType.isAddress &&
@@ -194,6 +208,16 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
   | .assign base types rhs e => do
     let r ← rhs.eval h addresses types
     let t ← storeFields h ((addresses.drop base).take types.length) r.data
+    follow es image f t k e next
+  | .allocate base ty value e => do
+    let z ← evaluate h addresses value
+    guard (ty.lo ≤ z ∧ z ≤ ty.hi)
+    let (p,t) ← h.allocate .heap ty.layout.physical (ty.encode z)
+    let u ← storeFields t ((addresses.drop base).take 1) [Radium.Handle.observe p]
+    follow es image f u k e next
+  | .release ty owner e => do
+    let key ← evaluate h addresses owner
+    let t ← h.free .heap (Radium.Handle.location key) ty.layout.physical
     follow es image f t k e next
   | .loadIndex base src e => do
     let field ← src.resolve f h addresses

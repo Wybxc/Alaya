@@ -53,7 +53,10 @@ pub(crate) fn rust_type_in<'tcx>(
             if layout.size != 8 || layout.align != 8 {
                 return Err("expected a thin owned pointer".into());
             }
-            TypeKind::Boxed(owned::nominal(tcx, inner)?, nullable)
+            let payload = (inner.is_integral() || inner.is_bool())
+                .then(|| rust_type_in(tcx, env, inner).map(Box::new))
+                .transpose()?;
+            TypeKind::Boxed(owned::nominal(tcx, inner)?, nullable, payload)
         }
         ty::Bool => TypeKind::Bool,
         ty::Never => TypeKind::Never,
@@ -141,6 +144,7 @@ pub(crate) enum Shape {
     Boxed {
         nullable: bool,
         record: Option<DefId>,
+        payload: Option<RustType>,
         fields: Vec<Option<Field>>,
     },
     Newtype(DefId, Box<Self>),
@@ -164,6 +168,9 @@ impl Shape {
                 Self::Boxed {
                     nullable,
                     record,
+                    payload: (inner.is_integral() || inner.is_bool())
+                        .then(|| rust_type_in(tcx, env, inner))
+                        .transpose()?,
                     fields,
                 }
             }

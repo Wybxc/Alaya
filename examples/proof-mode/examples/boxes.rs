@@ -1,0 +1,61 @@
+//! A public allocation contract, a consuming operation and a client.
+//! The returned address is chosen by the physical allocator.
+#[alaya::module]
+pub mod memory {
+    #[logic]
+    pub fn vacant() -> IProp {
+        emp()
+    }
+
+    #[logic]
+    pub fn equal(x: Int, y: Int) -> IProp {
+        empty(x == y)
+    }
+
+    #[logic]
+    pub fn owner(
+        ticket: fn(Int, Int) -> IProp,
+        at: fn(Int, Int) -> IProp,
+        p: Int,
+        x: Int,
+    ) -> IProp {
+        sep(ticket(p, 0), at(p, x))
+    }
+}
+
+#[alaya::total]
+#[alaya::spatial]
+#[requires(memory::vacant())]
+#[ensures(memory::owner(allocation(result), cells(*result), result, x))]
+pub fn create(x: u32) -> Box<u32> {
+    Box::new(x)
+}
+
+#[alaya::spatial(previous)]
+#[requires(memory::owner(allocation(b), cells(*b), b, previous))]
+#[ensures(memory::equal(result, previous))]
+pub fn consume(b: Box<u32>) -> u32 {
+    *b
+}
+
+#[alaya::total]
+#[alaya::spatial]
+#[requires(memory::vacant())]
+#[ensures(memory::equal(result, x))]
+pub fn roundtrip(x: u32) -> u32 {
+    let b = create(x);
+    consume(b)
+}
+
+#[alaya::spatial]
+#[requires(memory::vacant())]
+#[ensures(memory::equal(result, y))]
+pub fn replace(x: u32, y: u32) -> u32 {
+    let first = Box::new(x);
+    let mut second = Box::new(x);
+    *second = y;
+    drop(first);
+    *second
+}
+
+fn main() {}

@@ -21,6 +21,21 @@ theorem byCondition (φ : Prop) [Decidable φ] (yes : φ → P ⊢ₙ Q) (no : �
 
 theorem absurd (h : False) : P ⊢ₙ Q := False.elim h
 
+theorem creating (cell : Cells A) (ty : ScalarType) (z : Int) (k : Int → A)
+    (after : ∀ key, (ScalarType.address false).lo ≤ key ∧ key ≤ (ScalarType.address false).hi →
+      blockCells b cell ty key z ∗ₙ P ⊢ₙ k key) : P ⊢ₙ create cell ty z k := by
+  refine BI.forall_intro fun key => BI.wand_intro (Complete.trans BI.sep_symm ?_)
+  exact Complete.trans BI.sep_assoc.mp (Alaya.BI.emptyElim b _ _ _ (after key))
+
+theorem disposing {S : A} (cell : Cells A) (ty : ScalarType) (key z : Int)
+    (ticket : P ⊢ₙ cell (.allocation ty) key 0 ∗ₙ R)
+    (bytes : R ⊢ₙ cell (.member 0 ty) key z ∗ₙ S)
+    (after : S ⊢ₙ Q) : P ⊢ₙ dispose cell ty key Q := by
+  refine Complete.trans ticket (Complete.trans (BI.sep_mono_right
+    (Complete.trans bytes (BI.sep_mono_right after))) ?_)
+  exact Complete.trans BI.sep_assoc.mpr (Alaya.BI.witness b
+    (fun value => blockCells b cell ty key value ∗ₙ Q) z)
+
 theorem reading (cell : Int → A) (ty : ScalarType) (next : Int → A) (v : Int)
     (focus : P ⊢ₙ cell v ∗ₙ R)
     (after : ty.lo ≤ v ∧ v ≤ ty.hi → cell v ∗ₙ R ⊢ₙ next v) :
@@ -64,5 +79,5 @@ theorem unit (F : Unit → A) (proof : P ⊢ₙ F ()) :
     P ⊢ₙ Alaya.BI.existsOf b F := Complete.trans proof (BI.exists_intro ())
 
 end
-run_meta Alaya.Language.audit [``reading, ``writing, ``calling, ``both, ``byCondition]
+run_meta Alaya.Language.audit [``creating, ``disposing, ``reading, ``writing, ``calling, ``both, ``byCondition]
 end Svr.VC.Resource

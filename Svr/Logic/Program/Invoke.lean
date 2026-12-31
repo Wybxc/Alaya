@@ -10,7 +10,7 @@ open scoped Noel.Logic
 
 def projectCells {A : Type} (b : BI A) (cell : Cells A) (ids : List Nat) : Cells A :=
   fun path => match path with
-    | .member .. => cell path
+    | .member .. | .allocation .. => cell path
     | .slice j => match ids[j]? with
       | none => fun _ _ => Alaya.BI.pureFact b False
       | some i => cell (.slice i)
@@ -25,7 +25,7 @@ theorem projectCells_eq {xs : Fields} {ids : List Nat} {ys : Fields} (sel : Sele
     projectCells inferInstance (cells xs) ids = cells ys := by
   funext path a v
   cases path with
-  | member => rfl
+  | member | allocation => rfl
   | slice j =>
     cases mem : ids[j]? with
     | none =>

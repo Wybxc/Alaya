@@ -74,7 +74,7 @@ inductive RustType where
   | slice (layout element : Layout) (kind : Integer)
   /-- The nominal pointee is finite even when its definition is recursive.
   Operations on its fields retain their own layouts and byte offsets. -/
-  | boxed (layout : Layout) (pointee : String) (nullable : Bool)
+  | boxed (layout : Layout) (pointee : String) (nullable : Bool) (payload : Option ScalarType)
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
   | pointer (layout : Layout) (kind : PointerKind) (pointee : RustType)
@@ -89,7 +89,7 @@ mutual
     | .int a i, .int b j => a == b && i == j
     | .bool a, .bool b | .never a, .never b | .operation a, .operation b => a == b
     | .slice a x i, .slice b y j => a == b && x == y && i == j
-    | .boxed a p x, .boxed b q y => a == b && p == q && x == y
+    | .boxed a p x u, .boxed b q y v => a == b && p == q && x == y && u == v
     | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
     | .pointer a r x, .pointer b s y => a == b && r == s && same x y
     | .product a p xs, .product b q ys => a == b && p == q && sameFields xs ys
@@ -147,7 +147,7 @@ def readOnly : RustType → Bool
 def scalar? : RustType → Option ScalarType
   | .int l kind => some ⟨l,kind.signed,.integer⟩
   | .bool l => some ⟨l,false,.boolean⟩
-  | .boxed l _ nullable => some ⟨l,false,.address nullable⟩
+  | .boxed l _ nullable _ => some ⟨l,false,.address nullable⟩
   | .enumeration l _ n s => some ⟨l,s,.tag n⟩
   | _ => none
 
@@ -205,7 +205,8 @@ mutual
     | .bool l => l.valid && l.size == 1
     | .operation l => l == ⟨8,8⟩
     | .slice l el k => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
-    | .boxed l name _ => l == ⟨8,8⟩ && !name.isEmpty
+    | .boxed l name _ payload => l == ⟨8,8⟩ && !name.isEmpty &&
+      payload.all (fun ty => ty.layout.valid && ty.layout.size > 0 && !ty.isAddress)
     | .never l => l.valid && l.size == 0
     | .enumeration l name n _ => l.valid && !name.isEmpty && 0 < n &&
         ((n == 1 && l.size == 0) || [1,2,4,8,16].contains l.size)

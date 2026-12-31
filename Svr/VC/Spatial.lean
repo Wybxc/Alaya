@@ -1,4 +1,5 @@
 import Svr.VC.Procedure
+import Svr.Logic.Program.Box
 
 /-! Spatial premises for the same inspected rows as the scalar automation.
 They are ordinary BI assertions. A successor can be a proved suffix or
@@ -15,6 +16,8 @@ structure Demand where
 def alternatives (ds : List Demand) := (ds.map Demand.effect).foldr HeapEffect.join .stable
 
 def charge (slots : List HeapEffect) (remaining : HeapEffect) : Action → HeapEffect
+  | .allocate _ ty .. => remaining.spend (Radium.Heap.LayoutCost ty.layout.physical)
+  | .release .. => remaining.spend 0
   | .call k .. => (slots[k]?.getD .stable).join remaining
   | _ => remaining
 
@@ -29,6 +32,12 @@ section
 variable {A : Type} [b : BI A]
 
 def require (φ : Prop) (P : A) := Alaya.BI.emptyFact b φ ∗ₙ P
+
+def create (cell : Cells A) (ty : ScalarType) (z : Int) (k : Int → A) :=
+  Alaya.BI.saved b (offered b cell ty z) k
+
+def dispose (cell : Cells A) (ty : ScalarType) (key : Int) (next : A) :=
+  Alaya.BI.existsOf b fun z => blockCells b cell ty key z ∗ₙ next
 
 def read (cell : Int → A) (ty : ScalarType) (next : Int → A) :=
   Alaya.BI.existsOf b fun v =>
@@ -80,6 +89,13 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
     require (fits r 0 ts) (first ds (patch size s (List.range' base ts.length) r.data))
   | .guard test _ => require (test.eval s = 1) (first ds s)
   | .switch test cases _ => select (test.eval s) (cases.map Prod.fst) ds s
+  | .allocate dst ty value _ =>
+    let z := value.eval s
+    require (ty.lo ≤ z ∧ z ≤ ty.hi) <|
+      create cell ty z fun key => first ds (patch size s (List.range' dst 1) [key])
+  | .release ty value _ =>
+    let key := value.eval s
+    require (0 < key) (dispose cell ty key (first ds s))
   | .loadIndex dst src _ =>
     let j := src.index.eval s
     require (0 ≤ j ∧ j < src.length.eval s) <|
@@ -285,6 +301,10 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
     obtain ⟨_,choice,after⟩ := selected (cases := cases) (key := test.eval s)
       (s := s) (other := other) ready
     exact Executes.advance p (p.moveSwitch choice) after
+  | allocate =>
+    exact learn fun valid => Executes.allocate p valid fun _ => direct ready _
+  | release =>
+    exact learn fun valid => choose fun z => Executes.release (z := z) p valid (direct ready s)
   | loadIndex =>
     exact learn fun valid => choose fun v => Executes.load (v := v) p valid fun _ => direct ready _
   | storeIndex =>

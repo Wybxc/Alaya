@@ -50,6 +50,7 @@ pub(crate) struct Marker {
     pub index: usize,
     pub bindings: BTreeMap<String, (Address, Shape)>,
     pub visible: Vec<LocationRef>,
+    pub result: Shape,
 }
 
 pub(crate) type Address = LocationRef;
@@ -340,6 +341,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 index: loc.statement_index,
                 bindings: self.bindings(stmt.source_info.scope),
                 visible: Vec::new(),
+                result: self.shapes[0].clone(),
             });
             return Ok(Statement::Marker);
         }

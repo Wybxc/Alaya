@@ -1,0 +1,77 @@
+import Svr.Verification.Check
+import Svr.DependencyAudit
+import Alaya.BI.Basis
+
+/-! Recheck the Rust clients before supplying any of the callees. Then
+check that the contract actually represents two separable claims. -/
+set_option maxHeartbeats 300000000
+set_option maxRecDepth 24000
+
+namespace Boxes
+open Svr.Semantics Svr.Rust Svr.Logic Svr.Logic.Spatial Svr.VC
+open Svr.Verification.Assertions
+
+namespace Clients
+run_cmd do
+  Svr.Verification.clientsFile Alaya.BI.profile
+    "../../../examples/target/alaya/clients/boxes/example.json"
+end Clients
+
+run_cmd do
+  Svr.Verification.checkFile Alaya.BI.profile
+    "../../../examples/target/alaya/contracts/boxes/example.json" (some `Boxes.Clients)
+
+private def ty : ScalarType := ⟨⟨4,4⟩,false,.integer⟩
+
+def make : Resource.Contract := fun _ b =>
+  ⟨fun _ _ => Alaya.BI.emp b,
+   fun cell s r => blockCells b cell ty (r 0) (s 0)⟩
+
+def read (z : Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => blockCells b cell ty (s 0) z,
+   fun _ _ r => Alaya.BI.emptyFact b (r 0 = z)⟩
+
+def result (j : Nat) : Resource.Contract := fun _ b =>
+  ⟨fun _ _ => Alaya.BI.emp b,
+   fun _ s r => Alaya.BI.emptyFact b (r 0 = s j)⟩
+
+theorem create : Realizes checked.«boxes::create».image make .total (.heap 42) :=
+  checked.«boxes::create».spatial
+
+theorem consume (z : Int) : Realizes checked.«boxes::consume».image (read z) .total (.heap 0) :=
+  checked.«boxes::consume».spatial z
+
+theorem roundtrip : Realizes checked.«boxes::roundtrip».image (result 0) .total (.heap 100) :=
+  checked.«boxes::roundtrip».spatial
+
+theorem replace : Realizes checked.«boxes::replace».image (result 1) .total (.heap 115) :=
+  checked.«boxes::replace».spatial
+
+run_meta do
+  Svr.DependencyAudit.check [``roundtrip, ``replace]
+    [``Executes.call, ``Executes.allocate, ``Executes.store, ``Executes.load, ``Executes.release,
+     ``Memory.HeapSlot.create, ``Memory.HeapSlot.Owns.release, ``Funds.create,
+     ``Resource.creating, ``Resource.disposing, ``Conditions.Checked.tracedSpec] []
+  Alaya.Language.audit [``create, ``consume, ``roundtrip, ``replace]
+
+private def live (h : Radium.Heap) := h.blocks.countP (·.contents.isSome)
+
+private def useTwice : Option (Nat × Int × Nat × Result) := do
+  let (.returned r,t) := checked.«boxes::create».image.runIn 100 .empty [] (ofFields [71]) | none
+  let field : Field := ⟨Radium.Handle.location (r 0),ty⟩
+  guard ((← field.load t) == 71)
+  let read := checked.«boxes::consume».image
+  let (.returned ans,u) := read.runIn 100 t [] r | none
+  return (live t,ans 0,live u,(read.runIn 100 u [] r).1)
+
+#guard useTwice == some (1,71,0,.fault)
+
+private def framed : Option (Int × Int × Nat × Int) := do
+  let (old,h) ← Radium.Heap.empty.allocate .heap ty.layout.physical (ty.encode 38)
+  let (.returned a,t) := checked.«boxes::roundtrip».image.runIn 300 h [] (ofFields [13]) | none
+  let (.returned b,u) := checked.«boxes::replace».image.runIn 300 t [] (ofFields [3,29]) | none
+  return (a 0,b 0,live u,← Field.load ⟨old,ty⟩ u)
+
+#guard framed == some (13,29,1,38)
+
+end Boxes

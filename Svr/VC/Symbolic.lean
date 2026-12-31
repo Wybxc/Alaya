@@ -22,7 +22,7 @@ def replace (env : Env) (base : Nat) (xs : List (Option (Scalar × Nat))) : Env 
 
 def writes : Action → List Nat
   | .clear base width _ => List.range' base width
-  | .loadIndex base .. => [base]
+  | .allocate base .. | .loadIndex base .. => [base]
   | .assign base types .. => List.range' base types.length
   | .call _ _ d => d.loans ++ List.range' d.dest d.result.length
   | _ => []

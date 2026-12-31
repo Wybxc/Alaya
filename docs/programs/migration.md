@@ -3,7 +3,7 @@
 Use the [root workspace](repositories.md) for both Rust and Lean. Downstream
 Lake dependencies use the package name `svr`. The command remains `cargo alaya`.
 Rebuild generated program artifacts with `cargo alaya build`. Replay expects
-`svr/program/13`. The full program retains the original control flow,
+`svr/program/14`. The full program retains the original control flow,
 typed loan facts, proof markers, slot bindings and a receipt for each
 checked graph. Each procedure records its requested correctness. Each
 public interface records the guarantee that clients may use. Regenerate old artifacts from Rust before replay.
@@ -13,6 +13,14 @@ determine the affected fields. The instruction
 `["arithmetic", destination, op, lhs, rhs, with_overflow]` writes one machine
 word and optionally a boolean overflow flag. Supported operators are
 `add`, `sub` and `mul`.
+
+Version 14 adds a scalar payload layout to a thin box when known. `new_box`
+allocates and initializes that payload. `read_member` copies a non-owning
+field while `drop` now retires an initialized scalar box. The `allocation`
+view describes the exclusive ticket. Public spatial interfaces may carry
+`heap_budget`. Its absence preserves the live allocation map. Zero allows
+retirement and a positive bound covers additional space and fresh identities.
+Both client replay and linking check the bound.
 
 Version 13 adds thin `Box<T>` and `Option<Box<T>>` with a nominal pointee
 identity, pointer fragments and an explicit nullability flag. `is_some`

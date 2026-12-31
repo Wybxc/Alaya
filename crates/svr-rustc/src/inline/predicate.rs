@@ -29,8 +29,33 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
         Expr::Call(c)
             if c.attrs.is_empty()
                 && c.args.len() == 1
-                && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("cells")) =>
+                && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none()
+                    && (p.path.is_ident("allocation") || p.path.is_ident("cells"))) =>
         {
+            let ticket = matches!(&*c.func, Expr::Path(p) if p.path.is_ident("allocation"));
+            let root = &c.args[0];
+            if ticket || matches!(root, Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_))) {
+                let p = match root {
+                    Expr::Unary(u) if !ticket && matches!(u.op, syn::UnOp::Deref(_)) => &u.expr,
+                    _ => root,
+                };
+                let shape = if matches!(p, Expr::Path(p) if p.path.is_ident("result")) {
+                    &site.marker.result
+                } else {
+                    local(site, p)?.1
+                };
+                let crate::layout::Shape::Boxed {
+                    payload: Some(ty), ..
+                } = shape
+                else {
+                    return Err("expected a box with a known scalar layout".into());
+                };
+                return Ok(if ticket {
+                    Argument::Allocation(ty.clone())
+                } else {
+                    Argument::Member(0, ty.clone())
+                });
+            }
             if let Expr::Field(f) = &c.args[0] {
                 let (_, shape, _) = local(site, &f.base)?;
                 if let crate::layout::Shape::Boxed { fields, .. } = shape {

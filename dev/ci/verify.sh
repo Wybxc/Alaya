@@ -58,6 +58,8 @@ proofs() (
     tests_env lean tests/differential/programs/Predicates.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example owned --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Owned.lean
+    cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example boxes --release --deny-unverified --no-search --locked
+    tests_env lean tests/differential/programs/Boxes.lean
     tests_env lean tests/differential/programs/BadPredicates.lean
     tests_env python3 -u -m tests.differential.programs.predicates
     tests_env python3 -u -m tests.differential.programs.spatial_calls

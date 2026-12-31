@@ -1,5 +1,5 @@
 import Svr.Logic.Program.Funding
-import Svr.Logic.Program.Suspension
+import Svr.Logic.Program.Heap
 import Svr.Logic.Program.Spec
 import Alaya.Language.Audit
 
@@ -18,7 +18,12 @@ variable [m : Model]
 def cells (bases : Fields) : Cells SpatialProp := fun j i v =>
   match j.project bases i with
   | some x => TypedPlace.cell resources x v
-  | none => Connectives.pure False
+  | none =>
+    match j, (Radium.Handle.location i).provenance with
+    | .allocation ty, .alloc id =>
+      if v = 0 then allocation resources id (Radium.Handle.location i).addr ty.layout.size .heap
+      else Connectives.pure False
+    | _, _ => Connectives.pure False
 
 /-- A return value has the numeric bounds and arity of the public ABI. -/
 def Observed (sg : Svr.Rust.Signature) (v : Values) :=
@@ -142,6 +147,7 @@ private theorem root {b : Body} {src : Index}
     rw [path,CellPath.element,← types,List.getElem?_map] at atSlot
     obtain ⟨x,hx,ty⟩ := Option.map_eq_some_iff.mp atSlot
     exact ⟨elementAt x key,by simp [CellPath.project,hx],ty⟩
+  | allocation => rw [path,CellPath.element] at atSlot; contradiction
   | member off ty =>
     rw [path,CellPath.element] at atSlot
     exact ⟨_,rfl,Option.some.inj atSlot⟩

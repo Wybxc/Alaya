@@ -328,13 +328,17 @@ perform reads and writes.
 A thin [box](../Svr/Logic/Places/Box.lean) has separate assertions for the
 allocation ticket, the addressed payload and the place holding the pointer.
 [Pointer observations](../Svr/Semantics/Radium/Handle.lean) retain provenance.
-A `CellPath` selects either a slice element or a statically laid-out member
-of a heap object. Both projections use the same physical cells and spatial
-load and store rules. The [extractor](../crates/svr-rustc/src/mir/owned.rs)
+A `CellPath` selects a slice element, a statically laid-out member of a heap
+object or an allocation ticket. Only the first two are physical cells and
+can be used by the spatial load and store rules. The [extractor](../crates/svr-rustc/src/mir/owned.rs)
 expands a field take into a borrowed read followed by a clear. The
 [graph](../Svr/Rust/CFG.lean) and [decoder](../Svr/Semantics/Step.lean)
 check transfer order in both directions and reject a copy or an unchecked
-overwrite. A nonempty owner still needs a destructor on a reachable drop.
+overwrite. [Allocation and drop](../Svr/Logic/Program/Box.lean) for a
+non-null scalar box respectively produce and consume its ticket and bytes.
+[Heap effects](../Svr/Logic/Program/Funding.lean) track changes to the live
+allocation map and bound address and identity usage independently of WP/TWP.
+The caller keeps its private fields and any unrelated resources.
 
 The automated fragment still restricts pointer-containing data, general
 pointer arithmetic, allocation and concurrency. The lower-level memory
@@ -359,7 +363,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/13` artifact retains the corresponding definition IDs.
+   The full `svr/program/14` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,

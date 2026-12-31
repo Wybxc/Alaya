@@ -40,7 +40,7 @@ alaya_ir::tagged! {
         "never" => Never,
         "operation" => Operation,
         "slice" => Slice(element: Box<RustType>),
-        "box" => Boxed(pointee: String, nullable: bool),
+        "box" => Boxed(pointee: String, nullable: bool, payload: Option<Box<RustType>>),
         "enum" => Enum(path: String, variants: usize, signed: bool),
         "tuple" => Tuple(fields: Vec<Field>),
         "struct" => Struct(path: String, fields: Vec<Field>),

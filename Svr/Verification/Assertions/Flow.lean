@@ -104,6 +104,15 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
       | .switch test cases _ => do
         let branches ← row.children.mapM (follow · s)
         testCases (math s test) (cases.map Prod.fst) branches
+      | .allocate base ty value _ => do
+        let z := math s value
+        let k ← Meta.withLocalDeclD `pointer (mkConst ``Int) fun key =>
+          do Meta.mkLambdaFVars #[key] (← next (writeFields s base [key]))
+        pure (guard (valid z ty) (ctx.law ``Resource.create #[ctx.cells,toExpr ty,z,k]))
+      | .release ty value _ => do
+        let key := math s value
+        pure (guard (mkIntLT (mkIntLit 0) key)
+          (ctx.law ``Resource.dispose #[ctx.cells,toExpr ty,key,← next s]))
       | .loadIndex base src _ => do
         let i := math s src.index
         let cont ← Meta.withLocalDeclD `value (mkConst ``Int) fun v => do
