@@ -31,6 +31,10 @@ pub fn create(x: u32) -> Box<u32> {
     Box::new(x)
 }
 
+#[expect(
+    clippy::boxed_local,
+    reason = "exercise consuming a live heap allocation"
+)]
 #[alaya::spatial(previous)]
 #[requires(memory::owner(allocation(b), cells(*b), b, previous))]
 #[ensures(memory::equal(result, previous))]
