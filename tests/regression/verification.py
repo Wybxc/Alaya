@@ -104,7 +104,7 @@ end Against
         require(not replayed(other), "trusted an invalid client proof")
         require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
     stale = deepcopy(saved)
-    require(stale[label]["key"]["signature"].pop("format") == "svr/program/26", "unversioned proof")
+    require(stale[label]["key"]["signature"].pop("format") == "svr/program/27", "unversioned proof")
     cache.write_text(json.dumps(stale))
     require(not replayed(other), "reused a proof from the previous observation layout")
     require(json.loads(cache.read_bytes()) == saved, "stale observation layout persisted")
@@ -1291,7 +1291,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/26", data["format"])
+    require(data["format"] == "svr/program/27", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

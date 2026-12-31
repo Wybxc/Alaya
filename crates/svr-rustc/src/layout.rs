@@ -195,13 +195,13 @@ pub(crate) fn rust_type_in<'tcx>(
             };
             TypeKind::Enum(path(tcx, def.did()), def.variants().len(), signed)
         }
-        ty::Ref(_, inner, m) if m.is_mut() => match inner.kind() {
+        ty::Ref(_, inner, m) => match inner.kind() {
             ty::Slice(t) if t.is_integral() => {
-                TypeKind::Slice(Box::new(rust_type_in(tcx, env, t)?))
+                TypeKind::Slice(Box::new(rust_type_in(tcx, env, t)?), !m.is_mut())
             }
-            _ => TypeKind::Mutable(Box::new(rust_type_in(tcx, env, inner)?)),
+            _ if m.is_mut() => TypeKind::Mutable(Box::new(rust_type_in(tcx, env, inner)?)),
+            _ => TypeKind::Shared(Box::new(rust_type_in(tcx, env, inner)?)),
         },
-        ty::Ref(_, inner, _) => TypeKind::Shared(Box::new(rust_type_in(tcx, env, inner)?)),
         ty::RawPtr(inner, m) if inner.is_integral() || inner.is_bool() => {
             TypeKind::DataPtr(m.is_mut(), Box::new(rust_type_in(tcx, env, inner)?))
         }

@@ -133,26 +133,27 @@ def register (b : Body) (h : Nat) (kind : PointerKind) : Decode RustType := do
   if mode != kind then throw "wrong pointer kind"
   return ty
 
-/-- Resolve the origin of a mutable slice descriptor. The reference register
+/-- Resolve the origin of a slice descriptor. The reference register
 names its length slot. The data pointer is always projected from the same
 parameter in the activation's separate table of slice bases. -/
 def sliceLocation (b : Body) (refs : Refs) (h : Nat) : Decode (Nat × Located) := do
   let abi := b.cfg.signature
   let some ty := b.cfg.declarations[h]? | throw "expected a slice"
-  unless ty.element?.isSome && h != 0 do throw "expected a mutable slice"
+  unless ty.element?.isSome && h != 0 do throw "expected a slice"
   let storage := (← get).storage
   let view : View := if h ≤ abi.parameters.length then ⟨none,b.cfg.base h⟩ else ⟨some h,0⟩
   let base ← address storage refs view 1
   storage.check base 1
   let some i := (List.range abi.parameters.length).find? fun j =>
-    b.cfg.base (j+1) == base && abi.parameters[j]? == some ty
+    b.cfg.base (j+1) == base && abi.parameters[j]?.any (·.lendsSlice ty)
     | throw "slice descriptor has no matching input"
   return ((abi.parameters.take i |>.filterMap RustType.element?).length,⟨view,base,ty⟩)
 
 def slice (b : Body) (refs : Refs) (h : Nat) (i : Scalar) (kind : Access := .read) :
     Decode Index := do
   let (slot,x) ← sliceLocation b refs h
-  let some el := x.type.element? | throw "expected a mutable slice"
+  let some el := x.type.element? | throw "expected a slice"
+  if x.type.sharedRef && kind != .read then throw "write through a shared slice"
   emit (.access kind x.view x.base 1)
   return ⟨.fixed (.slice slot),el,.slot x.base,i⟩
 
@@ -183,6 +184,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
   let mut lent := []
   let mut holders := []
   let mut bases := []
+  let mut exclusive := []
   for (arg,ty) in args.zip abi.parameters do
     match arg with
     | .value a =>
@@ -197,8 +199,13 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
       if shared != ty.sharedRef then throw "loan kind differs from signature"
       if ty.element?.isSome then
         let (slot,x) ← sliceLocation b refs h
-        unless x.type == ty && !bases.contains slot do throw "incompatible or repeated slice argument"
-        emit (.access .lend x.view x.base 1)
+        unless x.type == ty do throw "incompatible slice argument"
+        -- Shared descriptors may name the same allocation. The spatial
+        -- call rule still projects both arguments to the very same cells.
+        if bases.contains slot && (!shared || exclusive.contains slot) then
+          throw "overlapping mutable slice arguments"
+        if !shared then exclusive := slot :: exclusive
+        emit (.access (if shared then .read else .lend) x.view x.base 1)
         bases := bases ++ [slot]
         xs := xs ++ [.slot x.base]
         continue

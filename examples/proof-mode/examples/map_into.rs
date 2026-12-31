@@ -289,7 +289,7 @@ pub mod sequence {
 #[ensures(sequence::after(cells(data),cells(out),data.len(),final_value(f.0),seed,last,xs))]
 #[using(sequence::start)]
 pub fn map<T: Copy, U, F: FnMut(T) -> U>(
-    data: &mut [T],
+    data: &[T],
     out: &mut [U],
     #[operation(fn(state: &mut (u32,), value: u16) -> u32)]
     #[total]
@@ -310,7 +310,7 @@ pub fn map<T: Copy, U, F: FnMut(T) -> U>(
 #[alaya::spatial(last, xs)]
 #[requires(sequence::before(cells(data),cells(out),data.len(),out.len(),seed,seed,last,xs))]
 #[ensures(sequence::after(cells(data),cells(out),data.len(),result,seed,last,xs))]
-pub fn shift(data: &mut [u16], out: &mut [u32], seed: u32) -> u32 {
+pub fn shift(data: &[u16], out: &mut [u32], seed: u32) -> u32 {
     let mut carry = seed;
     let mut step = move |x: u16| {
         let old = carry;

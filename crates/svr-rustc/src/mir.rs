@@ -132,7 +132,7 @@ struct Frame<'a, 'tcx> {
     layouts: allocation::Layouts,
     takes: owned::Takes,
     projections: projections::Projections,
-    lengths: slices::Lengths<'tcx>,
+    lengths: slices::Lengths,
 }
 
 impl<'tcx> Frame<'_, 'tcx> {
@@ -142,7 +142,7 @@ impl<'tcx> Frame<'_, 'tcx> {
 
     fn place(&self, p: Place<'tcx>) -> Check<(Address, &Shape)> {
         if self.slice(p.local) {
-            return Err("a mutable slice must be indexed".into());
+            return Err("a slice must be indexed".into());
         }
         if self.body.local_decls[p.local].ty.is_fn_ptr() {
             return Err("operation arguments can only be copied or called".into());
@@ -499,7 +499,7 @@ impl<'tcx> Frame<'_, 'tcx> {
         {
             return Ok(Statement::Borrow(
                 dest.local.index(),
-                address(src.local.index(), true),
+                address(src.local.index(), !self.slice(src.local)),
             ));
         }
         if let R::Use(MirOperand::Move(src), _) = r
@@ -742,12 +742,8 @@ pub(super) fn capture<'tcx>(
         if let Some(t) = projections.types.get(&local) {
             return Ok(t.clone());
         }
-        let t = if let Some(receiver) = lengths.get(&local) {
-            match receiver {
-                slices::Receiver::Slice(t) => *t,
-                slices::Receiver::Array(_) => tcx.types.usize,
-            }
-        } else if layouts.contains(local)
+        let t = if matches!(lengths.get(&local), Some(slices::Receiver::Array(_)))
+            || layouts.contains(local)
             || (slices::metadata_slot(d.ty) && local.index() > body.arg_count)
         {
             tcx.types.usize

@@ -85,6 +85,55 @@ def verify(root, selected, reject=None):
         result.returncode == 101 and reject in output), (reject, output[-1600:]))
 
 
+def shared_slices(root):
+    """Two readers may share a base. Each occurrence in a separating
+    precondition must still be discharged, and write access cannot be forged."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["views"]\n')
+    code = (ROOT / "examples/proof-mode/examples/shared_slices.rs").read_text().split("fn main()")[0]
+    source = package(root, "views", code)
+    verify(root, "views")
+    program = root / "target/alaya/contracts/views/lib.json"
+    proposal = root / "bad.json"
+
+    def mutate(write):
+        data = json.loads(program.read_text())
+        f = next(f for f in data["functions"] if f["name"] == "views::exchange")
+        body = f["body"]
+        kind = body["signature"]["parameters"][0]["kind"]
+        require(kind[0] == "slice" and not kind[2], kind)
+        kind[2] = True
+        if not write:
+            call = next(b["terminator"] for b in body["blocks"] if b["terminator"][0] == "call")
+            [mode, holder] = call[2][0]
+            require(mode == "shared", call)
+            body["locals"][holder-1-len(body["signature"]["parameters"])]["kind"][2] = False
+        proposal.write_text(json.dumps(data))
+        run("lake", "env", CHECK, "--profile", "bi", "check-program", proposal,
+            reject="write through a shared slice" if write else "gains write access")
+
+    mutate(True)
+    mutate(False)
+    one_cell = """
+#[alaya::module]
+pub mod one {
+    #[logic]
+    pub fn cell(at:fn(Int,Int)->IProp, i:Int, x:Int)->IProp { at(i,x) }
+}
+#[alaya::total]
+#[alaya::spatial(x)]
+#[requires(i < s.len())]
+#[requires(one::cell(cells(s), i, x))]
+#[ensures(one::cell(cells(s), i, x))]
+pub fn duplicate(s:&[u16], i:usize) { let _ = read_pair(s, s, i, i); }
+"""
+    source.write_text(code + one_cell)
+    verify(root, "views", "cannot satisfy the spatial precondition")
+    # Reusing a read permission sequentially is legal.
+    source.write_text(code + one_cell.replace("let _ = read_pair(s, s, i, i);",
+                                               "let r=s; let a=r[i]; assert!(a==s[i]);"))
+    verify(root, "views")
+
+
 def downstream(root):
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["storage","update"]\n')
     storage = package(root, "storage", STORAGE)
@@ -973,6 +1022,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        shared_slices(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         unwind(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

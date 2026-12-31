@@ -80,9 +80,9 @@ inductive RustType where
   /-- An operation is represented by its typed slot in the image. Its code
   address has no scalar observation and cannot be inspected or returned. -/
   | operation (layout : Layout)
-  /-- Exclusive dynamic parameters carry a data address separately from
-  the length in the fixed-size frame. Only the latter is a scalar. -/
-  | slice (layout element : Layout) (kind : Integer)
+  /-- The fixed frame holds the length. The separate base table retains
+  the actual data address across shared and exclusive reborrows. -/
+  | slice (layout element : Layout) (kind : Integer) (shared : Bool := false)
   /-- A thin data address carries no loan register or implicit permission.
   The pointed-to bytes have to be supplied by a spatial assertion. -/
   | dataPtr (layout : Layout) (writable : Bool) (element : ScalarType)
@@ -108,7 +108,7 @@ mutual
   def same : RustType → RustType → Bool
     | .int a i, .int b j | .atomic a i, .atomic b j => a == b && i == j
     | .bool a, .bool b | .never a, .never b | .operation a, .operation b => a == b
-    | .slice a x i, .slice b y j => a == b && x == y && i == j
+    | .slice a x i s, .slice b y j t => a == b && x == y && i == j && s == t
     | .dataPtr a x t, .dataPtr b y u => a == b && x == y && t == u
     | .boxed a p x u, .boxed b q y v => a == b && p == q && x == y && u == v
     | .elementLoan a r x u, .elementLoan b s y v => a == b && same r s && x == y && u == v
@@ -175,7 +175,7 @@ def reference : RustType → Bool
   | _ => false
 
 def sharedRef : RustType → Bool
-  | .pointer _ .shared _ => true
+  | .pointer _ .shared _ | .slice _ _ _ true => true
   | _ => false
 
 def isAtomic : RustType → Bool
@@ -282,7 +282,7 @@ mutual
     | .atomic l k => l.valid && l.size == k.bytes && l.align == l.size && l.size ≤ 8
     | .bool l => l.valid && l.size == 1
     | .operation l => l == ⟨8,8⟩
-    | .slice l el k => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
+    | .slice l el k _ => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
     | .elementLoan l root el _ => l == ⟨8,8⟩ && valid root && !root.scalars.isEmpty &&
         el.layout.valid && el.layout.size > 0 && !el.isAddress
     | .projected l owner el _ => l == ⟨8,8⟩ && !owner.isEmpty && !el.isEmpty
@@ -326,8 +326,15 @@ def localType : RustType → Bool
   | t => t.observable
 
 def element? : RustType → Option ScalarType
-  | .slice _ el k => some ⟨el,k.signed,.integer⟩
+  | .slice _ el k _ => some ⟨el,k.signed,.integer⟩
   | _ => none
+
+/-- A reborrow may forget write access while retaining the exact element
+type. The holder type controls all uses through the reborrow. -/
+def lendsSlice : RustType → RustType → Bool
+  | .slice l el k shared, .slice l' el' k' readOnly =>
+    l == l' && el == el' && k == k' && (!shared || readOnly)
+  | _, _ => false
 
 def parameter : RustType → Bool
   | .atomic .. => false

@@ -213,10 +213,18 @@ depth. Each child is restricted to its parent's current view. The
 [restoration rules](../../Svr/Logic/Places/Borrow.lean) keep the
 sibling fields and reconstruct a product with the final child value.
 
-The current call ABI lends distinct fields to different parameters. Two
-readers can coexist locally, but a single call cannot pass overlapping
-loans as two parameters. Escaping shared references and shared slices
-need additional rules.
+For [shared integer slices](../../examples/proof-mode/examples/shared_slices.rs),
+several arguments can refer to one slice. In `read_pair(s, s, i, j)`
+both arguments select the same base and length. The caller supplies
+the two cells required by the contract. Supplying a single cell twice
+would violate separation. Sequential reads can reuse the same cell.
+When the shared loans end, `exchange` can write through the original
+mutable slice again. [Independent replay](../../tests/differential/programs/SharedSlices.lean)
+checks these calls and the untouched cells.
+
+For fixed-field references, the current ABI still requires distinct
+fields for different parameters. Returning shared references and
+subslice projections require additional rules.
 
 ## Atomic integers
 

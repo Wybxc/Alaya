@@ -13,7 +13,7 @@ open Lean Lean.Elab Alaya.Language.Codec
 
 namespace Input
 
-def programFormat := "svr/program/26"
+def programFormat := "svr/program/27"
 
 private def number (j : Json) : Except String Int := do
   let some n := (← j.getStr?).toInt? | throw "expected decimal integer"
@@ -50,9 +50,9 @@ private def rustType : Nat → Json → Except String RustType
       | [.str "bool"] => pure (.bool l)
       | [.str "never"] => pure (.never l)
       | [.str "operation"] => pure (.operation l)
-      | [.str "slice", el] => do
+      | [.str "slice", el, .bool shared] => do
         let .int element k ← rustType fuel el | throw "expected an integer slice element"
-        pure (.slice l element k)
+        pure (.slice l element k shared)
       | [.str "addr", .bool wr, el] => do
         let t ← rustType fuel el
         match t with

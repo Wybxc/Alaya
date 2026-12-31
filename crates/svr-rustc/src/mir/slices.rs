@@ -30,18 +30,16 @@ fn length_call<'tcx>(
     }
 }
 
-/// Only the temporary in `len(&*xs)` is treated as a private reborrow.
-/// The loan has the original issuance and death points. Checking it
-/// exclusively is conservative because Len only reads the descriptor
-/// and the shared temporary has exactly one use.
-pub(super) enum Receiver<'tcx> {
-    Slice(ty::Ty<'tcx>),
+/// Slice receivers keep their actual loan and shared type. The temporary
+/// used to unsize a fixed array can instead carry its known length.
+pub(super) enum Receiver {
+    Slice,
     Array(u64),
 }
 
-pub(super) type Lengths<'tcx> = BTreeMap<mir::Local, Receiver<'tcx>>;
+pub(super) type Lengths = BTreeMap<mir::Local, Receiver>;
 
-pub(super) fn lengths<'tcx>(tcx: TyCtxt<'tcx>, body: &mir::Body<'tcx>) -> Check<Lengths<'tcx>> {
+pub(super) fn lengths<'tcx>(tcx: TyCtxt<'tcx>, body: &mir::Body<'tcx>) -> Check<Lengths> {
     let mut views = BTreeMap::new();
     for block in body.basic_blocks.iter() {
         let Some((receiver, _, _, _)) = length_call(tcx, &block.terminator.kind) else {
@@ -67,10 +65,7 @@ pub(super) fn lengths<'tcx>(tcx: TyCtxt<'tcx>, body: &mir::Body<'tcx>) -> Check<
                 if matches!(src.projection[..], [ProjectionElem::Deref])
                     && parameter(body.local_decls[src.local].ty) =>
             {
-                views.insert(
-                    receiver.local,
-                    Receiver::Slice(body.local_decls[src.local].ty),
-                );
+                views.insert(receiver.local, Receiver::Slice);
             }
             R::Cast(
                 mir::CastKind::PointerCoercion(ty::adjustment::PointerCoercion::Unsize, _),
@@ -101,7 +96,7 @@ pub(super) fn lengths<'tcx>(tcx: TyCtxt<'tcx>, body: &mir::Body<'tcx>) -> Check<
 }
 
 pub(super) fn parameter(t: ty::Ty<'_>) -> bool {
-    matches!(t.kind(), ty::Ref(_, inner, m) if m.is_mut() && matches!(inner.kind(), ty::Slice(_)))
+    matches!(t.kind(), ty::Ref(_, inner, _) if matches!(inner.kind(), ty::Slice(_)))
 }
 
 pub(super) fn metadata_slot(t: ty::Ty<'_>) -> bool {
@@ -111,7 +106,7 @@ pub(super) fn metadata_slot(t: ty::Ty<'_>) -> bool {
 impl<'tcx> Frame<'_, 'tcx> {
     pub(super) fn slice(&self, l: mir::Local) -> bool {
         parameter(self.body.local_decls[l].ty)
-            || matches!(self.lengths.get(&l), Some(Receiver::Slice(_)))
+            && !matches!(self.lengths.get(&l), Some(Receiver::Array(_)))
     }
 
     pub(super) fn slice_len(
@@ -125,10 +120,8 @@ impl<'tcx> Frame<'_, 'tcx> {
             let dest = self.place(destination)?.0;
             let mut code = Vec::new();
             match (receiver, empty) {
-                (Receiver::Slice(_), false) => {
-                    code.push(Statement::SliceLen(dest, p.local.index()))
-                }
-                (Receiver::Slice(_), true) => {
+                (Receiver::Slice, false) => code.push(Statement::SliceLen(dest, p.local.index())),
+                (Receiver::Slice, true) => {
                     let tmp = address(
                         extra.scratch(rust_type_in(self.tcx, self.env, self.tcx.types.usize)?),
                         false,
@@ -197,6 +190,11 @@ impl<'tcx> Frame<'_, 'tcx> {
                     && matches!(src.projection[..], [ProjectionElem::Deref]) =>
             {
                 Statement::SliceLen(address(dst.local.index(), false), src.local.index())
+            }
+            R::UnaryOp(UnOp::PtrMetadata, MirOperand::Copy(src) | MirOperand::Move(src))
+                if self.slice(src.local) && src.projection.is_empty() =>
+            {
+                Statement::SliceLen(self.place(dst)?.0, src.local.index())
             }
             R::UnaryOp(UnOp::PtrMetadata, MirOperand::Copy(src) | MirOperand::Move(src))
                 if local(*src) =>

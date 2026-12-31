@@ -84,7 +84,7 @@ In SVR the corresponding responsibilities live at three boundaries.
   translates actual machine events, including the address and width of an
   access, into language-independent operations.
 * [LifetimeLogic](../LifetimeLogic/Protocol.lean) defines legal transitions
-  on an exclusive permission graph. [Replay soundness](../LifetimeLogic/Soundness.lean)
+  on a permission graph for exclusive and shared loans. [Replay soundness](../LifetimeLogic/Soundness.lean)
   connects executable checks to these rules. [Realization](../LifetimeLogic/Realization.lean)
   relates the graph to cells and records the values read at release.
   The separate [Observation](../LifetimeLogic/Observation.lean) abstraction
@@ -168,6 +168,11 @@ mathematical argument describes. The proof is parametric in the BI.
 At a physical call, SVR instantiates it with the cell interpretation of
 the actual slice bases and allocation identities. An indexed access needs
 both a bound and ownership of the selected cell or its enclosing array.
+[Slice reborrows](../Svr/Semantics/Call.lean) retain the element type
+and may give up write access. Multiple shared arguments can select
+the same base. The [call rule](../Svr/Logic/Program/Invoke.lean) projects
+both arguments onto the same interpretation of cells. Each spatial
+precondition still consumes its own footprint.
 
 The [general contract frontend](programs/predicates.md) packages
 these predicates as an indexed [`Procedure`](../Svr/VC/Procedure.lean).
@@ -461,7 +466,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/26` artifact retains the corresponding definition IDs.
+   The full `svr/program/27` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,

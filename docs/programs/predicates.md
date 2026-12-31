@@ -197,7 +197,7 @@ neighbors. Run `cargo alaya build -m examples/proof-mode/Cargo.toml --example sc
 to build the example.
 
 [Mapping into a second slice](../../examples/proof-mode/examples/map_into.rs)
-uses `map<T: Copy, U, F: FnMut(T) -> U>` with a `u16` input, a `u32` output
+uses `map<T: Copy, U, F: FnMut(T) -> U>` with a shared `&[u16]` input, a mutable `&mut [u32]` output
 and the opposite traversal order. The input stays intact. For input
 `[4, 5, 6]`, seed `9` and destination `[0, 0, 0, 7]`, the result is `6`
 and the destination becomes `[9, 4, 5, 7]`. The caller retains ownership
@@ -500,8 +500,12 @@ are outside the modeled execution.
 
 The general Lean specification accepts assertions on the input and
 return resources. The Rust interface currently specializes it to scalar
-observations, borrowed fields, mutable integer slices, scalar raw buffers and thin owned pointers.
-It handles indexed accesses, whole-slice arguments and the [length query](../../examples/getting-started/examples/shared.rs) on a mutable slice. SVR checks the temporary reborrow and reads only the descriptor. It infers ghost types from
+observations, borrowed fields, shared and mutable integer slices, scalar raw buffers and thin owned pointers.
+It handles indexed accesses, whole-slice arguments and the [length query](../../examples/getting-started/examples/shared.rs).
+SVR checks the temporary reborrow and reads only the descriptor.
+[Read-only arguments](../../examples/proof-mode/examples/shared_slices.rs)
+can share a base. Passing a descriptor twice preserves the requirement
+to supply every cell in the callee's precondition. SVR infers ghost types from
 exported definitions. The caller must provide enough spatial information
 to infer each ghost. For operation refinement the index map must depend
 only on the promised ghost parameters and work for all actual inputs.

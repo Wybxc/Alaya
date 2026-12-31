@@ -170,7 +170,7 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
           throw "invalid slice reborrow"
         (← get).storage.require h true
         let (_,x) ← sliceLocation b refs src.local
-        unless x.type == ty do throw "slice reborrow changes element type"
+        unless x.type.lendsSlice ty do throw "slice reborrow changes element type or gains write access"
         pure x
       else borrowAddress b refs h src (if ty.sharedRef then .shared else .exclusive)
     let w := x.type.scalars.length

@@ -317,7 +317,10 @@ docs/target-proofs/       目标证明与语言设计材料
 阶段 6 已接通[共享引用](../examples/getting-started/examples/shared.rs)、重借用、
 [生命周期包含](../LifetimeLogic/Inclusion.lean)与[带恢复条件的字段投影](../Svr/Logic/Places/Borrow.lean)。
 固定字段规约为没有内部可变性的 `&T` 自动证明原值保持，实际发生释放时才读取最终值。
-当前调用约定仍要求同一调用内各引用参数的足迹互不重叠。
+[只读切片](../examples/proof-mode/examples/shared_slices.rs)支持复制、从可变切片重借用、
+长度查询和索引读取。同一调用可多次传入同一只读切片，两个形参映射到同一组真实单元。
+[独立重放](../tests/differential/programs/SharedSlices.lean)验证共享读取、借用结束后写回和旁侧单元保持。
+固定字段引用在同一调用内仍需互不重叠。
 
 阶段 7 的[混合契约](../examples/proof-mode/examples/mixed.rs)支持在同一函数中组合切片谓词、
 整数条件和引用字段。局部 `proof!` 可以交错使用字段断言、用户谓词检查点、
@@ -364,8 +367,8 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 循环不变量同时跟踪未处理和已写回的序列，以及闭包当前的捕获值。`final_value(f.0)`
 将归还的捕获字段用于空间后置条件，纯等式可以帮助恢复空间断言。闭包每次保存当前元素并返回前值。
 [独立检查](../tests/differential/programs/Scan.lean) 复述了整个序列关系。
-[双切片 map](../examples/proof-mode/examples/map_into.rs) 从左到右遍历 `u16` 输入，
-将上一次的值放入 `u32` 输出，完整保留输入和输出多余部分。已处理的前缀保存在
+[双切片 map](../examples/proof-mode/examples/map_into.rs) 从左到右遍历 `&[u16]` 只读输入，
+将上一次的值放入 `&mut [u32]` 输出，完整保留输入和输出多余部分。已处理的前缀保存在
 wand 中，每轮必须归还源单元和更新后的目标单元。[独立检查](../tests/differential/programs/MapInto.lean)
 复述两个递归谓词，分开检查循环和闭包实现。
 

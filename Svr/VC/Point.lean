@@ -141,7 +141,7 @@ def isHeader (script : Svr.Spec.ProofSite) : Bool :=
 private def projectSlice (b : Body) (f : LifetimeLogic.Permissions) (c : Control)
     (visible : Place → Bool) (p : Place) : Except String (Nat × Nat) := do
   unless p.projection.isEmpty && visible p do
-    throw "expected a visible mutable slice"
+    throw "expected a visible slice"
   let (region,state) ← (Semantics.slice b c.registers p.local (.num 0)).run {storage := c.storage}
   let _ ← replayEvents f (requests [] state.events)
   let .slot i := region.length | throw "invalid slice length"

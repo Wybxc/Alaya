@@ -395,7 +395,7 @@ fn structural<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> bool {
 }
 
 fn slice_input(ty: ty::Ty<'_>) -> bool {
-    matches!(ty.kind(), ty::Ref(_, inner, m) if m.is_mut() && matches!(inner.kind(), ty::Slice(_)))
+    matches!(ty.kind(), ty::Ref(_, inner, _) if matches!(inner.kind(), ty::Slice(_)))
 }
 
 fn shape_of<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
