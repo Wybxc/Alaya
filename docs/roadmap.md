@@ -325,6 +325,11 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 还检查释放后再次读取失败及旁侧分配保持原值。泛型链表仍使用已存在的堆节点，
 递归析构和任意用户析构函数尚未接通。
 
+阶段 9 已接通[直接调用闭包](../examples/getting-started/examples/captures.rs)。
+`Fn` 共享捕获环境，`FnMut` 独占借用并传回更新后的字段，`FnOnce` 可以消耗捕获的堆对象。
+每个实际闭包体都有独立的 MIR、借用事实、规约与正确性保证。[独立重放](../tests/differential/programs/Captures.lean)
+检查连续调用和释放。当前支持非空、按值捕获的环境。
+
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |
 | 1 | 统一 WP/TWP 判断、接口和导出 | 默认 WP，显式 total，既有 TWP 证明可弱化 |

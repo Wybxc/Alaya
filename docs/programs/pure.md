@@ -309,6 +309,11 @@ its loan and receives the final contents alongside the result.
   structural equality, `!`, `&&`, `||` and `==>`, and refer to constants or
   enum variants. Arithmetic in clauses is mathematical. Typed literals
   must still fit their Rust types.
+- [Capturing closures](../../examples/getting-started/examples/captures.rs)
+  contribute a separate Rust body. A direct `Fn` call shares the environment,
+  `FnMut` borrows it exclusively and `FnOnce` can consume it. The current
+  fragment supports nonempty environments containing ordinary values moved
+  or copied into the closure. Subsequent calls see the updated fields.
 - Local assignments, `if`, simple `match`, direct calls, [function pointer parameters](../proof-mode.md#call-an-operation-twice), [shared loans](borrowing.md#shared-references),
   exclusive loans, reborrows and certain returned scalar projections are supported. A
   diverging call such as a failed assertion requires an impossible path.

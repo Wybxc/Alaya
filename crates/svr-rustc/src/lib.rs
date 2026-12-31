@@ -31,7 +31,10 @@ pub use wrapper::{WRAPPER, marker, observation_path, wrapper, wrapper_with_obser
 pub type Check<T> = Result<T, String>;
 
 pub(crate) fn label(tcx: rustc_middle::ty::TyCtxt<'_>, id: rustc_hir::def_id::DefId) -> String {
-    if tcx.def_kind(id) == rustc_hir::def::DefKind::AssocFn {
+    if matches!(
+        tcx.def_kind(id),
+        rustc_hir::def::DefKind::AssocFn | rustc_hir::def::DefKind::Closure
+    ) {
         let path = tcx.def_path_str(id);
         return if id.is_local() {
             format!("{}::{path}", tcx.crate_name(id.krate))

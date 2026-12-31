@@ -40,10 +40,26 @@ pub(crate) fn install(config: &mut Config) {
                     root,
                     ConsumerOptions::RegionInferenceContext,
                 );
-                if let Some(facts) = snapshots.remove(&root) {
-                    let body = mir::capture(tcx, root, &facts);
-                    BODIES.lock().unwrap().insert(root, body);
+                // Keep the borrow facts of any invoked closure. Proof
+                // markers and unrelated compiler bodies remain unselected.
+                let mut pending = vec![root];
+                let mut collected = Vec::new();
+                while let Some(id) = pending.pop() {
+                    let Some(facts) = snapshots.remove(&id) else {
+                        continue;
+                    };
+                    let body = mir::capture(tcx, id, &facts);
+                    if let Ok(b) = &body {
+                        pending.extend(
+                            b.calls
+                                .iter()
+                                .filter_map(|d| d.as_local())
+                                .filter(|l| tcx.def_kind(*l) == DefKind::Closure),
+                        );
+                    }
+                    collected.push((id, body));
                 }
+                BODIES.lock().unwrap().extend(collected);
             }
             Ok(checked)
         };

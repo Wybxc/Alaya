@@ -463,6 +463,7 @@ a fault and exhaustion of its test budget.
 | Inspect or prove a local VC | [Inline proofs](../examples/getting-started/examples/inline.rs) using `proof!` |
 | Prove a spatial entailment | [Borrow and frame proofs](../examples/proof-mode/src/lib.rs) in a `bi` module |
 | Prove a loop over a dynamic chain | [Reversal with user predicates](programs/predicates.md) |
+| Borrow, update or consume a closure environment | [Captures](../examples/getting-started/examples/captures.rs) |
 | Call a function pointer under a predicate contract | [Three replacements](../examples/proof-mode/examples/replace.rs) |
 | Specify a spatial loop invariant | [A transfer loop](../examples/proof-mode/examples/transfer.rs) using `#[alaya::invariant]` and `#[alaya::decreases]` |
 | Retain an owned field across a call | [Inline call proofs](../examples/proof-mode/examples/fields.rs) using `apply_spec` |

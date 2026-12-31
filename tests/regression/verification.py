@@ -325,6 +325,32 @@ pub fn conditional(x: Option<Box<u32>>) { drop(switch(None,x)); }
            "check", *strict, reject="contract verification failed for consumer::indirect")
 
 
+def check_captures(root):
+    strict = ("--lib", "--deny-unverified", "--no-search")
+    body = """
+pub fn conditional(seed:u32, x:u32) -> u32 {
+    let run = move |n:u32| { if n == seed { loop {} } n };
+    run(x)
+}
+"""
+    out = driver(root, body, "build", *strict)
+    require("consumer::conditional [WP]" in out.stderr and
+            "consumer::conditional::{closure#0} [WP]" in out.stderr, out.stderr)
+    driver(root, "#[alaya::total]\n" + body, "check", *strict, reject="total correctness required")
+    # The second call sees the updated environment, including when the
+    # callback under scrutiny has no name or explicit Rust contract.
+    wrong = """
+#[alaya::ensures(result == seed)]
+pub fn changed(seed:u32, x:u32) -> u32 {
+    let mut s = seed;
+    let mut put = move |n:u32| { let old = s; s = n; old };
+    put(x);
+    put(0)
+}
+"""
+    driver(root, wrong, "check", *strict, reject="contract verification failed for consumer::changed")
+
+
 def check_recursion(root):
     strict = ("--lib", "--deny-unverified")
     body = """#[alaya::ensures(result == 0)]
@@ -699,6 +725,7 @@ pub fn ordinary() {
     check_recursion(root)
     check_shared(root)
     check_owners(root)
+    check_captures(root)
     check_client_replay(root)
     check_increase(root)
     check_views(root)

@@ -283,7 +283,8 @@ to infer each ghost. For operation refinement the index map must depend
 only on the promised ghost parameters and work for all actual inputs.
 Imported predicates may combine fixed field loans and indexed cells.
 The owned example moves previously allocated nodes. Dropping a nonempty
-chain and invoking a capturing closure require further execution rules.
+chain requires further execution rules. An owned scalar box can move
+into a [consuming closure](../../examples/getting-started/examples/captures.rs).
 
 For ordinary mutable fields use [field assertions](../proof-mode.md#use-one-assertion-at-a-contract-a-loop-and-a-statement).
 For numeric contracts and functions with no written specification see

@@ -77,6 +77,15 @@ pub(crate) fn rust_type_in<'tcx>(
             ty::UintTy::U128 => Integer::U128,
             ty::UintTy::Usize => Integer::Usize,
         }),
+        ty::Closure(id, args) => TypeKind::Struct(
+            crate::identity(tcx, id).to_string(),
+            args.as_closure()
+                .upvar_tys()
+                .iter()
+                .enumerate()
+                .map(field)
+                .collect::<Check<_>>()?,
+        ),
         ty::Tuple(xs) => TypeKind::Tuple(xs.iter().enumerate().map(field).collect::<Check<_>>()?),
         ty::Adt(def, args) if def.is_struct() && args.is_empty() && !def.has_dtor(tcx) => {
             let fs = def
@@ -186,6 +195,14 @@ impl Shape {
                     signed: matches!(ty.kind(), ty::Int(_)),
                 }
             }
+            ty::Closure(id, args) => Self::Struct(
+                id,
+                args.as_closure()
+                    .upvar_tys()
+                    .iter()
+                    .map(|t| Self::in_env(tcx, env, t))
+                    .collect::<Check<_>>()?,
+            ),
             ty::Tuple(xs) => Self::Tuple(
                 xs.iter()
                     .map(|x| Self::in_env(tcx, env, x))

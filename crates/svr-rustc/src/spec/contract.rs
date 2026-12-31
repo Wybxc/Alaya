@@ -150,6 +150,9 @@ pub(crate) fn operations(
     helpers: &HashMap<(DefId, usize), OperationSource>,
 ) -> Check<Vec<Operation>> {
     let mut out = vec![];
+    if tcx.def_kind(owner) == DefKind::Closure {
+        return Ok(out);
+    }
     let signature = tcx.fn_sig(owner).instantiate_identity().skip_binder();
     for (idx, ty) in signature.inputs().iter().enumerate() {
         if !ty.is_fn_ptr() {

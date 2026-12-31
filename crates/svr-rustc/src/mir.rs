@@ -1,5 +1,6 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
+mod closures;
 mod operations;
 mod owned;
 mod shared;
@@ -187,7 +188,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                         _ => return Err("invalid Option constructor".into()),
                     }
                 }
-                AggregateKind::Adt(id, ..) if matches!(dest, Shape::Newtype(owner,_) | Shape::Struct(owner,_) if id==owner) =>
+                AggregateKind::Closure(id, _) | AggregateKind::Adt(id, ..) if matches!(dest, Shape::Newtype(owner,_) | Shape::Struct(owner,_) if id==owner) =>
                 {
                     return ops.iter().map(one).collect();
                 }
@@ -492,6 +493,9 @@ impl<'tcx> Frame<'_, 'tcx> {
                 target: Some(target),
                 ..
             } => {
+                if let Some(call) = self.closure_call(t, calls)? {
+                    return Ok(call);
+                }
                 let mut operands = Vec::new();
                 let mut bindings = Vec::new();
                 for (i, arg) in args.iter().enumerate() {
@@ -550,12 +554,13 @@ pub(super) fn capture<'tcx>(
     if body.tainted_by_errors.is_some() {
         return Err("invalid MIR".into());
     }
-    if tcx
-        .fn_sig(id)
-        .instantiate_identity()
-        .skip_binder()
-        .safety()
-        .is_unsafe()
+    if tcx.def_kind(id) != DefKind::Closure
+        && tcx
+            .fn_sig(id)
+            .instantiate_identity()
+            .skip_binder()
+            .safety()
+            .is_unsafe()
     {
         return Err("unsafe functions need a separate refinement".into());
     }
