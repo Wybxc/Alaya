@@ -88,7 +88,7 @@ pub(crate) fn rust_type_in<'tcx>(
                 .collect::<Check<_>>()?,
         ),
         ty::Tuple(xs) => TypeKind::Tuple(xs.iter().enumerate().map(field).collect::<Check<_>>()?),
-        ty::Adt(def, args) if def.is_struct() && !def.has_dtor(tcx) => {
+        ty::Adt(def, args) if def.is_struct() => {
             let fs = def
                 .non_enum_variant()
                 .fields
@@ -98,6 +98,13 @@ pub(crate) fn rust_type_in<'tcx>(
                         .map_err(|_| format!("{ty}: cannot resolve field type"))
                 })
                 .collect::<Check<Vec<_>>>()?;
+            if def.has_dtor(tcx)
+                && (def.repr().packed() || fs.iter().any(|f| f.needs_drop(tcx, env)))
+            {
+                return Err(format!(
+                    "{ty}: Drop needs an aligned record with trivial field glue"
+                ));
+            }
             TypeKind::Struct(
                 if args.is_empty() {
                     path(tcx, def.did())
@@ -108,6 +115,7 @@ pub(crate) fn rust_type_in<'tcx>(
                     .enumerate()
                     .map(field)
                     .collect::<Check<_>>()?,
+                def.has_dtor(tcx),
             )
         }
         ty::Adt(def, args) if args.is_empty() && ordinal_enum(tcx, def) => {
@@ -218,7 +226,7 @@ impl Shape {
                     .map(|x| Self::in_env(tcx, env, x))
                     .collect::<Check<_>>()?,
             ),
-            ty::Adt(def, args) if def.is_struct() && !def.has_dtor(tcx) => {
+            ty::Adt(def, args) if def.is_struct() => {
                 let fs = def
                     .non_enum_variant()
                     .fields
@@ -231,7 +239,7 @@ impl Shape {
                     })
                     .collect::<Check<Vec<_>>>()?;
                 match fs.as_slice() {
-                    [inner @ Self::Int { signed: true, .. }] => {
+                    [inner @ Self::Int { signed: true, .. }] if !def.has_dtor(tcx) => {
                         Self::Newtype(def.did(), Box::new(inner.clone()))
                     }
                     _ => Self::Struct(def.did(), fs),

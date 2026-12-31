@@ -146,6 +146,7 @@ alaya_ir::tagged! {
         "free_array" => FreeArray(element: RustType, pointer: Place, count: Operand, next: usize),
         "new_box" => NewBox(value: Operand, destination: Place, next: usize),
         "drop" => Drop(place: Place, target: usize),
+        "destroy" => Destroy(callee: Callee, place: Place, target: usize),
         "load_member" => LoadMember(owner: Place, field: Field, destination: Place, next: usize),
         "assert" => Assert(test: Operand, target: usize),
         "switch" => Switch(key: Operand, cases: Vec<(Constant, usize)>, otherwise: usize),
@@ -247,7 +248,7 @@ impl<Callee> Body<Callee> {
         self.blocks
             .iter()
             .filter_map(|block| match &block.terminator {
-                Terminator::Call(callee, ..) => Some(callee),
+                Terminator::Call(callee, ..) | Terminator::Destroy(callee, ..) => Some(callee),
                 _ => None,
             })
     }
@@ -269,6 +270,7 @@ impl<Callee> Body<Callee> {
                 FreeArray(t, p, n, to) => FreeArray(t, p, n, to),
                 NewBox(v, p, to) => NewBox(v, p, to),
                 Drop(p, to) => Drop(p, to),
+                Destroy(callee, p, to) => Destroy(resolve(callee)?, p, to),
                 LoadMember(r, f, d, to) => LoadMember(r, f, d, to),
                 Assert(test, to) => Assert(test, to),
                 Switch(key, cases, to) => Switch(key, cases, to),

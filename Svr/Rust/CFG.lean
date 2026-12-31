@@ -96,6 +96,7 @@ inductive Terminator where
   | freeArray (element : ScalarType) (pointer : Place) (count : Operand) (target : Nat)
   | newBox (value : Operand) (dest : Place) (target : Nat)
   | drop (place : Place) (target : Nat)
+  | destroy (callee : Nat) (place : Place) (target : Nat)
   | loadMember (owner : Place) (offset : Nat) (field : RustType) (dest : Place) (target : Nat)
   | assert (test : Operand) (target : Nat)
   | switch (value : Operand) (cases : List (Int × Nat)) (fallback : Nat)
@@ -105,7 +106,7 @@ inductive Terminator where
 def Terminator.successors : Terminator → List Nat
   | .ret | .unreachable => []
   | .allocArray _ _ _ n | .freeArray _ _ _ n | .copyArray _ _ _ n => [n]
-  | .newBox _ _ n | .drop _ n | .loadMember _ _ _ _ n | .jump n | .assert _ n | .call _ _ _ n => [n]
+  | .newBox _ _ n | .drop _ n | .destroy _ _ n | .loadMember _ _ _ _ n | .jump n | .assert _ n | .call _ _ _ n => [n]
   | .switch _ cases fallback => fallback :: cases.map Prod.snd
 
 structure BasicBlock where

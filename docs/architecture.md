@@ -406,7 +406,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/20` artifact retains the corresponding definition IDs.
+   The full `svr/program/21` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
@@ -446,6 +446,15 @@ definition, creates one graph-local identity per used instance and routes
 each call through its own typed import. All these bodies go through Lean
 checking. A substitution that would need a new payload layout or a new
 destructor is rejected.
+
+A record with Rust `Drop` carries a whole-value drop flag in its type.
+The [frontend](../crates/svr-rustc/src/mir/owned.rs) records the destructor
+selected by rustc on each explicit or implicit drop edge. At replay,
+[bindDestroy](../Svr/Semantics/Call.lean) skips a fully moved position.
+Otherwise it checks all fields, passes the same locations as `&mut self`
+and discharges the flag using the ordinary call rule. A live record cannot
+be copied, overwritten, partially moved or silently retired. The current
+rule requires a nonempty aligned record with trivially dropped fields.
 
 The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
 [contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical

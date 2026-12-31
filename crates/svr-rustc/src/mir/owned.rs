@@ -231,11 +231,35 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok(None)
     }
 
+    /// `Drop::drop` is an ordinary checked Rust body. Preserve the
+    /// pre-elaboration drop site even when a previous move may have
+    /// uninitialized the receiver on some incoming control-flow edges.
+    fn destroy(
+        &self,
+        p: Place<'tcx>,
+        target: usize,
+        extra: &mut Expansion<'_>,
+        calls: &mut Vec<super::DefId>,
+    ) -> Check<Option<Terminator<Callee>>> {
+        let (place, shape) = self.place(p)?;
+        let ty = p.ty(self.body, self.tcx).ty;
+        if let ty::Adt(def, _) = ty.kind()
+            && !def.is_box()
+            && let Some(drop) = def.destructor(self.tcx)
+        {
+            let callee = Callee::Direct(crate::identity(self.tcx, drop.did));
+            calls.push(drop.did);
+            return Ok(Some(Terminator::Destroy(callee, place, target)));
+        }
+        Ok(extra.drop_glue(place, shape, target))
+    }
+
     pub(super) fn owned_terminator(
         &self,
         bb: mir::BasicBlock,
         t: &T<'tcx>,
         extra: &mut Expansion<'_>,
+        calls: &mut Vec<super::DefId>,
     ) -> Check<Option<Terminator<Callee>>> {
         if let Some(take) = self.takes.get(&bb) {
             let T::Call {
@@ -288,8 +312,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                 && let MirOperand::Move(place) = arg.node
                 && !self.reference(place.local)
             {
-                let (place, shape) = self.place(place)?;
-                return Ok(extra.drop_glue(place, shape, target.index()));
+                return self.destroy(place, target.index(), extra, calls);
             }
         }
         if let T::Drop { place, target, .. } = t {
@@ -313,8 +336,7 @@ impl<'tcx> Frame<'_, 'tcx> {
                     next,
                 )));
             }
-            let (place, shape) = self.place(*place)?;
-            return Ok(extra.drop_glue(place, shape, target.index()));
+            return self.destroy(*place, target.index(), extra, calls);
         }
         Ok(None)
     }

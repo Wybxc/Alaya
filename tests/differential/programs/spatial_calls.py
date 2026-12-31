@@ -536,6 +536,59 @@ pub unsafe fn fill(p:*mut u32,c:usize,i:usize,z:u32) {
         verify(root, "tail", reason)
 
 
+def destructors(root):
+    """MIR retains implicit drops after moves and on only one branch."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["owner"]\n')
+    program = """
+pub struct Owner { ptr: *mut u16, cap: usize }
+#[alaya::module]
+pub mod sequence {
+    #[logic]
+    pub fn live(a:fn(Int,Int,List<Int>)->IProp, p:Int, n:Int,xs:List<Int>) -> IProp {
+        sep(empty(0 < n && n < 4611686018427387904), a(p,n,xs))
+    }
+    #[logic] pub fn released() -> IProp { empty(0 == 0) }
+}
+impl Drop for Owner {
+    #[alaya::spatial(xs)]
+    #[requires(sequence::live(buffer(self.ptr),self.ptr,self.cap,xs))]
+    #[ensures(sequence::released())]
+    fn drop(&mut self) {
+        let layout=std::alloc::Layout::array::<u16>(self.cap).unwrap();
+        unsafe { std::alloc::dealloc(self.ptr.cast(),layout); }
+    }
+}
+#[alaya::spatial(xs)]
+#[requires(sequence::live(buffer(b.ptr),b.ptr,b.cap,xs))]
+#[ensures(sequence::released())]
+pub fn destroy(b:Owner) { drop(b) }
+#[alaya::spatial(xs)]
+#[requires(sequence::live(buffer(b.ptr),b.ptr,b.cap,xs))]
+#[ensures(sequence::released())]
+pub fn leave(b:Owner) { let _n = b.cap; }
+#[alaya::spatial(xs)]
+#[requires(sequence::live(buffer(b.ptr),b.ptr,b.cap,xs))]
+#[ensures(sequence::released())]
+pub fn choose(b:Owner,x:bool) {
+    if x { let t = b; drop(t); }
+}
+"""
+    source = package(root, "owner", program)
+    verify(root, "owner")
+    free = "std::alloc::dealloc(self.ptr.cast(),layout);"
+    for case, reason in [
+        (program.replace(free, ""), "contract verification failed"),
+        (program.replace(free, free + free), "contract verification failed"),
+        (program.replace("(self.cap).unwrap()", "(1).unwrap()"), "contract verification failed"),
+        (program.replace("let _n = b.cap;", "let mut t = b; t.cap = 1;"),
+         "contract verification failed for owner::leave"),
+        (program.replace("let t = b; drop(t);", "let mut t = b; t.cap = 0; drop(t);"),
+         "contract verification failed for owner::choose"),
+    ]:
+        source.write_text(case)
+        verify(root, "owner", reason)
+
+
 def element_loans(root):
     """Forming the reference needs initialized bytes, even before use."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["lending"]\n')
@@ -758,6 +811,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        destructors(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         element_loans(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

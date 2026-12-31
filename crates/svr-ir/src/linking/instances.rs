@@ -61,7 +61,7 @@ impl Substitution<'_> {
                 self.nominal(root)?;
                 self.nominal(el)?;
             }
-            TypeKind::Tuple(fs) | TypeKind::Struct(_, fs) => {
+            TypeKind::Tuple(fs) | TypeKind::Struct(_, fs, _) => {
                 for f in fs {
                     self.ty(&mut f.ty)?;
                 }

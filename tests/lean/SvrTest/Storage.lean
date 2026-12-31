@@ -103,6 +103,30 @@ private def nested : Source :=
 private def overlap := RustType.product ⟨2,1⟩ none [(0,byte),(0,byte)]
 #guard (Plan.build ⟨{code [.live localPair] with cfg.locals := [overlap]},[],[]⟩).toOption.isNone
 
+-- A destructor receives an exclusive view of all fields, including
+-- scalar-only records. An old drop terminator after a move is inert.
+private def record := RustType.product ⟨2,1⟩ (some "Record") [(0,byte),(1,byte)] true
+private def glue (t : RustType) : Svr.Rust.Signature :=
+  ⟨[.pointer ⟨8,8⟩ .exclusive t],.product ⟨0,1⟩ none []⟩
+
+private def destructorPlan (ss : List Statement) (finish : Terminator)
+    (receiver : RustType := record) : Option String :=
+  let b : Body := ⟨⟨⟨[],byte⟩,[record,record],
+    [⟨[.assign (.direct 0) [.num 0],writePair] ++ ss,finish⟩,
+      ⟨[],.destroy 0 (.direct 2) 2⟩,⟨[],.ret⟩]⟩,[glue receiver]⟩
+  match Plan.build ⟨b,[],[]⟩ with
+  | .ok _ => none
+  | .error msg => some msg
+
+private def cleanup : Terminator := .destroy 0 (.direct 1) 1
+#guard destructorPlan [] cleanup == none
+#guard destructorPlan [.assign (.direct 2) [.read (.move (.direct 1))]] cleanup == none
+#guard destructorPlan [] .ret == some "bb0[2]: undischarged destructor at return"
+#guard destructorPlan [writePair] cleanup == some "bb0[2]: overwriting a record requires its destructor"
+#guard destructorPlan [] cleanup pair == some "bb0[2]: incompatible destructor or receiver"
+#guard (destructorPlan [.assign (.direct 2) [.read (.copy (.direct 1))]] cleanup).isSome
+#guard (destructorPlan [.assign (.direct 0) [.read (.move ⟨1,[.field 0]⟩)]] cleanup).isSome
+
 run_meta Alaya.Language.audit [``Svr.Semantics.Storage.dead, ``Svr.Semantics.Storage.fresh, ``forget_disjoint,
   ``retired_register]
 

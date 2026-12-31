@@ -45,7 +45,7 @@ alaya_ir::tagged! {
         "box" => Boxed(pointee: String, nullable: bool, payload: Option<Box<RustType>>),
         "enum" => Enum(path: String, variants: usize, signed: bool),
         "tuple" => Tuple(fields: Vec<Field>),
-        "struct" => Struct(path: String, fields: Vec<Field>),
+        "struct" => Struct(path: String, fields: Vec<Field>, destructor: bool),
         "mut" => Mutable(pointee: Box<RustType>),
         "shared" => Shared(pointee: Box<RustType>),
         "addr" => DataPtr(writable: bool, element: Box<RustType>),

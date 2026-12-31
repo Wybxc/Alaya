@@ -93,6 +93,7 @@ inductive RustType where
   | projected (layout : Layout) (owner element : String) (optional : Bool)
   | enumeration (layout : Layout) (path : String) (variants : Nat) (signed : Bool)
   | product (layout : Layout) (path : Option String) (fields : List (Nat × RustType))
+      (destructor : Bool := false)
   | pointer (layout : Layout) (kind : PointerKind) (pointee : RustType)
   deriving Repr, ToExpr
 
@@ -111,7 +112,7 @@ mutual
     | .projected a p x u, .projected b q y v => a == b && p == q && x == y && u == v
     | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
     | .pointer a r x, .pointer b s y => a == b && r == s && same x y
-    | .product a p xs, .product b q ys => a == b && p == q && sameFields xs ys
+    | .product a p xs d, .product b q ys e => a == b && p == q && sameFields xs ys && d == e
     | _, _ => false
 
   def sameFields : List (Nat × RustType) → List (Nat × RustType) → Bool
@@ -192,7 +193,7 @@ structure Leaf where
 mutual
   def leaves : RustType → List Leaf
     | .slice .. => [⟨8,⟨⟨8,8⟩,false,.integer⟩⟩]
-    | .product _ _ fields => leavesOf fields
+    | .product _ _ fields _ => leavesOf fields
     | t => (t.scalar?.map (Leaf.mk 0)).toList
 
   def leavesOf : List (Nat × RustType) → List Leaf
@@ -208,8 +209,8 @@ mutual
   These indices describe public observations. Physical access uses the
   compiler's byte offsets, and equal layouts alone do not identify types. -/
   def projections (wanted : RustType) : RustType → List Nat
-    | .product l name fs =>
-      if wanted == .product l name fs then [0] else projectionsOf wanted fs
+    | .product l name fs d =>
+      if wanted == .product l name fs d then [0] else projectionsOf wanted fs
     | t => if wanted == t then [0] else []
 
   def projectionsOf (wanted : RustType) : List (Nat × RustType) → List Nat
@@ -223,7 +224,7 @@ ticket and the initialized pointee at its current pointer observation. -/
 mutual
   def payloads : RustType → List (Option (Bool × ScalarType))
     | .boxed _ _ nullable v => [v.map (nullable,·)]
-    | .product _ _ fs => fieldPayloads fs
+    | .product _ _ fs _ => fieldPayloads fs
     | t => List.replicate t.scalars.length none
 
   def fieldPayloads : List (Nat × RustType) → List (Option (Bool × ScalarType))
@@ -234,7 +235,7 @@ end
 def ownsHeap (ty : RustType) : Bool := ty.target.payloads.any Option.isSome
 
 def field? (t : RustType) (index : Nat) : Option (Nat × Nat × RustType) := do
-  let .product _ _ fields := t | none
+  let .product _ _ fields _ := t | none
   let (offset,field) ← fields[index]?
   let ordinal := ((fields.take index).map (fun (_, f) => f.leaves.length)).sum
   return (ordinal,offset,field)
@@ -242,6 +243,12 @@ def field? (t : RustType) (index : Nat) : Option (Nat × Nat × RustType) := do
 private def fitsField (parent : Layout) (field : Nat × RustType) : Bool :=
   let child := field.2.layout
   field.1 + child.size ≤ parent.size && child.align ≤ parent.align && field.1 % child.align == 0
+
+/-- A destructor runs once on the whole record. For now its fields
+must themselves be trivially destructible. -/
+def hasDestructor : RustType → Bool
+  | .product _ _ _ d => d
+  | _ => false
 
 private def apart (a b : Nat × RustType) : Bool :=
   a.2.layout.size == 0 || b.2.layout.size == 0 ||
@@ -262,13 +269,16 @@ mutual
     | .never l => l.valid && l.size == 0
     | .enumeration l name n _ => l.valid && !name.isEmpty && 0 < n &&
         ((n == 1 && l.size == 0) || [1,2,4,8,16].contains l.size)
-    | .product l name fs => l.valid && name.all (!·.isEmpty) && validFields l fs
+    | .product l name fs d =>
+      l.valid && name.all (!·.isEmpty) && validFields l fs &&
+      (!d || (name.isSome && !(leavesOf fs).isEmpty &&
+        !(leavesOf fs).any (fun leaf => leaf.type.isOwner)))
     | .pointer l _ target => l == ⟨8,8⟩ && valid target
 
   def validFields (l : Layout) : List (Nat × RustType) → Bool
     | [] => true
     | (off,t) :: fs =>
-      fitsField l (off,t) && valid t &&
+      fitsField l (off,t) && valid t && !t.hasDestructor &&
       fs.all (apart (off,t)) && validFields l fs
 end
 
@@ -276,7 +286,7 @@ mutual
   /-- The finite mathematical ABI currently describes products of scalar
   observations. Physical addresses can also hold pointer-valued fields. -/
   def observable : RustType → Bool
-    | .product _ _ fs => observableFields fs
+    | .product _ _ fs _ => observableFields fs
     | .projected .. | .elementLoan .. | .pointer .. | .never .. | .operation .. | .slice .. => false
     | _ => true
 

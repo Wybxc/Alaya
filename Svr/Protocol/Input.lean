@@ -74,7 +74,7 @@ private def rustType : Nat → Json → Except String RustType
         pure (.boxed l path nullable payload)
       | [.str "enum",.str path,n,.bool s] => pure (.enumeration l path (← n.getNat?) s)
       | [.str "tuple",fs] => pure (.product l none (← many field fs))
-      | [.str "struct",.str path,fs] => pure (.product l (some path) (← many field fs))
+      | [.str "struct",.str path,fs,.bool d] => pure (.product l (some path) (← many field fs) d)
       | [.str "mut",t] => pure (.pointer l .exclusive (← rustType fuel t))
       | [.str "shared",t] => pure (.pointer l .shared (← rustType fuel t))
       | [.str "raw",t] => pure (.pointer l .raw (← rustType fuel t))
@@ -271,6 +271,7 @@ private def terminator (j : Json) : Except String Terminator := do
     return .freeArray (← bufferElement ty) (← place p) (← operand n) (← next.getNat?)
   | [.str "new_box",v,p,n] => return .newBox (← operand v) (← place p) (← n.getNat?)
   | [.str "drop",p,n] => return .drop (← place p) (← n.getNat?)
+  | [.str "destroy",i,p,n] => return .destroy (← i.getNat?) (← place p) (← n.getNat?)
   | [.str "load_member",owner,f,dst,n] =>
     let (off,ty) ← memberField f
     return .loadMember (← place owner) off ty (← place dst) (← n.getNat?)
@@ -509,7 +510,7 @@ private def procedure (f : Json) : Except String Procedure := do
   let params := cfg.signature.parameters.zipIdx.filterMap fun (t,i) =>
     match t with
     | .operation _ => some i
-    | .pointer _ .exclusive (.product _ none (_ :: _)) =>
+    | .pointer _ .exclusive (.product _ none (_ :: _) false) =>
       if operations.any (fun (j,op) => j == i && op.signature.parameters.head? == some t)
       then some i else none
     | _ => none
@@ -518,7 +519,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/20" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/21" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

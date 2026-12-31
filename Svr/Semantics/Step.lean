@@ -14,6 +14,8 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   let base := b.cfg.base id
   let width := t.scalars.length
   let old := (← get).storage
+  if t.hasDestructor && old.hasValue base t then
+    throw "retiring a record without calling its destructor"
   if t.projectedRoot?.isNone && t.scalars.zipIdx.any (fun (ty,i) => ty.isOwner && old.initialized.contains (base+i)) then
     throw "retiring a live owner without a checked drop"
   modify fun f => {f with storage := f.storage.change id base width live}
@@ -290,6 +292,7 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     let dst ← locate b refs .write dest
     let .boxed _ _ false (some payload) := dst.type | throw "expected a box of a scalar"
     return .allocate dst.base payload z (← nextEdge ⟨i,0⟩ refs)
+  | .destroy slot place i => bindDestroy b refs slot place i
   | .drop place i =>
     let storage := (← get).storage
     let x ← resolve b storage refs place

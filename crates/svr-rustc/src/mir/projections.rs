@@ -61,7 +61,7 @@ fn projection<'tcx>(
     let Some((inner, true)) = boxed(tcx, root) else {
         let owner = rust_type_in(tcx, env, root)?;
         let element = rust_type_in(tcx, env, value)?;
-        let TypeKind::Struct(_, fields) = &owner.kind else {
+        let TypeKind::Struct(_, fields, _) = &owner.kind else {
             return Err("expected a loan of an optional box or a buffer record".into());
         };
         if !fields

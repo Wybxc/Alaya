@@ -760,7 +760,7 @@ pub(super) fn capture<'tcx>(
             step
         } else if let Some(step) = frame.buffer_call(t, &mut expansion)? {
             step
-        } else if let Some(step) = frame.owned_terminator(bb, t, &mut expansion)? {
+        } else if let Some(step) = frame.owned_terminator(bb, t, &mut expansion, &mut calls)? {
             step
         } else {
             frame.terminator(t, &mut calls)?

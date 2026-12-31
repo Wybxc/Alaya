@@ -38,7 +38,7 @@ def components (functions : List Input.Item) : Except String (List Component) :=
 
 def checkSlots (f : Input.Procedure) (count : Nat) : Except String Unit := do
   let used := f.cfg.blocks.filterMap fun b => match b.terminator with
-    | .call i .. => some i
+    | .call i .. | .destroy i .. => some i
     | _ => none
   if used.any (· ≥ count) then throw "unknown, recursive or forward call"
   unless used.eraseDups == List.range count do throw "noncanonical or unused call slot"
