@@ -32,8 +32,8 @@ variable {b : Body} {c : Control} {f : Frame} {s : Values} {h : Radium.Heap}
   {F : Footprint} {p : Checkpoint} {i : Image} {loans : Schedule}
   {ps : LifetimeLogic.Permissions} {K : Values → Prop} {n : Nat} {scope : Scope}
 
-private theorem access (fit : p.Fits b c) (ok : p.formula.holds s)
-    (ready : Holds b f h c s) (outer : Framed F h f) (cfg : Config) (gs : Accounts) (m : Model) :
+theorem access (fit : p.Fits b c) (ok : p.formula.holds s)
+    (ready : Holds b f h c s) (outer : External F f.fields) (cfg : Config) (gs : Accounts) (m : Model) :
     letI : Model := m
     let view := p.input s f F ⟨cfg,h⟩ gs m
     (owns F h gs ⊢ₙ BasicUpdate.upd view) ∧ (view ⊢ₙ BasicUpdate.upd (owns F h gs)) := by
@@ -50,7 +50,7 @@ theorem establish (fit : p.Fits i.body c) (ok : p.formula.holds s)
     (next : StmtWP loans i c ps s K n (p.input s) scope) :
     StmtWP loans i c ps s K n privateFrame scope := by
   intro f h k gs F ready room outer
-  exact Fragment.enter (fun m => (access fit ok ready outer _ _ m).1)
+  exact Fragment.enter (fun m => (access fit ok ready outer.free _ _ m).1)
     (next f h k gs F ready room outer)
 
 /-- An application of an Alaya lemma must be valid for the actual
@@ -71,7 +71,7 @@ private theorem localFacts {A : Type} [BI A] [Jingle.BIAffine A] {G U R : A}
 
 /-- The submitted entailment changes the assertion available to the
 continuation. Its footprint has to be restored even for an affine BI. -/
-private theorem localRule {A : Type} [b : BI A] [Jingle.BIAffine A] {G U R goal : A}
+theorem localRule {A : Type} [b : BI A] [Jingle.BIAffine A] {G U R goal : A}
     (cell : Nat → Int → A) (s : Values) {src dst : SpatialFormula}
     (left : src.balanced = true) (right : dst.balanced = true) (same : src.keys.Perm dst.keys)
     (proof : Entails src dst)
@@ -93,7 +93,7 @@ theorem applyRule {dst : SpatialFormula} (fit : p.Fits i.body c)
   constructor
   intro m E Q R stage ok cont
   refine localRule (View.atSlot (f.fields[·]?)) s fit.1 balanced same proof fun entry fact => ?_
-  exact (Fragment.enter (fun m => (access fit entry ready outer _ _ m).2)
+  exact (Fragment.enter (fun m => (access fit entry ready outer.free _ _ m).2)
     (next fact f h k gs F ready room outer)).run E Q R stage ok cont
 
 /-- Automatic assertions and explicit lemma applications share the cut. -/

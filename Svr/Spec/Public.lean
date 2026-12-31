@@ -56,12 +56,20 @@ def allowedResult : Option (List Int) → Int → Prop
   | none, _ => True
   | some choices, z => z ∈ choices
 
+/-- These are the logical constraints on an already owned vector of
+typed fields. They never supply a second copy of the storage. -/
+@[simp] def PublicSpec.inputClaims (spec : PublicSpec) (s : Values) : Prop :=
+  Declaration.restrict s (spec.requires s) spec.before
+
+@[simp] def PublicSpec.outputClaims (spec : PublicSpec) (s r : Values) : Prop :=
+  Declaration.restrict (observations spec.signature s r) (spec.ensures s r) spec.after
+
 def PublicSpec.contract (spec : PublicSpec) : Contract Values Values where
   pre s := fits s 0 spec.signature.inputs ∧ s.data.length = spec.signature.inputs.length ∧
-    Declaration.restrict s (spec.requires s) spec.before
+    spec.inputClaims s
   post s r := fits r 0 spec.signature.outputs ∧ r.data.length = spec.signature.outputs.length ∧
     allowedResult spec.signature.resultChoices (r 0) ∧
-    Declaration.restrict (observations spec.signature s r) (spec.ensures s r) spec.after
+    spec.outputClaims s r
 
 def PublicSpec.clauses (signature : Svr.Rust.Signature) (pre post : Values → Prop)
     (mode : Correctness := .total) : PublicSpec where

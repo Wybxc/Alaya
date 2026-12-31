@@ -30,7 +30,7 @@ pub struct Application {
 }
 
 impl Application {
-    fn new(e: Expr) -> Result<Self> {
+    pub fn new(e: Expr) -> Result<Self> {
         if let Expr::Call(call) = &e
             && let Expr::Path(f) = &*call.func
             && f.qself.is_none()

@@ -30,20 +30,27 @@ private def preservation (t : Task) (ctx : Context) (h : Header) : MetaM Expr :=
       catch ex =>
         throwError "at loop {row.site.control.pc}, preservation or exit failed\n{ex.toMessageData}"
 
+private def withFacts (t : Task) (seed : Expr) (k : MetaM Expr) : MetaM Expr := do
+  let some (facts,proof) := t.facts | return ← k
+  Meta.withLocalDeclD `facts (mkApp facts seed) fun h => do
+    let body ← k
+    return mkApp (← Meta.mkLambdaFVars #[h] body) (mkApp proof seed)
+
 private def solution (t : Task) (vars : Bindings) : MetaM Expr :=
   withContext vars fun c => do
     let inputs := t.sig.inputs.zipIdx.map (fun (ty,i) => (ty,vals c.seed i))
     Meta.withLocalDeclD `accepted (bounds inputs) fun h => do
-      let entry ← try
-        discharge t c (c.input t.sig) (t.graph.rows.size-1) t.pre t.graph.contract.rules none
-      catch ex =>
-        throwError "from the spatial precondition\n{ex.toMessageData}"
-      let mut rest := mkConst ``True.intro
-      for header in t.headers.reverse do
-        let step ← preservation t c header
-        rest ← Meta.mkAppM ``And.intro #[step,rest]
-      let proof ← Meta.mkAppM ``And.intro #[entry,rest]
-      Meta.mkLambdaFVars #[c.carrier,c.bi,c.cells,c.seed,h] proof
+      let body ← withFacts t c.seed do
+        let entry ← try
+          discharge t c (c.input t.sig) (t.graph.rows.size-1) t.pre t.graph.contract.rules none true
+        catch ex =>
+          throwError "from the spatial precondition\n{ex.toMessageData}"
+        let mut rest := mkConst ``True.intro
+        for header in t.headers.reverse do
+          let step ← preservation t c header
+          rest ← Meta.mkAppM ``And.intro #[step,rest]
+        Meta.mkAppM ``And.intro #[entry,rest]
+      Meta.mkLambdaFVars #[c.carrier,c.bi,c.cells,c.seed,h] body
 
 structure Certified where
   body : Expr
@@ -56,10 +63,10 @@ structure Certified where
   lib : Expr
 
 private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg : Svr.Rust.Signature)
-    (pre post : Application) (vars : Bindings) : MetaM (Expr × Expr) := do
+    (pre post : Application) (vars : Bindings) (fields : Option Constraints) : MetaM (Expr × Expr) := do
   let api ← withBindings vars fun args => do
     let xs := (args.map Prod.snd).toArray
-    let spec ← contract lib sg pre post args
+    let spec ← contract lib sg pre post args fields
     defineChecked (base ++ `spec) (← Meta.mkLambdaFVars xs spec)
   let ty := ghostType vars
   let family ← Meta.withLocalDeclD `index ty fun w =>
@@ -71,7 +78,7 @@ private def declareSpec (mode : Correctness) (base : Name) (lib : Library) (sg :
 /-- Reconstruct precisely the meaning available to a client without a
 provider body, including the ABI projection and the ghost telescope. -/
 def publicSlot (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
-    (s : Input.Slot) : MetaM Slot := do
+    (s : Input.Slot) (bindings : Svr.Spec.Clause.Bindings) : MetaM Slot := do
   let some claim := s.predicate | throwError "expected a spatial import contract"
   let site ← match publicPredicate s.signature claim with
     | .ok site => pure site
@@ -80,7 +87,8 @@ def publicSlot (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
   let .contract names pre post := site.claim | throwError "expected a function contract"
   let lib ← declarations basis imports base [site]
   let vars ← lib.binders names pre
-  let (_,slot) ← declareSpec s.mode base lib s.signature pre post vars
+  let fields ← fieldsFor bindings s.signature s.requires s.ensures s.mode
+  let (_,slot) ← declareSpec s.mode base lib s.signature pre post vars fields
   return ⟨s.mode,s.signature,slot,s.description⟩
 
 theorem reuseCFG (mode : Correctness) (old current : Source) (slots : List Resource.Procedure) (api : Resource.Contract)
@@ -120,13 +128,13 @@ private def establish (base : Name) (t : Task) (vars : Bindings) (instanceSpec :
 
 private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (f : Input.Procedure) (slots : List Slot := [])
-    (reuse : Option (Name × Input.Slot) := none) : MetaM Certified := do
-  unless f.requires.isEmpty && f.ensures.isEmpty && f.uses.isEmpty do
-    throwError "put all assertions and rules in the spatial specification"
+    (reuse : Option (Name × Input.Slot) := none) (bindings : Svr.Spec.Clause.Bindings := []) : MetaM Certified := do
+  let fields ← fieldsFor bindings f.cfg.signature f.requires f.ensures mode
+  let facts ← if f.uses.isEmpty then pure none else do pure (some (← factsFor imports f.uses))
   let src : Source := ⟨⟨f.cfg,slots.map Slot.signature⟩,f.loans,f.proofs⟩
   let g ← graph mode base imports src slots
-  let t ← bind g (← library basis imports base g)
-  let (api,slot) ← declareSpec mode base t.lib t.sig t.pre t.post t.vars
+  let t ← bind g (← library basis imports base g) fields facts
+  let (api,slot) ← declareSpec mode base t.lib t.sig t.pre t.post t.vars fields
   let checked ← withBindings t.vars fun vars => do
     let xs := (vars.map Prod.snd).toArray
     let instanceSpec := mkAppN api xs
@@ -155,8 +163,8 @@ private def certifyIn (mode : Correctness) (basis : Alaya.Language.Basis) (impor
 
 def certify (basis : Alaya.Language.Basis) (imports : Imports) (base : Name)
     (f : Input.Procedure) (slots : List Slot := [])
-    (reuse : Option (Name × Input.Slot) := none) : Elab.Term.TermElabM Certified :=
-  establishMode f reuse fun mode => do certifyIn mode basis imports base f slots reuse
+    (reuse : Option (Name × Input.Slot) := none) (bindings : Svr.Spec.Clause.Bindings := []) : Elab.Term.TermElabM Certified :=
+  establishMode f reuse fun mode => do certifyIn mode basis imports base f slots reuse bindings
 
 private def pack : List Expr → MetaM Expr
   | [] => pure (mkConst ``Unit.unit)

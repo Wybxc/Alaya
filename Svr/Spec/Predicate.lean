@@ -78,24 +78,24 @@ def bind (basis : Language.Basis) (root : Name) (clauses : List Clause) : MetaM 
 private def operand (s : Lean.Expr) (e : Scalar) : Lean.Expr :=
   mkApp2 (mkConst ``Scalar.eval) s (toExpr e)
 
-private def proposition (entries : Bindings) (s : Lean.Expr) : Clause → MetaM Lean.Expr
+def proposition (entries : Bindings) (eval : Scalar → Lean.Expr) : Clause → MetaM Lean.Expr
   | .spatial _ => throwError "spatial clauses must be outermost; combine them with sep or either"
-  | .scalar e => Meta.mkEq (operand s e) (toExpr (1 : Int))
+  | .scalar e => Meta.mkEq (eval e) (toExpr (1 : Int))
   | .predicate p args => do
     let d := p.definition
     let some (_, body) := entries.find? (·.1 == p) | throwError "unknown predicate {d.id}"
     unless args.length == d.args.length do throwError "wrong argument count for {d.id}"
-    return mkAppN body (args.toArray.map (operand s))
-  | .neg p => do return mkNot (← p.proposition entries s)
-  | .both p q => do return mkAnd (← p.proposition entries s) (← q.proposition entries s)
-  | .either p q => do return mkOr (← p.proposition entries s) (← q.proposition entries s)
-  | .equiv p q => do return mkApp2 (mkConst ``Iff) (← p.proposition entries s) (← q.proposition entries s)
+    return mkAppN body (args.toArray.map eval)
+  | .neg p => do return mkNot (← p.proposition entries eval)
+  | .both p q => do return mkAnd (← p.proposition entries eval) (← q.proposition entries eval)
+  | .either p q => do return mkOr (← p.proposition entries eval) (← q.proposition entries eval)
+  | .equiv p q => do return mkApp2 (mkConst ``Iff) (← p.proposition entries eval) (← q.proposition entries eval)
 
 def conjunction (entries : Bindings) (clauses : List Clause) : MetaM Lean.Expr :=
   Meta.withLocalDeclD `s (mkConst ``Values) fun s => do
     let mut p := mkConst ``True
     for c in clauses.reverse do
-      p := mkAnd (← c.proposition entries s) p
+      p := mkAnd (← c.proposition entries (operand s)) p
     Meta.mkLambdaFVars #[s] p
 
 end Clause

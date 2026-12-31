@@ -38,8 +38,11 @@ structure Task where
   pre : Application
   post : Application
   headers : Array Header
+  fields : Option Constraints
+  facts : Option (Expr × Expr)
 
-def bind (g : Graph) (lib : Library) : MetaM Task := do
+def bind (g : Graph) (lib : Library) (fields : Option Constraints := none)
+    (facts : Option (Expr × Expr) := none) : MetaM Task := do
   let .contract names pre post := g.contract.claim | throwError "missing contract"
   let vars ← lib.binders names pre
   let sig := g.code.body.cfg.signature
@@ -54,11 +57,13 @@ def bind (g : Graph) (lib : Library) : MetaM Task := do
     let locals ← lib.binders ns inv
     let init := row.site.control.storage.initialized
     return Header.mk index locals inv rank a.rules (fixed.filter init.contains)
-  return ⟨g,lib,sig,vars,pre,post,headers⟩
+  return ⟨g,lib,sig,vars,pre,post,headers,fields,facts⟩
 
 def stable (t : Task) (ctx : Context) (h : Header) (s : Scope) : MetaM Expr := do
   let mut p := mkConst ``True
   for i in h.stable.reverse do p := mkAnd (← Meta.mkEq (s i) (ctx.input t.sig i)) p
+  if let some spec := t.fields then
+    p := mkAnd ((mkApp spec.pre ctx.seed).headBeta) p
   return p
 
 def assertion (t : Task) (ctx : Context) (s : Scope) (p : Application) : MetaM Expr := do

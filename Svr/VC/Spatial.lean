@@ -28,21 +28,12 @@ def atPoint (s : Values) (next : A) : Steps → A
   | [] => next
   | .proved p .. :: more | .math _ (some p) :: more =>
     require (p.eval s = 1) (atPoint s next more)
+  | .spatial p :: more =>
+    require (p.formula.holds s) (Connectives.pure (p.formula.holds s) →ₙ atPoint s next more)
+  | .via p q _ :: more =>
+    require (Checkpoint.Entails p.formula q ∧ p.formula.holds s)
+      (Connectives.pure (q.holds s) →ₙ atPoint s next more)
   | _ :: more => atPoint s next more
-
-theorem atPoint_next (s : Values) (next : A) (steps : Steps) :
-    atPoint s next steps ⊢ₙ next := by
-  induction steps with
-  | nil => exact Alaya.BI.refl b _
-  | cons step tail ih =>
-    have skip (p : Scalar) : require (p.eval s = 1) (atPoint s next tail) ⊢ₙ next :=
-      Alaya.BI.emptyElim b _ _ _ (fun _ => ih)
-    cases step with
-    | math _ cut => cases cut with
-      | none => exact ih
-      | some p => exact skip p
-    | proved p _ _ _ _ => exact skip p
-    | _ => exact ih
 
 def first : List (Values → A) → Values → A
   | [] => fun _ => Connectives.pure False
@@ -135,6 +126,48 @@ theorem learn {φ : Prop} (run : φ → Executes loans i c ps xs s P K scope) :
   refine Complete.trans (BI.sep_mono_right BI.sep_assoc.mp) (Complete.trans BI.sep_left_comm.mp ?_)
   exact Alaya.BI.emptyElim inferInstance φ _ _ fun fact =>
     run fact f h k gs hold roots types room limit saved stack extra E Φ stage member kont
+
+/-- Recover the selected fields from the current private frame, use the
+submitted BI rule, then return exactly those fields before continuing.
+An arbitrary user assertion and any caller's frame remain untouched. -/
+theorem fieldAt {p : Checkpoint} {q : SpatialFormula} (fit : p.Fits i.body c)
+    (balanced : q.balanced = true) (same : p.formula.keys.Perm q.keys)
+    (rule : Checkpoint.Entails p.formula q) (ok : p.formula.holds s)
+    (next : Executes loans i c ps xs s P K scope) :
+    Executes loans i c ps xs s (Connectives.pure (q.holds s) →ₙ P) K scope := by
+  intro f h k gs hold roots types room limit saved stack extra start accounts E Φ stage member kont
+  have free : Memory.External (outside limit) f.fields := by
+    intro a ha
+    exact ha.2.smaller (by rw [stack.fields]; exact List.subset_append_left ..)
+  obtain ⟨expose,collect⟩ := Checkpoint.access fit ok hold free start.config accounts m
+  refine before (Complete.trans (BI.sep_mono_left expose) BasicUpdate.frame_right) ?_
+  refine Checkpoint.localRule (View.atSlot (f.fields[·]?)) s fit.1 balanced same rule fun _ fact => ?_
+  refine before (Complete.trans (BI.sep_mono_left collect) BasicUpdate.frame_right) ?_
+  have drop : (Connectives.pure (q.holds s) →ₙ P) ⊢ₙ P :=
+    Complete.trans (BI.and_intro Complete.refl (BI.pure_intro fact)) (BI.imp_elim Complete.refl)
+  exact Complete.trans (BI.sep_mono_right (BI.sep_mono_left drop))
+    (next f h k gs hold roots types room limit saved stack extra E Φ stage member kont)
+
+theorem atPoint_sound {steps : Steps} (valid : Supported i.body c steps)
+    (run : Executes loans i c ps xs s P K scope) :
+    Executes loans i c ps xs s (atPoint s P steps) K scope := by
+  induction steps with
+  | nil => exact run
+  | cons step more ih =>
+    have tail := ih (fun a h => valid a (.tail _ h))
+    have here := valid step (.head _)
+    cases step with
+    | math _ cut => cases cut with
+      | none => exact tail
+      | some p => exact learn fun _ => tail
+    | proved _ _ _ _ _ => exact learn fun _ => tail
+    | checkpoint _ _ => exact tail
+    | spatial p =>
+      have fit : p.Fits i.body c := here
+      exact learn fun h => fieldAt fit fit.1 (.refl _) (.refl _) h tail
+    | via p q a =>
+      have fit : Step.Fits i.body c (.via p q a) := here
+      exact learn fun h => fieldAt fit.1 fit.2.1 fit.2.2 h.1 h.2 tail
 
 theorem choose {X : Type} {F : X → SpatialProp}
     (run : ∀ v, Executes loans i c ps xs s (F v) K scope) :
@@ -251,7 +284,7 @@ theorem Proves.row (u : OpenSource) (site : Site) (row : Inspection) (ds : List 
     (paths successors code bound le ih)
   unfold condition
   rw [← code]
-  exact Executes.strengthen (atPoint_next s _ row.marks.steps) run
+  exact atPoint_sound (by rw [code]; exact p.supported) run
 
 run_meta Alaya.Language.audit [``Proves.row, ``sound]
 

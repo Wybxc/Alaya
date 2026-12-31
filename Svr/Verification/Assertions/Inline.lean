@@ -12,6 +12,15 @@ theorem mathematicalCut {A : Type} (b : Noel.BI A) (p q : A) (φ : Prop)
   letI := b
   exact Resource.guardIntro φ proof (next proof)
 
+open scoped Noel.Logic
+
+theorem fieldCut {A : Type} (b : Noel.BI A) (p q : A) (φ ψ : Prop)
+    (proof : φ) (next : ψ → Alaya.BI.entails b p q) :
+    letI := b
+    Alaya.BI.entails b p (Resource.require φ (Noel.Connectives.pure ψ →ₙ q)) := by
+  letI := b
+  exact Resource.guardIntro φ proof (Noel.BI.pure_imp_intro next)
+
 theorem checkedClaims {A : Type} (b : Noel.BI A) (i : Nat) (s : Values) (steps : Steps)
     (p q : A) (proof : Alaya.BI.entails b p (@Resource.atPoint A b s q steps)) :
     Alaya.BI.entails b p (localClaims b i s steps q) := by
@@ -60,7 +69,21 @@ private def cuts (t : Task) (c : Context) (s q : Expr) (prove : Prove) (next : E
       let result ← abstractOver `localFact φ fun h =>
         cuts t c s q prove next more p rest ((goal,h) :: facts)
       return {result with proof := c.law ``mathematicalCut #[p,tail,φ,proof,result.proof]}
+    let field (src dst : Svr.Spec.SpatialFormula) (viaRule : Bool) := do
+      let φ := formula (vals s) src
+      let ψ := formula (vals s) dst
+      let some h ← arithmetic φ | throwError "unproved field assertion {φ}"
+      let (guard,proof,tailRules) ← if viaRule then do
+          let rule := mkProj ``And 0 rules
+          let guard := mkAnd (← Meta.inferType rule) φ
+          pure (guard,← Meta.mkAppM ``And.intro #[rule,h],mkProj ``And 1 rules)
+        else pure (φ,h,rules)
+      let rest ← abstractOver `localField ψ fun _ =>
+        cuts t c s q prove next more p tailRules facts
+      return {rest with proof := c.law ``fieldCut #[p,tail,guard,ψ,proof,rest.proof]}
     match step with
+    | .spatial view => field view.formula view.formula false
+    | .via view goal _ => field view.formula goal true
     | .checkpoint f names =>
       let args ← c.arguments t.sig (vals s) f
       let claim ← predicate t.lib c f args

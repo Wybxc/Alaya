@@ -16,7 +16,7 @@ def below (api : PublicSpec) (rank : Scalar) (k : Nat) : PublicSpec :=
 
 theorem pre_below (api : PublicSpec) (rank : Scalar) (k : Nat) (s : Values) :
     (below api rank k).contract.pre s ↔ api.contract.pre s ∧ (rank.eval s).toNat < k := by
-  simp only [below,PublicSpec.contract]
+  simp only [below,PublicSpec.contract,PublicSpec.inputClaims]
   cases api.before <;> simp [Declaration.restrict,and_left_comm,and_comm]
 
 structure Request where

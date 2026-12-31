@@ -106,6 +106,22 @@ profile = "bi"
             proc.returncode == 101 and reject in output), (reject, output[-1600:]))
 
     artifact = work / "target/alaya/contracts/independent/lib.json"
+    mixed = (ROOT / "examples/proof-mode/examples/mixed.rs").read_text().split("fn main()")[0]
+    verify(mixed, name="replace")
+    for source, changed, error in [
+        ("old(*count)+1", "old(*count)+2", "cannot establish the spatial conclusion"),
+        ("data[i] = value;", "data[i] = 55;", "cannot establish the spatial conclusion"),
+        ("#[requires(i < data.len())]", "", "unproved bound"),
+        ("#[requires(*count < u16::MAX)]", "", "unproved bound"),
+        ("own(*count)", "sep(own(*count), own(*count))", "overlap on the same field"),
+        ("own(*count)", "own(i)", "must select distinct, nonempty borrowed fields"),
+        ("before + 1), auto()", "before + 2), auto()", "unproved field assertion"),
+        ("contents::flip(points_to(*count, before + 1), own(i))",
+         "contents::flip(own(i), points_to(*count, before + 1))",
+         "does not establish the requested spatial entailment"),
+    ]:
+        require(mixed.count(source) == 1, source)
+        verify(mixed.replace(source, changed), error)
     service = (ROOT / "examples/proof-mode/examples/serve.rs").read_text().split("fn main()")[0]
     verify(service, name="serve")
     [body] = json.loads(artifact.read_bytes())["functions"]

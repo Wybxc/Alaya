@@ -65,6 +65,29 @@ observations and `result` to the returned scalar. Inside the loop
 `head` and `prev` refer to their **current** values. The same original
 `xs` remains available throughout.
 
+## Combine a predicate with typed fields
+
+In [mixed.rs](../../examples/proof-mode/examples/mixed.rs) one call replaces a
+slice entry, returns its old value and increments a borrowed counter.
+`contents::slot(cells(data), i, previous)` accounts for the selected cell.
+`own(*count)` selects a field of the fixed Rust calling convention.
+`i < data.len()` and `*count < u16::MAX` justify indexing and arithmetic.
+The postcondition checks both the new slice entry and the counter against
+the same execution. The output observations begin with the result, followed
+by the final values of borrowed fields in parameter order.
+
+The fixed field view partitions the existing loans. Naming a by-value
+argument or counting one field twice is an error. Pure premises and field
+equalities become facts alongside the user predicate. The proof checks the
+whole contract, including the signature, on replay. Unselected fields and
+unrelated slice entries stay in the frame.
+
+A local `proof!` can interleave a field assertion, a predicate checkpoint,
+a BI entailment and an arithmetic claim. The field assertion exposes
+initialized cells at that location. A BI rule must return exactly the
+selected footprint, including when the logic allows weakening. The
+checker restores the private fields before taking the next machine step.
+
 ## Prove a loop
 
 The invariant describes two chains with disjoint resources. It relates

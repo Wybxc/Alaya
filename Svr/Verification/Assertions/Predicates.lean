@@ -1,4 +1,5 @@
 import Svr.Verification.Assertions.Graph
+import Svr.Verification.Specification
 import Alaya.BI.Focus
 
 /-! The type of a ghost is the domain of the corresponding parameter of
@@ -122,16 +123,62 @@ def predicate (lib : Library) (ctx : Context) (app : Application) (args : Array 
     throwError "ill-typed application of {app.fn.owner}::{app.fn.name}, expected {type}"
   return term
 
+/-- Normal form used during search. The actual contract always uses
+`PublicSpec` and `Declaration.restrict`. The full-VC proof checks the
+slot substitution by definitional equality. -/
+def formula (s : Scope) : Svr.Spec.SpatialFormula → Expr
+  | .emp | .own _ => mkConst ``True
+  | .pure e => mkIntEq (math s e) (mkIntLit 1)
+  | .pointsTo i e => mkIntEq (s i) (math s e)
+  | .existsAt _ p => formula s p
+  | .sep p q => mkAnd (formula s p) (formula s q)
+  | .either p q => mkOr (formula s p) (formula s q)
+
+structure Constraints where
+  publicSpec : Expr
+  pre : Expr
+  post : Expr
+
+private def claims (bindings : Svr.Spec.Clause.Bindings) (cs : List Svr.Spec.Clause)
+    (s : Scope) : MetaM Expr := do
+  let (plain,view) ← partition cs
+  let mut p := mkConst ``True
+  for c in plain.reverse do
+    p := mkAnd (← c.proposition bindings (math s)) p
+  if let some f := view then p := mkAnd p (formula s f)
+  return p
+
+def fieldsFor (bindings : Svr.Spec.Clause.Bindings) (sg : Svr.Rust.Signature)
+    (pre post : List Svr.Spec.Clause) (mode : Svr.Spec.Correctness) : MetaM (Option Constraints) := do
+  if pre.isEmpty && post.isEmpty && sg.frozen.isEmpty then return none
+  let spec ← specification bindings sg pre post mode
+  Meta.withLocalDeclD `s (mkConst ``Values) fun s =>
+  Meta.withLocalDeclD `r (mkConst ``Values) fun r => do
+    let input ← Meta.mkLambdaFVars #[s] (← claims bindings pre (vals s))
+    let slots := fun i => if i < sg.inputs.length then vals s i else vals r (i-sg.inputs.length)
+    let output ← Meta.mkLambdaFVars #[s,r] (← claims bindings (postconditions sg post) slots)
+    return some ⟨spec,input,output⟩
+
+def Context.restrict (ctx : Context) (fields : Option Constraints) (goal : Expr)
+    (out : Option Expr := none) (normalized := true) : Expr := Id.run do
+  let some fields := fields | return goal
+  let claim := match out,normalized with
+    | none,true => (mkApp fields.pre ctx.seed).headBeta
+    | some r,true => (mkApp2 fields.post ctx.seed r).headBeta
+    | none,false => mkApp2 (mkConst ``Svr.Spec.PublicSpec.inputClaims) fields.publicSpec ctx.seed
+    | some r,false => mkApp3 (mkConst ``Svr.Spec.PublicSpec.outputClaims) fields.publicSpec ctx.seed r
+  return ctx.sep (ctx.law ``Alaya.BI.emptyFact #[claim]) goal
+
 def contract (lib : Library) (sg : Svr.Rust.Signature) (pre post : Application)
-    (args : Bindings) : MetaM Expr :=
+    (args : Bindings) (fields : Option Constraints := none) : MetaM Expr :=
   withContext args fun ctx => do
     let input := ctx.input sg
     let ps := #[ctx.cells,ctx.seed]
     let pre ← predicate lib ctx pre (← ctx.arguments sg input pre)
     let post ← Meta.withLocalDeclD `out (mkConst ``Values) fun out => do
       let term ← predicate lib ctx post (← ctx.arguments sg input post (some (vals out 0)))
-      Meta.mkLambdaFVars (ps.push out) term
-    let conditions := mkApp3 (mkConst ``Conditions.mk) ctx.carrier (← Meta.mkLambdaFVars ps pre) post
+      Meta.mkLambdaFVars (ps.push out) (ctx.restrict fields term (some out) false)
+    let conditions := mkApp3 (mkConst ``Conditions.mk) ctx.carrier (← Meta.mkLambdaFVars ps (ctx.restrict fields pre none false)) post
     Meta.mkLambdaFVars #[ctx.carrier,ctx.bi] conditions
 
 end Svr.Verification.Assertions

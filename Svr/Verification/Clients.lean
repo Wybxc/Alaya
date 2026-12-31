@@ -33,8 +33,8 @@ def compileClients (basis : Language.Basis) (data : Input.Clients) : Term.TermEl
     let base := checkedName ns f.label
     let result ← if f.proofs.any (·.predicate.isSome) then do
         let slots ← c.slots.zipIdx.mapM fun (s,i) =>
-          Assertions.publicSlot basis imports ((base ++ `slot).num i) s
-        let proof ← Assertions.certify basis imports base f slots
+          Assertions.publicSlot basis imports ((base ++ `slot).num i) s bindings
+        let proof ← Assertions.certify basis imports base f slots none bindings
         pure proof.slot.description
       else do
         let slots ← c.slots.mapM fun s => do return ← API.ofSlot bindings s

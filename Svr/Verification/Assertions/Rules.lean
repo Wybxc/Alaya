@@ -1,4 +1,5 @@
 import Svr.Verification.Assertions.Flow
+import Svr.Verification.Inline
 
 /-! Explicit evidence and automatic arithmetic have different roles. An
 exported rule must first have the expected spatial domain, in the given
@@ -26,7 +27,11 @@ def arithmetic (p : Expr) : MetaM (Option Expr) := do
   let state ← saveState
   try
     let goal ← Meta.mkFreshExprSyntheticOpaqueMVar p
-    let tac ← `(tactic| (try simp [Op.apply, bit, le_iff, lt_iff, Values.get, ofFields] at *) <;> omega)
+    let tac ← `(tactic|
+      (try simp [Op.apply, bit, le_iff, lt_iff, Scalar.eval, Svr.Spec.PublicSpec.clauses,
+        Svr.Spec.PublicSpec.withViews, Svr.Spec.Formula.holds, Svr.Logic.get_snapshot,
+        Svr.Verification.read_list, Svr.Verification.data_list] at *) <;>
+      (try simp [Values.get, ofFields] at *) <;> omega)
     let (rest,_) ← Elab.runTactic goal.mvarId! tac
     let e ← instantiateMVars goal
     if rest.isEmpty && !e.hasMVar && !e.hasSorry && !(← Core.getMessageLog).hasErrors then

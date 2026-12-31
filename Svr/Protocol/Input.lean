@@ -318,7 +318,6 @@ def slot (j : Json) : Except String Slot := do
   let predicate ← claim.mapM assertion
   if let some c := predicate then
     let .contract .. := c | throw "a public slot requires a function contract"
-    unless pre.isEmpty && post.isEmpty do throw "ambiguous public assertion"
   return ⟨← correctness j, layout, pre, post, j, predicate⟩
 
 /-- Compiler identities belong to the link step only. A standalone

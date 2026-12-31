@@ -252,6 +252,19 @@ fn spatial_script(
     let mut post = None;
     let mut rules = Vec::new();
     for attr in std::mem::take(attrs) {
+        // One qualified predicate per side supplies the ghost telescope.
+        // Ordinary clauses still go through the typed Rust helper. This
+        // includes fixed field views such as sep(...) and points_to(...).
+        if ((named(&attr, "requires") || named(&attr, "ensures"))
+            && attr
+                .parse_args::<Expr>()
+                .and_then(alaya_elab::language::inline::predicate::Application::new)
+                .is_err())
+            || (named(&attr, "using") && attr.parse_args::<ExprCall>().is_ok())
+        {
+            attrs.push(attr);
+            continue;
+        }
         let slot = if named(&attr, "spatial") {
             &mut ghosts
         } else if named(&attr, "requires") {
@@ -296,14 +309,11 @@ fn spatial_script(
 #[cfg(feature = "language")]
 fn predicates(mut f: ItemFn) -> Result<Tokens> {
     let script = spatial_script(&mut f.attrs, &f.sig, true)?;
-    let helpers = operations(&mut f.sig)?;
     super::loops::expand_assertions(&mut f.block)?;
+    typed_contract(&mut f)?;
     f.block
         .stmts
         .insert(0, parse_quote!(::alaya::proof! { #script }));
-    for helper in helpers.into_iter().rev() {
-        f.block.stmts.insert(0, parse_quote!(#helper));
-    }
     Ok(quote!(#f))
 }
 
@@ -316,6 +326,11 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
         return predicates(f);
     }
     super::loops::expand(&mut f.block)?;
+    typed_contract(&mut f)?;
+    Ok(quote!(#f))
+}
+
+fn typed_contract(f: &mut ItemFn) -> Result<()> {
     let operations = operations(&mut f.sig)?;
     if !f
         .attrs
@@ -325,7 +340,7 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
         for helper in operations.into_iter().rev() {
             f.block.stmts.insert(0, parse_quote!(#helper));
         }
-        return Ok(quote!(#f));
+        return Ok(());
     }
     let sig = &f.sig;
     let result: syn::Type = match &sig.output {
@@ -403,5 +418,5 @@ pub(super) fn expand(mut f: ItemFn) -> Result<Tokens> {
         }
     }})?;
     f.block.stmts.insert(0, clauses);
-    Ok(quote!(#f))
+    Ok(())
 }

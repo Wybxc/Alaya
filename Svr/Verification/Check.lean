@@ -72,13 +72,13 @@ private def verifyAll (basis : Language.Basis) (bundle : Input.Bundle) (reuse : 
     try
       if f.proofs.any (·.predicate.isSome) then
         let params ← f.operations.mapM fun (i,s) => do
-          return (i,← Assertions.publicSlot basis imports ((base ++ `operation).num i) s)
+          return (i,← Assertions.publicSlot basis imports ((base ++ `operation).num i) s bindings)
         let slots ← match Svr.Link.resolve f general params with
           | .ok ps => pure ps
           | .error err => throwError "missing spatial import contract\n{err}"
         let descriptions := slots.map Assertions.Slot.description
         let existing ← reuseFor compiled f.toProcedure descriptions bundle.libraries
-        let client ← Assertions.certify basis imports base f.toProcedure slots existing
+        let client ← Assertions.certify basis imports base f.toProcedure slots existing bindings
         general := (f.identity,client.slot) :: general
         let record := receipt f client.rows client.slot.description descriptions
         unless f.evidence.all (· == record) do

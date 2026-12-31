@@ -178,7 +178,7 @@ instance (b c ids) : Decidable (AvailableAt b c ids) := by
   unfold AvailableAt
   infer_instance
 
-theorem project {b c f h s F ids} (ready : Holds b f h c s) (external : Framed F h f)
+theorem project {b c f h s F ids} (ready : Holds b f h c s) (external : External F f.fields)
     (plan : AvailableAt b c ids) :
     ∃ xs, Selects f.fields ids xs ∧ Exposable F h (.fields xs (ids.map s.get)) := by
   have known : ids ⊆ c.storage.initialized := fun _ hi => (plan.2 _ hi).1
@@ -192,7 +192,7 @@ theorem project {b c f h s F ids} (ready : Holds b f h c s) (external : Framed F
     have check := (plan.2 _ (List.getElem_mem bound)).2
     simpa [← ready.types,eq] using check
   have fields := fieldView (sel.ready ready.ready plan.1) (ready.known.select sel known)
-    positive (F := F) (fun a ha => (external.free a ha).smaller sel.subset)
+    positive (F := F) (fun a ha => (external a ha).smaller sel.subset)
   exact ⟨xs,sel,fields⟩
 
 /-- Recover the selected assertions from physical loads and carry them
@@ -203,7 +203,7 @@ theorem Partition.frame {scope : Scope} {p : Partition} {b f h c s d} {lent : Fi
     (invoke : ∀ G, Intact G h → External G lent → Triple G ⟨cfg,h⟩ gs post scope) :
     Triple F ⟨cfg,h⟩ gs post scope := by
   have valid : AvailableAt b c p.kept := ⟨plan.2.1,fun i hi => (plan.2.2 i hi).2⟩
-  obtain ⟨xs,sel,fields⟩ := project ready external valid
+  obtain ⟨xs,sel,fields⟩ := project ready external.free valid
   refine Triple.frame fields (invoke _ (fields.intact external.intact) ?_)
   intro a ha
   rcases ha with hf | mem

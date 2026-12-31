@@ -132,10 +132,11 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
   missing p q
 
 def discharge (t : Task) (ctx : Context) (s : Scope) (index : Nat) (input : Application)
-    (names : List Svr.Spec.Member) (fuel : Option Expr) : MetaM Expr := do
+    (names : List Svr.Spec.Member) (fuel : Option Expr) (entry := false) : MetaM Expr := do
   let args ← ctx.arguments t.sig s input
   let rules ← instantiate t ctx args names
   let p ← predicate t.lib ctx input args
+  let p := if entry then ctx.restrict t.fields p else p
   let q ← flow t ctx fuel index s t.graph.rows.size
   let ans ← derive (.body t) ctx rules p q
   let proof ← ans.check rules

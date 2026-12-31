@@ -205,7 +205,11 @@ pub(crate) fn functions(tcx: TyCtxt<'_>) -> Check<Vec<(DefId, LocalDefId)>> {
     for id in tcx.iter_local_def_id() {
         if tcx.def_kind(id) != DefKind::Fn
             || tcx.item_name(id.to_def_id()).as_str() != "__alaya_contract"
-            || !crate::generated_by(tcx, id, &["requires", "ensures", "using", "total"])
+            || !crate::generated_by(
+                tcx,
+                id,
+                &["requires", "ensures", "using", "total", "spatial"],
+            )
         {
             continue;
         }
@@ -238,8 +242,14 @@ fn structural<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> bool {
     ty.is_structural_eq_shallow(tcx)
 }
 
+fn slice_input(ty: ty::Ty<'_>) -> bool {
+    matches!(ty.kind(), ty::Ref(_, inner, m) if m.is_mut() && matches!(inner.kind(), ty::Slice(_)))
+}
+
 fn shape_of<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
-    if let ty::Ref(_, inner, _) = ty.kind() {
+    if slice_input(ty) {
+        Shape::of(tcx, tcx.types.usize)
+    } else if let ty::Ref(_, inner, _) = ty.kind() {
         Shape::of(tcx, inner)
     } else {
         Shape::of(tcx, ty)
@@ -475,6 +485,9 @@ impl<'tcx> Clauses<'tcx> {
 
     fn expr(&self, e: &'tcx Expr<'tcx>) -> Check<Vec<Clause>> {
         let ty = self.types.expr_ty(e);
+        if slice_input(ty) {
+            return Err("a slice in a scalar clause must be observed through len()".into());
+        }
         let shape = shape_of(self.tcx, ty)?;
         let one = |x| scalar(self.expr(x)?);
         let value = match e.kind {
@@ -556,6 +569,20 @@ impl<'tcx> Clauses<'tcx> {
                 return entry.expr(x);
             }
             E::Call(callee, inputs) if ty.is_bool() => self.predicate(callee, inputs)?,
+            E::MethodCall(_, receiver, [], _)
+                if slice_input(self.types.expr_ty(receiver))
+                    && self.tcx.lang_items().slice_len_fn().is_some_and(|len| {
+                        self.types.type_dependent_def_id(e.hir_id) == Some(len)
+                    }) =>
+            {
+                let E::Path(ref q) = receiver.kind else {
+                    return Err("expected a slice parameter".into());
+                };
+                let Res::Local(id) = self.types.qpath_res(q, receiver.hir_id) else {
+                    return Err("expected a slice parameter".into());
+                };
+                slot(self.bindings.get(&id).ok_or("unbound slice")?.0)
+            }
             E::MethodCall(_, receiver, [], _) => {
                 super::model::projection(self.tcx, self.types, e, receiver)?;
                 // The checked field and its mathematical view occupy the
@@ -715,7 +742,7 @@ pub(crate) fn read<'tcx>(
             }
             ctx.result = out;
         } else {
-            if ty.is_ref() {
+            if ty.is_ref() && !slice_input(ty) {
                 ctx.finals.insert(ident, tail);
                 tail += shape.width();
             }
