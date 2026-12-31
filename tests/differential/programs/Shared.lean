@@ -21,6 +21,17 @@ end Clients
 #guard checked.«shared::copy_second».run 200 (ofFields [12,7,8]) ==
     .returned (ofFields [8,7,8])
 
+private def extent : Option (Int × List Int) := do
+  let cell := RustType.int ⟨2,2⟩ .u16
+  let (xs,h) ← reserveObjects .empty [.product ⟨4,2⟩ none [(0,cell),(2,cell)]]
+  let t ← storeFields h xs [13,42]
+  let base ← xs[0]?
+  let (.returned r,u) := checked.«shared::extent».image.runIn 80 t [base] (ofFields [2])
+    | none
+  return (r 0,← loadFields u xs)
+
+#guard extent == some (2,[13,42])
+
 theorem frozen (s r : Values) (post : checked.«shared::inspect».spec.contract.post s r) :
     r 1 = s 0 ∧ r 2 = s 1 := by
   have h := post.2.2.2
@@ -32,7 +43,7 @@ run_meta do
   Svr.DependencyAudit.check [``checked.«shared::replace_first».total]
     [``Clients.checked.«shared::replace_first».cfg, ``Svr.Verification.reuseCFG,
      ``checked.«shared::inspect».provides, ``Svr.Logic.TypedStatement.call] []
-  Alaya.Language.audit [``frozen, ``checked.«shared::replace_first».total,
+  Alaya.Language.audit [``frozen, ``checked.«shared::extent».total, ``checked.«shared::replace_first».total,
     ``checked.«shared::observe_twice».implementsBytes, ``checked.«shared::copy_second».total]
 
 end SharedChecks

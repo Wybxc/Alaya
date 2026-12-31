@@ -34,7 +34,7 @@ use svr_ir::{
     },
     contract::Contract,
     linking::ExtractedProcedure,
-    types::{Signature, bin},
+    types::{RustType, Signature, bin},
 };
 
 pub(crate) struct Body {
@@ -81,6 +81,35 @@ fn leaves(place: &Address, ty: &Shape, out: &mut Vec<Address>) {
     }
 }
 
+/// An instruction requiring multiple checked steps gets a private
+/// continuation after the original graph. MIR locations are stable,
+/// including borrow activations, deaths and proof markers.
+struct Expansion<'a> {
+    first: usize,
+    local: usize,
+    locals: &'a mut Vec<RustType>,
+    blocks: Vec<Block<Callee>>,
+}
+
+impl<'a> Expansion<'a> {
+    fn new(body: &mir::Body<'_>, locals: &'a mut Vec<RustType>) -> Self {
+        Self {
+            first: body.basic_blocks.len(),
+            local: body.arg_count + 1,
+            locals,
+            blocks: Vec::new(),
+        }
+    }
+    fn append(&mut self, statements: Vec<Statement>, terminator: Terminator<Callee>) -> usize {
+        let n = self.first + self.blocks.len();
+        self.blocks.push(Block {
+            statements,
+            terminator,
+        });
+        n
+    }
+}
+
 struct Frame<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     env: TypingEnv<'tcx>,
@@ -90,6 +119,7 @@ struct Frame<'a, 'tcx> {
     operations: Operations,
     environments: std::collections::HashMap<u32, (usize, ty::Ty<'tcx>)>,
     takes: owned::Takes,
+    lengths: slices::Lengths<'tcx>,
 }
 
 impl<'tcx> Frame<'_, 'tcx> {
@@ -572,12 +602,14 @@ pub(super) fn capture<'tcx>(
             .and_then(|k| environments.get(&k))
             .map_or(t, |&(_, ty)| ty)
     };
+    let lengths = slices::lengths(tcx, body)?;
     let shapes = body
         .local_decls
         .iter_enumerated()
         .map(|(local, l)| {
             if slices::metadata_slot(l.ty) && local.index() > body.arg_count
                 || slices::parameter(l.ty)
+                || lengths.contains_key(&local)
             {
                 Shape::in_env(tcx, env, tcx.types.usize)
             } else if let ty::RawPtr(inner, m) = l.ty.kind()
@@ -608,7 +640,9 @@ pub(super) fn capture<'tcx>(
         return Err("returning a loan requires one input owner and a scalar projection".into());
     }
     let mut types = body.local_decls.iter_enumerated().map(|(local, d)| {
-        let t = if slices::metadata_slot(d.ty) && local.index() > body.arg_count {
+        let t = if let Some(&ty) = lengths.get(&local) {
+            ty
+        } else if slices::metadata_slot(d.ty) && local.index() > body.arg_count {
             tcx.types.usize
         } else {
             d.ty
@@ -659,10 +693,11 @@ pub(super) fn capture<'tcx>(
         reservations,
         operations: Operations::check(body)?,
         environments,
+        lengths,
         takes: Default::default(),
     };
     frame.register_takes(&mut locals)?;
-    let mut expansion = owned::Expansion::new(body, &mut locals);
+    let mut expansion = Expansion::new(body, &mut locals);
     let mut calls = vec![];
     let mut markers = vec![];
     let mut blocks = vec![];
@@ -679,9 +714,13 @@ pub(super) fn capture<'tcx>(
                     .map_err(|e| format!("{loc:?}: {e}"))?,
             );
         }
-        let terminator = match frame.owned_terminator(bb, &data.terminator.kind, &mut expansion)? {
-            Some(t) => t,
-            None => frame.terminator(&data.terminator.kind, &mut calls)?,
+        let t = &data.terminator.kind;
+        let terminator = if let Some(step) = frame.slice_len(t, &mut expansion)? {
+            step
+        } else if let Some(step) = frame.owned_terminator(bb, t, &mut expansion)? {
+            step
+        } else {
+            frame.terminator(t, &mut calls)?
         };
         blocks.push(Block {
             statements,

@@ -277,7 +277,7 @@ requires a stronger callee guarantee.
 The general Lean specification accepts assertions on the input and
 return resources. The Rust interface currently specializes it to scalar
 observations, borrowed fields, mutable integer slices and thin owned pointers.
-It handles indexed accesses and whole-slice arguments, with ghost types inferred from
+It handles indexed accesses, whole-slice arguments and the [length query](../../examples/getting-started/examples/shared.rs) on a mutable slice. SVR checks the temporary reborrow and reads only the descriptor. It infers ghost types from
 exported definitions. The caller must provide enough spatial information
 to infer each ghost. For operation refinement the index map must depend
 only on the promised ghost parameters and work for all actual inputs.

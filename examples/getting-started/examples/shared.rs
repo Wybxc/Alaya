@@ -37,4 +37,10 @@ pub fn copy_second(output: &mut u16, input: &(u16, u16)) {
     *output = input.1;
 }
 
+// Each length query borrows only for the duration of the call.
+#[alaya::ensures(result == data.len())]
+pub fn extent(data: &mut [u16]) -> usize {
+    data.len()
+}
+
 fn main() {}

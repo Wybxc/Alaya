@@ -3,8 +3,8 @@
 //! Load, overwrite, and conditional drop remain distinct checked steps.
 //! Append expansion blocks so no original location is renumbered.
 use super::{
-    Address, Block, Callee, Check, Frame, Location, MirOperand, Place, ProjectionElem, R, S, Shape,
-    Statement, T, Terminator, address, mir, number, rust_type_in, ty,
+    Address, Callee, Check, Expansion, Frame, Location, MirOperand, Place, ProjectionElem, R, S,
+    Shape, Statement, T, Terminator, address, mir, number, rust_type_in, ty,
 };
 use rustc_hir::def::DefKind;
 use std::collections::BTreeMap;
@@ -18,30 +18,7 @@ pub(super) struct Take {
 }
 pub(super) type Takes = BTreeMap<mir::BasicBlock, Take>;
 
-pub(super) struct Expansion<'a> {
-    first: usize,
-    local: usize,
-    locals: &'a mut Vec<RustType>,
-    pub(super) blocks: Vec<Block<Callee>>,
-}
-
-impl<'a> Expansion<'a> {
-    pub(super) fn new(body: &mir::Body<'_>, locals: &'a mut Vec<RustType>) -> Self {
-        Self {
-            first: body.basic_blocks.len(),
-            local: body.arg_count + 1,
-            locals,
-            blocks: Vec::new(),
-        }
-    }
-    fn append(&mut self, statements: Vec<Statement>, terminator: Terminator<Callee>) -> usize {
-        let n = self.first + self.blocks.len();
-        self.blocks.push(Block {
-            statements,
-            terminator,
-        });
-        n
-    }
+impl Expansion<'_> {
     /// MIR still contains structural drop glue before drop elaboration.
     /// Preserve declaration order, including partially moved aggregates.
     /// The semantics checks initialization at each individual drop.
