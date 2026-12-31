@@ -147,14 +147,20 @@ private def establish (base : Name) (t : Task) (vars : Bindings) (instanceSpec :
   let g := t.graph
   let xs := (vars.map Prod.snd).toArray
   let graph ← g.reify base
+  let eff := mkApp (mkConst ``Resource.Demand.effect) graph.entry.need
+  let expected := toExpr g.effect
+  let stack := mkNatLit (objectCost g.code.body.cfg.objects)
+  let actual := mkApp2 (mkConst ``HeapEffect.external) eff stack
+  let budget ← proveChecked (base ++ `effectBound) (← Meta.mkEq actual expected) (← Meta.mkEqRefl expected)
   let plan ← defineChecked (base ++ `derivation) (← Meta.mkLambdaFVars xs (← derivation t graph vars))
   let p := mkAppN plan xs
   let obligations := mkApp3 (mkConst ``Resource.Obligations) g.source p instanceSpec
   let evidence ← solution t vars
   let deriv ← proveChecked (base ++ `discharged) (← Meta.mkForallFVars xs obligations)
     (← Meta.mkLambdaFVars xs evidence)
-  return mkAppN (mkConst ``Resource.certify)
-    #[g.source,p,instanceSpec,← okRefl (toExpr ()),← okRefl (toExpr (roots g.code.body)),mkAppN deriv xs]
+  return mkAppN (mkConst ``Resource.certifyBound)
+    #[g.source,p,instanceSpec,stack,expected,← Meta.mkEqRefl stack,budget,
+      ← okRefl (toExpr ()),← okRefl (toExpr (roots g.code.body)),mkAppN deriv xs]
 
 private def fullCapacity : Nat := 2^63 - 1
 

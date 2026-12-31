@@ -77,6 +77,9 @@ theorem covers.units_le (a : p.covers q) : q.units ≤ p.units := Nat.sub_le_sub
 theorem covers.stable (a : p.covers q) (zero : p.rank = 0) : q.rank = 0 :=
   Nat.eq_zero_of_le_zero (zero ▸ a.1 : q.rank ≤ 0)
 
+@[simp] theorem join_empty (p : HeapEffect) : p.join empty = p := by
+  rcases p with ⟨r,_|n⟩ <;> simp [join,empty,combine,known,count]
+
 theorem join_left (p q : HeapEffect) : (join p q).covers p := by
   refine ⟨Nat.le_max_left ..,?_⟩
   cases a : p.history <;> cases b : q.history <;> simp [known,count,join,combine,a,b] <;> omega

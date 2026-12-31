@@ -172,6 +172,18 @@ theorem certify (u : OpenSource) (p : Derivation u) (api : Contract)
   refine Executes.strengthen beginExec (p.plan i code bound _ _ _ _ (Scope.refl _) ?_ _)
   exact fun site s => (induction code bound steps site s).restrict (Scope.full u.mode).earlier
 
+/-- Separate the stack-layout computation from potentially large dynamic
+heap costs. Both normal forms have a checked equality witness. -/
+theorem certifyBound (u : OpenSource) (p : Derivation u) (api : Contract)
+    (stack : Nat) (effect : HeapEffect)
+    (size : objectCost u.body.cfg.objects = stack)
+    (budget : p.start.effect.external stack = effect)
+    (checked : u.toSource.validate = .ok ())
+    (initial : replay [] (acquire u.body) = .ok (roots u.body))
+    (proof : Obligations p api) : Correct u.body u.slots api u.mode effect := by
+  rw [← budget,← size]
+  exact certify u p api checked initial proof
+
 theorem Correct.satisfies {body : Body} {slots} {api : Contract} {mode : Correctness} {effect : HeapEffect}
     (proof : Correct body slots api mode effect)
     (i : Image) (code : i.body = body) (bound : Link.Supplied Implements i slots)
@@ -180,6 +192,6 @@ theorem Correct.satisfies {body : Body} {slots} {api : Contract} {mode : Correct
   rw [← code]
   exact (proof i code bound).satisfies space
 
-run_meta Alaya.Language.audit [``certify, ``induction, ``Correct.satisfies]
+run_meta Alaya.Language.audit [``certify, ``certifyBound, ``induction, ``Correct.satisfies]
 
 end Svr.VC.Resource

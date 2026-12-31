@@ -1,6 +1,6 @@
 import Svr.VC.Procedure
 import Svr.Logic.Program.Box
-import Svr.Logic.Program.Buffer
+import Svr.Logic.Program.Copy
 
 /-! Spatial premises for the same inspected rows as the scalar automation.
 They are ordinary BI assertions. A successor can be a proved suffix or
@@ -14,7 +14,26 @@ structure Demand where
   effect : HeapEffect
   run : (A : Type) → BI A → Cells A → (Values → A) → Back A → Values → A
 
-def alternatives (ds : List Demand) := (ds.map Demand.effect).foldr HeapEffect.join .empty
+/-- A straight-line step passes its successor's bound through unchanged.
+Recomputing a maximum and an optional history at every assignment forces
+the kernel to normalize the entire suffix at each call. -/
+def alternatives (ds : List Demand) :=
+  match ds with
+  | [d] => d.effect
+  | _ => (ds.map Demand.effect).foldr HeapEffect.join .empty
+
+private theorem alternatives_fold (ds : List Demand) :
+    alternatives ds = (ds.map Demand.effect).foldr HeapEffect.join .empty := by
+  match ds with
+  | [] | _ :: _ :: _ => rfl
+  | [d] =>
+    change d.effect = d.effect.join .empty
+    exact (HeapEffect.join_empty _).symm
+
+private theorem alternatives_cons (d : Demand) (ds : List Demand) :
+    alternatives (d :: ds) = d.effect.join (alternatives ds) := by
+  rw [alternatives_fold,alternatives_fold]
+  rfl
 
 def charge (cap : Nat) (slots : List HeapEffect) (remaining : HeapEffect) : Action → HeapEffect
   | .allocArray _ ty .. => remaining.spend (bufferCost ty cap)
@@ -38,6 +57,18 @@ def require (φ : Prop) (P : A) := Alaya.BI.emptyFact b φ ∗ₙ P
 
 def allocateBuffer (cell : Cells A) (ty : ScalarType) (n : Int) (k : Int → A) :=
   Alaya.BI.saved b (freshBuffer b cell ty n) k
+
+structure Transfer where
+  fromCap : Int
+  toCap : Int
+  values : List Int
+
+def copyBuffer (cell : Cells A) (ty : ScalarType) (src dst n : Int) (next : A) :=
+  Alaya.BI.existsOf b fun r : Transfer =>
+    require (n = r.values.length ∧ n ≤ r.toCap) <|
+      cell (.array ty []) dst r.toCap ∗ₙ cell (.array ty r.values) src r.fromCap ∗ₙ
+        ((cell (.array ty r.values) dst r.toCap ∗ₙ cell (.array ty r.values) src r.fromCap)
+          -∗ₙ next)
 
 def releaseBuffer (cell : Cells A) (ty : ScalarType) (key n : Int) (next : A) :=
   Alaya.BI.existsOf b fun xs => cell (.array ty xs) key n ∗ₙ next
@@ -138,6 +169,8 @@ def action (cap : Nat) (mode : Correctness) (slots : List Procedure) (sig : Svr.
     let n := count.eval s
     require (0 < n ∧ n.toNat * ty.layout.size ≤ bufferLimit ty cap) <|
       allocateBuffer cell ty n fun key => first ds (patch size s (List.range' dst 1) [key])
+  | .copyArray ty src dst count _ =>
+    copyBuffer cell ty (src.eval s) (dst.eval s) (count.eval s) (first ds s)
   | .freeArray ty ptr count _ =>
     releaseBuffer cell ty (ptr.eval s) (count.eval s) (first ds s)
   | .allocate dst ty value _ =>
@@ -287,6 +320,7 @@ theorem paths {u : OpenSource} {es alternatives}
   | nil => exact .nil
   | cons arrival proof _ tail =>
     obtain ⟨equal,perm⟩ := arrive_sound arrival
+    rw [alternatives_cons] at budget
     have left := budget.trans (HeapEffect.join_left _ _)
     have right := budget.trans (HeapEffect.join_right _ _)
     refine .cons (fun s => ⟨_,perm,?_⟩) (tail right)
@@ -367,6 +401,9 @@ theorem sound (cap : Nat) {mode : Correctness} (le : scope ≤ .full mode) {es a
     exact Executes.advance p (p.moveSwitch choice) after
   | allocArray =>
     exact learn fun bound => Executes.allocArray p bound fun _ => direct ready _
+  | copyArray =>
+    exact choose fun r => learn fun size => Executes.copyArray
+      (xs := r.values) (a := r.fromCap) (b := r.toCap) p size (direct ready s)
   | freeArray =>
     exact choose fun xs => Executes.freeArray (contents := xs) p (direct ready s)
   | allocate =>

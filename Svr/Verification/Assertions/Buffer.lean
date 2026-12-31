@@ -51,6 +51,32 @@ def bufferLifetime (c : Context) (p q : Expr)
   let proof := c.law ``Resource.freeing #[p,k,s.frame,cell,ty,key,n,xs,split,next.proof]
   return {next with proof}
 
+def bufferCopy (c : Context) (p q : Expr)
+    (step : Expr → Expr → MetaM Answer) : MetaM Answer := do
+  let a := q.getAppArgs
+  let (cell,ty,src,dst,n,k) := (a[2]!,a[3]!,a[4]!,a[5]!,a[6]!,q.appArg!)
+  let block (xs key cap : Expr) :=
+    mkApp3 cell (mkApp2 (mkConst ``CellPath.array) ty xs) key cap
+  let dstCap ← Meta.mkFreshExprMVar (mkConst ``Int)
+  let srcCap ← Meta.mkFreshExprMVar (mkConst ``Int)
+  let values ← Meta.mkFreshExprMVar ints
+  let some out ← c.select p (block emptyList dst dstCap) (some sameArguments)
+    | throwError "copy requires an empty destination buffer"
+  let some input ← c.select out.frame (block values src srcCap) (some sameArguments)
+    | throwError "copy requires a separate initialized source buffer"
+  let xs ← instantiateMVars values
+  let toCap ← instantiateMVars dstCap
+  let fromCap ← instantiateMVars srcCap
+  if xs.hasMVar || toCap.hasMVar || fromCap.hasMVar then throwError "unknown buffer at copy"
+  let some offset ← offsetProof n xs
+    | throwError "copy count must match the initialized prefix"
+  let some space ← arithmetic (mkIntLE n toCap)
+    | throwError "copy count may exceed the destination capacity"
+  let next ← step (c.sep (block xs dst toCap) (c.sep (block xs src fromCap) input.frame)) k
+  let proof := c.law ``Resource.copying #[p,k,out.frame,input.frame,cell,ty,src,dst,n,fromCap,
+    toCap,xs,offset,space,← instantiateMVars out.proof,← instantiateMVars input.proof,next.proof]
+  return {next with proof}
+
 def rawAccess (t : Task) (c : Context) (p q : Expr)
     (step : Expr → Expr → MetaM Answer) : MetaM Answer := do
   let a := q.getAppArgs

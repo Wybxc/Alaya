@@ -364,6 +364,11 @@ the original element type and the captured count across copies of
 bytes with poison and introduces a fresh ticket. The numeric part of
 the pointer determines `is_null()`, independently of provenance.
 Deallocation requires the original layout and the entire allocation.
+The [machine copy](../Svr/Semantics/Radium/Copy.lean) checks alignment,
+bounds and disjointness of both ranges. [Its memory proof](../Svr/Logic/Memory/Copy.lean)
+preserves the source and the destination's spare bytes. [The program
+rule](../Svr/Logic/Program/Copy.lean) derives disjointness from two
+allocation tickets and updates the destination alone.
 Returned struct fields are available to postconditions in declaration order.
 [Heap effects](../Svr/Logic/Program/Funding.lean) track changes to the live
 allocation map and bound address and identity usage independently of WP/TWP.
@@ -401,7 +406,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/18` artifact retains the corresponding definition IDs.
+   The full `svr/program/19` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,

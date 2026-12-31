@@ -257,6 +257,8 @@ private def terminator (j : Json) : Except String Terminator := do
   | [.str "unreachable"] => return .unreachable
   | [.str "alloc_array",ty,n,dst,next] =>
     return .allocArray (← bufferElement ty) (← operand n) (← place dst) (← next.getNat?)
+  | [.str "copy_array",src,dst,n,next] =>
+    return .copyArray (← place src) (← place dst) (← operand n) (← next.getNat?)
   | [.str "free_array",ty,p,n,next] =>
     return .freeArray (← bufferElement ty) (← place p) (← operand n) (← next.getNat?)
   | [.str "new_box",v,p,n] => return .newBox (← operand v) (← place p) (← n.getNat?)
@@ -508,7 +510,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/18" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/19" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

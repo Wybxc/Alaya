@@ -41,6 +41,17 @@ theorem allocating (cell : Cells A) (ty : ScalarType) (n : Int) (k : Int → A)
   refine BI.forall_intro fun key => BI.wand_intro (Complete.trans BI.sep_symm ?_)
   exact Complete.trans BI.sep_assoc.mp (Alaya.BI.emptyElim b _ _ _ (after key))
 
+theorem copying {S : A} (cell : Cells A) (ty : ScalarType) (src dst n a c : Int) (xs : List Int)
+    (count : n = xs.length) (space : n ≤ c)
+    (dest : P ⊢ₙ cell (.array ty []) dst c ∗ₙ R)
+    (source : R ⊢ₙ cell (.array ty xs) src a ∗ₙ S)
+    (after : cell (.array ty xs) dst c ∗ₙ cell (.array ty xs) src a ∗ₙ S ⊢ₙ Q) :
+    P ⊢ₙ copyBuffer cell ty src dst n Q := by
+  refine Complete.trans ?_ (Alaya.BI.witness b _ (Transfer.mk a c xs))
+  refine guardIntro _ ⟨count,space⟩ (Complete.trans dest (BI.sep_mono_right ?_))
+  refine Complete.trans source (BI.sep_mono_right (BI.wand_intro ?_))
+  exact Complete.trans BI.sep_symm (Complete.trans BI.sep_assoc.mp after)
+
 theorem freeing (cell : Cells A) (ty : ScalarType) (key n : Int) (xs : List Int)
     (split : P ⊢ₙ cell (.array ty xs) key n ∗ₙ R)
     (after : R ⊢ₙ Q) : P ⊢ₙ releaseBuffer cell ty key n Q := by

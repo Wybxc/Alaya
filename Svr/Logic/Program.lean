@@ -4,6 +4,7 @@ import Svr.Logic.Program.Dynamic
 import Svr.Logic.Program.Allocation
 import Svr.Logic.Program.Box
 import Svr.Logic.Program.Buffer
+import Svr.Logic.Program.Copy
 import Svr.Logic.Program.Rules
 import Svr.Logic.Program.Spec
 import Svr.Logic.Program.General

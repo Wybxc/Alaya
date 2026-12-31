@@ -1,4 +1,5 @@
 import Svr.Semantics.Call
+import Svr.Semantics.Radium.Copy
 
 /-! Fetch a typed place operation from one MIR point. Executing it
 consumes the current physical memory and returns its successor. Neither
@@ -91,7 +92,7 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let y ← locate b refs .write dest
     let .dataPtr _ writable _ := x.type | throw "cast requires a raw pointer"
     let .dataPtr _ mutable _ := y.type | throw "expected raw pointer destination"
-    unless x.type.valid && y.type.valid && writable == mutable do throw "invalid raw pointer cast"
+    unless x.type.valid && y.type.valid && (!mutable || writable) do throw "invalid raw pointer cast"
     return .assign y.base [.rawAddress] (.fields [.slot x.base]) (← nextEdge pc refs)
   | .assign dest es =>
     let place ← resolve b (← get).storage refs dest
@@ -221,6 +222,14 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     let .dataPtr _ true _ := dst.type | throw "expected writable allocation destination"
     unless dst.type.valid do throw "invalid raw pointer layout"
     return .allocArray dst.base ty n (← nextEdge ⟨i,0⟩ refs)
+  | .copyArray src dst count i =>
+    let x ← locate b refs .read src
+    let y ← locate b refs .read dst
+    let .dataPtr _ _ ty := x.type | throw "expected raw copy source"
+    let .dataPtr _ true out := y.type | throw "expected writable copy destination"
+    unless x.type.valid && y.type.valid && ty == out do throw "invalid copy element type"
+    let n ← operand b refs count
+    return .copyArray ty (.slot x.base) (.slot y.base) n (← nextEdge ⟨i,0⟩ refs)
   | .freeArray ty ptr count i =>
     let p ← locate b refs .read ptr
     let .dataPtr _ true _ := p.type | throw "expected writable allocation base"
@@ -309,6 +318,14 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
     let (p,t) ← h.reserve .heap (ty.layout.physical.array n.toNat)
     let u ← storeFields t ((addresses.drop base).take 1) [Radium.Handle.observe p]
     follow es image f u k e next
+  | .copyArray ty src dst count e => do
+    let x ← evaluate h addresses src
+    let y ← evaluate h addresses dst
+    let n ← evaluate h addresses count
+    guard (0 ≤ n ∧ n.toNat * ty.layout.size < 2^63)
+    let t ← Radium.Region.copy h (Radium.Handle.location x) (Radium.Handle.location y)
+      ty.layout.physical n.toNat
+    follow es image f t k e next
   | .freeArray ty ptr count e => do
     let key ← evaluate h addresses ptr
     let n ← evaluate h addresses count

@@ -54,6 +54,10 @@ def Checked (b : Body) (c : Control) : Action → Prop
     (∀ i ∈ reads count, i ∈ c.storage.initialized) ∧
     Writes b base [.rawAddress] ∧ InitializedAfter c base 1 e ∧
     ty.Representable ∧ ty.layout.physical.wellFormed = true ∧ 0 < ty.layout.size ∧ ty.isAddress = false
+  | .copyArray _ src dst count e =>
+    (∀ i ∈ reads src, i ∈ c.storage.initialized) ∧
+    (∀ i ∈ reads dst, i ∈ c.storage.initialized) ∧
+    (∀ i ∈ reads count, i ∈ c.storage.initialized) ∧ NoNewFields c e
   | .freeArray _ ptr count e =>
     (∀ i ∈ reads ptr ++ reads count, i ∈ c.storage.initialized) ∧ NoNewFields c e
   | .allocate base ty z e =>

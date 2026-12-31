@@ -536,6 +536,43 @@ pub unsafe fn fill(p:*mut u32,c:usize,i:usize,z:u32) {
         verify(root, "tail", reason)
 
 
+def copying(root):
+    """The count follows the source initialization and the destination layout."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["transfer"]\n')
+    program = """
+#[alaya::module]
+pub mod model {
+    #[logic]
+    pub fn before(a:fn(Int,Int,List<Int>)->IProp,p:Int,q:Int,c:Int,d:Int,n:Int,xs:List<Int>)->IProp {
+        sep(empty(n == ofNat(length(xs)) && n <= d),
+            sep(a(p,c,xs),a(q,d,nil())))
+    }
+    #[logic]
+    pub fn after(a:fn(Int,Int,List<Int>)->IProp,p:Int,q:Int,c:Int,d:Int,xs:List<Int>)->IProp {
+        sep(a(p,c,xs),a(q,d,xs))
+    }
+}
+
+#[alaya::spatial(xs)]
+#[requires(model::before(buffer(p),p,q,c,d,n,xs))]
+#[ensures(model::after(buffer(p),p,q,c,d,xs))]
+pub unsafe fn transfer(p:*mut u32,q:*mut u32,c:usize,d:usize,n:usize) {
+    unsafe { std::ptr::copy_nonoverlapping(p,q,n); }
+}
+"""
+    source = package(root, "transfer", program)
+    verify(root, "transfer")
+    for case, reason in [
+        (program.replace("n <= d", "n <= c"), "exceed the destination capacity"),
+        (program.replace("n == ofNat", "n >= ofNat"), "must match the initialized prefix"),
+        (program.replace("nonoverlapping(p,q", "nonoverlapping(p,p"), "empty destination"),
+        (program.replace("a(q,d,xs)", "a(q,d,nil())"), "contract verification failed"),
+        (program.replace("a(q,d,nil())", "a(q,d,xs)"), "empty destination"),
+    ]:
+        source.write_text(case)
+        verify(root, "transfer", reason)
+
+
 def allocations(root):
     """A dynamically sized u32 allocation needs its matching ticket and layout."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["heap"]\n')
@@ -647,6 +684,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        copying(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         allocations(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

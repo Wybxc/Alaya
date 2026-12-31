@@ -9,6 +9,7 @@ use super::{
     T, Terminator, TyCtxt, address, mir, number, ty,
 };
 use rustc_hir::def::DefKind;
+use rustc_span::sym;
 use std::collections::HashSet;
 use svr_ir::cfg::IndexBase;
 
@@ -144,6 +145,18 @@ impl<'tcx> Frame<'_, 'tcx> {
         dst: Place<'tcx>,
         rhs: &R<'tcx>,
     ) -> Check<Option<Statement>> {
+        if let R::Cast(
+            mir::CastKind::PointerCoercion(ty::adjustment::PointerCoercion::MutToConstPointer, _),
+            value,
+            _,
+        ) = rhs
+        {
+            let source = value.place().ok_or("expected a raw pointer source")?;
+            return Ok(Some(Statement::CastPointer(
+                self.place(dst)?.0,
+                self.place(source)?.0,
+            )));
+        }
         let R::Use(value, _) = rhs else {
             return Ok(None);
         };
@@ -198,6 +211,26 @@ impl<'tcx> Frame<'_, 'tcx> {
         else {
             return Ok(None);
         };
+        if let Some((id, _)) = func.const_fn_def()
+            && (self
+                .tcx
+                .is_diagnostic_item(sym::ptr_copy_nonoverlapping, id)
+                || self.tcx.intrinsic(id).is_some_and(|intrinsic| {
+                    intrinsic.name == ty::Intrinsic::Rustc(sym::copy_nonoverlapping)
+                }))
+        {
+            let [src, dst, count] = &args[..] else {
+                return Err("invalid non-overlapping copy signature".into());
+            };
+            let from = src.node.place().ok_or("expected a raw copy source")?;
+            let to = dst.node.place().ok_or("expected a raw copy destination")?;
+            return Ok(Some(Terminator::CopyArray(
+                self.place(from)?.0,
+                self.place(to)?.0,
+                self.operand(&count.node)?,
+                target.index(),
+            )));
+        }
         let Some(op) = method(self.tcx, func) else {
             return Ok(None);
         };

@@ -10,14 +10,17 @@ open Svr.Logic.Spatial (Scope)
 
 def defineChecked (name : Name) (value : Expr) : MetaM Expr := do
   let type ← Meta.inferType value
-  Language.addChecked (.defnDecl {name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
+  try
+    Language.addChecked (.defnDecl {name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
+  catch e => throwError "checking definition {name}\n{e.toMessageData}"
   enableRealizationsForConst name
   return mkConst name
 
 def proveChecked (name : Name) (type value : Expr) : MetaM Expr := do
   if value.hasMVar || value.hasSorry || type.hasMVar || type.hasSorry then
     throwError "a verification condition is not proved"
-  Language.addChecked (.thmDecl {name, levelParams := [], type, value})
+  try Language.addChecked (.thmDecl {name, levelParams := [], type, value})
+  catch e => throwError "checking theorem {name}\n{e.toMessageData}"
   return mkConst name
 
 def okRefl (value : Expr) : MetaM Expr := do

@@ -144,4 +144,43 @@ private def use (n : Int) : Result × Nat :=
 #guard (use 4611686018427387904).1 == .fault
 #guard (match use 5 with | (.returned vs,0) => vs 0 == 33 | _ => false)
 
+def extend (xs : List Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => sep b
+     (emptyFact b ((((0 < s 2 ∧ s 1 = xs.length) ∧ s 1 ≤ s 2) ∧ s 2 < s 3) ∧ s 3 < 4611686018427387904))
+     (cell (.array ty xs) (s 0) (s 2)),
+   fun cell s r => sep b (emptyFact b ((0 < r 0 ∧ r 1 = s 1) ∧ r 2 = s 3))
+     (cell (.array ty xs) (r 0) (r 2))⟩
+
+theorem grow (xs : List Int) :
+    Realizes checked.«mini_vec::grow».image (extend xs) .total (.heap 9223372036854776325) :=
+  checked.«mini_vec::grow».spatial xs
+
+run_meta do
+  Svr.DependencyAudit.check [``Clients.checked.«mini_vec::grow».cfg]
+    [``Resource.calling, ``Resource.copying] [``checked.«mini_vec::with_capacity».provides]
+  Svr.DependencyAudit.check [``grow] [``Executes.allocArray, ``Executes.copyArray, ``Executes.freeArray,
+    ``Svr.Logic.Memory.Buffer.copy, ``HeapStep.source] []
+  Alaya.Language.audit [``grow]
+
+private def resize (vs : List Int) : Option (List Int) := do
+  let image := checked.«mini_vec::grow».image
+  let (p,h) ← Radium.Heap.empty.reserve .heap (ty.layout.physical.array 3)
+  let fields (atBase : Radium.Loc) : Fields :=
+    (List.range vs.length).map fun i : Nat => ⟨atBase.offset ty.layout.physical i,ty⟩
+  let (roots,h) ← reserveObjects h image.body.cfg.signature.owners
+  let v := [Radium.Handle.observe p,Int.ofNat vs.length,3]
+  let h ← storeFields h (roots ++ fields p) (v ++ vs)
+  let (.returned _,t) := image.runIn 1000 h roots (ofFields (v ++ [8])) | none
+  let [key,n,cap] ← loadFields t roots | none
+  let q := Radium.Handle.location key
+  guard (0 < key && key != Radium.Handle.observe p && n == vs.length && cap == 8)
+  guard (!(t.alive p) && t.alive q && live t == live h)
+  let spare : Field := ⟨q.offset ty.layout.physical n,ty⟩
+  guard (spare.load t).isNone
+  loadFields t (fields q)
+
+#guard resize [] == some []
+#guard resize [33,44] == some [33,44]
+#guard resize [33,44,55] == some [33,44,55]
+
 end MiniVecChecks

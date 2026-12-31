@@ -411,6 +411,17 @@ fails the checker retries with the full layout limit. Two unrestricted
 reservations of this size cannot coexist on the 64-bit machine. SVR
 rejects a public heap budget that cannot fit even on the empty heap.
 
+`grow` needs `len == ofNat(length(xs))` and `len <= cap < n`, with `n`
+inside the layout limit. Its call to `with_capacity` supplies an empty
+buffer and a fresh allocation ticket. The two tickets prove that
+`std::ptr::copy_nonoverlapping` has disjoint source and destination
+regions. The checked count equals the length of the initialized prefix,
+including when the vector is empty. The caller retains both tickets and
+the contents of the source until it frees the old allocation. The new
+buffer owns the same sequence and an uninitialized suffix.
+The current rule handles full prefixes copied into a separate empty
+allocation of the same scalar type.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and

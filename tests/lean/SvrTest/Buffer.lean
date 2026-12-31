@@ -1,4 +1,4 @@
-import Svr.Logic.Memory.Buffer
+import Svr.Logic.Memory.Copy
 import Alaya.Language.Audit
 
 namespace SvrTest.Buffer
@@ -52,6 +52,19 @@ theorem cycle (h : Heap) (room : Room h (Heap.LayoutCost layout)) :
     exact HeapSlot.preserve apart k3 (shape_active h3)
       (HeapSlot.preserve apart k2 (shape_active h2) (HeapSlot.preserve apart k1 (shape_active h1) old))
 
-run_meta Alaya.Language.audit [``cycle, ``Buffer.write, ``Buffer.read, ``Contents.bound]
+private def within : Option (List Int) := do
+  let (p,h) ← Heap.empty.allocate .heap layout (encode u16 [13,27,0,0])
+  let l := u16.layout.physical
+  guard (Region.copy h p (p.offset l 1) l 2).isNone
+  guard (Region.copy h p (p.offset l 3) l 2).isNone
+  guard (Region.copy h p (p.shift 3) l 1).isNone
+  let t ← Region.copy h p (p.offset l 2) l 2
+  (List.range 4).mapM fun i : Nat => Field.load ⟨p.offset l i,u16⟩ t
+
+-- The machine may copy disjoint ranges within one allocation, even
+-- though the current rule for clients uses two allocation tickets.
+#guard within == some [13,27,13,27]
+
+run_meta Alaya.Language.audit [``cycle, ``Buffer.copy, ``Buffer.write, ``Buffer.read, ``Contents.bound]
 
 end SvrTest.Buffer

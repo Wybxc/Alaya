@@ -110,6 +110,35 @@ pub mod sequence {
             block(p, c, append(xs, cons(z, nil()))),
         )
     }
+
+    #[logic]
+    pub fn extend(
+        block: fn(Int, Int, List<Int>) -> IProp,
+        p: Int,
+        l: Int,
+        c: Int,
+        n: Int,
+        xs: List<Int>,
+    ) -> IProp {
+        sep(
+            empty(0 < c && l == ofNat(length(xs)) && l <= c && c < n && n < 4611686018427387904),
+            block(p, c, xs),
+        )
+    }
+
+    #[logic]
+    pub fn grown(
+        block: fn(Int, Int, List<Int>) -> IProp,
+        l: Int,
+        n: Int,
+        q: Int,
+        m: Int,
+        d: Int,
+        xs: List<Int>,
+    ) -> IProp {
+        sep(empty(0 < q && m == l && d == n), block(q, d, xs))
+    }
+
     #[logic]
     pub fn fits(n: Int) -> IProp {
         empty(0 < n && n < 4611686018427387904)
@@ -227,6 +256,23 @@ pub fn round_trip(n: usize, x: u16) -> u16 {
     let old = push_pop(&mut b, x);
     destroy(b);
     old
+}
+
+#[alaya::spatial(xs)]
+#[requires(sequence::extend(buffer(b.ptr), b.ptr, b.len, b.cap, n, xs))]
+#[ensures(sequence::grown(buffer(b.ptr), b.len, n, final_value(b.ptr), final_value(b.len), final_value(b.cap), xs))]
+pub fn grow(b: &mut MiniVec<u16>, n: usize) {
+    assert!(n > b.cap);
+    let new = with_capacity(n);
+    let old = std::alloc::Layout::array::<u16>(b.cap).unwrap();
+    // SAFETY: the two live allocations are disjoint. Exactly len elements
+    // have been initialized, and all fit in the destination.
+    unsafe {
+        std::ptr::copy_nonoverlapping(b.ptr, new.ptr, b.len);
+        std::alloc::dealloc(b.ptr.cast(), old);
+    }
+    b.ptr = new.ptr;
+    b.cap = n;
 }
 
 fn main() {}

@@ -362,7 +362,10 @@ wand 中，每轮必须归还源单元和更新后的目标单元。[独立检�
 [独立检查](../tests/differential/programs/MiniVec.lean)验证调用只依赖公开契约，并核对物理堆。
 `with_capacity` 通过 `Layout::array` 和全局分配器建立空前缀，`destroy` 用原布局显式释放。
 `round_trip` 从运行时容量开始验证分配、追加、弹出与释放。和 Box 一样，证明需要
-足够的分配额度，不覆盖分配失败。扩容、`get_mut`、一般析构与展开还需继续推进。
+足够的分配额度，不覆盖分配失败。`grow` 借助构造函数获得新分配，
+通过 `copy_nonoverlapping` 复制已初始化前缀，回收旧分配并保留元素序列。
+[复制规则](../Svr/Logic/Program/Copy.lean)使用两份分配凭据证明互不重叠。
+`get_mut`、一般析构与展开还需继续推进。
 
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |

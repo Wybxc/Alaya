@@ -120,6 +120,9 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let limit := Svr.Logic.Spatial.bufferLimit ty t.graph.capacity
         let valid := mkAnd (mkIntLT (mkIntLit 0) n) (← Meta.mkLe bytes (mkNatLit limit))
         pure (guard valid (ctx.law ``Resource.allocateBuffer #[ctx.cells,toExpr ty,n,k]))
+      | .copyArray ty src dst count _ => do
+        pure (ctx.law ``Resource.copyBuffer
+          #[ctx.cells,toExpr ty,math s src,math s dst,math s count,← next s])
       | .freeArray ty ptr count _ => do
         pure (ctx.law ``Resource.releaseBuffer
           #[ctx.cells,toExpr ty,math s ptr,math s count,← next s])
