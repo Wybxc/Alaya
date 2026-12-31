@@ -1,5 +1,7 @@
 //! A compiler procedure gains local call slots, resolved predicates and
 //! monomorphic law signatures together. Only then can it enter a program.
+mod instances;
+
 use crate::{
     annotation::{Annotations, LogicalApplication, Site},
     cfg::{Body, Callee, ImportSlot, Terminator},
@@ -210,6 +212,7 @@ impl LinkedProgram {
         if functions.is_empty() {
             return Err("empty program".into());
         }
+        instances::materialize(&mut functions)?;
         let mut names = BTreeSet::new();
         let mut available = BTreeSet::new();
         let mut needed = BTreeSet::new();

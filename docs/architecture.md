@@ -333,6 +333,16 @@ its resource and a continuation which can restore the containing fields
 at the final value. The ordinary [access rules](../Svr/Logic/Program/Access.lean)
 perform reads and writes.
 
+An [optional projection](../crates/svr-rustc/src/mir/projections.rs) such as
+`Option<&mut T>` carries the null niche or the address of a first field
+at offset zero. The [machine](../Svr/Semantics/Call.lean) keeps a separate
+register for the lender. A reborrow reserves the whole optional box. The
+`Some` constructor transfers that chain to the result. When a call returns,
+the caller transfers its own reservation to the destination. Unpacking
+checks that the returned address is nonzero and agrees with the root.
+Each read and write still needs the matching cell at the requested type.
+A returned observation can identify the original cell by a proved equality.
+
 A thin [box](../Svr/Logic/Places/Box.lean) has separate assertions for the
 allocation ticket, the addressed payload and the place holding the pointer.
 [Pointer observations](../Svr/Semantics/Radium/Handle.lean) retain provenance.
@@ -407,6 +417,15 @@ model supports more operations than the compiler and typed automation.
 | [Submission](../crates/svr-ir/src/wire.rs) | `VerificationInput` borrows the linked program. It contains the selected archives, CFGs, contracts and proof annotations. Each evidence field is initially null. |
 | [Replay](../Svr/Protocol.lean) | `Svr.Protocol` reads the input and encodes results. `Svr.Link` resolves the identities and public slots. `Svr.Verification` reconstructs the proof and compares any proposed certificate. |
 | [Receipt](../crates/svr-ir/src/certificate.rs) | `VerificationReceipt` reports the checked names, public interfaces, plan rows and optional client proof candidates. Binding it to the complete submission yields a `CertifiedProgram`, from which Cargo can project clients. |
+
+A call can carry rustc's concrete type arguments for an opaque pointee.
+[Instantiation](../crates/svr-ir/src/linking/instances.rs) substitutes
+nominal parameters only behind fixed-layout thin pointers, including the
+types recorded at field accesses and in annotations. It keeps the generic
+definition, creates one graph-local identity per used instance and routes
+each call through its own typed import. All these bodies go through Lean
+checking. A substitution that would need a new payload layout or a new
+destructor is rejected.
 
 The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
 [contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical

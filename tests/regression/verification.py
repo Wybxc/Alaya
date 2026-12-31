@@ -357,6 +357,24 @@ pub fn view<A>(root: &mut Option<Box<Elem<A>>>) -> Option<&mut A> {
     driver(root, source.replace("#[repr(C)]", ""), "check", *strict,
            reject="stable field prefix")
 
+    driver(root, source + """
+pub fn present(xs: &mut Option<Box<Elem<u16>>>) -> bool {
+    match view(xs) { None => false, Some(_) => true }
+}
+pub fn another(xs: &mut Option<Box<Elem<bool>>>) -> bool {
+    match view(xs) { None => false, Some(_) => true }
+}
+""", "build", *strict)
+    data = json.loads(path.read_bytes())
+    items = {f["name"].removeprefix("consumer::"): f for f in data["functions"]}
+    require(len(items) == 5, list(items))
+    for caller, ty in [("present", "u16"), ("another", "bool")]:
+        instance = items[f"view::<{ty}>"]
+        require(instance["body"]["signature"]["result"]["kind"][2] == ty, instance)
+        require(items[caller]["imports"] == [instance["identity"]], items[caller])
+    items["another"]["imports"] = items["present"]["imports"]
+    replay(root, data, "incompatible reference type")
+
 
 def check_captures(root):
     strict = ("--lib", "--deny-unverified", "--no-search")

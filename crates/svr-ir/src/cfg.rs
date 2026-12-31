@@ -161,6 +161,12 @@ pub struct Body<Callee> {
 #[serde(untagged, deny_unknown_fields)]
 pub enum Callee {
     Direct(DefinitionId),
+    /// A rustc-selected instantiation of an opaque pointee template.
+    /// Eliminated when closing the graph, before any proof is submitted.
+    Instance {
+        function: DefinitionId,
+        types: Vec<String>,
+    },
     Formal {
         parameter: usize,
     },
@@ -173,7 +179,9 @@ pub enum Callee {
 impl Callee {
     pub fn function(&self) -> Option<DefinitionId> {
         match self {
-            Self::Direct(id) | Self::Apply { function: id, .. } => Some(*id),
+            Self::Direct(id)
+            | Self::Apply { function: id, .. }
+            | Self::Instance { function: id, .. } => Some(*id),
             Self::Formal { .. } => None,
         }
     }
@@ -194,6 +202,10 @@ impl Callee {
     ) -> Result<Self, E> {
         Ok(match self {
             Self::Direct(id) => Self::Direct(name(id)?),
+            Self::Instance { function, types } => Self::Instance {
+                function: name(function)?,
+                types,
+            },
             Self::Formal { .. } => self,
             Self::Apply { function, bindings } => Self::Apply {
                 function: name(function)?,

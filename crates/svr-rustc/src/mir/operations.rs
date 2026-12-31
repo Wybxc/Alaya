@@ -3,7 +3,7 @@
 //! One definition per local makes the origin independent of control flow.
 //! rustc checks definite initialization. The verifier sees all call sites.
 use super::*;
-use rustc_middle::ty::adjustment::PointerCoercion;
+use rustc_middle::ty::{TypeVisitableExt, adjustment::PointerCoercion};
 
 #[derive(Clone, Copy)]
 enum Source {
@@ -92,6 +92,32 @@ impl Operations {
     ) -> Check<Callee> {
         let mut bindings = Vec::with_capacity(operands.len());
         let item = if let Some((callee, params)) = f.const_fn_def() {
+            if !params.is_empty()
+                && operands.is_empty()
+                && params.iter().all(|a| {
+                    a.as_type().is_some_and(|t| {
+                        !t.has_non_region_param() && !matches!(t.kind(), ty::Closure(..))
+                    })
+                })
+                && matches!(tcx.def_kind(callee), DefKind::Fn | DefKind::AssocFn)
+                && tcx
+                    .fn_sig(callee)
+                    .instantiate_identity()
+                    .skip_binder()
+                    .inputs_and_output
+                    .iter()
+                    .any(|t| crate::layout::boxed(tcx, t.peel_refs()).is_some())
+            {
+                let types = params
+                    .types()
+                    .map(|t| crate::layout::nominal(tcx, t))
+                    .collect::<Check<_>>()?;
+                calls.push(callee);
+                return Ok(Callee::Instance {
+                    function: identity(tcx, callee),
+                    types,
+                });
+            }
             for (i, arg) in params.iter().enumerate() {
                 match arg.as_type().map(|t| t.kind()) {
                     Some(ty::Param(p)) if p.index as usize == i => {}

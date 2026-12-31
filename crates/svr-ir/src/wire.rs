@@ -126,6 +126,7 @@ impl<'a> VerificationInput<'a> {
                     .iter()
                     .zip(&item.imports)
                     .any(|(slot, id)| match id {
+                        Callee::Instance { .. } => true,
                         Callee::Formal { parameter } => !f
                             .operations
                             .iter()
