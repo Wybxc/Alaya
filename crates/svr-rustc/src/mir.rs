@@ -650,6 +650,7 @@ pub(super) fn capture<'tcx>(
             .and_then(|k| environments.get(&k))
             .map_or(t, |env| env.captures)
     };
+    let panics = unwind::PanicSites::collect(tcx, body)?;
     let lengths = slices::lengths(tcx, body)?;
     let layouts = allocation::Layouts::collect(tcx, env, body)?;
     let pointers = buffers::Pointers::collect(tcx, body)?;
@@ -658,6 +659,9 @@ pub(super) fn capture<'tcx>(
         .local_decls
         .iter_enumerated()
         .map(|(local, l)| {
+            if panics.local(local) {
+                return Ok(Shape::Tuple(Vec::new()));
+            }
             if projections.types.contains_key(&local) {
                 return Ok(Shape::Projected);
             }
@@ -695,6 +699,9 @@ pub(super) fn capture<'tcx>(
         return Err("returning a loan requires one input owner and a scalar projection".into());
     }
     let mut types = body.local_decls.iter_enumerated().map(|(local, d)| {
+        if panics.local(local) {
+            return rust_type_in(tcx, env, tcx.types.unit);
+        }
         if let Some(t) = projections.types.get(&local) {
             return Ok(t.clone());
         }
@@ -794,7 +801,9 @@ pub(super) fn capture<'tcx>(
             );
         }
         let t = &data.terminator.kind;
-        let terminator = if let Some(step) = frame.slice_len(t, &mut expansion)? {
+        let terminator = if let Some(step) = panics.lower(bb, t, may_unwind, &mut expansion) {
+            step
+        } else if let Some(step) = frame.slice_len(t, &mut expansion)? {
             step
         } else if let Some(step) = frame.allocation_call(t, &mut expansion)? {
             step

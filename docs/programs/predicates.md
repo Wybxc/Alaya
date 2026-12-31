@@ -476,7 +476,9 @@ The caller's `#[alaya::total]` requires termination on either path.
 checks the exit tag and physical deallocation in both cases.
 
 This rule covers unit functions with `panic=unwind`, plain assertion
-failures, ordinary calls and non-unwinding destructor bodies. A caller
+failures, `panic!()`, literal messages, ordinary calls and non-unwinding
+destructor bodies. A literal is accepted only when the compiler's format
+constructor feeds the panic directly. A caller
 cannot ignore a callee's exceptional exit. Aborting, a second panic
 during cleanup, invalid memory accesses and failed arithmetic safety
 checks are still rejected on reachable paths. Panic hooks and payloads

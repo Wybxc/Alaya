@@ -576,7 +576,14 @@ pub fn discard_checked(b:Owner){ require_present(b.n); }
     verify(root, "cleanup")
     source.write_text(program.replace("#[alaya::may_unwind]", "#[alaya::total] #[alaya::may_unwind]"))
     verify(root, "cleanup")
+    for check in ['if n == 0 { panic!() }', 'if n == 0 { panic!("empty") }',
+                  'assert!(n > 0, "length must be positive");']:
+        source.write_text(program.replace("assert!(n>0);", check))
+        verify(root, "cleanup")
     for case, reason in [
+        ('pub fn check() { panic!("error"); }', "contract verification failed"),
+        ('#[alaya::may_unwind] pub fn check(n:usize) { panic!("value {n}"); }',
+         "dynamic formatting on unwind paths is unsupported"),
         (program.replace("n == 0 && u == 1", "n == 0 && u == 0"),
          "contract verification failed for cleanup::require_present"),
         (program.replace("require_present(b.n);", "require_present(1);"),
