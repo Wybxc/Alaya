@@ -19,6 +19,36 @@ pub(crate) fn atomic<'tcx>(tcx: TyCtxt<'tcx>, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         .then(|| args.type_at(0))
 }
 
+/// Identify the inherent slice operations, including a borrow of a fixed
+/// array coerced to a slice by rustc. A same-named trait method is unrelated.
+pub(crate) fn length_query(tcx: TyCtxt<'_>, id: DefId) -> Option<bool> {
+    let len = tcx.lang_items().slice_len_fn()?;
+    if id == len {
+        Some(false)
+    } else if tcx.parent(id) == tcx.parent(len)
+        && tcx
+            .opt_item_name(id)
+            .is_some_and(|s| s.as_str() == "is_empty")
+    {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// The finite-product representation enumerates the elements and may
+/// branch on every position. Bound expansion before allocating any
+/// vectors, including when a large array occurs behind a reference.
+fn array_len<'tcx>(tcx: TyCtxt<'tcx>, n: ty::Const<'tcx>) -> Check<usize> {
+    let count = n
+        .try_to_target_usize(tcx)
+        .ok_or("expected a concrete array length")?;
+    if count > 1024 {
+        return Err("fixed array exceeds the 1024-field expansion budget".into());
+    }
+    Ok(count as usize)
+}
+
 fn ordinal_enum<'tcx>(tcx: TyCtxt<'tcx>, def: ty::AdtDef<'tcx>) -> bool {
     def.is_enum()
         && !def.has_dtor(tcx)
@@ -108,6 +138,14 @@ pub(crate) fn rust_type_in<'tcx>(
                 .map(field)
                 .collect::<Check<_>>()?,
         ),
+        ty::Array(el, n) if el.is_integral() || el.is_bool() => {
+            let count = array_len(tcx, n)?;
+            if count != info.fields.count() {
+                return Err("array length differs from layout".into());
+            }
+            let offsets = (0..count).map(|i| info.fields.offset(i).bytes()).collect();
+            TypeKind::Array(Box::new(rust_type_in(tcx, env, el)?), offsets)
+        }
         ty::Tuple(xs) => TypeKind::Tuple(xs.iter().enumerate().map(field).collect::<Check<_>>()?),
         ty::Adt(def, args) if def.is_struct() => {
             let fs = def
@@ -189,6 +227,7 @@ pub(crate) enum Shape {
         fields: Vec<Option<Field>>,
     },
     Newtype(DefId, Box<Self>),
+    Array(Vec<Self>),
     Tuple(Vec<Self>),
     Struct(DefId, Vec<Self>),
 }
@@ -239,6 +278,10 @@ impl Shape {
                     .map(|t| Self::in_env(tcx, env, t))
                     .collect::<Check<_>>()?,
             ),
+            ty::Array(el, n) if el.is_integral() || el.is_bool() => {
+                let len = array_len(tcx, n)?;
+                Self::Array(vec![Self::in_env(tcx, env, el)?; len])
+            }
             ty::Tuple(xs) => Self::Tuple(
                 xs.iter()
                     .map(|x| Self::in_env(tcx, env, x))
@@ -274,7 +317,9 @@ impl Shape {
 
     pub fn width(&self) -> usize {
         match self {
-            Self::Tuple(fields) | Self::Struct(_, fields) => fields.iter().map(Self::width).sum(),
+            Self::Array(fields) | Self::Tuple(fields) | Self::Struct(_, fields) => {
+                fields.iter().map(Self::width).sum()
+            }
             _ => 1,
         }
     }
@@ -285,7 +330,7 @@ impl Shape {
         {
             return Ok((0, inner));
         }
-        let (Self::Tuple(fields) | Self::Struct(_, fields)) = self else {
+        let (Self::Array(fields) | Self::Tuple(fields) | Self::Struct(_, fields)) = self else {
             return Err("expected a product field".into());
         };
         let field = fields.get(index).ok_or("invalid tuple field")?;
@@ -293,9 +338,13 @@ impl Shape {
     }
 
     pub fn labels(&self, name: &str, out: &mut Vec<String>) {
-        if let Self::Tuple(fields) | Self::Struct(_, fields) = self {
+        if let Self::Array(fields) | Self::Tuple(fields) | Self::Struct(_, fields) = self {
             for (i, ty) in fields.iter().enumerate() {
-                ty.labels(&format!("{name}.{i}"), out);
+                if matches!(self, Self::Array(_)) {
+                    ty.labels(&format!("{name}[{i}]"), out);
+                } else {
+                    ty.labels(&format!("{name}.{i}"), out);
+                }
             }
         } else {
             out.push(name.to_owned());
@@ -313,6 +362,7 @@ impl Shape {
             Self::Data(_)
             | Self::Projected
             | Self::Boxed { .. }
+            | Self::Array(_)
             | Self::Tuple(_)
             | Self::Struct(..) => Err("expected a scalar literal".into()),
         }

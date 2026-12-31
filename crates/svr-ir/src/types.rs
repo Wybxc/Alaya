@@ -45,6 +45,7 @@ alaya_ir::tagged! {
         "projected" => Projected(owner: String, element: String, optional: bool),
         "box" => Boxed(pointee: String, nullable: bool, payload: Option<Box<RustType>>),
         "enum" => Enum(path: String, variants: usize, signed: bool),
+        "array" => Array(element: Box<RustType>, offsets: Vec<u64>),
         "tuple" => Tuple(fields: Vec<Field>),
         "struct" => Struct(path: String, fields: Vec<Field>, destructor: bool),
         "mut" => Mutable(pointee: Box<RustType>),

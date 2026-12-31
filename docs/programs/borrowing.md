@@ -174,6 +174,27 @@ the result is `b(m)` and the new maximum is `b(b(m))`.
 `nested_frame` supplies the frame rule. With input `(4, 4)` and limit
 `6`, both implementations return `5`, with final pairs `(4, 6)` and `(6, 4)`.
 
+## Fixed arrays
+
+[The array example](../../examples/getting-started/examples/arrays.rs)
+returns a mutable element of `[u16; 2]`. The precondition `i < xs.len()`
+proves the bounds check. The postcondition `refers_to(result, xs[i])`
+identifies the chosen address even when the two elements are equal.
+Its client `replace` uses only that public contract to return the previous
+value, update the selected element and preserve the other one.
+
+Array contracts support a literal subscript or a `usize` input parameter.
+A guard such as `i >= xs.len() || result == xs[i]` skips the read on
+the out-of-bounds path. Evaluating the read before testing the guard
+requires the bound on every path. Local `proof!` expressions can name a
+field such as `values[0]`. See the [independent checks](../../tests/differential/programs/Arrays.lean).
+
+The current flat representation supports integer and boolean elements
+with a known length up to 1024. Each indexed MIR statement and each
+atomic predicate use one dynamic index. Borrowed places must be
+nonempty. This representation enumerates the elements, so prefer
+[slice predicates](predicates.md) for unbounded sequences.
+
 ## Shared references
 
 [The shared-reference example](../../examples/getting-started/examples/shared.rs)

@@ -40,6 +40,8 @@ proofs() (
     tests_env lean tests/differential/programs/Recursion.lean
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example partial_move --release --deny-unverified --locked
     tests_env lean tests/differential/programs/PartialMove.lean
+    cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example arrays --release --deny-unverified --no-search --locked
+    tests_env lean tests/differential/programs/Arrays.lean
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example shared --release --deny-unverified --locked
     tests_env lean tests/differential/programs/Shared.lean
     cargo alaya build --manifest-path examples/getting-started/Cargo.toml --example atomics --release --deny-unverified --locked

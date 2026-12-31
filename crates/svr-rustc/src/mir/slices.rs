@@ -2,7 +2,7 @@
 //! borrowck MIR fake pointer is observable. No raw access is introduced.
 use super::{
     Callee, Check, Expansion, Frame, MirOperand, Operand, Place, ProjectionElem, R, Statement, T,
-    Terminator, TyCtxt, UnOp, address, mir, ty,
+    Terminator, TyCtxt, UnOp, address, bin, mir, number, rust_type_in, ty,
 };
 use rustc_middle::mir::visit::{VisitPlacesWith, Visitor};
 use std::collections::BTreeMap;
@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 fn length_call<'tcx>(
     tcx: TyCtxt<'tcx>,
     t: &T<'tcx>,
-) -> Option<(Place<'tcx>, Place<'tcx>, mir::BasicBlock)> {
+) -> Option<(Place<'tcx>, Place<'tcx>, mir::BasicBlock, bool)> {
     if let T::Call {
         func,
         args,
@@ -19,12 +19,12 @@ fn length_call<'tcx>(
         ..
     } = t
         && let Some((id, _)) = func.const_fn_def()
-        && Some(id) == tcx.lang_items().slice_len_fn()
+        && let Some(empty) = crate::layout::length_query(tcx, id)
         && let [arg] = &args[..]
         && let MirOperand::Move(p) | MirOperand::Copy(p) = arg.node
         && p.projection.is_empty()
     {
-        Some((p, *destination, *next))
+        Some((p, *destination, *next, empty))
     } else {
         None
     }
@@ -34,28 +34,55 @@ fn length_call<'tcx>(
 /// The loan has the original issuance and death points. Checking it
 /// exclusively is conservative because Len only reads the descriptor
 /// and the shared temporary has exactly one use.
-pub(super) type Lengths<'tcx> = BTreeMap<mir::Local, ty::Ty<'tcx>>;
+pub(super) enum Receiver<'tcx> {
+    Slice(ty::Ty<'tcx>),
+    Array(u64),
+}
+
+pub(super) type Lengths<'tcx> = BTreeMap<mir::Local, Receiver<'tcx>>;
 
 pub(super) fn lengths<'tcx>(tcx: TyCtxt<'tcx>, body: &mir::Body<'tcx>) -> Check<Lengths<'tcx>> {
     let mut views = BTreeMap::new();
     for block in body.basic_blocks.iter() {
-        let Some((receiver, _, _)) = length_call(tcx, &block.terminator.kind) else {
+        let Some((receiver, _, _, _)) = length_call(tcx, &block.terminator.kind) else {
             continue;
         };
-        let Some(mir::StatementKind::Assign(pair)) = block.statements.last().map(|s| &s.kind)
-        else {
+        // An array unsize may be followed by StorageDead for the
+        // temporary reference. Preserve that event in executable MIR.
+        let last = block.statements.iter().rev().find(|s| {
+            !matches!(
+                s.kind,
+                mir::StatementKind::StorageDead(_) | mir::StatementKind::Nop
+            )
+        });
+        let Some(mir::StatementKind::Assign(pair)) = last.map(|s| &s.kind) else {
             continue;
         };
-        let (dst, R::Ref(_, mir::BorrowKind::Shared, src)) = &**pair else {
+        let (dst, rhs) = &**pair;
+        if *dst != receiver || receiver.local.index() <= body.arg_count {
             continue;
-        };
-        let original = body.local_decls[src.local].ty;
-        if *dst == receiver
-            && receiver.local.index() > body.arg_count
-            && matches!(src.projection[..], [ProjectionElem::Deref])
-            && parameter(original)
-        {
-            views.insert(receiver.local, original);
+        }
+        match rhs {
+            R::Ref(_, mir::BorrowKind::Shared, src)
+                if matches!(src.projection[..], [ProjectionElem::Deref])
+                    && parameter(body.local_decls[src.local].ty) =>
+            {
+                views.insert(
+                    receiver.local,
+                    Receiver::Slice(body.local_decls[src.local].ty),
+                );
+            }
+            R::Cast(
+                mir::CastKind::PointerCoercion(ty::adjustment::PointerCoercion::Unsize, _),
+                op,
+                _,
+            ) if let ty::Ref(_, array, _) = op.ty(body, tcx).kind()
+                && let ty::Array(_, n) = array.kind()
+                && let Some(count) = n.try_to_target_usize(tcx) =>
+            {
+                views.insert(receiver.local, Receiver::Array(count));
+            }
+            _ => {}
         }
     }
     if !views.is_empty() {
@@ -83,7 +110,8 @@ pub(super) fn metadata_slot(t: ty::Ty<'_>) -> bool {
 
 impl<'tcx> Frame<'_, 'tcx> {
     pub(super) fn slice(&self, l: mir::Local) -> bool {
-        parameter(self.body.local_decls[l].ty) || self.lengths.contains_key(&l)
+        parameter(self.body.local_decls[l].ty)
+            || matches!(self.lengths.get(&l), Some(Receiver::Slice(_)))
     }
 
     pub(super) fn slice_len(
@@ -91,12 +119,39 @@ impl<'tcx> Frame<'_, 'tcx> {
         t: &T<'tcx>,
         extra: &mut Expansion<'_>,
     ) -> Check<Option<Terminator<Callee>>> {
-        if let Some((p, destination, target)) = length_call(self.tcx, t)
-            && self.lengths.contains_key(&p.local)
+        if let Some((p, destination, target, empty)) = length_call(self.tcx, t)
+            && let Some(receiver) = self.lengths.get(&p.local)
         {
-            // Leave all original MIR statement indices intact.
-            let read = Statement::SliceLen(self.place(destination)?.0, p.local.index());
-            let next = extra.append(vec![read], Terminator::Goto(target.index()));
+            let dest = self.place(destination)?.0;
+            let mut code = Vec::new();
+            match (receiver, empty) {
+                (Receiver::Slice(_), false) => {
+                    code.push(Statement::SliceLen(dest, p.local.index()))
+                }
+                (Receiver::Slice(_), true) => {
+                    let tmp = address(
+                        extra.scratch(rust_type_in(self.tcx, self.env, self.tcx.types.usize)?),
+                        false,
+                    );
+                    code.push(Statement::SliceLen(tmp.clone(), p.local.index()));
+                    code.push(Statement::Assign(
+                        dest,
+                        vec![bin(Operand::Eq, Operand::Read(tmp), number(0))],
+                    ));
+                }
+                (Receiver::Array(_), _) => {
+                    let n = Operand::Read(address(p.local.index(), false));
+                    code.push(Statement::Assign(
+                        dest,
+                        vec![if empty {
+                            bin(Operand::Eq, n, number(0))
+                        } else {
+                            n
+                        }],
+                    ));
+                }
+            }
+            let next = extra.append(code, Terminator::Goto(target.index()));
             return Ok(Some(Terminator::Goto(next)));
         }
         Ok(None)
@@ -125,6 +180,17 @@ impl<'tcx> Frame<'_, 'tcx> {
                 && metadata_slot(self.body.local_decls[p.local].ty)
         };
         let stmt = match r {
+            // The actual borrow of the array remains in the MIR. Only
+            // the one-use length receiver is reduced to its metadata.
+            R::Cast(
+                mir::CastKind::PointerCoercion(ty::adjustment::PointerCoercion::Unsize, _),
+                _,
+                _,
+            ) if dst.projection.is_empty()
+                && let Some(Receiver::Array(n)) = self.lengths.get(&dst.local) =>
+            {
+                Statement::Assign(address(dst.local.index(), false), vec![number(n)])
+            }
             R::RawPtr(mir::RawPtrKind::FakeForPtrMetadata, src)
                 if local(dst)
                     && self.slice(src.local)

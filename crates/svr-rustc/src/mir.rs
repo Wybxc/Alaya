@@ -1,6 +1,7 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
 mod allocation;
+mod arrays;
 mod atomic;
 mod buffers;
 mod closures;
@@ -75,7 +76,7 @@ fn address(local: usize, indirect: bool) -> Address {
 /// one MIR operand, including when fields are reordered by rustc.
 fn leaves(place: &Address, ty: &Shape, out: &mut Vec<Address>) {
     match ty {
-        Shape::Tuple(fs) | Shape::Struct(_, fs) => {
+        Shape::Array(fs) | Shape::Tuple(fs) | Shape::Struct(_, fs) => {
             for (i, field) in fs.iter().enumerate() {
                 leaves(&place.field(i), field, out);
             }
@@ -159,11 +160,29 @@ impl<'tcx> Frame<'_, 'tcx> {
             address(local, false)
         };
         for projection in projections {
-            let ProjectionElem::Field(field, _) = projection else {
-                return Err("unsupported place projection".into());
+            let i = match (projection, shape) {
+                (ProjectionElem::Field(f, _), _) => f.index(),
+                (
+                    ProjectionElem::ConstantIndex {
+                        offset,
+                        from_end,
+                        min_length,
+                    },
+                    Shape::Array(fields),
+                ) if min_length <= fields.len() as u64 => {
+                    if from_end {
+                        fields
+                            .len()
+                            .checked_sub(offset as usize)
+                            .ok_or("invalid suffix projection")?
+                    } else {
+                        offset as usize
+                    }
+                }
+                _ => return Err("unsupported place projection".into()),
             };
-            let (_, item) = shape.field(field.index())?;
-            address = address.field(field.index());
+            let (_, item) = shape.field(i)?;
+            address = address.field(i);
             shape = item;
         }
         Ok((address, shape))
@@ -231,7 +250,24 @@ impl<'tcx> Frame<'_, 'tcx> {
                     _ => return Err(format!("unsupported MIR binary operator {op:?}")),
                 }
             }
+            R::Repeat(op, _) if let Shape::Array(fields) = dest => {
+                // A Copy operand is evaluated once. Keep a consumption of
+                // its MIR temporary on the last use only.
+                let value = one(op)?;
+                let copy = match &value {
+                    Operand::Move(p) => Operand::Read(p.clone()),
+                    x => x.clone(),
+                };
+                let mut values = vec![copy; fields.len()];
+                if let Some(last) = values.last_mut() {
+                    *last = value;
+                }
+                return Ok(values);
+            }
             R::Aggregate(kind, ops) => match &**kind {
+                AggregateKind::Array(_) if matches!(dest, Shape::Array(_)) => {
+                    return ops.iter().map(one).collect();
+                }
                 AggregateKind::Tuple => return ops.iter().map(one).collect(),
                 AggregateKind::Adt(id, variant, ..)
                     if self.tcx.lang_items().option_type() == Some(*id)
@@ -706,8 +742,11 @@ pub(super) fn capture<'tcx>(
         if let Some(t) = projections.types.get(&local) {
             return Ok(t.clone());
         }
-        let t = if let Some(&ty) = lengths.get(&local) {
-            ty
+        let t = if let Some(receiver) = lengths.get(&local) {
+            match receiver {
+                slices::Receiver::Slice(t) => *t,
+                slices::Receiver::Array(_) => tcx.types.usize,
+            }
         } else if layouts.contains(local)
             || (slices::metadata_slot(d.ty) && local.index() > body.arg_count)
         {
@@ -787,6 +826,7 @@ pub(super) fn capture<'tcx>(
     let mut expansion = Expansion::new(body, &mut locals);
     let mut calls = vec![];
     let mut markers = vec![];
+    let mut indices = arrays::Indices::default();
     let mut blocks = vec![];
     for (bb, data) in body.basic_blocks.iter_enumerated() {
         let mut statements = Vec::new();
@@ -796,8 +836,8 @@ pub(super) fn capture<'tcx>(
                 statement_index,
             };
             statements.push(
-                frame
-                    .statement(loc, s, &mut markers)
+                indices
+                    .lower(&frame, loc, s, &mut markers, &mut expansion)
                     .map_err(|e| format!("{loc:?}: {e}"))?,
             );
         }
@@ -832,6 +872,7 @@ pub(super) fn capture<'tcx>(
     frame.visible_places(&mut markers)?;
     frame.derived_loans(&blocks, &mut events);
     blocks.extend(expansion.blocks);
+    indices.expand(&mut blocks, &mut markers, &mut events)?;
     let function = ExtractedProcedure {
         name: super::label(tcx, id.to_def_id()),
         operations: Vec::new(),

@@ -104,7 +104,7 @@ end Against
         require(not replayed(other), "trusted an invalid client proof")
         require(json.loads(cache.read_bytes()) == saved, "failed to repair a bad candidate")
     stale = deepcopy(saved)
-    require(stale[label]["key"]["signature"].pop("format") == "svr/program/24", "unversioned proof")
+    require(stale[label]["key"]["signature"].pop("format") == "svr/program/25", "unversioned proof")
     cache.write_text(json.dumps(stale))
     require(not replayed(other), "reused a proof from the previous observation layout")
     require(json.loads(cache.read_bytes()) == saved, "stale observation layout persisted")
@@ -202,6 +202,65 @@ pub fn inferred(n: u8) -> u8 { count(n) }
         driver(root, attr + "pub fn overflow(x:u8)->u8{let mut i=x;loop{i+=1;}}",
                "check", *strict, reject="contract verification failed for consumer::overflow")
     print("Checked default WP, explicit and inferred TWP, calls and receipt rejection", flush=True)
+
+
+def check_arrays(root):
+    """Check field strides, cloned reservations and bounded contract observations."""
+    source = """
+#[alaya::requires(i < data.len())]
+#[alaya::ensures(refers_to(result, data[i]))]
+#[alaya::ensures(*data == old(*data))]
+pub fn element(data: &mut [u16; 3], i: usize) -> &mut u16 { &mut data[i] }
+#[alaya::ensures(i >= a.len() || result == a[i])]
+pub fn read(a: &[u16; 3], i: usize) -> u16 { if i < a.len() { a[i] } else { 0 } }
+#[alaya::ensures(result == a[1])]
+pub fn middle(a: [bool; 3]) -> bool { let [_, x, _] = a; x }
+pub fn empty(x: u8) -> [u8; 0] { [x; 0] }
+#[alaya::ensures(result == data.is_empty())]
+pub fn is_empty(data: &mut [i32]) -> bool { data.is_empty() }
+#[alaya::ensures(result[0] == b && result[1] == a)]
+pub fn build(a: u8, b: u8) -> [u8; 2] {
+    let mut xs = [a; 2];
+    xs[0] = b;
+    alaya::proof! { let h: proof!(xs[0] == b) = auto(); auto() }
+    xs
+}
+"""
+    strict = ("--lib", "--deny-unverified", "--no-search")
+    driver(root, source, "build", *strict)
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    original = json.loads(path.read_bytes())
+    elem = next(f for f in original["functions"] if f["name"] == "consumer::element")
+    original["functions"] = [elem]
+    array = elem["body"]["signature"]["parameters"][0]["kind"][1]
+    require(array["kind"][0] == "array" and array["kind"][2] == [0, 2, 4], array)
+    blocks = elem["body"]["blocks"]
+    table = next(b["terminator"][2] for b in blocks if b["terminator"][0] == "switch")
+    sites = [[n, 0] for _, n in table]
+    arms = [l for l in elem["loans"] if l["issued"] in sites]
+    require(len(arms) == 3 and len({l["region"] for l in arms}) == 1, arms)
+    broken = deepcopy(original)
+    broken["functions"][0]["body"]["signature"]["parameters"][0]["kind"][1]["kind"][2][1] = 1
+    replay(root, broken, "invalid array element layout")
+    broken = deepcopy(original)
+    broken["functions"][0]["loans"].remove(arms[-1])
+    replay(root, broken, "borrow without compiler loan")
+    broken = deepcopy(original)
+    choice = broken["functions"][0]["body"]["blocks"][sites[-1][0]]["statements"][0]
+    require(choice[0] == "borrow", choice)
+    choice[2]["projection"][-1] = {"field": 0}
+    replay(root, broken, "contract verification failed for consumer::element")
+
+    driver(root, "pub fn excessive(a: &[u8; 1025]) {}", "build", *strict,
+           reject="fixed array exceeds the 1024-field expansion budget")
+    for bad in [
+        "pub fn bad(a: &[u16; 2], i: usize) -> u16 { a[i] }",
+        "#[alaya::ensures(!(a[i] != a[i]))] pub fn bad(a: &[u8; 2], i: usize) {}",
+        "#[alaya::ensures(a[i] == a[i] || i >= 2)] pub fn bad(a: &[u8; 2], i: usize) {}",
+        "#[alaya::requires(i < 2)] #[alaya::ensures(a[i] == v)] "
+        "pub fn bad(a: &mut [u16; 2], i: usize, v: u16) { a[0] = v; }",
+    ]:
+        driver(root, bad, "build", *strict, reject="contract verification failed for consumer::bad")
 
 
 def check_shared(root):
@@ -817,7 +876,7 @@ def mutate(root, data):
 
     result = {"local": 0, "projection": []}
     old, _ = item("one")
-    for version in (f"svr/program/{n}" for n in range(1, 24)):
+    for version in (f"svr/program/{n}" for n in range(1, 25)):
         old["format"] = version
         replay(root, old, "wrong program version")
     d, one = item("one")
@@ -1022,6 +1081,7 @@ pub fn ordinary() {
         f.write(f'[dependencies]\nalaya={{path={json.dumps(str(ROOT / "crates/alaya"))}}}\n')
     check_modes(root)
     check_recursion(root)
+    check_arrays(root)
     check_shared(root)
     check_atomics(root)
     check_owners(root)
@@ -1121,7 +1181,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/24", data["format"])
+    require(data["format"] == "svr/program/25", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

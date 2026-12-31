@@ -66,7 +66,8 @@ impl Substitution<'_> {
                     self.ty(&mut f.ty)?;
                 }
             }
-            TypeKind::Mutable(inner)
+            TypeKind::Array(inner, _)
+            | TypeKind::Mutable(inner)
             | TypeKind::Shared(inner)
             | TypeKind::DataPtr(_, inner)
             | TypeKind::Raw(inner)

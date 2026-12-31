@@ -194,6 +194,24 @@ fn local<'a>(site: &Scope<'a, '_>, e: &Expr) -> Check<(Address, &'a Shape, bool)
                 .ok_or_else(|| format!("unknown or out-of-scope binding `{name}`"))?;
             Ok((place.clone(), ty, place.is_indirect()))
         }
+        Expr::Index(i) => {
+            let (a, Shape::Array(fields), _) = local(site, &i.expr)? else {
+                return Err("an indexed proof place requires a fixed array".into());
+            };
+            let Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Int(n),
+                ..
+            }) = &*i.index
+            else {
+                return Err("expected a literal array index in a proof".into());
+            };
+            let k = n.base10_parse::<usize>().map_err(|e| e.to_string())?;
+            Ok((
+                a.field(k),
+                fields.get(k).ok_or("array index out of bounds in proof")?,
+                false,
+            ))
+        }
         Expr::Field(f) => {
             let (a, shape, _) = local(site, &f.base)?;
             let index = site.field(shape, &f.member)?;

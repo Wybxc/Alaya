@@ -32,7 +32,7 @@ fn spatial(x: &Formula<Scalar>, result: usize) -> bool {
     }
 }
 
-fn combine(a: Option<Clause>, b: Option<Clause>) -> Option<Clause> {
+pub(super) fn combine(a: Option<Clause>, b: Option<Clause>) -> Option<Clause> {
     match (a, b) {
         (Some(x), Some(y)) => Some(both(x, y)),
         (x, y) => x.or(y),

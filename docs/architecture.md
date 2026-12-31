@@ -461,7 +461,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/24` artifact retains the corresponding definition IDs.
+   The full `svr/program/25` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,
@@ -528,6 +528,16 @@ and zero padding without reading the Rust return place. Only the normal
 copy initializes the Rust destination. A non-unwinding callee takes the
 ordinary direct return path. The [field contract elaborator](../crates/svr-rustc/src/spec/contract/exit.rs)
 generates obligations for each reachable read of `result` in a postcondition.
+
+[Fixed arrays](programs/borrowing.md#fixed-arrays) use the same positions
+as products. The decoder checks element stride, size and alignment
+against rustc's offsets. The [frontend](../crates/svr-rustc/src/mir/arrays.rs)
+splits an indexed operation into one ordinary field operation per
+possible index with a fault as the default branch. The original bounds
+test remains in the graph. Splitting relocates the original marker,
+loan activation and expiration points. A borrow in a selected arm gets
+its own reservation, retaining the original region and deadlines. The
+ordinary permission replay checks each reachable choice independently.
 
 The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
 [contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical

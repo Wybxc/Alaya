@@ -2,7 +2,16 @@
 
 **实施中。** 基线为 `main` 的 `3d31019`。第 9 节记录进度，未标明完成的内容仍是目标设计。已实现的能力见[当前架构](architecture.md)和[验证保证](guarantees.md)。
 
-下一阶段首先让 SVR 默认验证部分正确性（WP），用 `#[total]` 显式要求完全正确性（TWP）。随后建立 Rust 语义类型和位置类型，让类型规则自动处理常见的资源转移，并允许用户在同一证明中组合数学事实、类型所有权和自定义空间断言。
+SVR 已默认验证部分正确性（WP），用 `#[total]` 显式要求完全正确性（TWP）。第 7 节六组目标均有可运行实例。下面按实例说明已验证的保证和当前边界。
+
+| 目标 | 已通过的检查 | 当前边界 |
+| --- | --- | --- |
+| A 正确性模式 | [模式与调用](../tests/differential/programs/Correctness.lean)、[递归](../tests/differential/programs/Recursion.lean)、[拒绝与缓存测试](../tests/regression/verification.py) | 递归组使用一阶字段契约和独立的栈预算 |
+| B 所有权链表 | [反转](../tests/differential/programs/Owned.lean)和[跨包双次反转](../tests/differential/programs/Roundtrip.lean) | 使用已有节点，布局已知的链接字段 |
+| C 借用与恢复 | [首元素可变借用](../tests/differential/programs/FirstMut.lean)和[数组元素](../tests/differential/programs/Arrays.lean) | 返回引用需要单一输入所有者 |
+| D 动态数组 | [分配、扩容、读写、归还借用和析构](../tests/differential/programs/MiniVec.lean) | `MiniVec<T>` 按 `u16` 实例验证 |
+| E 高阶操作 | [两次调用](../tests/differential/programs/Map.lean)、[单切片](../tests/differential/programs/Scan.lean)和[双切片](../tests/differential/programs/MapInto.lean) | 选定具体标量签名和捕获布局 |
+| F 长期服务 | [无限循环](../tests/differential/programs/Serve.lean)和[共享原子状态下的交错执行](../tests/differential/programs/Atomics.lean) | 由 Lean 组合已编译的线程入口 |
 
 ## 1. 架构与职责
 
@@ -298,7 +307,9 @@ docs/target-proofs/       目标证明与语言设计材料
 阶段 4 和 5 已接通[语义类型](../Svr/Logic/Types/Basic.lean)、
 [位置所有权](../Svr/Logic/Places/Ownership.lean)和[切片](../Svr/Logic/Places/Slice.lean)。
 [部分移动](../examples/getting-started/examples/partial_move.rs)覆盖字段移动、传参、读取兄弟字段和补齐整个对象。
-数组组合、复制和免析构条件已有 Lean 规则，Rust 前端支持范围仍以实际示例为准。
+[固定数组](../examples/getting-started/examples/arrays.rs)按元素布局映射到位置类型，支持整数、布尔、运行时索引、长度和元素借用。
+[独立重放](../tests/differential/programs/Arrays.lean)验证等值元素仍有不同位置。契约可以写 `xs[i]`、
+`old(xs[i])` 和 `refers_to(result, xs[i])`。前端按元素展开，限制为 1024 项，借用要求位置非空。
 
 阶段 6 已接通[共享引用](../examples/getting-started/examples/shared.rs)、重借用、
 [生命周期包含](../LifetimeLogic/Inclusion.lean)与[带恢复条件的字段投影](../Svr/Logic/Places/Borrow.lean)。

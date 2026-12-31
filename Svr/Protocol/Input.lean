@@ -13,7 +13,7 @@ open Lean Lean.Elab Alaya.Language.Codec
 
 namespace Input
 
-def programFormat := "svr/program/24"
+def programFormat := "svr/program/25"
 
 private def number (j : Json) : Except String Int := do
   let some n := (← j.getStr?).toInt? | throw "expected decimal integer"
@@ -76,6 +76,20 @@ private def rustType : Nat → Json → Except String RustType
             | _ => throw "expected a scalar box payload"
         pure (.boxed l path nullable payload)
       | [.str "enum",.str path,n,.bool s] => pure (.enumeration l path (← n.getNat?) s)
+      | [.str "array",elem,layout] => do
+        let el ← rustType fuel elem
+        let name ← match el with
+          | .int _ kind => pure (reprStr kind)
+          | .bool .. => pure "bool"
+          | _ => throw "expected an integer or boolean array element"
+        let offsets ← many Json.getNat? layout
+        -- A fixed array has the ordinary product ownership rules. Its
+        -- length and stride are determined independently of projections.
+        let stride := el.layout.size
+        unless l.align == el.layout.align && l.size == stride * offsets.length &&
+            offsets == (List.range offsets.length).map (· * stride) do
+          throw "invalid array element layout"
+        pure (.product l (some s!"[{name}; {offsets.length}]") (offsets.map (·,el)))
       | [.str "tuple",fs] => pure (.product l none (← many field fs))
       | [.str "struct",.str path,fs,.bool d] => pure (.product l (some path) (← many field fs) d)
       | [.str "mut",t] => pure (.pointer l .exclusive (← rustType fuel t))

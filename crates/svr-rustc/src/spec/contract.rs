@@ -1,5 +1,6 @@
 //! Resolve ghost clauses using the typed expressions from the nested
 //! function. All bindings use HIR identities, including renamed variants.
+mod arrays;
 mod exit;
 
 use crate::layout::{Shape, rust_type};
@@ -71,7 +72,9 @@ fn assertion_value(clause: Clause) -> Check<Scalar> {
 fn equality(shape: &Shape, left: Vec<Clause>, right: Vec<Clause>) -> Check<Clause> {
     fn fields(shape: &Shape, booleans: &mut Vec<bool>) {
         match shape {
-            Shape::Tuple(xs) | Shape::Struct(_, xs) => xs.iter().for_each(|s| fields(s, booleans)),
+            Shape::Array(xs) | Shape::Tuple(xs) | Shape::Struct(_, xs) => {
+                xs.iter().for_each(|s| fields(s, booleans))
+            }
             _ => booleans.push(*shape == Shape::Bool),
         }
     }
@@ -409,6 +412,7 @@ fn shape_of<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Check<Shape> {
 struct Clauses<'tcx> {
     finals: HashMap<HirId, usize>,
     post: bool,
+    index: Option<usize>,
     outcome: Option<usize>,
     result: Option<HirId>,
     // A returned loan exposes an index followed by the final owner cells.
@@ -576,7 +580,9 @@ impl<'tcx> Clauses<'tcx> {
             );
         }
         let mut root = field;
-        while let E::Field(parent, _) | E::Unary(UnOp::Deref, parent) = root.kind {
+        while let E::Field(parent, _) | E::Index(parent, _, _) | E::Unary(UnOp::Deref, parent) =
+            root.kind
+        {
             root = parent;
         }
         let E::Path(ref q) = root.kind else {
@@ -731,12 +737,8 @@ impl<'tcx> Clauses<'tcx> {
             }
             E::Call(callee, inputs) if ty.is_bool() => self.predicate(callee, inputs)?,
             E::MethodCall(_, receiver, [], _)
-                if slice_input(self.types.expr_ty(receiver))
-                    && let Some(method) = self.types.type_dependent_def_id(e.hir_id)
-                    && let Some(len) = self.tcx.lang_items().slice_len_fn()
-                    && (method == len
-                        || (self.tcx.parent(method) == self.tcx.parent(len)
-                            && self.tcx.item_name(method).as_str() == "is_empty")) =>
+                if let Some(method) = self.types.type_dependent_def_id(e.hir_id)
+                    && let Some(empty) = crate::layout::length_query(self.tcx, method) =>
             {
                 let E::Path(ref q) = receiver.kind else {
                     return Err("expected a slice parameter".into());
@@ -744,13 +746,18 @@ impl<'tcx> Clauses<'tcx> {
                 let Res::Local(id) = self.types.qpath_res(q, receiver.hir_id) else {
                     return Err("expected a slice parameter".into());
                 };
-                // Match the inherent implementation of the slice length
-                // lang item. A same-named trait method can have other semantics.
-                let length = slot(self.bindings.get(&id).ok_or("unbound slice")?.0);
-                if method == len {
-                    length
+                let (base, shape) = self.bindings.get(&id).ok_or("unbound length receiver")?;
+                let length = if let Shape::Array(fs) = shape {
+                    number(fs.len())
+                } else if slice_input(self.types.expr_ty(receiver)) {
+                    slot(*base)
                 } else {
+                    return Err("expected a slice or array parameter".into());
+                };
+                if empty {
                     equals(length, number(0))?
+                } else {
+                    length
                 }
             }
             E::MethodCall(_, receiver, [], _) => {
@@ -765,6 +772,33 @@ impl<'tcx> Clauses<'tcx> {
                     items.extend(self.expr(field)?);
                 }
                 return Ok(items);
+            }
+            E::Index(base, index, _) => {
+                let Shape::Array(fields) = shape_of(self.tcx, self.types.expr_ty(base))? else {
+                    return Err("expected a fixed array in an indexed clause".into());
+                };
+                let i = if let E::Lit(literal) = index.kind {
+                    let LitKind::Int(i, _) = literal.node else {
+                        return Err("expected an integer array index".into());
+                    };
+                    usize::try_from(i.get()).map_err(|_| "array index does not fit usize")?
+                } else {
+                    self.index.ok_or("expected a selected array element")?
+                };
+                if self.types.type_dependent_def_id(e.hir_id).is_some()
+                    || self.types.expr_ty(index) != self.tcx.types.usize
+                {
+                    return Err("expected builtin array indexing".into());
+                }
+                if i >= fields.len() {
+                    return Err("array index out of bounds in contract".into());
+                }
+                return Ok(vec![
+                    self.expr(base)?
+                        .get(i)
+                        .ok_or("missing array element")?
+                        .clone(),
+                ]);
             }
             E::Field(base, _) => {
                 if !self.types.expr_adjustments(base).is_empty()
@@ -888,6 +922,7 @@ pub(crate) fn read<'tcx>(
         bindings: HashMap::new(),
         finals: HashMap::new(),
         post: true,
+        index: None,
         outcome: signature.may_unwind.then_some(inputs),
         result: None,
         returned: None,
@@ -937,7 +972,7 @@ pub(crate) fn read<'tcx>(
         let E::Array(es) = f.expr.kind else {
             return Err("expected literal clauses".into());
         };
-        es.iter().map(|e| ctx.clause(e)).collect()
+        es.iter().map(|e| ctx.checked(e)).collect()
     };
     let ensures = if returns_ref {
         // Keep declaration-order indices in the public clauses. The typed
