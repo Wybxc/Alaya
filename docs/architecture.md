@@ -5,6 +5,9 @@ control-flow graph (CFG) extracted from rustc. [Alaya](../Alaya) supplies
 the proof language. [LifetimeLogic](../LifetimeLogic) defines legal loan
 transitions. The three libraries have separate build targets.
 
+The [development roadmap (中文)](roadmap.md) describes proposed changes to
+partial and total correctness, semantic types and verification automation.
+
 ## What depends on what?
 
 | Module | Responsibility |
