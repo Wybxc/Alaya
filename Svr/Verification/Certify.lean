@@ -1,4 +1,5 @@
 import Svr.Verification.Prove
+import Svr.Verification.Interference
 import Svr.Verification.Mode
 import Svr.Logic.Program.Contract
 
@@ -66,6 +67,7 @@ private def certifyIn (mode : Correctness) (basis : Language.Basis) (imports : I
     | .error err => throwError "{err}"
     | .ok plan => pure plan
   let source ← defineChecked (base ++ `source) (toExpr src)
+  workerRows source src plan
   let body := mkApp (mkConst ``Source.body) source
   let lib ← Meta.mkListLit (mkConst ``PublicSpec) (slots.map API.spec)
   let post := if f.requires.isEmpty && f.ensures.isEmpty then

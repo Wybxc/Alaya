@@ -298,6 +298,20 @@ TWP also requires each participant to decrease its own rank whenever
 it runs. The [reader and writer proof](../tests/lean/SvrTest/Interleaving.lean)
 allows a write between two reads and proves the result in both modes.
 
+A [Rust worker proof](../Svr/Logic/Program/SharedCode.lean) binds this rule
+to a compiled image. The first argument is a shared atomic word. The
+worker may take additional by-value arguments. A thread can start late,
+so the entry proof re-reads the shared argument. Before every instruction
+the [verification conditions](../Svr/VC/Interference.lean) allow any word
+that satisfies the protocol. The ordinary type, storage, access, arithmetic
+and loan checks still apply. The [frame proof](../Svr/Logic/Program/SharedFrame.lean)
+preserves private bytes and reserves enough room for both stacks.
+`svr_interference` uses kernel-checked equalities for each program point
+and its successors. The proof for two increments starts in an empty heap
+and covers all schedules, including preemption after a read-modify-write.
+The fork is explicit in Lean. The worker checker currently handles local
+instructions and branches, with no nested calls or heap allocation.
+
 The [compiler adapter](../crates/svr-rustc/src/layout.rs) asks rustc for
 sizes, alignments, physical field offsets and enum representations on
 supported 64-bit little-endian targets. [Places](../Svr/Semantics/Place.lean)

@@ -17,14 +17,29 @@ def follow (loans : Schedule) (ps : Permissions) (inv : Int → Prop)
     | .error _ => False
     | .ok site => 0 ∈ site.control.storage.initialized ∧ inv (z 0) ∧ rest site z
 
+def point (u : Source) (site : Site) (inv : Int → Prop) (post : Values → Prop)
+    (rest : Cut) (s : Values) : Prop :=
+  match inspect u site with
+  | .error _ => False
+  | .ok row =>
+    let ds := (edges row.action).map (follow u.loans row.after inv rest)
+    ∀ v, inv v → actionVC [] u.body.fields.length ds (refresh s v) post row.action
+
+/-- A precomputed row may replace `point` only by a kernel-checked
+definitional equality, including every destination and its permissions. -/
+def row (size : Nat) (a : Action) (targets : List Site)
+    (inv : Int → Prop) (post : Values → Prop) (rest : Cut) (s : Values) : Prop :=
+  let ds : List Condition := targets.map fun dst z _ =>
+    0 ∈ dst.control.storage.initialized ∧ inv (z 0) ∧ rest dst z
+  ∀ v, inv v → actionVC [] size ds (refresh s v) post a
+
 def check (u : Source) (inv : Int → Prop) (post : Values → Prop) (cut : Cut) : Nat → Cut
   | 0 => cut
-  | n+1 => fun site s =>
-    match inspect u site with
-    | .error _ => False
-    | .ok row =>
-      let ds := (edges row.action).map (follow u.loans row.after inv (check u inv post cut n))
-      ∀ v, inv v → actionVC [] u.body.fields.length ds (refresh s v) post row.action
+  | n+1 => fun site => point u site inv post (check u inv post cut n)
+
+theorem advance (u : Source) (inv : Int → Prop) (post : Values → Prop)
+    (cut : Cut) (n : Nat) (site : Site) (s : Values) :
+    check u inv post cut (n+1) site s = point u site inv post (check u inv post cut n) s := rfl
 
 variable {x : Cell} {u : Source} {i : Image} {mode : Correctness}
   {post : Values → Prop} {cut : Cut} {site : Site} {s : Values} {n : Nat}
@@ -99,9 +114,9 @@ private theorem action {a es qs}
 
 private theorem closed (same : i.body = u.body) (again : Reopens mode u x.inv post cut) :
     Closed x mode post u.loans i (family u x.inv post cut) := by
-  rintro _ point z ⟨k,rfl,ok⟩ v law
-  rw [check] at ok
-  cases row : inspect u point with
+  rintro _ loc z ⟨k,rfl,ok⟩ v law
+  rw [check,point] at ok
+  cases row : inspect u loc with
   | error => simp [row] at ok
   | ok info =>
     rw [row] at ok

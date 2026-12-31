@@ -1,3 +1,4 @@
+import Svr.VC.Interference
 import Svr.Verification.Check
 import Svr.DependencyAudit
 
@@ -55,6 +56,67 @@ private def interleave (firstReturns : Bool) :
 #guard interleave true == some ([254,0],[0,2],[2,37])
 #guard interleave false == some ([0,2],[254,2],[2,37])
 
+open Spatial.Shared
+open Svr.VC.Interference
+
+private def evenByte (z : Int) := 0 ≤ z ∧ z ≤ 255 ∧ z % 2 = 0
+private def observed (r : Values) := evenByte (r 0) ∧ evenByte (r 1)
+
+private theorem steps :
+    Svr.VC.Interference.start checked.«atomics::increment».source evenByte observed
+      noCuts (ofFields [254]) 11 := by
+  svr_interference
+  simp [observed,evenByte,Values.get,ofFields]
+  <;> (repeat' first | apply And.intro | intro) <;> omega
+
+private theorem thread (x : Field)
+    (ty : x.type = ⟨⟨1,1⟩,false,.integer⟩)
+    (placed : Memory.Placed checked.«atomics::increment».image.body.cfg.signature.owners [x]) :
+    Worker ⟨x,evenByte⟩ .total observed checked.«atomics::increment».image (ofFields [254]) 12 := by
+  refine straight (n := 10) (u := checked.«atomics::increment».source) rfl rfl rfl ?_ steps
+  refine ⟨rfl,?_,rfl,by decide,placed,rfl,?_⟩
+  · change _ = [x.type]
+    rw [ty]; rfl
+  · intro v hv
+    exact ⟨hv.1,hv.2.1,trivial⟩
+
+/-- Two actual Rust frames share a single byte. The initial value 254
+wraps on the first RMW. Other steps, including either observation at
+return, may interleave in any order. -/
+theorem parallel (h : Radium.Heap) (x : Field)
+    (ty : x.type = ⟨⟨1,1⟩,false,.integer⟩)
+    (placed : Memory.Placed checked.«atomics::increment».image.body.cfg.signature.owners [x])
+    (live : Memory.Available h x) (initial : x.load h = some 254)
+    (room : let cost := objectCost checked.«atomics::increment».image.body.cfg.objects
+            Memory.Room h (cost + cost)) :
+    let e := Boundary.Expr.call checked.«atomics::increment».image ⟨ofFields [254],[x]⟩
+    Spatial.Guarantee .total (.seq (.fork e) (fun _ => e)) h
+      (fun r => observed r.observation) :=
+  workers (thread x ty placed) (thread x ty placed) ⟨live,initial,by change evenByte 254; unfold evenByte; decide⟩ room
+
+/-- The preconditions have a witness in the actual allocator. Starting
+with empty memory suffices for a shared cell and both private stacks. -/
+theorem initialized : ∃ x : Field, ∃ h : Radium.Heap, x.load h = some 254 ∧
+    let e := Boundary.Expr.call checked.«atomics::increment».image ⟨ofFields [254],[x]⟩
+    Spatial.Guarantee .total (.seq (.fork e) (fun _ => e)) h
+      (fun r => observed r.observation) := by
+  let i := checked.«atomics::increment».image
+  let cost := objectCost i.body.cfg.objects
+  have layout : Memory.WellFormed i.body :=
+    Svr.VC.Source.checkedLayout (t := checked.«atomics::increment».source) rfl
+  have fit : fits (ofFields [254]) 0 i.body.cfg.signature.inputs := by
+    change 0 ≤ (254 : Int) ∧ (254 : Int) ≤ 255 ∧ True
+    decide
+  obtain ⟨⟨xs,h⟩,_,args,room⟩ := Memory.prepare (image := i) (n := cost + cost)
+    layout (by unfold Memory.Room; decide +revert) fit rfl
+  have shape : xs.map Field.type = [⟨⟨1,1⟩,false,.integer⟩] := args.types
+  obtain ⟨x,rfl,ty⟩ := List.map_eq_singleton_iff.mp shape
+  have load : loadFields h [x] = some [254] := args.contents
+  have initial : x.load h = some 254 := by
+    cases eq : x.load h <;> simp [loadFields,eq] at load
+    exact congrArg some load
+  exact ⟨x,h,initial,parallel h x ty args.placed (args.ready.valid x (by simp)) initial room⟩
+
 theorem wrapping (s r : Values)
     (post : checked.«atomics::increment».spec.contract.post s r) :
     r 0 = s 0 ∧ r 1 = (s 0 + 2) % 256 := by
@@ -68,6 +130,10 @@ theorem wrapping (s r : Values)
   omega
 
 run_meta do
+  Svr.DependencyAudit.check [``initialized]
+    [``Spatial.Parallel.guarantee, ``Svr.VC.Interference.worker,
+     ``Svr.VC.inspect_sound, ``TypedStatement.moveRmw, ``Memory.prepare] []
+  Alaya.Language.audit [``initialized]
   Svr.DependencyAudit.check [``checked.«atomics::increment».total]
     [``Svr.Logic.TypedStatement.moveRmw, ``Svr.Rust.Rmw.run_of] []
   Alaya.Language.audit [``wrapping, ``checked.«atomics::exchange».total,
