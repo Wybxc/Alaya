@@ -145,6 +145,37 @@ private def replace : Statement := .assign (.indirect 1) [.read (.move (.direct 
 #guard (dropBorrowed .nop).isSome
 #guard (dropBorrowed (.assign (.indirect 1) [.num 1,.num 2])).isSome
 
+-- A plain wrapper can move either field independently. Never retire or
+-- overwrite the other field while it still owes a destructor. The
+-- declaration order is deliberately different from the physical order.
+private def wrapper := RustType.product ⟨5,1⟩ (some "Outer")
+  [(3,record),(2,byte),(0,.product ⟨2,1⟩ none [(0,record)])]
+private def first := Place.field (.direct 1) 0
+private def last := Place.field (Place.field (.direct 1) 2) 0
+
+private def dropFields (ss : List Statement) (release : Bool := true) : Option String :=
+  let sig : Svr.Rust.Signature := ⟨[wrapper],byte,false⟩
+  let b : Body := ⟨⟨sig,[record,wrapper],
+    [⟨[.assign (.direct 0) [.num 0]] ++ ss,.destroy 0 first 1⟩,
+     ⟨[],if release then .destroy 0 last 2 else .jump 2⟩,
+     ⟨[],.destroy 0 (.direct 2) 3⟩,⟨[],.ret⟩]⟩,[glue record]⟩
+  match Plan.build ⟨b,[],[]⟩ with
+  | .ok _ => none
+  | .error msg => some msg
+
+#guard wrapper.valid && wrapper.dropSlots == [0,1,3,4]
+#guard dropFields [] == none
+#guard dropFields [.assign (.direct 2) [.read (.move last)]] false == none
+#guard dropFields [.assign (.direct 2) [.read (.move first)]] == none
+#guard dropFields [] false == some "bb3[0]: undischarged destructor at return"
+#guard (dropFields [.assign (.direct 3) [.read (.copy (.direct 1))]]).isSome
+#guard dropFields [.assign (.direct 0) [.read (.move (last.field 1))]] ==
+  some "bb0[1]: cannot partially move a record with a destructor"
+#guard dropFields [.assign last [.num 2,.num 3]] ==
+  some "bb0[1]: overwriting a record requires its destructor"
+#guard dropFields [.live 3,.assign (.direct 3) [.read (.move (.direct 1))],.dead 3] ==
+  some "bb0[3]: retiring a record without calling its destructor"
+
 run_meta Alaya.Language.audit [``Svr.Semantics.Storage.dead, ``Svr.Semantics.Storage.fresh, ``forget_disjoint,
   ``retired_register]
 

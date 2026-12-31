@@ -237,6 +237,20 @@ pub mod sequence {
     }
 
     #[logic]
+    pub fn pair(
+        a: fn(Int, Int, List<Int>) -> IProp,
+        p: Int,
+        c: Int,
+        xs: List<Int>,
+        b: fn(Int, Int, List<Int>) -> IProp,
+        q: Int,
+        d: Int,
+        ys: List<Int>,
+    ) -> IProp {
+        sep(live(a, p, c, xs), live(b, q, d, ys))
+    }
+
+    #[logic]
     pub fn unit() -> IProp {
         emp()
     }
@@ -428,6 +442,28 @@ pub fn require_present(n: usize) {
 #[ensures(sequence::finished(b.len, unwound()))]
 pub fn discard_checked(b: MiniVec<u16>) {
     require_present(b.len);
+}
+
+/// The first field may already have moved when cleanup starts.
+/// The second vector is nested one level deeper inside the tuple.
+pub struct Batch {
+    pub first: MiniVec<u16>,
+    pub rest: (bool, MiniVec<u16>),
+}
+
+#[alaya::may_unwind]
+#[alaya::total]
+#[alaya::spatial(xs, ys)]
+#[requires(sequence::pair(
+    buffer(batch.first.ptr), batch.first.ptr, batch.first.cap, xs,
+    buffer(batch.rest.1.ptr), batch.rest.1.ptr, batch.rest.1.cap, ys
+))]
+#[ensures(sequence::finished(batch.rest.1.len, unwound()))]
+pub fn discard_batch(batch: Batch) {
+    if batch.rest.0 {
+        drop(batch.first);
+    }
+    require_present(batch.rest.1.len);
 }
 
 fn main() {}

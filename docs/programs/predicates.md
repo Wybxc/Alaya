@@ -410,7 +410,10 @@ The Rust definition remains generic over `T: Copy`. The attribute
 and destructor to the scalar layout in the contract. Calls at a different
 type need their own checked instance. The destructor runs on a nonempty
 record whose fields need no further drop glue. After a move, the old
-position has no initialized value to destroy.
+position has no initialized value to destroy. A tuple or ordinary
+structure can hold several such records. In `discard_batch` an early
+move may consume one vector before the call. The remaining fields are
+released on either exit. The replay also checks a third, unrelated cell.
 
 For dynamic arrays SVR tries counts suggested by integer literals and
 comparisons such as `assert!(n <= 65536)`. Each allocation must prove

@@ -601,13 +601,18 @@ pub fn discard_checked(b:Owner){ require_present(b.n); }
 def destructors(root):
     """MIR retains implicit drops after moves and on only one branch."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["owner"]\n')
-    program = """
+    base = """
 pub struct Owner { ptr: *mut u16, cap: usize }
 #[alaya::module]
 pub mod sequence {
     #[logic]
     pub fn live(a:fn(Int,Int,List<Int>)->IProp, p:Int, n:Int,xs:List<Int>) -> IProp {
         sep(empty(0 < n && n < 4611686018427387904), a(p,n,xs))
+    }
+    #[logic]
+    pub fn both(a:fn(Int,Int,List<Int>)->IProp,p:Int,c:Int,xs:List<Int>,
+                b:fn(Int,Int,List<Int>)->IProp,q:Int,d:Int,ys:List<Int>) -> IProp {
+        sep(live(a,p,c,xs),live(b,q,d,ys))
     }
     #[logic] pub fn released() -> IProp { empty(0 == 0) }
 }
@@ -620,6 +625,8 @@ impl Drop for Owner {
         unsafe { std::alloc::dealloc(self.ptr.cast(),layout); }
     }
 }
+"""
+    program = base + """
 #[alaya::spatial(xs)]
 #[requires(sequence::live(buffer(b.ptr),b.ptr,b.cap,xs))]
 #[ensures(sequence::released())]
@@ -649,6 +656,32 @@ pub fn choose(b:Owner,x:bool) {
     ]:
         source.write_text(case)
         verify(root, "owner", reason)
+
+    # In each branch only the field left in place should run implicit glue.
+    wrapped = base + """
+pub struct Tail { pub second: Owner, pub flag: bool }
+pub struct Pair { pub first: Owner, pub rest: Tail }
+#[alaya::spatial(xs,ys)]
+#[requires(sequence::both(buffer(pair.first.ptr),pair.first.ptr,pair.first.cap,xs,
+                          buffer(pair.rest.second.ptr),pair.rest.second.ptr,pair.rest.second.cap,ys))]
+#[ensures(sequence::released())]
+pub fn leave(pair:Pair) {let _flag=pair.rest.flag;}
+
+#[alaya::spatial(xs,ys)]
+#[requires(sequence::both(buffer(pair.first.ptr),pair.first.ptr,pair.first.cap,xs,
+                          buffer(pair.rest.second.ptr),pair.rest.second.ptr,pair.rest.second.cap,ys))]
+#[ensures(sequence::released())]
+pub fn split(pair:Pair) {
+    if pair.rest.flag { drop(pair.rest.second); }
+    else { let left=pair.first;drop(left); }
+}
+"""
+    source.write_text(wrapped)
+    verify(root, "owner")
+    for path in ["pair.first.cap", "pair.rest.second.cap"]:
+        source.write_text(wrapped.replace("pub fn split(pair:", "pub fn split(mut pair:")
+            .replace("if pair.rest.flag", f"{path}=0; if pair.rest.flag"))
+        verify(root, "owner", "contract verification failed for owner::split")
 
 
 def element_loans(root):

@@ -14,7 +14,7 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   let base := b.cfg.base id
   let width := t.scalars.length
   let old := (← get).storage
-  if t.hasDestructor && old.hasValue base t then
+  if old.hasDestructor base t then
     throw "retiring a record without calling its destructor"
   if t.projectedRoot?.isNone && t.scalars.zipIdx.any (fun (ty,i) => ty.isOwner && old.initialized.contains (base+i)) then
     throw "retiring a live owner without a checked drop"

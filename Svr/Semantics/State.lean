@@ -68,14 +68,16 @@ theorem retired_register {m : Storage} {h : Nat} (retired : h ∈ m.vacant)
   simp [address, Storage.require, retired]
   rfl
 
-def project (ty : RustType) (offset : Nat) : List Projection → Except String (Nat × RustType)
+def project (ty : RustType) (offset : Nat) (moving : Bool) : List Projection → Except String (Nat × RustType)
   | [] => .ok (offset,ty)
   | .deref :: _ => .error "unexpected dereference"
   | .field index :: rest => do
+    if moving && ty.hasDestructor then throw "cannot partially move a record with a destructor"
     let some (i,_,field) := ty.field? index | throw "invalid field projection"
-    project field (offset+i) rest
+    project field (offset+i) moving rest
 
-def resolve (b : Body) (storage : Storage) (refs : Refs) (place : Place) : Except String Located := do
+def resolve (b : Body) (storage : Storage) (refs : Refs) (place : Place)
+    (moving : Bool := false) : Except String Located := do
   let id := place.local
   let some ty := b.cfg.declarations[id]? | throw s!"unknown local _{id}"
   let (holder,ty,field,projs) ← match ty,place.projection with
@@ -86,7 +88,7 @@ def resolve (b : Body) (storage : Storage) (refs : Refs) (place : Place) : Excep
     | _,_ => do
       storage.require id false
       pure (none,ty,b.cfg.base id,place.projection)
-  let (offset,t) ← project ty field projs
+  let (offset,t) ← project ty field moving projs
   unless t.observable || t.projectedRoot?.isSome do throw "place has no scalar value"
   let view := View.mk holder offset
   let base ← address storage refs view t.scalars.length

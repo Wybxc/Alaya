@@ -18,38 +18,6 @@ pub(super) struct Take {
 }
 pub(super) type Takes = BTreeMap<mir::BasicBlock, Take>;
 
-impl Expansion<'_> {
-    /// MIR still contains structural drop glue before drop elaboration.
-    /// Preserve declaration order, including partially moved aggregates.
-    /// The semantics checks initialization at each individual drop.
-    fn drop_glue(
-        &mut self,
-        place: Address,
-        shape: &Shape,
-        target: usize,
-    ) -> Option<Terminator<Callee>> {
-        fn leaves(place: Address, shape: &Shape, out: &mut Vec<Address>) {
-            match shape {
-                Shape::Boxed { .. } => out.push(place),
-                Shape::Tuple(fields) | Shape::Struct(_, fields) => {
-                    for (i, field) in fields.iter().enumerate() {
-                        leaves(place.field(i), field, out);
-                    }
-                }
-                _ => {}
-            }
-        }
-        let mut owners = Vec::new();
-        leaves(place, shape, &mut owners);
-        let (first, rest) = owners.split_first()?;
-        let mut next = target;
-        for field in rest.iter().rev() {
-            next = self.append(Vec::new(), Terminator::Drop(field.clone(), next));
-        }
-        Some(Terminator::Drop(first.clone(), next))
-    }
-}
-
 impl<'tcx> Frame<'_, 'tcx> {
     pub(super) fn some_payload(&self, p: Place<'tcx>) -> bool {
         matches!(
@@ -226,18 +194,10 @@ impl<'tcx> Frame<'_, 'tcx> {
         Ok(None)
     }
 
-    /// `Drop::drop` is an ordinary checked Rust body. Preserve the
-    /// pre-elaboration drop site even when a previous move may have
-    /// uninitialized the receiver on some incoming control-flow edges.
-    fn destroy(
-        &self,
-        p: Place<'tcx>,
-        target: usize,
-        extra: &mut Expansion<'_>,
-        calls: &mut Vec<super::DefId>,
-    ) -> Check<Option<Terminator<Callee>>> {
-        let (place, shape) = self.place(p)?;
-        let ty = p.ty(self.body, self.tcx).ty;
+    /// Keep each destructor as an ordinary verified function call. The
+    /// explicit type arguments also select the implementation for a
+    /// monomorphized field inside an otherwise unrelated record.
+    fn destructor(&self, ty: ty::Ty<'tcx>, calls: &mut Vec<super::DefId>) -> Check<Option<Callee>> {
         if let ty::Adt(def, args) = ty.kind()
             && !def.is_box()
             && let Some(drop) = def.destructor(self.tcx)
@@ -277,9 +237,81 @@ impl<'tcx> Frame<'_, 'tcx> {
                 }
             };
             calls.push(drop.did);
-            return Ok(Some(Terminator::Destroy(callee, place, target)));
+            return Ok(Some(callee));
         }
-        Ok(extra.drop_glue(place, shape, target))
+        Ok(None)
+    }
+
+    /// Follow the same declaration order for tuples, closure captures
+    /// and structures. Rustc layout offsets need not be in this order.
+    /// Classify with the actual field type, including generic arguments.
+    fn drop_glue(
+        &self,
+        place: Address,
+        ty: ty::Ty<'tcx>,
+        calls: &mut Vec<super::DefId>,
+        out: &mut Vec<(Address, Option<Callee>)>,
+    ) -> Check<()> {
+        if !ty.needs_drop(self.tcx, self.env) {
+            return Ok(());
+        }
+        if crate::layout::boxed(self.tcx, ty).is_some() {
+            out.push((place, None));
+            return Ok(());
+        }
+        if let Some(drop) = self.destructor(ty, calls)? {
+            out.push((place, Some(drop)));
+            return Ok(());
+        }
+        let fields = match ty.kind() {
+            ty::Tuple(fs) => fs.iter().collect::<Vec<_>>(),
+            ty::Closure(_, args) => args.as_closure().upvar_tys().iter().collect(),
+            ty::Adt(def, args) if def.is_struct() => def
+                .non_enum_variant()
+                .fields
+                .iter()
+                .map(|f| {
+                    self.tcx
+                        .try_normalize_erasing_regions(self.env, f.ty(self.tcx, args))
+                        .map_err(|_| format!("{ty}: cannot resolve field type for drop"))
+                })
+                .collect::<Check<_>>()?,
+            _ => return Err(format!("unsupported drop glue for {ty}")),
+        };
+        for (i, field) in fields.into_iter().enumerate() {
+            self.drop_glue(place.field(i), field, calls, out)?;
+        }
+        Ok(())
+    }
+
+    /// MIR here still contains drops after moves. Branch-specific flags
+    /// are checked independently at each projected place by the semantics.
+    fn destroy(
+        &self,
+        p: Place<'tcx>,
+        target: usize,
+        extra: &mut Expansion<'_>,
+        calls: &mut Vec<super::DefId>,
+    ) -> Check<Option<Terminator<Callee>>> {
+        let mut steps = Vec::new();
+        self.drop_glue(
+            self.place(p)?.0,
+            p.ty(self.body, self.tcx).ty,
+            calls,
+            &mut steps,
+        )?;
+        let mut next = target;
+        while let Some((addr, destructor)) = steps.pop() {
+            let term = match destructor {
+                Some(f) => Terminator::Destroy(f, addr, next),
+                None => Terminator::Drop(addr, next),
+            };
+            if steps.is_empty() {
+                return Ok(Some(term));
+            }
+            next = extra.append(Vec::new(), term);
+        }
+        Ok(None)
     }
 
     pub(super) fn owned_terminator(

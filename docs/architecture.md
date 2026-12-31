@@ -455,6 +455,10 @@ Otherwise it checks all fields, passes the same locations as `&mut self`
 and discharges the flag using the ordinary call rule. A live record cannot
 be copied, overwritten, partially moved or silently retired. The current
 rule requires a nonempty aligned record with trivially dropped fields.
+A tuple or plain record may nest several such records and scalar boxes.
+The compiler expands their drops in declaration order, independent of
+physical offsets. Each projected receiver has a separate initialization
+check. Moving one field does not suppress its siblings' obligations.
 
 The [CFG](../crates/svr-ir/src/cfg.rs) can dereference a place. A
 [contract](../crates/svr-ir/src/contract.rs) can refer to a mathematical

@@ -244,11 +244,26 @@ private def fitsField (parent : Layout) (field : Nat × RustType) : Bool :=
   let child := field.2.layout
   field.1 + child.size ≤ parent.size && child.align ≤ parent.align && field.1 % child.align == 0
 
-/-- A destructor runs once on the whole record. For now its fields
-must themselves be trivially destructible. -/
+/-- A user destructor runs on the whole record, including its fields. -/
 def hasDestructor : RustType → Bool
   | .product _ _ _ d => d
   | _ => false
+
+mutual
+  /-- Flatten only records without a user destructor. The fields of a
+  `Drop` record share one initialization flag, while siblings can move
+  independently. Positions here are ABI slots, not byte offsets. -/
+  def dropSlots : RustType → List Nat
+    | .product _ _ fs true => List.range (leavesOf fs).length
+    | .product _ _ fs false => dropSlotsOf fs
+    | _ => []
+
+  def dropSlotsOf : List (Nat × RustType) → List Nat
+    | [] => []
+    | (_,t) :: fs => dropSlots t ++ (dropSlotsOf fs).map (t.leaves.length + ·)
+end
+
+def containsDestructor (t : RustType) : Bool := !t.dropSlots.isEmpty
 
 private def apart (a b : Nat × RustType) : Bool :=
   a.2.layout.size == 0 || b.2.layout.size == 0 ||
@@ -272,13 +287,13 @@ mutual
     | .product l name fs d =>
       l.valid && name.all (!·.isEmpty) && validFields l fs &&
       (!d || (name.isSome && !(leavesOf fs).isEmpty &&
-        !(leavesOf fs).any (fun leaf => leaf.type.isOwner)))
+        (dropSlotsOf fs).isEmpty && !(leavesOf fs).any (fun leaf => leaf.type.isOwner)))
     | .pointer l _ target => l == ⟨8,8⟩ && valid target
 
   def validFields (l : Layout) : List (Nat × RustType) → Bool
     | [] => true
     | (off,t) :: fs =>
-      fitsField l (off,t) && valid t && !t.hasDestructor &&
+      fitsField l (off,t) && valid t &&
       fs.all (apart (off,t)) && validFields l fs
 end
 

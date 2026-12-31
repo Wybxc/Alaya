@@ -289,4 +289,42 @@ private def disposeOnExit (vs : List Int) : Option (Int × Nat) := do
 #guard disposeOnExit [] == some (1,0)
 #guard disposeOnExit [42,96] == some (0,0)
 
+def batchContract (xs ys : List Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => sep b
+      (sep b (emptyFact b (0 < s 2 ∧ s 2 < 4611686018427387904))
+        (cell (.array ty xs) (s 0) (s 2)))
+      (sep b (emptyFact b (0 < s 6 ∧ s 6 < 4611686018427387904))
+        (cell (.array ty ys) (s 4) (s 6))),
+    fun _ s r => emptyFact b (observed (s 5) (r 0))⟩
+
+theorem disposeBatch (xs ys : List Int) :
+    Realizes checked.«mini_vec::discard_batch».image (batchContract xs ys) .total (.heap 0) :=
+  checked.«mini_vec::discard_batch».spatial xs ys
+
+run_meta do
+  Svr.DependencyAudit.check [``disposeBatch] [``Executes.freeArray,
+    ``checked.«mini_vec::require_present».provides,
+    ``checked.«mini_vec::<MiniVec<T> as std::ops::Drop>::drop».provides] []
+  Alaya.Language.audit [``disposeBatch]
+
+-- The stack layout and physical field offsets need not follow declaration
+-- order. Both allocations must disappear even if the first was moved
+-- explicitly or the call unwinds. A third allocation is framed.
+private def disposePair (early : Bool) (n : Nat) : Option (Int × Nat) := do
+  let image := checked.«mini_vec::discard_batch».image
+  let (p,h) ← Radium.Heap.empty.reserve .heap (ty.layout.physical.array 2)
+  let (q,h) ← h.reserve .heap (ty.layout.physical.array 3)
+  let (f,h) ← h.reserve .heap ty.layout.physical
+  let h ← storeFields h [⟨q,ty⟩,⟨f,ty⟩] [81,97]
+  let args := ofFields [Radium.Handle.observe p,0,2,if early then 1 else 0,
+    Radium.Handle.observe q,Int.ofNat n,3]
+  let (.returned r,t) := image.runIn 1500 h [] args | none
+  guard (!t.alive p && !t.alive q && (Field.mk f ty).load t == some 97)
+  return (r 0,live t)
+
+#guard disposePair true 0 == some (1,1)
+#guard disposePair false 0 == some (1,1)
+#guard disposePair true 1 == some (0,1)
+#guard disposePair false 1 == some (0,1)
+
 end MiniVecChecks

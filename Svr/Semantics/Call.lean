@@ -20,14 +20,17 @@ with `Drop` cannot be consumed independently. -/
 def Storage.hasValue (s : Storage) (base : Nat) (ty : RustType) : Bool :=
   (List.range' base ty.scalars.length).any s.initialized.contains
 
+def Storage.hasDestructor (s : Storage) (base : Nat) (ty : RustType) : Bool :=
+  ty.dropSlots.any fun i => s.initialized.contains (base+i)
+
 def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located := do
   let storage := (← get).storage
-  let x ← resolve b storage refs p
+  let x ← resolve b storage refs p (kind == .move)
   if kind != .read && (b.cfg.declarations[p.local]?.any RustType.readOnly) then
     throw "exclusive access through a shared reference"
   let width := x.type.scalars.length
   if kind == .write then
-    if x.type.hasDestructor && storage.hasValue x.base x.type then
+    if storage.hasDestructor x.base x.type then
       throw "overwriting a record requires its destructor"
     if x.type.projectedRoot?.isNone && x.type.scalars.zipIdx.any (fun (t,i) => t.isOwner && storage.initialized.contains (x.base+i)) then
       throw "overwriting an owner requires a checked drop or a move"
@@ -35,8 +38,6 @@ def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located
   else
     storage.check x.base width
     if kind == .move then
-      if !p.projection.isEmpty && b.cfg.declarations[p.local]?.any RustType.hasDestructor then
-        throw "cannot partially move a record with a destructor"
       if x.view.holder.isSome || x.base < b.cfg.signature.ownedTypes.length then
         throw "cannot move out of a borrowed place"
       modify fun f => {f with storage := storage.taken x.base width}
@@ -59,11 +60,11 @@ def readExpr {α : Type} (lower : α → Op) (b : Body) (refs : Refs) : PlaceExp
 def useOperand (b : Body) (refs : Refs) : OperandPlace → Decode Located
   | .copy p => do
     let x ← locate b refs .read p
-    if x.type.hasDestructor || x.type.scalars.any ScalarType.isAddress then throw "cannot copy an owned pointer"
+    if x.type.containsDestructor || x.type.scalars.any ScalarType.isAddress then throw "cannot copy an owned pointer"
     return x
   | .move p => do
     let x ← locate b refs .move p
-    if x.type.hasDestructor || x.type.scalars.any ScalarType.isAddress then throw "an owner requires an owning destination"
+    if x.type.containsDestructor || x.type.scalars.any ScalarType.isAddress then throw "an owner requires an owning destination"
     return x
 
 def operand (b : Body) (refs : Refs) : Operand → Decode Scalar :=
@@ -81,7 +82,7 @@ also change nullability via Some or its checked elimination. -/
 private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand) :
     Decode (List Scalar) := do
   if ty.projectedRoot?.isSome then throw "a projected loan cannot be moved as an owner"
-  unless ty.hasDestructor || ty.scalars.any ScalarType.isAddress do
+  unless ty.containsDestructor || ty.scalars.any ScalarType.isAddress do
     let fields ← readValue b refs value
     unless fields.length == ty.scalars.length do throw "incompatible field width"
     return fields
@@ -92,7 +93,7 @@ private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand)
     | _ => throw "null Box"
   | .read (.copy p) =>
     let x ← locate b refs .read p
-    if ty.hasDestructor || ty.scalars.any ScalarType.isOwner then throw "expected a moved owner or None"
+    if ty.containsDestructor || ty.scalars.any ScalarType.isOwner then throw "expected a moved owner or None"
     unless x.type == ty do throw "cannot change the raw pointer type on copy"
     return (List.range' x.base x.type.scalars.length).map Scalar.slot
   | .read (.move p) =>
@@ -107,7 +108,7 @@ private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand)
 /-- Constructors consume one operand per declared field, in order, so a
 second move of a field observes the first move's initialization change. -/
 def readFor (b : Body) (refs : Refs) (ty : RustType) (args : List Operand) : Decode (List Scalar) := do
-  unless ty.hasDestructor || ty.scalars.any ScalarType.isAddress do
+  unless ty.containsDestructor || ty.scalars.any ScalarType.isAddress do
     return (← args.mapM (readValue b refs)).flatten
   if let .product _ _ fs _ := ty then
     if let [.read arg] := args then
@@ -302,7 +303,7 @@ def finish (b : Body) (refs : Refs) (unwound : Bool := false) : Decode Action :=
     result := (List.range' x.base x.type.scalars.length).map Scalar.slot
   let storage := (← get).storage
   for (ty,id) in b.cfg.declarations.zipIdx do
-    if id != 0 && ty.hasDestructor && storage.hasValue (b.cfg.base id) ty then
+    if id != 0 && storage.hasDestructor (b.cfg.base id) ty then
       throw "undischarged destructor at return"
   let out := b.cfg.base 0
   if b.fields.any ScalarType.isOwner then
