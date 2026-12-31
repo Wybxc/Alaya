@@ -25,11 +25,7 @@ pub fn replace(xs: &mut [u16; 2], i: usize, value: u16) -> u16 {
 #[alaya::ensures(i >= xs.len() || result == xs[i])]
 #[alaya::ensures(i < xs.len() || result == 0)]
 pub fn read_or_zero(xs: &[u16; 2], i: usize) -> u16 {
-    if i < xs.len() {
-        xs[i]
-    } else {
-        0
-    }
+    if i < xs.len() { xs[i] } else { 0 }
 }
 
 #[alaya::ensures(result[0] == b && result[1] == a)]
