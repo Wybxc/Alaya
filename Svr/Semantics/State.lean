@@ -160,6 +160,7 @@ inductive CellPath where
   | member (offset : Nat) (type : ScalarType)
   | buffer (base : Int) (type : ScalarType)
   | allocation (type : ScalarType)
+  | array (type : ScalarType) (initialized : List Int)
   deriving DecidableEq, Repr, ToExpr
 
 instance (i : Nat) : OfNat CellPath i := ⟨.slice i⟩
@@ -167,7 +168,7 @@ instance (i : Nat) : OfNat CellPath i := ⟨.slice i⟩
 def CellPath.element (types : List ScalarType) : CellPath → Option ScalarType
   | .slice i => types[i]?
   | .member _ ty | .buffer _ ty => some ty
-  | .allocation _ => none
+  | .allocation _ | .array .. => none
 
 /-- A slice has an ABI slot and a struct field has a fixed offset.
 A raw buffer carries its own dynamic physical base as an operand. -/
@@ -201,7 +202,7 @@ def elementAt (root : Field) (i : Int) : Field :=
 def CellPath.project (xs : Fields) (key : Int) : CellPath → Option Field
   | .slice i => xs[i]?.map (elementAt · key)
   | .buffer addr ty => some (elementAt ⟨Radium.Handle.location addr,ty⟩ key)
-  | .allocation _ => none
+  | .allocation _ | .array .. => none
   | .member off ty => some ⟨(Radium.Handle.location key).shift off,ty⟩
 
 inductive Action where

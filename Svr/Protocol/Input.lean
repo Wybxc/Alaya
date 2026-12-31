@@ -276,15 +276,19 @@ private def member (j : Json) : Except String Svr.Spec.Member := do
   if name.isEmpty || name.contains "::" || name.contains "." then throw "expected a local member"
   return ⟨owner,name⟩
 
+private def bufferElement (f : Json) : Except String ScalarType := do
+  let ty ← rustType 64 f
+  match ty with
+  | .int .. | .bool .. =>
+    let some el := ty.scalar? | throw "invalid buffer element"
+    unless ty.valid && el.layout.size > 0 do throw "invalid buffer element layout"
+    return el
+  | _ => throw "expected an integer or boolean buffer element"
+
 private def observation (j : Json) : Except String (Observation Place ProofTerm) := do
   match ← arr j with
-  | [.str "buffer",f] =>
-    let ty ← rustType 64 f
-    match ty with
-    | .int .. | .bool .. =>
-      let some el := ty.scalar? | throw "invalid buffer element"
-      return .buffer el
-    | _ => throw "expected an integer or boolean buffer element"
+  | [.str "buffer",f] => return .buffer (← bufferElement f)
+  | [.str "array",f] => return .array (← bufferElement f)
   | [.str "allocation",f] =>
     let ty ← rustType 64 f
     let some el := ty.scalar? | throw "expected a scalar allocation"
@@ -496,7 +500,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/16" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/17" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

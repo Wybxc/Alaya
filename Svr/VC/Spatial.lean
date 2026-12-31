@@ -1,5 +1,6 @@
 import Svr.VC.Procedure
 import Svr.Logic.Program.Box
+import Svr.Logic.Program.Buffer
 
 /-! Spatial premises for the same inspected rows as the scalar automation.
 They are ordinary BI assertions. A successor can be a proved suffix or
@@ -45,6 +46,42 @@ def read (cell : Int → A) (ty : ScalarType) (next : Int → A) :=
 
 def write (cell : Int → A) (z : Int) (next : A) :=
   Alaya.BI.existsOf b fun v => cell v ∗ₙ (cell z -∗ₙ next)
+
+structure ReadRange where
+  capacity : Int
+  before : List Int
+  value : Int
+  tail : List Int
+  keep : Bool
+
+structure WriteRange where
+  capacity : Int
+  before : List Int
+  tail : List Int
+
+/-- A raw address can be justified by a single cell or by a whole
+allocation. Both alternatives must explain the same physical index. -/
+def rawRead (cell : Cells A) (key i : Int) (ty : ScalarType) (next : Int → A) :=
+  Alaya.BI.existsOf b fun choice : Option ReadRange =>
+    match choice with
+    | none => read (cell (.buffer key ty) i) ty next
+    | some r => require (i = r.before.length) <|
+      cell (.array ty (r.before ++ r.value :: r.tail)) key r.capacity ∗ₙ
+        (cell (.array ty (retainedPrefix r.keep r.before r.value r.tail)) key r.capacity -∗ₙ
+          (Connectives.pure (ty.lo ≤ r.value ∧ r.value ≤ ty.hi) →ₙ next r.value))
+
+def rawWrite (cell : Cells A) (key i : Int) (ty : ScalarType) (z : Int) (next : A) :=
+  Alaya.BI.existsOf b fun choice : Option WriteRange =>
+    match choice with
+    | none => write (cell (.buffer key ty) i) z next
+    | some r => require (i = r.before.length ∧ i < r.capacity) <|
+      cell (.array ty (r.before ++ r.tail)) key r.capacity ∗ₙ
+        (cell (.array ty (r.before ++ z :: r.tail.tail)) key r.capacity -∗ₙ next)
+
+def through (path : CellPath) (plain : A) (raw : Int → A) : A :=
+  match path with
+  | .buffer key _ => raw key
+  | _ => plain
 
 /-- A local mathematical claim has to hold at this instruction's actual
 snapshot. Peeling the resulting pure facts leaves the action unchanged. -/
@@ -100,14 +137,16 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
   | .loadIndex dst src _ =>
     let j := src.index.eval s
     require (0 ≤ j ∧ j < src.length.eval s) <|
-      read (cell (src.path s) j) src.element fun v =>
-        first ds (patch size s (List.range' dst 1) [v])
+      let next := fun v => first ds (patch size s (List.range' dst 1) [v])
+      through (src.path s) (read (cell (src.path s) j) src.element next)
+        (fun key => rawRead cell key j src.element next)
   | .storeIndex dst value _ =>
     let j := dst.index.eval s
     let z := value.eval s
     require (0 ≤ j ∧ j < dst.length.eval s) <|
       require (dst.element.lo ≤ z ∧ z ≤ dst.element.hi) <|
-        write (cell (dst.path s) j) z (first ds s)
+        through (dst.path s) (write (cell (dst.path s) j) z (first ds s))
+          (fun key => rawWrite cell key j dst.element z (first ds s))
 
 end
 
@@ -260,6 +299,16 @@ private theorem selected {key : Int} {cases : List (Int × Edge)} {other : Edge}
       · obtain ⟨next,chosen,after⟩ := ih rest
         exact ⟨next,by simpa [Semantics.select,equal] using chosen,by simpa [select,equal] using after⟩
 
+omit m in
+private theorem rawPath {src : Index} {types : List ScalarType} {key : Int} {ty : ScalarType}
+    (element : src.slot.element types = some src.element) (path : src.path s = .buffer key ty) :
+    src.path s = .buffer key src.element := by
+  have eq : (src.path s).element types = some src.element := by
+    unfold Index.path
+    cases h : src.slot <;> rw [h] at element <;> exact element
+  rw [path,CellPath.element] at eq
+  rw [path,Option.some.inj eq]
+
 theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : List Procedure} (bound : Link.Supplied Implements i slots)
     (typed : i.body.imports = slots.map Procedure.signature) (p : TypedStatement loans i c ps a es qs) (exit : exitOK i.body qs a)
     (ready : Paths fee scope loans i qs xs K (edges a) ds) (can : compatible (slots.map Procedure.effect) fee a = true) :
@@ -315,11 +364,48 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
       · rename_i absent
         exact (Executes.advance p (p.moveNone absent) (direct ready s)).weaken fee.release_covers
       · exact learn fun valid => choose fun z => Executes.release (z := z) p valid (direct ready s)
-  | loadIndex =>
-    exact learn fun valid => choose fun v => Executes.load (v := v) p valid fun _ => direct ready _
-  | storeIndex =>
-    exact learn fun valid => learn fun fits => choose fun v =>
-      Executes.store (v := v) p valid fits (direct ready s)
+  | loadIndex dst src e =>
+    rw [action]
+    refine learn fun valid => ?_
+    cases path : src.path s with
+    | buffer key ty =>
+      have eq := rawPath p.checked.2.1 path
+      refine choose fun choice => ?_
+      cases choice with
+      | none =>
+        refine choose fun v => ?_
+        have step := Executes.load (v := v) p valid (fun _ => direct ready _)
+        rw [eq] at step
+        exact step
+      | some r =>
+        exact learn fun offset => Executes.loadBuffer (v := r.value) (keep := r.keep)
+          (tail := r.tail) p valid eq offset fun _ => direct ready _
+    | _ =>
+      refine choose fun v => ?_
+      have step := Executes.load (v := v) p valid (fun _ => direct ready _)
+      rw [path] at step
+      exact step
+  | storeIndex dst value e =>
+    rw [action]
+    refine learn fun valid => learn fun fits => ?_
+    cases path : dst.path s with
+    | buffer key ty =>
+      have eq := rawPath p.checked.2.1 path
+      refine choose fun choice => ?_
+      cases choice with
+      | none =>
+        refine choose fun v => ?_
+        have step := Executes.store (v := v) p valid fits (direct ready s)
+        rw [eq] at step
+        exact step
+      | some r =>
+        exact learn fun room => Executes.storeBuffer (tail := r.tail)
+          p valid eq room.1 room.2 fits (direct ready s)
+    | _ =>
+      refine choose fun v => ?_
+      have step := Executes.store (v := v) p valid fits (direct ready s)
+      rw [path] at step
+      exact step
 
 end
 

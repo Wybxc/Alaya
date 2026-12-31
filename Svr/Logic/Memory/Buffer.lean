@@ -163,4 +163,25 @@ theorem write (l : LayoutOf x ty cap) (own : x.Owns h v)
       change _ ≤ x.base at hi
       omega
 
+def atKey (ty : ScalarType) (key capacity : Int) : HeapSlot :=
+  ⟨(key / Handle.radix).toNat,key % Handle.radix,ty.layout.physical.array capacity.toNat⟩
+
+/-- An allocation is nonempty, fits the Rust offset limit and denotes a
+contiguous array of plain scalars. The bytes outside the prefix are owned
+even though they are not known to be initialized. -/
+structure Valid (ty : ScalarType) (key capacity : Int) : Prop where
+  keyPos : 0 < key
+  capacityPos : 0 < capacity
+  limit : capacity.toNat * ty.layout.size < 2^63
+  plain : ty.isAddress = false
+  layout : LayoutOf (atKey ty key capacity) ty capacity.toNat
+
+def payload (ty : ScalarType) (key capacity : Int) (xs : List Int) (v : Value) :=
+  Valid ty key capacity ∧ Contents ty xs v
+
+theorem Valid.location {key capacity : Int} (ok : Valid ty key capacity) :
+    Handle.location key = (atKey ty key capacity).loc := by
+  rw [Handle.location,ite_eq_right (Int.ne_of_gt ok.keyPos)]
+  rfl
+
 end Svr.Logic.Memory.Buffer

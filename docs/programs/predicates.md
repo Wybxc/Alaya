@@ -373,6 +373,25 @@ methods for scalar elements. Forming an escaping computed pointer, a cast
 from an integer or an unchecked `add` is outside this fragment. Both
 `unsafe fn` and `unsafe` blocks must discharge the same access obligations.
 
+## Own a partially initialized allocation
+
+In [mini_vec.rs](../../examples/proof-mode/examples/mini_vec.rs), `buffer(b.ptr)`
+passes a predicate of type `fn(Int, Int, List<Int>) -> IProp`. Applying
+it as `block(p, c, xs)` owns a nonempty allocation for `c` elements, its
+deallocation ticket and an initialized prefix with values `xs`. A copy of
+`p` carries the same provenance. It grants no additional ownership.
+
+A push at `i` needs `i == ofNat(length(xs))` and `i < c`. It returns
+`block(p, c, append(xs, cons(x, nil())))`. To read or replace an existing
+element, expose its position as `append(before, cons(x, after))` and prove
+`i == ofNat(length(before))`. A read can retain the sequence or forget
+the suffix starting at the selected element. Popping the last value only
+changes the logical prefix. The spare bytes still belong to the allocation.
+
+[Independent replay](../../tests/differential/programs/MiniVec.lean) checks
+the contracts, the two calls in `push_pop` and the remaining bytes. The
+caller proof is checked against just the public contracts of `push` and `pop`.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and

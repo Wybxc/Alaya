@@ -104,6 +104,12 @@ def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
     | .buffer ty =>
       return mkLambda `base .default (mkConst ``Int)
         (mkApp ctx.cells (mkApp2 (mkConst ``CellPath.buffer) (mkBVar 0) (toExpr ty)))
+    | .array ty =>
+      let int := mkConst ``Int
+      let list := mkApp (mkConst ``List [.zero]) int
+      let path := mkApp2 (mkConst ``CellPath.array) (toExpr ty) (mkBVar 0)
+      return mkLambda `base .default int (mkLambda `capacity .default int
+        (mkLambda `values .default list (mkApp3 ctx.cells path (mkBVar 2) (mkBVar 1))))
     | .allocation ty => return mkApp ctx.cells (toExpr (CellPath.allocation ty))
     | .member off ty => return mkApp ctx.cells (toExpr (CellPath.member off ty))
     | .cells i => return mkApp ctx.cells (toExpr (CellPath.slice i))

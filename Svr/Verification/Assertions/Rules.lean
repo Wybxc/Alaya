@@ -17,6 +17,9 @@ def abstractOver (name : Name) (ty : Expr) (k : Expr → MetaM Answer) : MetaM A
     let ans ← k x
     return {ans with proof := ← Meta.mkLambdaFVars #[x] ans.proof}
 
+private theorem sub_eq (x y : Int) : Int.sub x y = x - y := rfl
+private theorem add_eq (x y : Int) : Int.add x y = x + y := rfl
+private theorem mul_eq (x y : Int) : Int.mul x y = x * y := rfl
 private theorem le_iff (x y : Int) : Int.le x y ↔ x ≤ y := Iff.rfl
 private theorem lt_iff (x y : Int) : Int.lt x y ↔ x < y := Iff.rfl
 
@@ -28,7 +31,7 @@ def arithmetic (p : Expr) : MetaM (Option Expr) := do
   try
     let goal ← Meta.mkFreshExprSyntheticOpaqueMVar p
     let tac ← `(tactic|
-      (try simp [Op.apply, bit, le_iff, lt_iff, Alaya.Arithmetic.twicePlusOne,
+      (try simp [Op.apply, bit, le_iff, lt_iff, sub_eq, add_eq, mul_eq, Alaya.Arithmetic.twicePlusOne,
         Alaya.Arithmetic.twicePlusTwo, Scalar.eval, Svr.Spec.PublicSpec.clauses,
         Svr.Spec.PublicSpec.withViews, Svr.Spec.Formula.holds, Svr.Logic.get_snapshot,
         Svr.Verification.read_list, Svr.Verification.data_list] at *) <;>

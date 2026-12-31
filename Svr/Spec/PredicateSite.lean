@@ -14,6 +14,7 @@ structure Member where
 inductive Observation (L E : Type) where
   | cells (slice : L)
   | buffer (element : ScalarType)
+  | array (element : ScalarType)
   | member (offset : Nat) (field : ScalarType)
   | allocation (type : ScalarType)
   | length (slice : L)
@@ -61,6 +62,7 @@ def Use.resolve (app : Use Place (PlaceExpr Op))
     | .allocation ty => return Observation.allocation ty
     | .member off ty => return Observation.member off ty
     | .buffer t => return Observation.buffer t
+    | .array t => return Observation.array t
     | .cells i => return Observation.cells (← slice i).1
     | .length i => return .length (← slice i).2
     | .ghost name => return .ghost name

@@ -65,6 +65,45 @@ theorem writing (cell : Int → A) (v z : Int)
   refine BI.sep_mono_right ?_
   exact BI.wand_intro (Complete.trans BI.sep_symm after)
 
+theorem readSingle (cell : Cells A) (key i : Int) (ty : ScalarType) (next : Int → A)
+    (use : P ⊢ₙ read (cell (.buffer key ty) i) ty next) :
+    P ⊢ₙ rawRead cell key i ty next := by
+  refine Complete.trans ?_ (Alaya.BI.witness b _ (none : Option ReadRange))
+  exact use
+
+theorem writeSingle (cell : Cells A) (key i : Int) (ty : ScalarType) (z : Int)
+    (use : P ⊢ₙ write (cell (.buffer key ty) i) z Q) :
+    P ⊢ₙ rawWrite cell key i ty z Q := by
+  refine Complete.trans ?_ (Alaya.BI.witness b _ (none : Option WriteRange))
+  exact use
+
+theorem readingRange (cell : Cells A) (key i : Int) (ty : ScalarType) (next : Int → A)
+    (cap : Int) (xs : List Int) (v : Int) (ys : List Int) (keep : Bool)
+    (offset : i = xs.length)
+    (focus : P ⊢ₙ cell (.array ty (xs ++ v :: ys)) key cap ∗ₙ R)
+    (after : ty.lo ≤ v ∧ v ≤ ty.hi →
+      cell (.array ty (retainedPrefix keep xs v ys)) key cap ∗ₙ R ⊢ₙ next v) :
+    P ⊢ₙ rawRead cell key i ty next := by
+  refine Complete.trans ?_ (Alaya.BI.witness b _ (some (ReadRange.mk cap xs v ys keep)))
+  refine guardIntro _ offset (Complete.trans focus (BI.sep_mono_right ?_))
+  exact BI.wand_intro (BI.pure_imp_intro fun valid => Complete.trans BI.sep_symm (after valid))
+
+theorem writingRange (cell : Cells A) (key i : Int) (ty : ScalarType) (z cap : Int)
+    (xs ys : List Int) (offset : i = xs.length) (space : i < cap)
+    (focus : P ⊢ₙ cell (.array ty (xs ++ ys)) key cap ∗ₙ R)
+    (after : cell (.array ty (xs ++ z :: ys.tail)) key cap ∗ₙ R ⊢ₙ Q) :
+    P ⊢ₙ rawWrite cell key i ty z Q := by
+  refine Complete.trans ?_ (Alaya.BI.witness b _ (some (WriteRange.mk cap xs ys)))
+  refine guardIntro _ (And.intro offset space) (Complete.trans focus (BI.sep_mono_right ?_))
+  exact BI.wand_intro (Complete.trans BI.sep_symm after)
+
+theorem appending (cell : Cells A) (key i : Int) (ty : ScalarType) (z cap : Int)
+    (xs : List Int) (offset : i = xs.length) (space : i < cap)
+    (focus : P ⊢ₙ cell (.array ty xs) key cap ∗ₙ R)
+    (after : cell (.array ty (xs ++ [z])) key cap ∗ₙ R ⊢ₙ Q) :
+    P ⊢ₙ rawWrite cell key i ty z Q :=
+  writingRange cell key i ty z cap xs [] offset space (by rw [List.append_nil]; exact focus) after
+
 /-- Rules for a call are checked under the caller's own frame. The
 continuation gets the actual observation, including its ABI bounds. -/
 theorem preparing (proc : Procedure) (views : Cells A) (input : Values) (k : Values → A)

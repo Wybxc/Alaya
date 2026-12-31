@@ -1,5 +1,6 @@
 import Svr.Logic.Program.Funding
 import Svr.Logic.Program.Heap
+import Svr.Logic.Memory.Buffer
 import Svr.Logic.Program.Spec
 import Alaya.Language.Audit
 
@@ -20,6 +21,8 @@ def cells (bases : Fields) : Cells SpatialProp := fun j i v =>
   | some x => TypedPlace.cell resources x v
   | none =>
     match j, (Radium.Handle.location i).provenance with
+    | .array ty xs, _ =>
+      Memory.owns resources ((Buffer.atKey ty i v).piece (Buffer.payload ty i v xs))
     | .allocation ty, .alloc id =>
       if v = 0 then allocation resources id (Radium.Handle.location i).addr ty.layout.size .heap
       else Connectives.pure False
@@ -152,7 +155,7 @@ private theorem root {b : Body} {src : Index}
     rw [path,CellPath.element,← types,List.getElem?_map] at same
     obtain ⟨x,hx,ty⟩ := Option.map_eq_some_iff.mp same
     exact ⟨elementAt x key,by simp [CellPath.project,hx],ty⟩
-  | allocation => rw [path,CellPath.element] at same; contradiction
+  | allocation | array => rw [path,CellPath.element] at same; contradiction
   | member | buffer =>
     rw [path,CellPath.element] at same
     exact ⟨_,rfl,Option.some.inj same⟩

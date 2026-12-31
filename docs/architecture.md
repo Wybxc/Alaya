@@ -166,8 +166,8 @@ and the input observations. `Conditions.post` also receives the returned
 observations. A predicate can recursively own as many cells as its
 mathematical argument describes. The proof is parametric in the BI.
 At a physical call, SVR instantiates it with the cell interpretation of
-the actual slice bases. A read or write needs both the index bound
-and the occurrence for that particular cell.
+the actual slice bases and allocation identities. An indexed access needs
+both a bound and ownership of the selected cell or its enclosing array.
 
 The [general contract frontend](programs/predicates.md) packages
 these predicates as an indexed [`Procedure`](../Svr/VC/Procedure.lean).
@@ -346,9 +346,12 @@ A returned observation can identify the original cell by a proved equality.
 A thin [box](../Svr/Logic/Places/Box.lean) has separate assertions for the
 allocation ticket, the addressed payload and the place holding the pointer.
 [Pointer observations](../Svr/Semantics/Radium/Handle.lean) retain provenance.
-A `CellPath` selects a slice element, a statically laid-out member of a heap
-object or an allocation ticket. Only the first two are physical cells and
-can be used by the spatial load and store rules. The [extractor](../crates/svr-rustc/src/mir/owned.rs)
+A `CellPath` can denote a slice element, a raw indexed cell, a fixed member,
+an allocation ticket or a whole scalar array. [Array ownership](../Svr/Logic/Memory/Buffer.lean)
+combines the ticket with all bytes of the block. The prefix has typed
+contents and the suffix may contain arbitrary bytes. [Indexed rules](../Svr/Logic/Program/Buffer.lean)
+verify the actual address, preserve framed allocations and return the
+new prefix in the continuation. The [extractor](../crates/svr-rustc/src/mir/owned.rs)
 expands a field take into a borrowed read followed by a clear. The
 [graph](../Svr/Rust/CFG.lean) and [decoder](../Svr/Semantics/Step.lean)
 check transfer order in both directions and reject a copy or an unchecked
@@ -386,7 +389,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/16` artifact retains the corresponding definition IDs.
+   The full `svr/program/17` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,

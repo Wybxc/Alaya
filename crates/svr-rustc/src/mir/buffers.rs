@@ -71,6 +71,27 @@ impl Pointers {
                 p.offsets.insert(destination.local);
             }
         }
+        // rustc copies a named pointer into separate receiver temporaries.
+        // Propagate the representation through every local copy, including
+        // block parameters whose definitions follow a back-edge.
+        loop {
+            let mut changed = false;
+            for s in body.basic_blocks.iter().flat_map(|b| &b.statements) {
+                if let S::Assign(a) = &s.kind
+                    && let R::Use(MirOperand::Copy(src) | MirOperand::Move(src), _) = a.1
+                    && src.projection.is_empty()
+                    && p.offsets.contains(&src.local)
+                {
+                    if !a.0.projection.is_empty() || a.0.local.index() <= body.arg_count {
+                        return Err("computed pointer must remain a local offset".into());
+                    }
+                    changed |= p.offsets.insert(a.0.local);
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
         if !p.loans.is_disjoint(&p.offsets) {
             return Err("a loan register cannot also hold an offset".into());
         }
@@ -122,6 +143,25 @@ impl<'tcx> Frame<'_, 'tcx> {
         let R::Use(value, _) = rhs else {
             return Ok(None);
         };
+        if dst.projection.is_empty() && self.pointers.offsets.contains(&dst.local) {
+            let components = match value {
+                MirOperand::Copy(p) | MirOperand::Move(p)
+                    if p.projection.is_empty() && self.pointers.offsets.contains(&p.local) =>
+                {
+                    let base = address(p.local.index(), false);
+                    vec![if matches!(value, MirOperand::Move(_)) {
+                        Operand::Move(base)
+                    } else {
+                        Operand::Read(base)
+                    }]
+                }
+                _ => vec![self.operand(value)?, number(0)],
+            };
+            return Ok(Some(Statement::Assign(
+                address(dst.local.index(), false),
+                components,
+            )));
+        }
         if self.indirect(dst) {
             let (base, index) = self.buffer(Place::from(dst.local))?;
             return Ok(Some(Statement::StoreIndex(

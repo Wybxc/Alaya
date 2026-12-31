@@ -494,6 +494,48 @@ pub unsafe fn change(p:*mut u16,i:usize,v:u16)->u16 {
         verify(root, "buffer", reason)
 
 
+def prefixes(root):
+    """A new crate, different element size, no container or imported proof."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["tail"]\n')
+    program = """
+#[alaya::module]
+pub mod storage {
+    #[logic]
+    pub fn spare(a:fn(Int,Int,List<Int>)->IProp,p:Int,c:Int,i:Int,xs:List<Int>)->IProp {
+        sep(empty(i == ofNat(length(xs)) && i < c && c <= 40),a(p,c,xs))
+    }
+    #[logic]
+    pub fn changed(a:fn(Int,Int,List<Int>)->IProp,p:Int,c:Int,xs:List<Int>,z:Int)->IProp {
+        a(p,c,append(xs,cons(z,nil())))
+    }
+}
+
+#[alaya::spatial(xs)]
+#[requires(storage::spare(buffer(p),p,c,i,xs))]
+#[ensures(storage::changed(buffer(p),p,c,xs,z))]
+pub unsafe fn fill(p:*mut u32,c:usize,i:usize,z:u32) {
+    unsafe { p.wrapping_add(i).write(z); }
+}
+"""
+    source = package(root, "tail", program)
+    verify(root, "tail")
+    for case, reason in [
+        (program.replace("i < c", "i <= c"), "below capacity"),
+        (program.replace("wrapping_add(i)", "wrapping_add(i+1)"),
+         "contract verification failed for tail::fill"),
+        (program.replace("unsafe {", "unsafe { let _old = p.wrapping_add(i).read();"),
+         "requires an initialized element"),
+        (program.replace("cons(z,nil())", "cons(c,nil())"),
+         "contract verification failed for tail::fill"),
+        (program.replace("p,c,xs,z))]", "p,i,xs,z))]"),
+         "contract verification failed for tail::fill"),
+        ("pub fn bad(p:*mut u16)->*mut u16 {let q=p.wrapping_add(1); q}",
+         "computed pointer must remain a local offset"),
+    ]:
+        source.write_text(case)
+        verify(root, "tail", reason)
+
+
 def equalities(root):
     """Two ghosts are fixed by a chain of equations outside the footprint."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["equations"]\n')
@@ -526,6 +568,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        prefixes(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         buffers(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

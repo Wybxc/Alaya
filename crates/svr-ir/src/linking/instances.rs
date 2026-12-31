@@ -78,7 +78,11 @@ impl Substitution<'_> {
 
     fn application(&mut self, a: &mut Application) -> Result<()> {
         for arg in &mut a.1 {
-            if let Argument::Member(_, ty) | Argument::Buffer(ty) | Argument::Allocation(ty) = arg {
+            if let Argument::Member(_, ty)
+            | Argument::Buffer(ty)
+            | Argument::Array(ty)
+            | Argument::Allocation(ty) = arg
+            {
                 self.ty(ty)?;
             }
         }

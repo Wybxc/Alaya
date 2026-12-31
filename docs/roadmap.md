@@ -356,7 +356,11 @@ wand 中，每轮必须归还源单元和更新后的目标单元。[独立检�
 `*mut T` 与 `*const T` 保留分配身份，可以复制地址。通过局部 `wrapping_add` 索引、
 直接解引用、`read` 和 `write` 访问标量单元时仍需空间权限。
 [独立检查](../tests/differential/programs/Buffer.lean)覆盖未初始化读取、跨越分配边界和错误来源。
-动态容量、初始化前缀、一般析构与展开仍在后续工作内。
+[MiniVec](../examples/proof-mode/examples/mini_vec.rs) 在给定分配上验证了 `push`、`pop`、
+末元素替换和组合调用。`buffer(p)` 描述整块内存、分配凭据和已初始化前缀。
+[内存证明](../Svr/Logic/Memory/Buffer.lean)允许追加和覆盖，弹出后仍持有空闲后缀的字节。
+[独立检查](../tests/differential/programs/MiniVec.lean)验证调用只依赖公开契约，并核对物理堆。
+Rust 侧动态分配、扩容、`get_mut`、一般析构与展开还需继续推进。
 
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |

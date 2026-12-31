@@ -113,7 +113,7 @@ def inferInstanceFor (env : ScopeOfProof) (c : Context) (p slot views input : Ex
   let narrowed ← specialize? c pre
   let projected := (narrowed.map Prod.fst).getD pre
   let target := c.footprint projected
-  let some part ← c.select p target
+  let some part ← c.select p target (some sameArguments)
     | throwError "cannot satisfy the spatial precondition of {slot}\nneed {target}\nhave {p}"
   if known.isNone then
     inferEqualities g projected

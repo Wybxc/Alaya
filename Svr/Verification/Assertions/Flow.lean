@@ -71,6 +71,10 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         | .fixed p => toExpr p
         | .buffer base ty => mkApp2 (mkConst ``CellPath.buffer) (math s base) (toExpr ty)
       mkApp2 ctx.cells path i
+    let bufferKey (site : Svr.Semantics.Index) := match site.slot with
+      | .buffer base _ => some (math s base)
+      | .fixed (.buffer key _) => some (toExpr key)
+      | .fixed _ => none
     let inside (site : Svr.Semantics.Index) (i : Expr) :=
       mkAnd (mkIntLE (mkIntLit 0) i) (mkIntLT i (math s site.length))
     let goal ← match row.info.action with
@@ -123,13 +127,18 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
         let i := math s src.index
         let cont ← Meta.withLocalDeclD `value (mkConst ``Int) fun v => do
           Meta.mkLambdaFVars #[v] (← next (writeFields s base [v]))
-        pure (guard (inside src i) (mkApp5 (mkConst ``Resource.read)
-          ctx.carrier ctx.bi (callee src i) (toExpr src.element) cont))
+        let read := match bufferKey src with
+          | some key => ctx.law ``Resource.rawRead #[ctx.cells,key,i,toExpr src.element,cont]
+          | none => ctx.law ``Resource.read #[callee src i,toExpr src.element,cont]
+        pure (guard (inside src i) read)
       | .storeIndex dst value _ => do
         let i := math s dst.index
         let z := math s value
-        pure (guard (inside dst i) (guard (valid z dst.element) (mkApp5 (mkConst ``Resource.write)
-          ctx.carrier ctx.bi (callee dst i) z (← next s))))
+        let cont ← next s
+        let write := match bufferKey dst with
+          | some key => ctx.law ``Resource.rawWrite #[ctx.cells,key,i,toExpr dst.element,z,cont]
+          | none => ctx.law ``Resource.write #[callee dst i,z,cont]
+        pure (guard (inside dst i) (guard (valid z dst.element) write))
     if !row.info.marks.steps.isEmpty then
       let vs := (List.range t.graph.code.body.fields.length).map s
       let state := mkApp (mkConst ``ofFields) (← Meta.mkListLit (mkConst ``Int) vs)

@@ -1,0 +1,90 @@
+import Svr.Verification.Assertions.Rules
+
+/-! Select a whole array or a single cell at a raw access. No allocation
+is inferred from the mere presence of an address. For an array the
+decomposition, offset and capacity are all checked by the VC rules. -/
+namespace Svr.Verification.Assertions
+open Lean Svr.Rust Svr.Semantics Svr.VC
+open Alaya.BI (expose)
+
+private def ints := mkApp (mkConst ``List [.zero]) (mkConst ``Int)
+private def emptyList := mkApp (mkConst ``List.nil [.zero]) (mkConst ``Int)
+private def cons (v xs : Expr) := mkApp3 (mkConst ``List.cons [.zero]) (mkConst ``Int) v xs
+private def append (xs ys : Expr) := mkApp3 (mkConst ``List.append [.zero]) (mkConst ``Int) xs ys
+
+private def offsetProof (i xs : Expr) : MetaM (Option Expr) :=
+  let n := mkApp2 (mkConst ``List.length [.zero]) (mkConst ``Int) xs
+  arithmetic (mkIntEq i (mkApp (mkConst ``Int.ofNat) n))
+
+/-- A visible head or an explicit list split can identify an initialized
+element. We do not guess unknown elements of an opaque sequence. -/
+private def decompose (all : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
+  let xs := expose all
+  let (before,after) :=
+    if xs.isAppOf ``List.append || xs.isAppOf ``HAppend.hAppend then
+      (xs.appFn!.appArg!,expose xs.appArg!)
+    else (emptyList,xs)
+  unless after.isAppOfArity ``List.cons 3 do return none
+  return some (before,after.appFn!.appArg!,after.appArg!)
+
+def rawAccess (t : Task) (c : Context) (p q : Expr)
+    (step : Expr → Expr → MetaM Answer) : MetaM Answer := do
+  let a := q.getAppArgs
+  let (cell,key,i,ty,k) := (a[2]!,a[3]!,a[4]!,a[5]!,q.appArg!)
+  let load := q.isAppOf ``Resource.rawRead
+  let z := a[6]!
+  let block (xs cap : Expr) :=
+    mkApp3 cell (mkApp2 (mkConst ``CellPath.array) ty xs) key cap
+  let cap ← Meta.mkFreshExprMVar (mkConst ``Int)
+  let xs ← Meta.mkFreshExprMVar ints
+  if let some s ← c.select p (block xs cap) (some sameArguments) then
+    let contents ← instantiateMVars xs
+    let capacity ← instantiateMVars cap
+    let split ← instantiateMVars s.proof
+    if contents.hasMVar || capacity.hasMVar then throwError "unresolved buffer contents or capacity"
+    let r := s.frame
+    if !load then
+      let some space ← arithmetic (mkIntLT i capacity)
+        | throwError "cannot prove buffer write index {i} is below capacity {capacity}"
+      if let some offset ← offsetProof i contents then
+        let updated := append contents (cons z emptyList)
+        let next ← step (c.sep (block updated capacity) r) k
+        let proof := c.law ``Resource.appending
+          #[p,k,r,cell,key,i,ty,z,capacity,contents,offset,space,split,next.proof]
+        return {next with proof}
+    let some (before,v,tail) ← decompose contents
+      | throwError "buffer access requires an initialized element at {i} in {contents}"
+    let some offset ← offsetProof i before
+      | throwError "buffer access does not match the initialized prefix at {i}"
+    if load then
+      let some element := t.graph.rows.findSome? fun row =>
+          match row.info.action with
+          | .loadIndex _ src _ => if toExpr src.element == ty then some src.element else none
+          | _ => none
+        | throwError "unknown buffer element type"
+      let finish (keep : Bool) : MetaM Answer := do
+        let out := block (if keep then contents else before) capacity
+        let next ← abstractOver `loaded (valid v element) fun _ => step (c.sep out r) (mkApp k v)
+        let proof := c.law ``Resource.readingRange
+          #[p,r,cell,key,i,ty,k,capacity,before,v,tail,toExpr keep,offset,split,next.proof]
+        return {next with proof}
+      let state ← saveState
+      try return ← finish true
+      catch _ =>
+        state.restore
+        return ← finish false
+    let some space ← arithmetic (mkIntLT i capacity)
+      | throwError "cannot prove space for buffer overwrite"
+    let updated := append before (cons z tail)
+    let next ← step (c.sep (block updated capacity) r) k
+    let proof := c.law ``Resource.writingRange
+      #[p,k,r,cell,key,i,ty,z,capacity,before,cons v tail,offset,space,split,next.proof]
+    return {next with proof}
+  let point := mkApp2 cell (mkApp2 (mkConst ``CellPath.buffer) key ty) i
+  if load then
+    let next ← step p (c.law ``Resource.read #[point,ty,k])
+    return {next with proof := c.law ``Resource.readSingle #[p,cell,key,i,ty,k,next.proof]}
+  let next ← step p (c.law ``Resource.write #[point,z,k])
+  return {next with proof := c.law ``Resource.writeSingle #[p,k,cell,key,i,ty,z,next.proof]}
+
+end Svr.Verification.Assertions

@@ -29,6 +29,23 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
         }
         Expr::Call(c)
             if c.attrs.is_empty()
+                && c.args.len() == 1
+                && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none()
+                    && p.path.is_ident("buffer")) =>
+        {
+            let p = &c.args[0];
+            let shape = if matches!(p, Expr::Path(p) if p.path.is_ident("result")) {
+                &site.marker.result
+            } else {
+                local(site, p)?.1
+            };
+            let crate::layout::Shape::Data(ty) = shape else {
+                return Err("buffer requires a raw pointer to an integer or boolean".into());
+            };
+            return Ok(Argument::Array(ty.clone()));
+        }
+        Expr::Call(c)
+            if c.attrs.is_empty()
                 && c.args.is_empty()
                 && matches!(&*c.func, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("address_limit")) =>
         {

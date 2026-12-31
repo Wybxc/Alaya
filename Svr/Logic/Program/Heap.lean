@@ -19,6 +19,9 @@ def scalar (ty : ScalarType) (z : Int) (bytes : Radium.Value) :=
 def claim (limit : Frame) (h : Radium.Heap) (x : HeapSlot) (P : Radium.Value → Prop) :=
   (executing h (outside limit h)).join (x.piece P)
 
+theorem pinned (w : Radium.Heap) (ok : Piece.Valid w (claim limit h x P)) : w = h :=
+  Piece.valid_single.mp (Piece.valid_join.mp ok).1
+
 private theorem unchanged {a b c : Piece} (step : Changes a b) : Changes (a.join c) (b.join c) := by
   intro d good
   change ∃ h, Piece.Valid h ((a.join c).join d) at good
@@ -84,6 +87,56 @@ theorem Owned.keeps (own : Owned limit h x P) (done : x.Freed h t) :
   obtain ⟨⟨_,o,_⟩,ticket,bytes⟩ := own
   exact fun a mem _ old => done.keeps old
     (o.disjoint old (ticket a mem) (Radium.Region.Apart.symm (bytes a mem)))
+
+omit m in
+theorem Owned.preserve (own : Owned limit h x P) (keep : Preserves h t x.region) :
+    PreservesFields limit.fields h t :=
+  fun a mem _ old => keep (Radium.Region.Apart.symm (own.2.2 a mem)) old
+
+omit m in
+/-- Change the interpretation of a whole block together with a physical
+step. The ticket and provenance remain fixed. A framed fragment needs to
+be disjoint from the allocation, not just the modified element. -/
+theorem update {Q : Radium.Value → Prop} (own : Owned limit h x P)
+    (fresh : x.Owns t v) (accept : Q v) (keep : Preserves h t x.region)
+    (active : t.active = h.active) :
+    Changes ((Piece.auth h).join (claim limit h x P))
+      ((Piece.auth t).join (claim limit t x Q)) := by
+  have outsideTicket : outside limit t x.ticket :=
+    ⟨.inr ⟨_,_,_,rfl,fresh.ticket⟩,own.2.1⟩
+  have outsideData : outside limit t (x.data Q) :=
+    ⟨.inr ⟨_,_,_,rfl,fresh.ticket⟩,own.2.2⟩
+  have ok : Piece.Valid t (claim limit t x Q) := by
+    refine Piece.valid_join.mpr ⟨Piece.valid_single.mpr rfl,
+      HeapSlot.valid.mpr ⟨v,fresh,accept⟩,?_⟩
+    rw [executing,HeapSlot.piece,Piece.disjoint_join,Piece.disjoint_single,Piece.disjoint_single,
+      Piece.single_allows,Piece.single_allows]
+    exact ⟨outsideTicket,outsideData⟩
+  refine Piece.update ok (Piece.join_allows.mpr
+    ⟨Piece.single_allows.mpr trivial,HeapSlot.authority⟩) ?_
+  intro c auth allow value
+  obtain ⟨guard,apart⟩ := Piece.join_allows.mp allow
+  have condition := Piece.single_allows.mp guard
+  cases c with
+  | authority => exact False.elim auth
+  | stack => exact False.elim condition
+  | asset a =>
+    obtain ⟨token,free⟩ := HeapSlot.allows.mp apart
+    refine ⟨HeapSlot.preserve free keep active value,Piece.join_allows.mpr
+      ⟨Piece.single_allows.mpr (show outside limit t a from
+        ⟨condition.1.change active,condition.2⟩),HeapSlot.allows.mpr ⟨token,?_⟩⟩⟩
+    cases a <;> exact free
+
+omit m in
+theorem observe {Q : Radium.Value → Prop} (own : Owned limit h x P)
+    (fresh : x.Owns h v) (accept : Q v) (stack : Suspended f limit xs h)
+    (kept : Keeps h t f.fields) (active : t.active = h.active) :
+    Changes ((Piece.auth h).join (claim limit h x P))
+      ((Piece.auth t).join (claim limit t x Q)) := by
+  have localWrite := unchanged (c := x.piece Q) (stack.localChange kept active)
+  rw [Piece.join_assoc,Piece.join_assoc (Piece.auth t)] at localWrite
+  intro d good
+  exact localWrite d (update own fresh accept (fun _ live => live) rfl d good)
 
 omit m in
 theorem release (own : Owned limit h x P) (done : x.Freed h t) :
