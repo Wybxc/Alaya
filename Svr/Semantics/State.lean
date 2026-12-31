@@ -153,10 +153,21 @@ structure Output where
   pointer : Option Radium.Value := none
   deriving DecidableEq, Repr
 
-/-- Indexing reads the length of the parameter and selects the data
-address passed at this invocation, preserving its allocation identity. -/
+/-- Slices use a base selected by the public ABI. A field access uses
+the address transported in the pointer itself. Both denote typed bytes. -/
+inductive CellPath where
+  | slice (slot : Nat)
+  | member (offset : Nat) (type : ScalarType)
+  deriving DecidableEq, Repr, ToExpr
+
+instance (i : Nat) : OfNat CellPath i := ⟨.slice i⟩
+
+def CellPath.element (types : List ScalarType) : CellPath → Option ScalarType
+  | .slice i => types[i]?
+  | .member _ ty => some ty
+
 structure Index where
-  slot : Nat
+  slot : CellPath
   element : ScalarType
   length : Scalar
   index : Scalar
@@ -164,6 +175,10 @@ structure Index where
 
 def elementAt (root : Field) (i : Int) : Field :=
   {root with loc := root.loc.offset root.type.layout.physical i}
+
+def CellPath.project (xs : Fields) (key : Int) : CellPath → Option Field
+  | .slice i => xs[i]?.map (elementAt · key)
+  | .member off ty => some ⟨(Radium.Handle.location key).shift off,ty⟩
 
 inductive Action where
   | ret (result : List Scalar)

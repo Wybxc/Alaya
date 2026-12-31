@@ -145,7 +145,8 @@ private def projectSlice (b : Body) (f : LifetimeLogic.Permissions) (c : Control
   let (region,state) ← (Semantics.slice b c.registers p.local (.num 0)).run {storage := c.storage}
   let _ ← replayEvents f (requests [] state.events)
   let .slot i := region.length | throw "invalid slice length"
-  return (region.slot,i)
+  let .slice slot := region.slot | throw "expected a slice base"
+  return (slot,i)
 
 /-- Contracts at the definition and declarations in client interfaces
 use identical rules for projecting cells, lengths and scalar values. -/

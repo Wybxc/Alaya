@@ -126,12 +126,12 @@ def follow (es : Events) (i : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (
 def chooseFields (xs : Fields) (indices : List Nat) : Option Fields := indices.mapM (xs[·]?)
 
 def Index.resolve (src : Index) (f : Frame) (h : Radium.Heap) (xs : Fields) : Option Field := do
-  let root ← f.bases[src.slot]?
-  guard (root.type = src.element)
   let i ← evaluate h xs src.index
   let len ← evaluate h xs src.length
   guard (0 ≤ i ∧ i < len)
-  return elementAt root i
+  let x ← src.slot.project f.bases i
+  guard (x.type = src.element)
+  return x
 
 def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Events)
     (a : Action) (c : Control) (regs : Registers) (addresses : Fields) (next : Control → Registers) :

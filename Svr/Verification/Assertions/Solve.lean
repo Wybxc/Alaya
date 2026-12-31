@@ -118,7 +118,11 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
       let v := atom.appArg!
       if q.isAppOf ``Resource.read then
         let .body t := env | throwError "a read requires an actual program point"
-        let some ty := t.sig.slices.find? (toExpr · == arg) | throwError "unknown element type"
+        let some ty := t.graph.rows.findSome? fun row =>
+            match row.info.action with
+            | .loadIndex _ src _ => if toExpr src.element == arg then some src.element else none
+            | _ => none
+          | throwError "unknown element type"
         let next ← abstractOver `loaded (valid v ty) (fun _ => step (c.sep atom r) (mkApp k v))
         return {next with proof := c.law ``Resource.reading #[p,r,cell,arg,k,v,split,next.proof]}
       let next ← step (c.sep (mkApp cell arg) r) k

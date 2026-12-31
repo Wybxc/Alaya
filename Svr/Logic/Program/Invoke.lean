@@ -9,9 +9,11 @@ open Svr.Semantics Svr.Rust Svr.Spec Memory LifetimeLogic Noel Ghost Jingle.Std
 open scoped Noel.Logic
 
 def projectCells {A : Type} (b : BI A) (cell : Cells A) (ids : List Nat) : Cells A :=
-  fun j => match ids[j]? with
-    | none => fun _ _ => Alaya.BI.pureFact b False
-    | some i => cell i
+  fun path => match path with
+    | .member .. => cell path
+    | .slice j => match ids[j]? with
+      | none => fun _ _ => Alaya.BI.pureFact b False
+      | some i => cell (.slice i)
 
 def returned {A : Type} (b : BI A) (sg : Svr.Rust.Signature)
     (post : Values → A) (r : Values) :=
@@ -21,12 +23,15 @@ variable [m : Model]
 
 theorem projectCells_eq {xs : Fields} {ids : List Nat} {ys : Fields} (sel : Selects xs ids ys) :
     projectCells inferInstance (cells xs) ids = cells ys := by
-  funext j a v
-  cases mem : ids[j]? with
-  | none =>
-    have h : ys[j]? = none := by simp [sel.1,List.getElem?_eq_none_iff.mp mem]
-    simp [projectCells,mem,cells,h,Alaya.BI.pureFact]
-  | some i => simp [projectCells,mem,cells,sel.2 j i mem]
+  funext path a v
+  cases path with
+  | member => rfl
+  | slice j =>
+    cases mem : ids[j]? with
+    | none =>
+      have h : ys[j]? = none := by simp [sel.1,List.getElem?_eq_none_iff.mp mem]
+      simp [projectCells,mem,cells,CellPath.project,h,Alaya.BI.pureFact]
+    | some i => simp [projectCells,mem,cells,CellPath.project,sel.2 j i mem]
 
 private theorem resumePost (sg : Svr.Rust.Signature) (post k : Values → SpatialProp)
     (r : Values) (obs : Observed sg r) :

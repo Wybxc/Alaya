@@ -90,9 +90,9 @@ theorem unchanged (hold : Holds b f h c s) (apart : Outside f.fields (typed x v)
 
 theorem resolve {src : Index} (hold : Holds b f h c s)
     (initialized : ∀ i ∈ reads src.index ++ reads src.length, i ∈ c.storage.initialized)
-    (base : f.bases[src.slot]? = some x) (type : x.type = src.element)
+    (base : src.slot.project f.bases (src.index.eval s) = some x) (type : x.type = src.element)
     (valid : 0 ≤ src.index.eval s ∧ src.index.eval s < src.length.eval s) :
-    src.resolve f h f.fields = some (elementAt x (src.index.eval s)) := by
+    src.resolve f h f.fields = some x := by
   have idx := hold.known.eval (e := src.index) (fun j hj => initialized j (List.mem_append_left _ hj))
   have len := hold.known.eval (e := src.length) (fun j hj => initialized j (List.mem_append_right _ hj))
   simp [Index.resolve,base,type,idx,len,guard,valid]

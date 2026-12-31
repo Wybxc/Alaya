@@ -101,7 +101,7 @@ def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
     (app : Application) (result : Option Expr := none) : MetaM (Array Expr) := do
   app.args.toArray.mapM fun arg => do
     match arg with
-    | .cells i => return mkApp ctx.cells (mkNatLit i)
+    | .cells i => return mkApp ctx.cells (toExpr (CellPath.slice i))
     | .length i => return ctx.input sg i
     | .value t => return math s t
     | .result =>

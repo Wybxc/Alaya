@@ -10,13 +10,13 @@ namespace Svr.Logic.Spatial
 open Svr.Semantics Svr.Rust Svr.Spec Memory Noel Ghost Jingle.Std LifetimeLogic
 open scoped Noel.Logic
 
-abbrev Cells (A : Type) := Nat → Int → Int → A
+abbrev Cells (A : Type) := CellPath → Int → Int → A
 
 variable [m : Model]
 
 def cells (bases : Fields) : Cells SpatialProp := fun j i v =>
-  match bases[j]? with
-  | some root => TypedPlace.cell resources (elementAt root i) v
+  match j.project bases i with
+  | some x => TypedPlace.cell resources x v
   | none => Connectives.pure False
 
 /-- A return value has the numeric bounds and arity of the public ABI. -/
@@ -127,10 +127,16 @@ private theorem access {f : Frame} {h : Radium.Heap} {gs : Accounts} {x : Field}
 omit m in
 private theorem root {b : Body} {src : Index}
     (types : bases.map Field.type = b.cfg.signature.slices)
-    (atSlot : b.cfg.signature.slices[src.slot]? = some src.element) :
-    ∃ x, bases[src.slot]? = some x ∧ x.type = src.element := by
-  rw [← types,List.getElem?_map] at atSlot
-  exact Option.map_eq_some_iff.mp atSlot
+    (atSlot : src.slot.element b.cfg.signature.slices = some src.element) (key : Int) :
+    ∃ x, src.slot.project bases key = some x ∧ x.type = src.element := by
+  cases path : src.slot with
+  | slice j =>
+    rw [path,CellPath.element,← types,List.getElem?_map] at atSlot
+    obtain ⟨x,hx,ty⟩ := Option.map_eq_some_iff.mp atSlot
+    exact ⟨elementAt x key,by simp [CellPath.project,hx],ty⟩
+  | member off ty =>
+    rw [path,CellPath.element] at atSlot
+    exact ⟨_,rfl,Option.some.inj atSlot⟩
 
 theorem load {dst : Nat} {src : Index} {v : Int}
     (p : TypedStatement loans i c ps (.loadIndex dst src e) es qs)
@@ -143,7 +149,7 @@ theorem load {dst : Nat} {src : Index} {v : Int}
           (Connectives.pure (src.element.lo ≤ v ∧ v ≤ src.element.hi) →ₙ P))) K scope := by
   intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨used,slot,write,init⟩ := p.checked
-  obtain ⟨x,hx,ty⟩ := root (src := src) types slot
+  obtain ⟨x,hx,ty⟩ := root (src := src) types slot (src.index.eval s)
   have loc := Indexed.resolve (src := src) hold used (by rw [roots,hx]) ty valid
   simp only [cells,hx,TypedPlace.cell_eq,BI.sep_assoc.to_eq]
   refine BI.pure_elim _ (access _) ?_
@@ -181,7 +187,7 @@ theorem store {dst : Index} {value : Scalar} {v : Int}
         (cells bases dst.slot (dst.index.eval s) (value.eval s) -∗ₙ P)) K scope := by
   intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨used,slot,source,same⟩ := p.checked
-  obtain ⟨x,hx,ty⟩ := root (src := dst) types slot
+  obtain ⟨x,hx,ty⟩ := root (src := dst) types slot (dst.index.eval s)
   have loc := Indexed.resolve (src := dst) hold used (by rw [roots,hx]) ty valid
   have read := hold.known.eval (e := value) (fun j hj => source j hj)
   simp only [cells,hx,TypedPlace.cell_eq,BI.sep_assoc.to_eq]
@@ -204,7 +210,7 @@ theorem store {dst : Index} {value : Scalar} {v : Int}
   have auth := Authorized.localStep (i := i) (gs := gs) (k := k)
     (t := t) (d := e.target) (p.permit more hold)
   rw [group]
-  have pin : ∀ w, Piece.Valid w (Indexed.withCell limit h (elementAt x (dst.index.eval s)) v) → w = h :=
+  have pin : ∀ w, Piece.Valid w (Indexed.withCell limit h x v) → w = h :=
     fun _ ok => Piece.valid_single.mp (Piece.valid_join.mp ok).1
   refine authorizedStep step auth pin
     (Indexed.writeChange free fresh stored kept stable) _ ?_

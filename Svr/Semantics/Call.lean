@@ -86,7 +86,7 @@ def slice (b : Body) (refs : Refs) (h : Nat) (i : Scalar) (kind : Access := .rea
   let (slot,x) ← sliceLocation b refs h
   let some el := x.type.element? | throw "expected a mutable slice"
   emit (.access kind x.view x.base 1)
-  return ⟨slot,el,.slot x.base,i⟩
+  return ⟨.slice slot,el,.slot x.base,i⟩
 
 /-- Bind one whole argument per MIR operand. Only here is an aggregate
 enumerated for the public mathematical relation. The implementation lends

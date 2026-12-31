@@ -67,7 +67,7 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
       follow j state
     let guard := guardFor ctx
     let callee (site : Svr.Semantics.Index) (i : Expr) :=
-      mkApp2 ctx.cells (mkNatLit site.slot) i
+      mkApp2 ctx.cells (toExpr site.slot) i
     let inside (site : Svr.Semantics.Index) (i : Expr) :=
       mkAnd (mkIntLE (mkIntLit 0) i) (mkIntLT i (math s site.length))
     let goal ← match row.info.action with
