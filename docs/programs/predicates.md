@@ -172,6 +172,30 @@ All steps see the same physical snapshot. Each spatial step passes its
 conclusion and the remaining frame to the next one. A mathematical fact
 can help subsequent automation. Its local name stays in the block.
 
+## Map over a slice with a captured state
+
+[The scan example](../../examples/proof-mode/examples/scan.rs) calls a
+generic `FnMut` from right to left. Each call saves its argument in the
+environment and returns the previous value. For input `[4, 5, 6]` and
+initial state `9` the caller receives `4` and the slice becomes `[5, 6, 9]`.
+An empty slice leaves the initial state intact.
+
+The input slice followed by the seed and the return value followed by
+the output slice describe one sequence `xs`. At a loop header, `todo`
+is the unread prefix in reverse order and `done` is the finished suffix.
+The invariant relates them by `reverse(todo) ++ [carry] ++ done == xs`.
+The two spatial predicates own disjoint parts of the slice. Opening
+the next cell yields a continuation that requires the previous carry.
+The callback's postcondition justifies that equality after the write.
+The checker keeps the rest of the slice framed and verifies that
+`length(todo)` decreases. A total callback lets the verifier infer TWP
+for the loop.
+
+The [independent check](../../tests/differential/programs/Scan.lean)
+restates the contract and runs the code on subslices with untouched
+neighbors. Run `cargo alaya build -m examples/proof-mode/Cargo.toml --example scan --no-search --deny-unverified`
+to build the example.
+
 ## Call an abstract operation
 
 [Exchange by replacement](../../examples/proof-mode/examples/replace.rs)

@@ -333,6 +333,10 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 `FnMut` 的捕获布局和调用签名。客户端只依赖操作契约，链接时检查实际闭包的字段布局和行为。
 [同一份客户端证明](../tests/differential/programs/Map.lean) 可用于两个不同实现，保留调用者的独立借用。
 仅承诺 WP 时，客户端也只得到 WP。回调承诺 TWP 时能自动证明两次调用都终止。
+[切片 map](../examples/proof-mode/examples/scan.rs) 把这一做法用于任意长度的 `u16` 切片。
+循环不变量同时跟踪未处理和已写回的序列，以及闭包当前的捕获值。`final_value(f.0)`
+将归还的捕获字段用于空间后置条件，纯等式可以帮助恢复空间断言。闭包每次保存当前元素并返回前值。
+[独立检查](../tests/differential/programs/Scan.lean) 复述了整个序列关系。
 
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |
