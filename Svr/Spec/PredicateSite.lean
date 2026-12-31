@@ -20,6 +20,7 @@ inductive Observation (L E : Type) where
   | length (slice : L)
   | ghost (name : String)
   | result
+  | resultField (index : Nat)
   | finalValue (term : E)
   | value (term : E)
   deriving Lean.ToExpr
@@ -70,6 +71,10 @@ def Use.resolve (app : Use Place (PlaceExpr Op))
       unless outputWidth.isSome do throw "final_value requires a postcondition"
       return .finalValue (← load t)
     | .value t => return .value (← load t)
+    | .resultField i =>
+      let some n := outputWidth | throw "result field requires a postcondition"
+      unless i < n do throw "result field outside the returned value"
+      return .resultField i
     | .result =>
       unless outputWidth == some 1 do throw "result requires a scalar postcondition"
       return .result

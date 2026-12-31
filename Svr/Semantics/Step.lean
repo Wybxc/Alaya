@@ -79,6 +79,20 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
   | .nop | .marker => return .jump (← nextEdge pc refs)
   | .live id => changeStorage b pc refs id true
   | .dead id => changeStorage b pc refs id false
+  | .isNull dest src =>
+    let x ← locate b refs .read src
+    let .dataPtr .. := x.type | throw "null test requires a raw pointer"
+    let y ← locate b refs .write dest
+    unless y.type == .bool ⟨1,1⟩ do throw "expected a boolean for null test"
+    let test := Scalar.bin .sameAddress (.slot x.base) (.num 0)
+    return .assign y.base y.type.scalars (.fields [test]) (← nextEdge pc refs)
+  | .castPointer dest src =>
+    let x ← locate b refs .read src
+    let y ← locate b refs .write dest
+    let .dataPtr _ writable _ := x.type | throw "cast requires a raw pointer"
+    let .dataPtr _ mutable _ := y.type | throw "expected raw pointer destination"
+    unless x.type.valid && y.type.valid && writable == mutable do throw "invalid raw pointer cast"
+    return .assign y.base [.rawAddress] (.fields [.slot x.base]) (← nextEdge pc refs)
   | .assign dest es =>
     let place ← resolve b (← get).storage refs dest
     if place.type.optionalLoan then
@@ -201,6 +215,18 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
   | .ret => finish b refs
   | .unreachable => return .fault
   | .jump i => return .jump (← nextEdge ⟨i,0⟩ refs)
+  | .allocArray ty count dest i =>
+    let n ← operand b refs count
+    let dst ← locate b refs .write dest
+    let .dataPtr _ true _ := dst.type | throw "expected writable allocation destination"
+    unless dst.type.valid do throw "invalid raw pointer layout"
+    return .allocArray dst.base ty n (← nextEdge ⟨i,0⟩ refs)
+  | .freeArray ty ptr count i =>
+    let p ← locate b refs .read ptr
+    let .dataPtr _ true _ := p.type | throw "expected writable allocation base"
+    unless p.type.valid do throw "invalid raw pointer layout"
+    let n ← operand b refs count
+    return .freeArray ty (.slot p.base) n (← nextEdge ⟨i,0⟩ refs)
   | .newBox value dest i =>
     let z ← operand b refs value
     let dst ← locate b refs .write dest
@@ -276,6 +302,17 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
   | .assign base types rhs e => do
     let r ← rhs.eval h addresses types
     let t ← storeFields h ((addresses.drop base).take types.length) r.data
+    follow es image f t k e next
+  | .allocArray base ty count e => do
+    let n ← evaluate h addresses count
+    guard (0 < n ∧ n.toNat * ty.layout.size < 2^63)
+    let (p,t) ← h.reserve .heap (ty.layout.physical.array n.toNat)
+    let u ← storeFields t ((addresses.drop base).take 1) [Radium.Handle.observe p]
+    follow es image f u k e next
+  | .freeArray ty ptr count e => do
+    let key ← evaluate h addresses ptr
+    let n ← evaluate h addresses count
+    let t ← h.free .heap (Radium.Handle.location key) (ty.layout.physical.array n.toNat)
     follow es image f t k e next
   | .allocate base ty value e => do
     let z ← evaluate h addresses value

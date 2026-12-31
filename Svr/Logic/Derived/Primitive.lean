@@ -50,6 +50,12 @@ def Checked (b : Body) (c : Control) : Action → Prop
   | .assign base ts rhs e =>
     (∀ i ∈ (exactFields rhs).flatMap reads, i ∈ c.storage.initialized) ∧
     Writes b base ts ∧ ts.length = (exactFields rhs).length ∧ InitializedAfter c base ts.length e
+  | .allocArray base ty count e =>
+    (∀ i ∈ reads count, i ∈ c.storage.initialized) ∧
+    Writes b base [.rawAddress] ∧ InitializedAfter c base 1 e ∧
+    ty.Representable ∧ ty.layout.physical.wellFormed = true ∧ 0 < ty.layout.size ∧ ty.isAddress = false
+  | .freeArray _ ptr count e =>
+    (∀ i ∈ reads ptr ++ reads count, i ∈ c.storage.initialized) ∧ NoNewFields c e
   | .allocate base ty z e =>
     (∀ i ∈ reads z, i ∈ c.storage.initialized) ∧
     Writes b base [.address false] ∧ InitializedAfter c base 1 e ∧

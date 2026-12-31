@@ -95,6 +95,7 @@ private def testOp : String → Except String TestOp
   | key => .error s!"unknown scalar operation {key}"
 
 private def op : String → Except String Op
+  | "same_address" => .ok .sameAddress
   | "add" => .ok .add
   | "sub" => .ok .sub
   | "mul" => .ok .mul
@@ -207,6 +208,8 @@ private def statement (j : Json) : Except String Statement := do
   | [.str "dead", p] => return .dead (← p.getNat?)
   | [.str "nop"] => return .nop
   | [.str "marker"] => return .marker
+  | [.str "is_null",dst,src] => return .isNull (← place dst) (← place src)
+  | [.str "cast_pointer",dst,src] => return .castPointer (← place dst) (← place src)
   | [.str "assign", dst, values] => return .assign (← place dst) (← many operand values)
   | [.str "is_some",dst,src] => return .isSome (← place dst) (← place src)
   | [.str "read_member",dst,owner,f] =>
@@ -239,10 +242,23 @@ private def alternative (j : Json) : Except String (Int × Nat) := do
   let [.str "int", n] ← arr test | throw "expected a constant switch key"
   return (← number n, ← target.getNat?)
 
+private def bufferElement (f : Json) : Except String ScalarType := do
+  let ty ← rustType 64 f
+  match ty with
+  | .int .. | .bool .. =>
+    let some el := ty.scalar? | throw "invalid buffer element"
+    unless ty.valid && el.layout.size > 0 do throw "invalid buffer element layout"
+    return el
+  | _ => throw "expected an integer or boolean buffer element"
+
 private def terminator (j : Json) : Except String Terminator := do
   match ← arr j with
   | [.str "return"] => return .ret
   | [.str "unreachable"] => return .unreachable
+  | [.str "alloc_array",ty,n,dst,next] =>
+    return .allocArray (← bufferElement ty) (← operand n) (← place dst) (← next.getNat?)
+  | [.str "free_array",ty,p,n,next] =>
+    return .freeArray (← bufferElement ty) (← place p) (← operand n) (← next.getNat?)
   | [.str "new_box",v,p,n] => return .newBox (← operand v) (← place p) (← n.getNat?)
   | [.str "drop",p,n] => return .drop (← place p) (← n.getNat?)
   | [.str "load_member",owner,f,dst,n] =>
@@ -276,15 +292,6 @@ private def member (j : Json) : Except String Svr.Spec.Member := do
   if name.isEmpty || name.contains "::" || name.contains "." then throw "expected a local member"
   return ⟨owner,name⟩
 
-private def bufferElement (f : Json) : Except String ScalarType := do
-  let ty ← rustType 64 f
-  match ty with
-  | .int .. | .bool .. =>
-    let some el := ty.scalar? | throw "invalid buffer element"
-    unless ty.valid && el.layout.size > 0 do throw "invalid buffer element layout"
-    return el
-  | _ => throw "expected an integer or boolean buffer element"
-
 private def observation (j : Json) : Except String (Observation Place ProofTerm) := do
   match ← arr j with
   | [.str "buffer",f] => return .buffer (← bufferElement f)
@@ -305,6 +312,7 @@ private def observation (j : Json) : Except String (Observation Place ProofTerm)
   | [.str "value",t] => return .value (← proofTerm t)
   | [.str "final",t] => return .finalValue (← proofTerm t)
   | [.str "result"] => return .result
+  | [.str "result_field",i] => return .resultField (← i.getNat?)
   | _ => throw "invalid observation of a program value"
 
 private def predicateUse (j : Json) : Except String (Use Place ProofTerm) := do
@@ -500,7 +508,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/17" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/18" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

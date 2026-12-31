@@ -50,6 +50,8 @@ structure ScalarType where
 /-- A reference is returned as a field index only in the external value ABI. -/
 def ScalarType.index (length : Nat) : ScalarType := ⟨⟨8,8⟩,false,.tag length⟩
 
+def ScalarType.rawAddress : ScalarType := ⟨⟨8,8⟩,false,.rawAddress⟩
+
 def ScalarType.address (nullable : Bool) : ScalarType := ⟨⟨8,8⟩,false,.address nullable⟩
 
 def ScalarType.isAddress (t : ScalarType) : Bool :=

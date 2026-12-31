@@ -63,6 +63,9 @@ variable {p q r : HeapEffect}
 
 theorem refl (p : HeapEffect) : p.covers p := ⟨Nat.le_refl _,fun h => ⟨h,Nat.le_refl _⟩⟩
 
+theorem spend_mono {m n : Nat} (q : HeapEffect) (le : m ≤ n) : (q.spend n).covers (q.spend m) := by
+  cases e : q.history <;> simp [covers,spend,known,count,e] <;> omega
+
 theorem covers.trans (a : p.covers q) (b : q.covers r) : p.covers r := by
   refine ⟨Nat.le_trans b.1 a.1,fun known => ?_⟩
   obtain ⟨k,first⟩ := a.2 known

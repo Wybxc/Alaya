@@ -115,6 +115,10 @@ def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
     | .cells i => return mkApp ctx.cells (toExpr (CellPath.slice i))
     | .length i => return ctx.input sg i
     | .value t => return math s t
+    | .resultField i =>
+      let some v := result | throwError "result outside a postcondition"
+      unless i < sg.resultWidth do throwError "invalid result field"
+      return v i
     | .result =>
       let some v := result | throwError "result outside a postcondition"
       return v 0

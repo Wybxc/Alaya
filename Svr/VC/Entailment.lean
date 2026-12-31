@@ -35,6 +35,18 @@ theorem casesFrame {S : A} (φ : Prop) [Decidable φ] (X : A)
 
 theorem absurd (h : False) : P ⊢ₙ Q := False.elim h
 
+theorem allocating (cell : Cells A) (ty : ScalarType) (n : Int) (k : Int → A)
+    (after : ∀ key, freshAddress key →
+      cell (.array ty []) key n ∗ₙ P ⊢ₙ k key) : P ⊢ₙ allocateBuffer cell ty n k := by
+  refine BI.forall_intro fun key => BI.wand_intro (Complete.trans BI.sep_symm ?_)
+  exact Complete.trans BI.sep_assoc.mp (Alaya.BI.emptyElim b _ _ _ (after key))
+
+theorem freeing (cell : Cells A) (ty : ScalarType) (key n : Int) (xs : List Int)
+    (split : P ⊢ₙ cell (.array ty xs) key n ∗ₙ R)
+    (after : R ⊢ₙ Q) : P ⊢ₙ releaseBuffer cell ty key n Q := by
+  refine Complete.trans ?_ (Alaya.BI.witness b _ xs)
+  exact Complete.trans split (BI.sep_mono_right after)
+
 theorem creating (cell : Cells A) (ty : ScalarType) (z : Int) (k : Int → A)
     (after : ∀ key, (ScalarType.address false).lo ≤ key ∧ key ≤ (ScalarType.address false).hi →
       blockCells b cell ty key z ∗ₙ P ⊢ₙ k key) : P ⊢ₙ create cell ty z k := by

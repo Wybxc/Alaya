@@ -5,7 +5,36 @@ use alaya_elab::language::inline::predicate::{self, Annotation, Application, Kin
 use svr_ir::annotation::{Argument, Assertion, Member};
 use syn::Expr;
 
+/// Resolve the declaration-order slot, keeping source field visibility
+/// independent of any reordering in the physical layout.
+fn returned<'a>(
+    site: &Scope<'a, '_>,
+    e: &Expr,
+) -> Check<Option<(usize, &'a crate::layout::Shape)>> {
+    match e {
+        Expr::Path(x) if x.attrs.is_empty() && x.qself.is_none() && x.path.is_ident("result") => {
+            Ok(Some((0, &site.marker.result)))
+        }
+        Expr::Field(f) if f.attrs.is_empty() => {
+            let Some((start, shape)) = returned(site, &f.base)? else {
+                return Ok(None);
+            };
+            let (offset, field) = shape.field(site.field(shape, &f.member)?)?;
+            Ok(Some((start + offset, field)))
+        }
+        _ => Ok(None),
+    }
+}
+
 fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
+    if let Expr::Field(_) = e
+        && let Some((index, field)) = returned(site, e)?
+    {
+        if field.width() != 1 {
+            return Err("expected a scalar field of the returned value".into());
+        }
+        return Ok(Argument::ResultField(index));
+    }
     match e {
         Expr::Path(x)
             if x.attrs.is_empty()
@@ -34,8 +63,8 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
                     && p.path.is_ident("buffer")) =>
         {
             let p = &c.args[0];
-            let shape = if matches!(p, Expr::Path(p) if p.path.is_ident("result")) {
-                &site.marker.result
+            let shape = if let Some((_, shape)) = returned(site, p)? {
+                shape
             } else {
                 local(site, p)?.1
             };
@@ -64,8 +93,8 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
                     Expr::Unary(u) if !ticket && matches!(u.op, syn::UnOp::Deref(_)) => &u.expr,
                     _ => root,
                 };
-                let shape = if matches!(p, Expr::Path(p) if p.path.is_ident("result")) {
-                    &site.marker.result
+                let shape = if let Some((_, shape)) = returned(site, p)? {
+                    shape
                 } else {
                     local(site, p)?.1
                 };

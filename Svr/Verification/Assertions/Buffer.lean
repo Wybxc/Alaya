@@ -27,6 +27,30 @@ private def decompose (all : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
   unless after.isAppOfArity ``List.cons 3 do return none
   return some (before,after.appFn!.appArg!,after.appArg!)
 
+def bufferLifetime (c : Context) (p q : Expr)
+    (step : Expr → Expr → MetaM Answer) : MetaM Answer := do
+  let a := q.getAppArgs
+  let (cell,ty,k) := (a[2]!,a[3]!,q.appArg!)
+  let block (xs key cap : Expr) :=
+    mkApp3 cell (mkApp2 (mkConst ``CellPath.array) ty xs) key cap
+  if q.isAppOf ``Resource.allocateBuffer then
+    let n := a[4]!
+    let next ← abstractOver `fresh (mkConst ``Int) fun key => do
+      abstractOver `bounds (mkAnd (valid key (.address false))
+        (mkIntLT (mkIntLit 0) (← Meta.mkAppM ``Int.emod #[key,toExpr Radium.Handle.radix]))) fun _ =>
+        step (c.sep (block emptyList key n) p) (mkApp k key)
+    return {next with proof := c.law ``Resource.allocating #[p,cell,ty,n,k,next.proof]}
+  let (key,n) := (a[4]!,a[5]!)
+  let values ← Meta.mkFreshExprMVar ints
+  let some s ← c.select p (block values key n) (some sameArguments)
+    | throwError "deallocation requires the whole buffer at {key} with capacity {n}"
+  let xs ← instantiateMVars values
+  if xs.hasMVar then throwError "unknown initialized prefix at deallocation"
+  let next ← step s.frame k
+  let split ← instantiateMVars s.proof
+  let proof := c.law ``Resource.freeing #[p,k,s.frame,cell,ty,key,n,xs,split,next.proof]
+  return {next with proof}
+
 def rawAccess (t : Task) (c : Context) (p q : Expr)
     (step : Expr → Expr → MetaM Answer) : MetaM Answer := do
   let a := q.getAppArgs

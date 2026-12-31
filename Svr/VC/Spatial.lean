@@ -17,6 +17,8 @@ structure Demand where
 def alternatives (ds : List Demand) := (ds.map Demand.effect).foldr HeapEffect.join .empty
 
 def charge (slots : List HeapEffect) (remaining : HeapEffect) : Action → HeapEffect
+  | .allocArray _ ty .. => remaining.spend (bufferCost ty)
+  | .freeArray .. => remaining.spend 0
   | .allocate _ ty .. => remaining.spend (Radium.Heap.LayoutCost ty.layout.physical)
   | .release .. => remaining.spend 0
   | .call k .. => (slots[k]?.getD .stable).sequence remaining
@@ -33,6 +35,12 @@ section
 variable {A : Type} [b : BI A]
 
 def require (φ : Prop) (P : A) := Alaya.BI.emptyFact b φ ∗ₙ P
+
+def allocateBuffer (cell : Cells A) (ty : ScalarType) (n : Int) (k : Int → A) :=
+  Alaya.BI.saved b (freshBuffer b cell ty n) k
+
+def releaseBuffer (cell : Cells A) (ty : ScalarType) (key n : Int) (next : A) :=
+  Alaya.BI.existsOf b fun xs => cell (.array ty xs) key n ∗ₙ next
 
 def create (cell : Cells A) (ty : ScalarType) (z : Int) (k : Int → A) :=
   Alaya.BI.saved b (offered b cell ty z) k
@@ -126,6 +134,12 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
     require (fits r 0 ts) (first ds (patch size s (List.range' base ts.length) r.data))
   | .guard test _ => require (test.eval s = 1) (first ds s)
   | .switch test cases _ => select (test.eval s) (cases.map Prod.fst) ds s
+  | .allocArray dst ty count _ =>
+    let n := count.eval s
+    require (0 < n ∧ n.toNat * ty.layout.size < 2^63) <|
+      allocateBuffer cell ty n fun key => first ds (patch size s (List.range' dst 1) [key])
+  | .freeArray ty ptr count _ =>
+    releaseBuffer cell ty (ptr.eval s) (count.eval s) (first ds s)
   | .allocate dst ty value _ =>
     let z := value.eval s
     require (ty.lo ≤ z ∧ z ≤ ty.hi) <|
@@ -351,6 +365,10 @@ theorem sound {mode : Correctness} (le : scope ≤ .full mode) {es a} {slots : L
     obtain ⟨_,choice,after⟩ := selected (cases := cases) (key := test.eval s)
       (s := s) (other := other) ready
     exact Executes.advance p (p.moveSwitch choice) after
+  | allocArray =>
+    exact learn fun bound => Executes.allocArray p bound fun _ => direct ready _
+  | freeArray =>
+    exact choose fun xs => Executes.freeArray (contents := xs) p (direct ready s)
   | allocate =>
     exact learn fun valid => Executes.allocate p valid fun _ => direct ready _
   | release nullable ty key e =>

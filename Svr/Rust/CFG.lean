@@ -66,6 +66,8 @@ inductive Statement where
   | dead (id : Nat)
   | nop
   | assign (dest : Place) (values : List Operand)
+  | isNull (dest source : Place)
+  | castPointer (dest source : Place)
   | isSome (dest source : Place)
   | readMember (dest owner : Place) (offset : Nat) (field : RustType)
   | storeMember (owner : Place) (offset : Nat) (field : RustType) (value : Operand)
@@ -87,6 +89,8 @@ inductive Terminator where
   | ret
   | unreachable
   | jump (target : Nat)
+  | allocArray (element : ScalarType) (count : Operand) (dest : Place) (target : Nat)
+  | freeArray (element : ScalarType) (pointer : Place) (count : Operand) (target : Nat)
   | newBox (value : Operand) (dest : Place) (target : Nat)
   | drop (place : Place) (target : Nat)
   | loadMember (owner : Place) (offset : Nat) (field : RustType) (dest : Place) (target : Nat)
@@ -97,6 +101,7 @@ inductive Terminator where
 
 def Terminator.successors : Terminator → List Nat
   | .ret | .unreachable => []
+  | .allocArray _ _ _ n | .freeArray _ _ _ n => [n]
   | .newBox _ _ n | .drop _ n | .loadMember _ _ _ _ n | .jump n | .assert _ n | .call _ _ _ n => [n]
   | .switch _ cases fallback => fallback :: cases.map Prod.snd
 

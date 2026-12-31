@@ -392,6 +392,18 @@ changes the logical prefix. The spare bytes still belong to the allocation.
 the contracts, the two calls in `push_pop` and the remaining bytes. The
 caller proof is checked against just the public contracts of `push` and `pop`.
 
+`with_capacity(n)` uses `Layout::array::<u16>(n).unwrap()`. The size
+check must follow from the precondition. Allocation requires a positive
+count and enough address space and fresh identities. Under this assumption
+it returns a non-null pointer with no initialized elements. Out-of-memory
+behavior is outside this contract. The postcondition can refer directly
+to `result.ptr`, `result.len` and `result.cap`. A raw pointer cast preserves
+the address and provenance without granting access at a different type.
+`destroy` consumes the exact layout and allocation ticket with all bytes.
+The `round_trip` client constructs a vector, exercises it and returns its
+element after freeing the storage. The replay checks that no allocation
+remains and that a wrong capacity and a second free both fault.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and

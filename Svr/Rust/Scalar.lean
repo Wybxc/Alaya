@@ -5,7 +5,7 @@ namespace Svr.Rust
 open Lean
 
 inductive Op where
-  | add | sub | mul | eq | ne | lt | le | and | or
+  | add | sub | mul | eq | ne | lt | le | and | or | sameAddress
   deriving ToExpr, BEq, DecidableEq
 
 /-- Comparisons and boolean operations return a bit. Word arithmetic is

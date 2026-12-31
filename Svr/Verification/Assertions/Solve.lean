@@ -171,6 +171,8 @@ private partial def derive (env : ScopeOfProof) (c : Context) (rules : List Rule
     return ← inlineAt t c p q
       (fun rs a b => do (← derive env c rs a b).check rs)
       (fun after => step after q.appArg!)
+  if q.isAppOfArity ``Resource.allocateBuffer 6 || q.isAppOfArity ``Resource.releaseBuffer 7 then
+    return ← bufferLifetime c p q step
   if q.isAppOfArity ``Resource.create 6 || q.isAppOfArity ``Resource.dispose 6 then
     let a := q.getAppArgs
     let (views,ty,v,k) := (a[2]!,a[3]!,a[4]!,a[5]!)

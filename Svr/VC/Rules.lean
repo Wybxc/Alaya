@@ -34,7 +34,7 @@ def actionVC (lib : Interface) (size : Nat) (ds : List Condition) (s : Values)
   match action with
   | .ret xs => K (values s xs)
   -- Scalar facts alone cannot supply an indexed ownership assertion.
-  | .fault | .allocate .. | .release .. | .loadIndex .. | .storeIndex .. => False
+  | .fault | .allocArray .. | .freeArray .. | .allocate .. | .release .. | .loadIndex .. | .storeIndex .. => False
   | .jump _ | .clear .. => first ds s K
   | .assign base ts rhs _ =>
     let r := values s (exactFields rhs)

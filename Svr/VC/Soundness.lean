@@ -55,7 +55,7 @@ theorem action_sound {mode : Correctness} (le : scope ≤ .full mode) {lib : Int
     (h : actionVC lib i.body.fields.length ds s K a mode) :
     StmtWP loans i c ps s K linked.reserve privateFrame scope := by
   cases a with
-  | fault | allocate | release | loadIndex | storeIndex => exact False.elim h
+  | fault | allocArray | freeArray | allocate | release | loadIndex | storeIndex => exact False.elim h
   | ret xs => exact p.ret exit h
   | jump e => exact p.jump (direct ready h)
   | clear base width e => exact p.clear (direct ready h)

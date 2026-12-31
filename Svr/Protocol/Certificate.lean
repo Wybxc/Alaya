@@ -95,6 +95,7 @@ private def scalar : Scalar → Json
   | .slot n => .arr #["slot", toJson n]
   | .bin op a b =>
     let key := match op with
+      | .sameAddress => "same_address"
       | .add => "add" | .sub => "sub" | .mul => "mul" | .lt => "lt"
       | .eq => "eq" | .ne => "ne" | .le => "le" | .and => "and" | .or => "or"
     .arr #[.str key, scalar a, scalar b]

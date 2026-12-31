@@ -110,6 +110,30 @@ pub mod sequence {
             block(p, c, append(xs, cons(z, nil()))),
         )
     }
+    #[logic]
+    pub fn fits(n: Int) -> IProp {
+        empty(0 < n && n < 4611686018427387904)
+    }
+
+    #[logic]
+    pub fn fresh(a: fn(Int, Int, List<Int>) -> IProp, n: Int, p: Int, l: Int, c: Int) -> IProp {
+        sep(empty(0 < p && l == 0 && c == n), a(p, c, nil()))
+    }
+
+    #[logic]
+    pub fn live(a: fn(Int, Int, List<Int>) -> IProp, p: Int, c: Int, xs: List<Int>) -> IProp {
+        sep(empty(0 < c && c < 4611686018427387904), a(p, c, xs))
+    }
+
+    #[logic]
+    pub fn released() -> IProp {
+        empty(0 == 0)
+    }
+
+    #[logic]
+    pub fn returned(x: Int, r: Int) -> IProp {
+        empty(r == x)
+    }
 }
 
 #[alaya::spatial(xs)]
@@ -167,6 +191,42 @@ pub fn replace_last(b: &mut MiniVec<u16>, z: u16) -> u16 {
         p.write(z);
         old
     }
+}
+
+#[alaya::spatial]
+#[requires(sequence::fits(n))]
+#[ensures(sequence::fresh(buffer(result.ptr), n, result.ptr, result.len, result.cap))]
+pub fn with_capacity(n: usize) -> MiniVec<u16> {
+    assert!(n > 0);
+    let layout = std::alloc::Layout::array::<u16>(n).unwrap();
+    // SAFETY: the nonzero count and successful layout check give a valid request.
+    let ptr = unsafe { std::alloc::alloc(layout).cast::<u16>() };
+    assert!(!ptr.is_null());
+    MiniVec {
+        ptr,
+        len: 0,
+        cap: n,
+    }
+}
+
+#[alaya::spatial(xs)]
+#[requires(sequence::live(buffer(b.ptr), b.ptr, b.cap, xs))]
+#[ensures(sequence::released())]
+pub fn destroy(b: MiniVec<u16>) {
+    let layout = std::alloc::Layout::array::<u16>(b.cap).unwrap();
+    // SAFETY: the allocation ticket and its original capacity are consumed here.
+    unsafe { std::alloc::dealloc(b.ptr.cast(), layout) }
+}
+
+#[alaya::total]
+#[alaya::spatial]
+#[requires(sequence::fits(n))]
+#[ensures(sequence::returned(x, result))]
+pub fn round_trip(n: usize, x: u16) -> u16 {
+    let mut b = with_capacity(n);
+    let old = push_pop(&mut b, x);
+    destroy(b);
+    old
 }
 
 fn main() {}

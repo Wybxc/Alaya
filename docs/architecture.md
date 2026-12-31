@@ -357,6 +357,14 @@ expands a field take into a borrowed read followed by a clear. The
 check transfer order in both directions and reject a copy or an unchecked
 overwrite. [Allocation and drop](../Svr/Logic/Program/Box.lean) for a
 non-null scalar box respectively produce and consume its ticket and bytes.
+Both boxes and raw arrays use the same [allocation rules](../Svr/Logic/Program/Allocation.lean).
+The [layout extractor](../crates/svr-rustc/src/mir/allocation.rs) retains
+the original element type and the captured count across copies of
+`Layout::array`. Unwrapping checks the byte limit. Allocation fills all
+bytes with poison and introduces a fresh ticket. The numeric part of
+the pointer determines `is_null()`, independently of provenance.
+Deallocation requires the original layout and the entire allocation.
+Returned struct fields are available to postconditions in declaration order.
 [Heap effects](../Svr/Logic/Program/Funding.lean) track changes to the live
 allocation map and bound address and identity usage independently of WP/TWP.
 A [public effect](../Svr/Spec/HeapEffect.lean) gives separate bounds on
@@ -389,7 +397,7 @@ model supports more operations than the compiler and typed automation.
    including instructions in unreachable blocks.
 3. The [workspace linker](../crates/cargo-alaya/src/link.rs) follows calls by
    rustc definition identity. Each call in the caller's CFG uses a local slot.
-   The full `svr/program/17` artifact retains the corresponding definition IDs.
+   The full `svr/program/18` artifact retains the corresponding definition IDs.
    [Decode](../Svr/Protocol/Input.lean) checks the data format and
    [resolve](../Svr/Link/Resolve.lean) checks which providers fill the slots.
 4. A [plan](../Svr/VC/Plan.lean) shares a row only when the control position,

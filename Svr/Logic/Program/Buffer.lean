@@ -1,4 +1,4 @@
-import Svr.Logic.Program.Assertion
+import Svr.Logic.Program.Allocation
 import Alaya.Language.Audit
 
 /-! Indexed loads and stores using ownership of an entire allocation.
@@ -10,6 +10,33 @@ open scoped Noel.Logic
 
 def retainedPrefix (keep : Bool) (before : List Int) (v : Int) (tail : List Int) :=
   if keep then before ++ v :: tail else before
+
+def freshAddress (key : Int) :=
+  ((ScalarType.address false).lo ≤ key ∧ key ≤ (ScalarType.address false).hi) ∧
+  0 < key % Radium.Handle.radix
+
+private theorem freshAddress_of (addr : HeapAddress) : freshAddress addr.key := by
+  have eq := congrArg Radium.Loc.addr addr.location
+  rw [Radium.Handle.location,ite_eq_right addr.nonzero] at eq
+  change addr.key % Radium.Handle.radix = addr.base at eq
+  exact ⟨addr.fits false,eq.symm ▸ addr.positive⟩
+
+def freshBuffer {A : Type} (b : BI A) (cell : Cells A) (ty : ScalarType) (n key : Int) :=
+  Alaya.BI.sep b (Alaya.BI.emptyFact b (freshAddress key))
+    (cell (.array ty []) key n)
+
+/-- Static reservation for a dynamic allocation. The physical step only
+consumes the actual length. The layout check bounds it by isize::MAX. -/
+def bufferCost (ty : ScalarType) := 2^63 - 1 + ty.layout.physical.align
+
+private theorem addressSlot {addr : HeapAddress} {x : HeapSlot} {ty : ScalarType} {n : Int}
+    (loc : addr.loc = x.loc) (layout : x.layout = ty.layout.physical.array n.toNat) :
+    Buffer.atKey ty addr.key n = x := by
+  have eq := addr.location.trans loc
+  rw [Radium.Handle.location,ite_eq_right addr.nonzero] at eq
+  cases x
+  simp only [HeapSlot.loc,Radium.Loc.mk.injEq,Radium.Provenance.alloc.injEq] at eq
+  exact HeapSlot.mk.injEq .. |>.mpr ⟨eq.1,eq.2,layout.symm⟩
 
 namespace Executes
 
@@ -114,6 +141,65 @@ theorem storeBuffer {dst : Index} {value : Scalar}
   exact Complete.trans (kont r u (.cons step auth trace) (Completed.before active shape)
     (frozen.trans keeps) bounded retained ptr) (Stage.down earlier)
 
+theorem allocArray {dst : Nat} {count : Scalar} {ty : ScalarType} {next : Int → SpatialProp}
+    (p : TypedStatement loans i c ps (.allocArray dst ty count e) es qs)
+    (bound : 0 < count.eval s ∧ (count.eval s).toNat * ty.layout.size < 2^63)
+    (after : ∀ key, Continues loans i qs e bases
+      (patch i.body.fields.length s (List.range' dst 1) [key]) (next key) K scope fee) :
+    Executes loans i c ps bases s
+      (Alaya.BI.saved inferInstance (freshBuffer inferInstance (cells bases) ty (count.eval s)) next)
+      K scope (fee.spend (bufferCost ty)) := by
+  obtain ⟨used,write,init,native,aligned,pos,plain⟩ := p.checked
+  let n := count.eval s
+  let l := ty.layout.physical.array n.toNat
+  have size : l.size = n.toNat * ty.layout.size := by rw [Nat.mul_comm]; rfl
+  have valid : l.wellFormed := by
+    have stride := Nat.dvd_of_mod_eq_zero (show ty.layout.physical.size % ty.layout.physical.align = 0
+      by simpa [Radium.Layout.wellFormed] using aligned)
+    simp only [Radium.Layout.wellFormed,beq_iff_eq]
+    exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans stride (Nat.dvd_mul_right ..))
+  have positive : 0 < l.size := by rw [size]; exact Nat.mul_pos (by unfold n; omega) pos
+  have cost : Radium.Heap.LayoutCost l ≤ bufferCost ty := by
+    apply Nat.add_le_add_right
+    rw [size]
+    exact Nat.le_sub_one_of_lt bound.2
+  refine Executes.weaken (fee := fee.spend (Radium.Heap.LayoutCost l)) ?_
+    (HeapEffect.spend_mono fee cost)
+  refine createBlock p l (List.replicate l.size .poison) .rawAddress
+    (fun key => Buffer.payload ty key n []) _ valid (List.length_replicate) positive write init
+    (fun addr => addr.fits true) ?_ ?_ ?_ after
+  · intro addr
+    exact ⟨⟨(addr.fits false).1,bound.1,bound.2,plain,rfl,native,aligned,pos⟩,Buffer.empty ..⟩
+  · intro x addr loc layout
+    have slot : Buffer.atKey ty addr.key n = x := addressSlot loc layout
+    change Memory.owns resources _ ⊢ₙ
+      Alaya.BI.emptyFact _ _ ∗ₙ Memory.owns resources
+        ((Buffer.atKey ty addr.key n).piece (Buffer.payload ty addr.key n []))
+    rw [slot]
+    exact Complete.trans BI.emp_sep.mpr
+      (BI.sep_mono_left (Alaya.BI.emptyIntro inferInstance _ (freshAddress_of addr)))
+  · intro f h k ptr t u hold created store
+    have read := hold.known.eval (e := count) (fun j hj => used j hj)
+    change h.reserve .heap (ty.layout.physical.array (count.eval s).toNat) = some (ptr,t) at created
+    exact p.actual hold (by simp [Semantics.advance,read,guard,bound,created,store,running,follow])
+
+theorem freeArray {ptr count : Scalar} {ty : ScalarType} {contents : List Int}
+    (p : TypedStatement loans i c ps (.freeArray ty ptr count e) es qs)
+    (after : Continues loans i qs e bases s P K scope fee) :
+    Executes loans i c ps bases s
+      (cells bases (.array ty contents) (ptr.eval s) (count.eval s) ∗ₙ P) K scope (fee.spend 0) := by
+  obtain ⟨used,same⟩ := p.checked
+  refine freeBlock p (Buffer.atKey ty (ptr.eval s) (count.eval s))
+    (Buffer.payload ty (ptr.eval s) (count.eval s) contents) same ?_ after
+  intro f h k t v hold valid freed
+  have read := hold.known.eval (e := ptr) (fun j hj => used j (List.mem_append_left _ hj))
+  have len := hold.known.eval (e := count) (fun j hj => used j (List.mem_append_right _ hj))
+  rw [← valid.1.location] at freed
+  change h.free .heap (Radium.Handle.location (ptr.eval s))
+    (ty.layout.physical.array (count.eval s).toNat) = some t at freed
+  exact p.actual hold (by simp [Semantics.advance,read,len,freed,running,follow])
+
 end Executes
-run_meta Alaya.Language.audit [``Executes.loadBuffer, ``Executes.storeBuffer]
+run_meta Alaya.Language.audit [``Executes.loadBuffer, ``Executes.storeBuffer,
+  ``Executes.allocArray, ``Executes.freeArray]
 end Svr.Logic.Spatial

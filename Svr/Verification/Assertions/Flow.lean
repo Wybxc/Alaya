@@ -112,6 +112,16 @@ def flow (t : Task) (ctx : Context) (fuel : Option Expr)
       | .switch test cases _ => do
         let branches ← row.children.mapM (follow · s)
         testCases (math s test) (cases.map Prod.fst) branches
+      | .allocArray base ty count _ => do
+        let n := math s count
+        let bytes := mkNatMul (mkApp (mkConst ``Int.toNat) n) (mkNatLit ty.layout.size)
+        let k ← Meta.withLocalDeclD `pointer (mkConst ``Int) fun key =>
+          do Meta.mkLambdaFVars #[key] (← next (writeFields s base [key]))
+        let valid := mkAnd (mkIntLT (mkIntLit 0) n) (← Meta.mkLt bytes (mkNatLit (2^63)))
+        pure (guard valid (ctx.law ``Resource.allocateBuffer #[ctx.cells,toExpr ty,n,k]))
+      | .freeArray ty ptr count _ => do
+        pure (ctx.law ``Resource.releaseBuffer
+          #[ctx.cells,toExpr ty,math s ptr,math s count,← next s])
       | .allocate base ty value _ => do
         let z := math s value
         let k ← Meta.withLocalDeclD `pointer (mkConst ``Int) fun key =>

@@ -89,4 +89,59 @@ private def exercise : Option (Int × Int × List Int) := do
 -- The previous last cell still contains 99 but has left the typed prefix.
 #guard exercise == some (99,22,[11,44,99])
 
+def create : Resource.Contract := fun _ b =>
+  ⟨fun _ s => emptyFact b (0 < s 0 ∧ s 0 < 4611686018427387904),
+    fun cell s r => sep b (emptyFact b ((0 < r 0 ∧ r 1 = 0) ∧ r 2 = s 0))
+      (cell (.array ty []) (r 0) (r 2))⟩
+
+def dispose (xs : List Int) : Resource.Contract := fun _ b =>
+  ⟨fun cell s => sep b (emptyFact b (0 < s 2 ∧ s 2 < 4611686018427387904))
+      (cell (.array ty xs) (s 0) (s 2)),
+    fun _ _ _ => emptyFact b ((0 : Nat) = 0)⟩
+
+def identitySpec : Resource.Contract := fun _ b =>
+  ⟨fun _ s => emptyFact b (0 < s 0 ∧ s 0 < 4611686018427387904),
+    fun _ s r => emptyFact b (r 0 = s 1)⟩
+
+theorem withCapacity : Realizes checked.«mini_vec::with_capacity».image create .total (.heap 9223372036854776027) :=
+  checked.«mini_vec::with_capacity».spatial
+
+theorem destroy (xs : List Int) :
+    Realizes checked.«mini_vec::destroy».image (dispose xs) .total (.heap 0) :=
+  checked.«mini_vec::destroy».spatial xs
+
+theorem allocateAndUse :
+    Realizes checked.«mini_vec::round_trip».image identitySpec .total (.heap 9223372036854776142) :=
+  checked.«mini_vec::round_trip».spatial
+
+run_meta do
+  Svr.DependencyAudit.check [``Clients.checked.«mini_vec::round_trip».cfg] [``Resource.calling]
+    [``checked.«mini_vec::with_capacity».provides, ``checked.«mini_vec::destroy».provides]
+  Svr.DependencyAudit.check [``allocateAndUse] [``Executes.allocArray, ``Executes.freeArray,
+    ``Executes.createBlock, ``Executes.freeBlock, ``Resource.allocating, ``Resource.freeing] []
+  Alaya.Language.audit [``withCapacity, ``destroy, ``allocateAndUse]
+
+private def live (h : Radium.Heap) := h.blocks.countP (·.contents.isSome)
+
+private def lifecycle : Option (Nat × Nat × Result × Result) := do
+  let create := checked.«mini_vec::with_capacity».image
+  let release := checked.«mini_vec::destroy».image
+  let (.returned r,t) := create.runIn 300 .empty [] (ofFields [5]) | none
+  guard (0 < r 0 && r 1 == 0 && r 2 == 5)
+  let field : Field := ⟨Radium.Handle.location (r 0),ty⟩
+  guard (field.load t).isNone
+  let wrong := release.runIn 200 t [] (ofFields [r 0,0,4])
+  let (.returned _,u) := release.runIn 200 t [] r | none
+  return (live t,live u,wrong.1,(release.runIn 200 u [] r).1)
+
+#guard lifecycle == some (1,0,.fault,.fault)
+
+private def use (n : Int) : Result × Nat :=
+  let (r,h) := checked.«mini_vec::round_trip».image.runIn 1500 .empty [] (ofFields [n,33])
+  (r,live h)
+
+#guard (use 0).1 == .fault
+#guard (use 4611686018427387904).1 == .fault
+#guard (match use 5 with | (.returned vs,0) => vs 0 == 33 | _ => false)
+
 end MiniVecChecks

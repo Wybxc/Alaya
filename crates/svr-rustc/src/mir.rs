@@ -1,5 +1,6 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
+mod allocation;
 mod buffers;
 mod closures;
 mod operations;
@@ -120,6 +121,7 @@ struct Frame<'a, 'tcx> {
     operations: Operations,
     environments: std::collections::HashMap<u32, crate::spec::contract::Environment<'tcx>>,
     pointers: buffers::Pointers,
+    layouts: allocation::Layouts,
     takes: owned::Takes,
     projections: projections::Projections,
     lengths: slices::Lengths<'tcx>,
@@ -617,6 +619,7 @@ pub(super) fn capture<'tcx>(
             .map_or(t, |env| env.captures)
     };
     let lengths = slices::lengths(tcx, body)?;
+    let layouts = allocation::Layouts::collect(tcx, env, body)?;
     let pointers = buffers::Pointers::collect(tcx, body)?;
     let projections = projections::Projections::collect(tcx, env, body)?;
     let shapes = body
@@ -628,6 +631,7 @@ pub(super) fn capture<'tcx>(
             }
             if slices::metadata_slot(l.ty) && local.index() > body.arg_count
                 || slices::parameter(l.ty)
+                || layouts.contains(local)
                 || lengths.contains_key(&local)
             {
                 Shape::in_env(tcx, env, tcx.types.usize)
@@ -664,7 +668,9 @@ pub(super) fn capture<'tcx>(
         }
         let t = if let Some(&ty) = lengths.get(&local) {
             ty
-        } else if slices::metadata_slot(d.ty) && local.index() > body.arg_count {
+        } else if layouts.contains(local)
+            || (slices::metadata_slot(d.ty) && local.index() > body.arg_count)
+        {
             tcx.types.usize
         } else {
             d.ty
@@ -725,6 +731,7 @@ pub(super) fn capture<'tcx>(
         environments,
         lengths,
         pointers,
+        layouts,
         takes: Default::default(),
         projections,
     };
@@ -748,6 +755,8 @@ pub(super) fn capture<'tcx>(
         }
         let t = &data.terminator.kind;
         let terminator = if let Some(step) = frame.slice_len(t, &mut expansion)? {
+            step
+        } else if let Some(step) = frame.allocation_call(t, &mut expansion)? {
             step
         } else if let Some(step) = frame.buffer_call(t, &mut expansion)? {
             step

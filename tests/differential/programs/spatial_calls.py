@@ -536,6 +536,64 @@ pub unsafe fn fill(p:*mut u32,c:usize,i:usize,z:u32) {
         verify(root, "tail", reason)
 
 
+def allocations(root):
+    """A dynamically sized u32 allocation needs its matching ticket and layout."""
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["heap"]\n')
+    program = """
+#[alaya::module]
+pub mod storage {
+    #[logic]
+    pub fn fits(n:Int) -> IProp { empty(0 < n && n < 2305843009213693952) }
+    #[logic]
+    pub fn fresh(a:fn(Int,Int,List<Int>)->IProp, p:Int, n:Int) -> IProp {
+        sep(empty(0 < p), a(p,n,nil()))
+    }
+    #[logic]
+    pub fn live(a:fn(Int,Int,List<Int>)->IProp, p:Int, n:Int,xs:List<Int>) -> IProp {
+        sep(empty(0 < n && n < 2305843009213693952), a(p,n,xs))
+    }
+    #[logic]
+    pub fn done() -> IProp { empty(0 == 0) }
+}
+
+#[alaya::spatial]
+#[requires(storage::fits(n))]
+#[ensures(storage::fresh(buffer(result),result,n))]
+pub fn allocate(n:usize)->*mut u32 {
+ let layout=std::alloc::Layout::array::<u32>(n).unwrap();
+ let p = unsafe { std::alloc::alloc(layout).cast::<u32>() };
+ assert!(!p.is_null());
+ p
+}
+
+#[alaya::spatial(xs)]
+#[requires(storage::live(buffer(p),p,n,xs))]
+#[ensures(storage::done())]
+pub unsafe fn clear(p:*mut u32,n:usize) {
+ let layout=std::alloc::Layout::array::<u32>(n).unwrap();
+ unsafe { std::alloc::dealloc(p.cast(),layout) }
+}
+
+"""
+    source = package(root, "heap", program)
+    verify(root, "heap")
+    free = "unsafe { std::alloc::dealloc(p.cast(),layout) }"
+    missing = "deallocation requires the whole buffer"
+    alloc = "contract verification failed for heap::allocate"
+    for case, reason in [
+        (program.replace("0 < n", "0 <= n", 1), alloc),
+        (program.replace("!p.is_null()", "p.is_null()"), alloc),
+        (program.replace("n < 2305843009213693952", "n <= 2305843009213693952", 1), alloc),
+        (program.replace(free, free + " " + free), missing),
+        (program.replace(free, "let layout=std::alloc::Layout::array::<u32>(n-1).unwrap(); " + free),
+         missing),
+        (program.replace(free, "let layout=std::alloc::Layout::array::<u16>(n).unwrap(); " + free),
+         missing),
+    ]:
+        source.write_text(case)
+        verify(root, "heap", reason)
+
+
 def equalities(root):
     """Two ghosts are fixed by a chain of equations outside the footprint."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["equations"]\n')
@@ -568,6 +626,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        allocations(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         prefixes(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

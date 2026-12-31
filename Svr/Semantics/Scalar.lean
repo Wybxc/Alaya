@@ -1,6 +1,6 @@
 import Svr.Rust.Types
 import Svr.Rust.Scalar
-import Svr.Semantics.Radium.Layout
+import Svr.Semantics.Radium.Handle
 
 /-! A finite sequence of observations for contracts and the external ABI.
 An address observation carries provenance, but grants no access to a heap. -/
@@ -37,6 +37,7 @@ def _root_.Svr.Rust.Op.apply (a b : Int) : Op → Int
   | .le => bit (a ≤ b)
   | .and => bit (a = 1 ∧ b = 1)
   | .or => bit (a = 1 ∨ b = 1)
+  | .sameAddress => bit (a % Radium.Handle.radix = b % Radium.Handle.radix)
 
 def _root_.Svr.Rust.Scalar.eval (s : Values) : Scalar → Int
   | .num v => v

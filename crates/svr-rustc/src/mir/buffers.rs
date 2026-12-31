@@ -20,6 +20,8 @@ pub(super) struct Pointers {
 
 #[derive(PartialEq, Eq)]
 enum Method {
+    Cast,
+    IsNull,
     Offset,
     Read,
     Write,
@@ -41,6 +43,8 @@ fn method<'tcx>(tcx: TyCtxt<'tcx>, f: &MirOperand<'tcx>) -> Option<Method> {
         return None;
     }
     Some(match tcx.item_name(id).as_str() {
+        "is_null" => Method::IsNull,
+        "cast" => Method::Cast,
         "wrapping_add" => Method::Offset,
         "read" => Method::Read,
         "write" => Method::Write,
@@ -201,6 +205,14 @@ impl<'tcx> Frame<'_, 'tcx> {
             return Err("missing pointer receiver".into());
         };
         let stmt = match (op, tail) {
+            (Method::IsNull, []) => {
+                let source = arg.node.place().ok_or("null test requires an address")?;
+                Statement::IsNull(self.place(*destination)?.0, self.place(source)?.0)
+            }
+            (Method::Cast, []) => {
+                let source = arg.node.place().ok_or("pointer cast requires an address")?;
+                Statement::CastPointer(self.place(*destination)?.0, self.place(source)?.0)
+            }
             (Method::Offset, [steps]) => Statement::Assign(
                 address(destination.local.index(), false),
                 vec![self.operand(&arg.node)?, self.operand(&steps.node)?],
