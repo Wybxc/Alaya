@@ -71,7 +71,8 @@ impl Substitution<'_> {
             | TypeKind::DataPtr(_, inner)
             | TypeKind::Raw(inner)
             | TypeKind::Slice(inner) => self.ty(inner)?,
-            TypeKind::Int(_)
+            TypeKind::Atomic(_)
+            | TypeKind::Int(_)
             | TypeKind::Bool
             | TypeKind::Never
             | TypeKind::Operation

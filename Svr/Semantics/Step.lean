@@ -31,7 +31,7 @@ private def borrowAddress (b : Body) (refs : Refs) (holder : Nat) (src : Place) 
   let storage := (← get).storage
   let x ← resolve b storage refs src
   let target ← register b holder kind
-  if kind != .shared && b.cfg.declarations[src.local]?.any RustType.readOnly then
+  if kind != .shared && b.cfg.declarations[src.local]?.any RustType.sharedRef then
     throw "exclusive borrow through a shared reference"
   if x.type.scalars.isEmpty || target != x.type then throw "invalid borrowed place"
   storage.check x.base x.type.scalars.length
@@ -172,9 +172,9 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
         let (_,x) ← sliceLocation b refs src.local
         unless x.type == ty do throw "slice reborrow changes element type"
         pure x
-      else borrowAddress b refs h src (if ty.readOnly then .shared else .exclusive)
+      else borrowAddress b refs h src (if ty.sharedRef then .shared else .exclusive)
     let w := x.type.scalars.length
-    emit (.reserve p h x.view x.base w ty.readOnly)
+    emit (.reserve p h x.view x.base w ty.sharedRef)
     return .jump (← nextEdge pc (install refs ⟨.borrowed p,h,x.base,w⟩))
   | .lendIndex h root base i =>
     let .buffer pbase := base | throw "expected a raw buffer"
@@ -209,7 +209,7 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     let storage := (← get).storage
     storage.require h true
     let some fromTy := b.cfg.declarations[src]? | throw "unknown lending root"
-    unless fromTy == ty || (!fromTy.readOnly && fromTy.pointee? == ty.projectedRoot? &&
+    unless fromTy == ty || (!fromTy.sharedRef && fromTy.pointee? == ty.projectedRoot? &&
         fromTy.reference) do throw "wrong lending root"
     let view : View := ⟨some src,0⟩
     let base ← address storage refs view 1
@@ -293,6 +293,16 @@ private def terminator (b : Body) (refs : Refs) (t : Terminator) : Decode Action
     unless p.type.valid do throw "invalid raw pointer layout"
     let n ← operand b refs count
     return .freeArray ty (.slot p.base) n (← nextEdge ⟨i,0⟩ refs)
+  | .atomicLoad h dest i =>
+    let x ← locate b refs .atomic (.indirect h)
+    let .atomic layout k := x.type | throw "expected an atomic receiver"
+    let y ← locate b refs .write dest
+    unless y.type == .int layout k do throw "invalid atomic load type"
+    return .assign y.base y.type.scalars (.fields [.slot x.base]) (← nextEdge ⟨i,0⟩ refs)
+  | .atomicStore h value i =>
+    let v ← operand b refs value
+    let x ← locate b refs .atomic (.indirect h)
+    return .assign x.base x.type.scalars (.fields [v]) (← nextEdge ⟨i,0⟩ refs)
   | .newBox value dest i =>
     let z ← operand b refs value
     let dst ← locate b refs .write dest

@@ -44,6 +44,7 @@ private def rustType : Nat → Json → Except String RustType
       return (← (← f.getObjVal? "offset").getNat?, ← rustType fuel (← f.getObjVal? "ty"))
     let ty : RustType ← match ← arr (← j.getObjVal? "kind") with
       | [.str "int", .str name] => pure (.int l (← integer name))
+      | [.str "atomic", .str name] => pure (.atomic l (← integer name))
       | [.str "bool"] => pure (.bool l)
       | [.str "never"] => pure (.never l)
       | [.str "operation"] => pure (.operation l)
@@ -273,6 +274,8 @@ private def terminator (j : Json) : Except String Terminator := do
     return .copyArray (← place src) (← place dst) (← operand n) (← next.getNat?)
   | [.str "free_array",ty,p,n,next] =>
     return .freeArray (← bufferElement ty) (← place p) (← operand n) (← next.getNat?)
+  | [.str "atomic_load",h,p,n] => return .atomicLoad (← h.getNat?) (← place p) (← n.getNat?)
+  | [.str "atomic_store",h,v,n] => return .atomicStore (← h.getNat?) (← operand v) (← n.getNat?)
   | [.str "new_box",v,p,n] => return .newBox (← operand v) (← place p) (← n.getNat?)
   | [.str "drop",p,n] => return .drop (← place p) (← n.getNat?)
   | [.str "destroy",i,p,n] => return .destroy (← i.getNat?) (← place p) (← n.getNat?)
@@ -524,7 +527,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/22" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/23" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

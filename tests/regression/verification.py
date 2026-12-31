@@ -253,6 +253,58 @@ pub fn repeated(x:&u8, n:u8) {
            reject="contract verification failed for consumer::peek")
 
 
+def check_atomics(root):
+    strict = ("--lib", "--deny-unverified", "--no-search")
+    source = """
+use std::sync::atomic::{AtomicU16, Ordering};
+#[alaya::ensures(a.model() == x.model())]
+pub fn save(a: &AtomicU16, x: u16) {
+    a.store(x, Ordering::SeqCst);
+}
+#[alaya::ensures(a.model() == old(a.model()) && result.model() == a.model())]
+pub fn get(a: &AtomicU16) -> u16 { a.load(Ordering::SeqCst) }
+pub fn peek(x: &u16) -> u16 { *x }
+"""
+    driver(root, source, "build", *strict)
+    path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
+    data = json.loads(path.read_bytes())
+
+    def entry(name):
+        d = deepcopy(data)
+        f = next(f for f in d["functions"] if f["name"] == "consumer::" + name)
+        return d, f["body"]["blocks"][0]
+
+    d, b = entry("get")
+    op, h, dest, target = b["terminator"]
+    require(op == "atomic_load", op)
+    b["statements"].append(["assign", dest, [["read", {"local": h, "projection": ["deref"]}]]])
+    b["terminator"] = ["goto", target]
+    replay(root, d, "ordinary access to an atomic field")
+    d, b = entry("peek")
+    b["terminator"] = ["atomic_store", 1, ["int", "0"], 0]
+    replay(root, d, "expected a shared atomic integer")
+    d, b = entry("save")
+    require(b["terminator"][0] == "atomic_store", b)
+    b["terminator"][2] = ["int", "0"]
+    replay(root, d, "contract verification failed for consumer::save")
+    driver(root, source.replace("Ordering::SeqCst", "Ordering::Relaxed"),
+           "check", *strict, reject="expected literal Ordering::SeqCst")
+    driver(root, source.replace("a.model() == x.model()", "a.model() == old(a.model())"),
+           "check", *strict, reject="contract verification failed for consumer::save")
+    # A user-defined type and method with the same names have ordinary bodies.
+    driver(root, """
+use std::sync::atomic::Ordering;
+pub struct Atomic(u16);
+impl Atomic {
+    pub fn load(&self, _order: Ordering) -> u16 { 0 }
+}
+pub fn get(a: &Atomic) -> u16 { a.load(Ordering::SeqCst) }
+""", "build", *strict)
+    data = json.loads(path.read_bytes())
+    _, b = entry("get")
+    require(b["terminator"][0] == "call", b)
+
+
 def check_owners(root):
     strict = ("--lib", "--deny-unverified")
     source = """
@@ -785,6 +837,7 @@ pub fn ordinary() {
     check_modes(root)
     check_recursion(root)
     check_shared(root)
+    check_atomics(root)
     check_owners(root)
     check_projections(root)
     check_captures(root)
@@ -879,7 +932,7 @@ pub fn local_state(x:u8) -> u8 {
     path = ROOT / "target/svr-controls/alaya/contracts/consumer/lib.json"
     saved = path.read_bytes()
     data = json.loads(saved)
-    require(data["format"] == "svr/program/22", data["format"])
+    require(data["format"] == "svr/program/23", data["format"])
     require(all("blocks" in f["body"] for f in data["functions"]), "missing CFG")
     f = next(f for f in data["functions"] if f["name"] == "consumer::nested")
     require("loans" not in f["body"] and "proofs" not in f["body"], f["body"])

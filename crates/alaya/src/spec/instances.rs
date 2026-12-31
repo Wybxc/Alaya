@@ -16,6 +16,22 @@ macro_rules! integers {
 
 integers!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64);
 
+// An observation of the owned cell at a contract boundary. This
+// projection carries no permission to read a concurrently shared cell.
+#[cfg(target_has_atomic = "8")]
+integers!(std::sync::atomic::AtomicU8, std::sync::atomic::AtomicI8);
+#[cfg(target_has_atomic = "16")]
+integers!(std::sync::atomic::AtomicU16, std::sync::atomic::AtomicI16);
+#[cfg(target_has_atomic = "32")]
+integers!(std::sync::atomic::AtomicU32, std::sync::atomic::AtomicI32);
+#[cfg(target_has_atomic = "64")]
+integers!(std::sync::atomic::AtomicU64, std::sync::atomic::AtomicI64);
+#[cfg(target_has_atomic = "ptr")]
+integers!(
+    std::sync::atomic::AtomicUsize,
+    std::sync::atomic::AtomicIsize
+);
+
 impl Model for usize {
     type Value = math::Nat;
 

@@ -83,7 +83,10 @@ pub(super) fn projection<'tcx>(
         .type_dependent_def_id(call.hir_id)
         .filter(|&id| path(tcx, id) == "alaya::spec::contract::IntegerModel::model")
         .ok_or("expected the ghost Model projection, not an executable method")?;
-    let ty = types.expr_ty(receiver);
+    let ty = match types.expr_ty(receiver).kind() {
+        ty::Ref(_, inner, m) if !m.is_mut() && crate::layout::atomic(tcx, inner).is_some() => inner,
+        _ => types.expr_ty(receiver),
+    };
     let args = types.node_args(call.hir_id);
     if args.len() != 1 || args.type_at(0) != ty {
         return Err("a model projection must use the receiver's own type".into());

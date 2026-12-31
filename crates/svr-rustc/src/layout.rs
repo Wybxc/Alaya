@@ -8,6 +8,17 @@ use rustc_hir::def_id::DefId;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypingEnv};
 use svr_ir::types::{Field, Integer, Layout, RustType, TypeKind};
 
+/// Rustc resolves the platform-specific aliases (such as AtomicUsize)
+/// before layout. Keep the atomic wrapper in SVR, but project its
+/// mathematical contents to the corresponding integer.
+pub(crate) fn atomic<'tcx>(tcx: TyCtxt<'tcx>, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+    let ty::Adt(def, args) = t.kind() else {
+        return None;
+    };
+    tcx.is_diagnostic_item(rustc_span::sym::Atomic, def.did())
+        .then(|| args.type_at(0))
+}
+
 fn ordinal_enum<'tcx>(tcx: TyCtxt<'tcx>, def: ty::AdtDef<'tcx>) -> bool {
     def.is_enum()
         && !def.has_dtor(tcx)
@@ -57,6 +68,16 @@ pub(crate) fn rust_type_in<'tcx>(
                 .then(|| rust_type_in(tcx, env, inner).map(Box::new))
                 .transpose()?;
             TypeKind::Boxed(owned::nominal(tcx, inner)?, nullable, payload)
+        }
+        _ if let Some(inner) = atomic(tcx, ty) => {
+            let word = rust_type_in(tcx, env, inner)?;
+            let TypeKind::Int(k) = word.kind else {
+                return Err(format!("expected an atomic integer, got {ty}"));
+            };
+            if word.layout.size != layout.size || layout.size > 8 || layout.align != layout.size {
+                return Err(format!("unsupported atomic layout {ty}"));
+            }
+            TypeKind::Atomic(k)
         }
         ty::Bool => TypeKind::Bool,
         ty::Never => TypeKind::Never,
@@ -198,6 +219,7 @@ impl Shape {
                     fields,
                 }
             }
+            _ if let Some(inner) = atomic(tcx, ty) => return Self::in_env(tcx, env, inner),
             ty::Bool => Self::Bool,
             // A diverging terminator never initializes this local.
             ty::Never | ty::FnPtr(..) => Self::Tuple(vec![]),

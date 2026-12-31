@@ -72,6 +72,9 @@ inductive PointerKind where
 
 inductive RustType where
   | int (layout : Layout) (kind : Integer)
+  /-- An integer with interior mutability. Only shared reference
+  parameters can introduce these cells. -/
+  | atomic (layout : Layout) (kind : Integer)
   | bool (layout : Layout)
   | never (layout : Layout)
   /-- An operation is represented by its typed slot in the image. Its code
@@ -103,7 +106,7 @@ namespace RustType
 in the kernel. Structural recursion keeps type checks in fetch computable. -/
 mutual
   def same : RustType → RustType → Bool
-    | .int a i, .int b j => a == b && i == j
+    | .int a i, .int b j | .atomic a i, .atomic b j => a == b && i == j
     | .bool a, .bool b | .never a, .never b | .operation a, .operation b => a == b
     | .slice a x i, .slice b y j => a == b && x == y && i == j
     | .dataPtr a x t, .dataPtr b y u => a == b && x == y && t == u
@@ -149,7 +152,7 @@ instance : LawfulBEq RustType where
   rfl := (same_iff _ _).mpr rfl
 
 def layout : RustType → Layout
-  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .dataPtr l .. | .elementLoan l .. | .boxed l .. | .projected l .. | .enumeration l .. | .product l .. | .pointer l .. => l
+  | .int l _ | .atomic l _ | .bool l | .never l | .operation l | .slice l .. | .dataPtr l .. | .elementLoan l .. | .boxed l .. | .projected l .. | .enumeration l .. | .product l .. | .pointer l .. => l
 
 def projectedRoot? : RustType → Option RustType
   | .elementLoan _ root .. => some root
@@ -171,12 +174,16 @@ def reference : RustType → Bool
   | .pointer _ .exclusive _ | .pointer _ .shared _ => true
   | _ => false
 
-def readOnly : RustType → Bool
+def sharedRef : RustType → Bool
   | .pointer _ .shared _ => true
   | _ => false
 
+def isAtomic : RustType → Bool
+  | .atomic .. => true
+  | _ => false
+
 def scalar? : RustType → Option ScalarType
-  | .int l kind => some ⟨l,kind.signed,.integer⟩
+  | .int l kind | .atomic l kind => some ⟨l,kind.signed,.integer⟩
   | .bool l => some ⟨l,false,.boolean⟩
   | .elementLoan _ _ _ opt => some (.address opt)
   | .projected _ _ _ true => some (.address true)
@@ -272,6 +279,7 @@ private def apart (a b : Nat × RustType) : Bool :=
 mutual
   def valid : RustType → Bool
     | .int l k => l.valid && l.size == k.bytes
+    | .atomic l k => l.valid && l.size == k.bytes && l.align == l.size && l.size ≤ 8
     | .bool l => l.valid && l.size == 1
     | .operation l => l == ⟨8,8⟩
     | .slice l el k => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
@@ -288,12 +296,12 @@ mutual
       l.valid && name.all (!·.isEmpty) && validFields l fs &&
       (!d || (name.isSome && !(leavesOf fs).isEmpty &&
         (dropSlotsOf fs).isEmpty && !(leavesOf fs).any (fun leaf => leaf.type.isOwner)))
-    | .pointer l _ target => l == ⟨8,8⟩ && valid target
+    | .pointer l k target => l == ⟨8,8⟩ && valid target && (!target.isAtomic || k == .shared)
 
   def validFields (l : Layout) : List (Nat × RustType) → Bool
     | [] => true
     | (off,t) :: fs =>
-      fitsField l (off,t) && valid t &&
+      fitsField l (off,t) && valid t && !t.isAtomic &&
       fs.all (apart (off,t)) && validFields l fs
 end
 
@@ -311,6 +319,7 @@ mutual
 end
 
 def localType : RustType → Bool
+  | .atomic .. => false
   | .projected .. | .elementLoan .. => true
   | .operation _ | .slice .. => true
   | .never _ => true
@@ -322,6 +331,7 @@ def element? : RustType → Option ScalarType
   | _ => none
 
 def parameter : RustType → Bool
+  | .atomic .. => false
   | .operation _ | .slice .. => true
   | .pointer _ .exclusive t | .pointer _ .shared t => t.observable
   | t => t.observable
@@ -369,9 +379,10 @@ def tail (l : Signature) : List Nat :=
   l.roots.flatMap fun r => (List.range r.width).map (r.base + ·)
 
 /-- Pairs of public input slots and indices in the returned loan tail that must
-be returned unchanged. Only types without interior mutability are admitted. -/
+be returned unchanged. Shared atomics have a separate update rule. -/
 def frozen (l : Signature) : List (Nat × Nat) :=
-  let readonly := l.roots.filter fun r => l.parameters[r.holder-1]?.any RustType.readOnly
+  let readonly := l.roots.filter fun r =>
+    l.parameters[r.holder-1]?.any fun t => t.sharedRef && !t.target.isAtomic
   let keys := readonly.flatMap fun r => (List.range r.width).map (r.base + ·)
   l.tail.zipIdx.filter fun (i,_) => keys.contains i
 

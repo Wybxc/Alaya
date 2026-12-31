@@ -96,6 +96,8 @@ inductive Terminator where
   | allocArray (element : ScalarType) (count : Operand) (dest : Place) (target : Nat)
   | copyArray (src dst : Place) (count : Operand) (target : Nat)
   | freeArray (element : ScalarType) (pointer : Place) (count : Operand) (target : Nat)
+  | atomicLoad (holder : Nat) (dest : Place) (next : Nat)
+  | atomicStore (holder : Nat) (value : Operand) (next : Nat)
   | newBox (value : Operand) (dest : Place) (target : Nat)
   | drop (place : Place) (target : Nat)
   | destroy (callee : Nat) (place : Place) (target : Nat)
@@ -109,6 +111,7 @@ def Terminator.successors : Terminator → List Nat
   | .ret | .resume | .unreachable => []
   | .call _ _ (.outcome _ _ dispatch _) n => [n,dispatch]
   | .allocArray _ _ _ n | .freeArray _ _ _ n | .copyArray _ _ _ n => [n]
+  | .atomicLoad _ _ n | .atomicStore _ _ n => [n]
   | .newBox _ _ n | .drop _ n | .destroy _ _ n | .loadMember _ _ _ _ n | .jump n | .assert _ n | .call _ _ _ n => [n]
   | .switch _ cases fallback => fallback :: cases.map Prod.snd
 

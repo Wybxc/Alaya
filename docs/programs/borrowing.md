@@ -181,7 +181,7 @@ passes a tuple to `inspect`, copies and projects its readers, then updates
 the tuple after the last read. The contract promises a bound on the
 result. The caller also gets preservation of *both* fields from the
 signature. The checker adds and proves those equations for every
-fixed-field `&T` argument, including function pointer contracts. An
+fixed-field `&T` argument without interior mutability, including function pointer contracts. An
 [independent client](../../tests/differential/programs/Shared.lean)
 checks them again from the public specification.
 
@@ -194,8 +194,24 @@ sibling fields and reconstruct a product with the final child value.
 
 The current call ABI lends distinct fields to different parameters. Two
 readers can coexist locally, but a single call cannot pass overlapping
-loans as two parameters. Interior mutability, escaping shared references
-and shared slices need additional rules.
+loans as two parameters. Escaping shared references and shared slices
+need additional rules.
+
+## Atomic integers
+
+[Atomic reads and writes](../../examples/getting-started/examples/atomics.rs)
+use shared references to integer atomics up to 64 bits. A contract can
+observe the mathematical contents with `cell.model()` and compare them
+with `old(cell.model())`. A write through a second reader changes that
+observation. A shared atomic argument does not imply value preservation.
+
+The extractor requires a literal `Ordering::SeqCst` and the inherent
+operation on the compiler's atomic type. The checker distinguishes these
+accesses from both an ordinary dereference and a write through `&T`.
+The field contracts in this example require ownership of the cell for
+the whole call. Other threads could intervene between two operations
+on a concurrently shared cell. The [Noel rules](../../Svr/Logic/Program/Concurrent.lean)
+instead open an invariant for one atomic instruction at a time.
 
 ## Scope
 

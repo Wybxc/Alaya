@@ -26,7 +26,13 @@ def Storage.hasDestructor (s : Storage) (base : Nat) (ty : RustType) : Bool :=
 def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located := do
   let storage := (← get).storage
   let x ← resolve b storage refs p (kind == .move)
-  if kind != .read && (b.cfg.declarations[p.local]?.any RustType.readOnly) then
+  if kind == .atomic then
+    unless x.type.isAtomic && x.type.valid && p == .indirect p.local &&
+        b.cfg.declarations[p.local]?.any RustType.sharedRef do
+      throw "expected a shared atomic integer"
+  else if x.type.isAtomic then
+    throw "ordinary access to an atomic field"
+  if kind != .read && kind != .atomic && (b.cfg.declarations[p.local]?.any RustType.sharedRef) then
     throw "exclusive access through a shared reference"
   let width := x.type.scalars.length
   if kind == .write then
@@ -188,7 +194,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
         unless x.type == ty do throw "incompatible value argument type"
       xs := xs ++ values
     | .loan h shared =>
-      if shared != ty.readOnly then throw "loan kind differs from signature"
+      if shared != ty.sharedRef then throw "loan kind differs from signature"
       if ty.element?.isSome then
         let (slot,x) ← sliceLocation b refs h
         unless x.type == ty && !bases.contains slot do throw "incompatible or repeated slice argument"
@@ -197,7 +203,7 @@ def bindCall (b : Body) (refs : Refs) (slot : Nat) (args : List Argument)
         xs := xs ++ [.slot x.base]
         continue
       unless (b.cfg.declarations[h]?.any (· == ty)) do throw "incompatible reference type"
-      let field ← locate b refs (if shared then .read else .lend) (.indirect h)
+      let field ← locate b refs (if ty.target.isAtomic then .atomic else if shared then .read else .lend) (.indirect h)
       unless ty.reference && ty.target == field.type do throw "incompatible borrowed type"
       let indices := List.range' field.base field.type.scalars.length
       if indices.any lent.contains then

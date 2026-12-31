@@ -36,6 +36,7 @@ pub enum Integer {
 alaya_ir::tagged! {
     pub enum TypeKind {
         "int" => Int(name: Integer),
+        "atomic" => Atomic(name: Integer),
         "bool" => Bool,
         "never" => Never,
         "operation" => Operation,

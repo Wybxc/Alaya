@@ -26,8 +26,8 @@ private def checkEndpoints (b : Body) (loans : Schedule) : Except String Unit :=
     if loan.region.isNone then
       let some (.borrow dst src) := b.cfg.statementAt loan.issued
         | throw "missing shared copy"
-      unless loan.activation.isNone && b.cfg.declarations[dst]?.any RustType.readOnly &&
-          b.cfg.declarations[src.local]?.any RustType.readOnly do
+      unless loan.activation.isNone && b.cfg.declarations[dst]?.any RustType.sharedRef &&
+          b.cfg.declarations[src.local]?.any RustType.sharedRef do
         throw "only shared references can inherit a loan"
     unless loan.ends.all b.cfg.pointValid do throw "invalid loan or NLL endpoint"
     unless loan.ends.Nodup do throw "repeated loan endpoint"
@@ -82,7 +82,7 @@ def enter (loans : Schedule) (pc : Point) : Notices :=
     if loan.activation == some pc then some (.perform (.activate loan.id)) else none
 
 def request (loans : Schedule) : Event → Operation
-  | .access kind p base width => .access (kind == .read) p.holder p.offset ⟨base,width⟩
+  | .access kind p base width => .access (kind == .read || kind == .atomic) p.holder p.offset ⟨base,width⟩
   | .reserve point h p base width shared =>
     let id := reservation loans point
     .borrow (.loan id) h p.holder p.offset ⟨base,width⟩

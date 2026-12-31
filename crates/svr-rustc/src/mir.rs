@@ -1,6 +1,7 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
 mod allocation;
+mod atomic;
 mod buffers;
 mod closures;
 mod operations;
@@ -806,6 +807,8 @@ pub(super) fn capture<'tcx>(
         } else if let Some(step) = frame.slice_len(t, &mut expansion)? {
             step
         } else if let Some(step) = frame.allocation_call(t, &mut expansion)? {
+            step
+        } else if let Some(step) = frame.atomic_call(bb, t)? {
             step
         } else if let Some(step) = frame.buffer_call(t, &mut expansion)? {
             step
