@@ -228,9 +228,11 @@ inductive Action where
   deriving ToExpr
 
 structure Frame where
-  first : Nat
+  span : Radium.StackSpan
   fields : Fields
   bases : Fields := []
+
+abbrev Frame.first (f : Frame) := f.span.first
 
 /-- References in this fragment can be moved and projected but their own
 addresses cannot be taken. Registers hold pointer fragments, including the
@@ -350,7 +352,7 @@ def enterFrame (b : Body) (h : Radium.Heap) (loans : Fields) (s : Values) :
   let actual := abi.byValue.map s.get
   let mem ← storeFields t (locals.take abi.valueTypes.length) actual
   let count := abi.ownedTypes.length
-  return (⟨h.blocks.length,loans.take count ++ locals,loans.drop count⟩,mem)
+  return (⟨⟨h.blocks.length,b.cfg.objects.length⟩,loans.take count ++ locals,loans.drop count⟩,mem)
 
 def start (image : Image) (h : Radium.Heap) (loans : Fields) (s : Values) (k : Stack := []) :
     Option Machine := do

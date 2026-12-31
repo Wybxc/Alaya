@@ -120,7 +120,7 @@ theorem TypedStatement.ret {xs : List Scalar} (p : TypedStatement loans i c ps (
   intro f h k gs F hold _ external
   obtain ⟨read,ptr,out⟩ := hold.exit p.checked
   let r := output i.body.cfg.signature (f.pointers i.body c) (values s xs)
-  have step : Step ⟨running i c f k,h⟩ es ⟨.returning r k,h.close f.first⟩ :=
+  have step : Step ⟨running i c f k,h⟩ es ⟨.returning r k,h.close f.span⟩ :=
     p.actual hold (by simp [advance,read,r])
   exact Triple.step step (.pop (p.covers.atPoint p.permits hold) allowed)
     external.close (Triple.done ⟨_,rfl,rfl,out,ptr,ok⟩)

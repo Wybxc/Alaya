@@ -276,8 +276,16 @@ The [concurrent counter](../tests/lean/SvrTest/Concurrent.lean) uses Noel
 adequacy to prove safety and termination for every scheduling choice.
 The parent and child increment an even byte by two. The parent's result
 is even regardless of ordering. This theorem concerns the shared primitive
-and explicit fork at the program boundary. Arbitrary concurrent Rust calls
-would also need separate stack frames and interference rules.
+and explicit fork at the program boundary.
+
+Each Rust activation reserves a contiguous span of allocation identifiers
+at entry. Closing that span retires precisely its stack objects, including
+when another thread has already entered. The [heap laws](../Svr/Semantics/Radium/Heap.lean)
+prove that disjoint frames survive and that closing commutes. The
+[atomic replay](../tests/differential/programs/Atomics.lean) interleaves
+two actual calls, checks both return orders and keeps an unrelated byte.
+Ordinary sequential contracts still require exclusive ownership of their
+fields throughout the call. Concurrent clients must justify interference.
 
 The [compiler adapter](../crates/svr-rustc/src/layout.rs) asks rustc for
 sizes, alignments, physical field offsets and enum representations on

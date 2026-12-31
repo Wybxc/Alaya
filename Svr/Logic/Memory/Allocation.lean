@@ -75,8 +75,8 @@ theorem shape_length (same : Shape t = Shape h) : t.blocks.length = h.blocks.len
 theorem shape_high (same : Shape t = Shape h) : t.high = h.high :=
   active_high (shape_active same)
 
-theorem At.close {a : Region} {v : Value} {first : Nat}
-    (old : Before first a) (own : At h a v) : At (h.close first) a v := by
+theorem At.close {a : Region} {v : Value} {span : StackSpan}
+    (old : Before span.first a) (own : At h a v) : At (h.close span) a v := by
   obtain ⟨id,base,k,pre,post,tag,pos,block⟩ := own.backing
   obtain ⟨j,lt,eq⟩ := old
   cases Provenance.alloc.inj (tag.symm.trans eq)
@@ -100,7 +100,7 @@ structure Fresh (h t : Heap) (p : Loc) (l : Layout) (k : Kind) (v : Value) : Pro
   positive : 0 < p.addr
   limit : p.addr + (l.size : Int) < IntType.usize.max
   room : t.high ≤ h.high + Heap.LayoutCost l
-  restore : k = .stack → (t.close h.blocks.length).active = h.active
+  restore : k = .stack → (t.close ⟨h.blocks.length,1⟩).active = h.active
   earlier : ∀ i < h.blocks.length, t.blocks[i]? = h.blocks[i]?
   frame : ∀ {a w}, At h a w → At t a w
 
@@ -137,10 +137,10 @@ theorem allocate {l : Layout} {v : Value} {k : Kind}
     funext i
     by_cases lt : i < h.blocks.length
     · unfold Heap.active
-      rw [Heap.close_old lt,List.getElem?_append_left lt]
+      rw [Heap.close_old (span := ⟨h.blocks.length,1⟩) lt,List.getElem?_append_left lt]
     · rw [Heap.active_close]
       by_cases last : i = h.blocks.length
-      · simp [t,Heap.active,record,last,stack,Option.filter]
+      · simp [t,Heap.active,record,last,stack,Option.filter,StackSpan.contains]
       · have high : (h.blocks ++ [record p.addr k v]).length ≤ i := by simp; omega
         simp [t,Heap.active,List.getElem?_eq_none high,List.getElem?_eq_none (Nat.le_of_not_gt lt)]
   · exact fun i lt => List.getElem?_append_left lt

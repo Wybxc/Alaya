@@ -24,6 +24,37 @@ end Clients
 #guard checked.«atomics::increment_signed».run 100 (ofFields [127]) ==
     .returned (ofFields [127,-127])
 
+/-- Stop immediately after the real Rust read-modify-write, before
+the function produces the final observation for its borrowed field. -/
+private def throughUpdate : Nat → Machine → Option Machine
+  | 0, _ => none
+  | n+1, m => do
+    let .running image c .. := m.config | none
+    let (action,_) ← (fetch image.body c).toOption
+    let (_,next) ← step m
+    match action with
+    | .rmw .. => return next
+    | _ => throughUpdate n next
+
+/-- Enter two actual Rust frames before returning from either. Test both
+return orders on one physical heap, with a disjoint byte as a frame. -/
+private def interleave (firstReturns : Bool) :
+    Option (List Int × List Int × List Int) := do
+  let ty := RustType.int ⟨1,1⟩ .u8
+  let ([counter,other],h) ← reserveObjects .empty [ty,ty] | none
+  let h ← storeFields h [counter,other] [254,37]
+  let i := checked.«atomics::increment».image
+  let left ← start i h [counter] (ofFields [254])
+  let right ← start i left.heap [counter] (ofFields [254])
+  let left ← throughUpdate 60 ⟨left.config,right.heap⟩
+  let (a,b) := if firstReturns then (left.config,right.config) else (right.config,left.config)
+  let (.returned x,t) := runHeap 60 ⟨a,left.heap⟩ | none
+  let (.returned y,u) := runHeap 60 ⟨b,t⟩ | none
+  return (x.data,y.data,← loadFields u [counter,other])
+
+#guard interleave true == some ([254,0],[0,2],[2,37])
+#guard interleave false == some ([0,2],[254,2],[2,37])
+
 theorem wrapping (s r : Values)
     (post : checked.«atomics::increment».spec.contract.post s r) :
     r 0 = s 0 ∧ r 1 = (s 0 + 2) % 256 := by

@@ -25,6 +25,16 @@ def Allocation.contains (a : Allocation) (addr : Int) (n : Nat) : Bool :=
 def Allocation.disjoint (a : Allocation) (addr : Int) (n : Nat) : Bool :=
   a.contents.isNone || a.size == 0 || n == 0 || a.limit ≤ addr || addr + (n : Int) ≤ a.base
 
+/-- The contiguous allocation identifiers reserved at function entry.
+The endpoint is fixed even if another thread enters a frame later. -/
+structure StackSpan where
+  first : Nat
+  count : Nat
+  deriving DecidableEq, Repr
+
+def StackSpan.contains (s : StackSpan) (i : Nat) : Bool :=
+  s.first ≤ i && i < s.first + s.count
+
 structure Heap where
   blocks : List Allocation := []
   deriving DecidableEq, Repr
@@ -141,52 +151,85 @@ theorem perform_provenance {h h' : Heap} {a : MemoryAccess} {result}
     simp [decodeRawPtr, decoded] at raw
     exact ⟨q, id, rfl, raw.symm ▸ tag⟩
 
-/-- End a stack scope. The language has exclusive access to its private
-stack and performs only completed SC accesses within an instruction.
-Heap and global allocations are unaffected, even in the same scope. -/
-def close (h : Heap) (first : Nat) : Heap :=
+/-- Close only this frame's stack allocations. Frames can return in
+either order when two threads use the same physical heap. -/
+def close (h : Heap) (span : StackSpan) : Heap :=
   ⟨h.blocks.mapIdx fun i a =>
-    if first ≤ i && a.kind == .stack then {a with contents := none} else a⟩
+    if span.contains i && a.kind == .stack then {a with contents := none} else a⟩
 
-@[simp] theorem close_length (h : Heap) (first : Nat) :
-    (h.close first).blocks.length = h.blocks.length := by simp [close]
+@[simp] theorem close_length (h : Heap) (span : StackSpan) :
+    (h.close span).blocks.length = h.blocks.length := by simp [close]
 
-theorem close_old {h : Heap} {i first : Nat} (prior : i < first) :
-    (h.close first).blocks[i]? = h.blocks[i]? := by
-  simp [close, List.getElem?_mapIdx, Nat.not_le.mpr prior]
+theorem close_outside {h : Heap} {i : Nat} {span : StackSpan} (outside : span.contains i = false) :
+    (h.close span).blocks[i]? = h.blocks[i]? := by
+  simp [close, List.getElem?_mapIdx, outside]
 
-theorem active_close (h : Heap) (first i : Nat) :
-    (h.close first).active i =
-      (h.active i).filter (fun x => !(first ≤ i && x.2.2 == .stack)) := by
+theorem close_old {h : Heap} {i : Nat} {span : StackSpan} (prior : i < span.first) :
+    (h.close span).blocks[i]? = h.blocks[i]? :=
+  close_outside (by simp [StackSpan.contains,Nat.not_le.mpr prior])
+
+theorem close_later {h : Heap} {i : Nat} {span : StackSpan} (later : span.first + span.count ≤ i) :
+    (h.close span).blocks[i]? = h.blocks[i]? :=
+  close_outside (by simp [StackSpan.contains,Nat.not_lt.mpr later])
+
+theorem active_close (h : Heap) (span : StackSpan) (i : Nat) :
+    (h.close span).active i =
+      (h.active i).filter (fun x => !(span.contains i && x.2.2 == .stack)) := by
   simp only [active,close,List.getElem?_mapIdx]
   cases h.blocks[i]? with
   | none => rfl
   | some a =>
     simp only [Option.map_some,Option.bind_some]
-    by_cases new : first ≤ i <;> by_cases k : a.kind = .stack <;>
-      cases live : a.contents.isSome <;> simp [Option.filter,new,k,live]
+    cases inside : span.contains i <;> by_cases k : a.kind = .stack <;>
+      cases live : a.contents.isSome <;> simp [Option.filter,k,live]
 
-theorem close_congr {t h : Heap} (same : t.active = h.active) (first : Nat) :
-    (t.close first).active = (h.close first).active := by
+theorem close_congr {t h : Heap} (same : t.active = h.active) (span : StackSpan) :
+    (t.close span).active = (h.close span).active := by
   funext i
   rw [active_close,active_close,same]
 
-theorem close_nested (h : Heap) {first second : Nat} (le : first ≤ second) :
-    ((h.close second).close first).active = (h.close first).active := by
+@[simp] theorem close_empty (h : Heap) (first : Nat) :
+    h.close ⟨first,0⟩ = h := by
+  apply congrArg Heap.mk
+  apply List.ext_getElem?
+  intro i
+  apply close_outside
+  simp [StackSpan.contains]
+
+theorem close_commute (h : Heap) (a b : StackSpan) :
+    (h.close a).close b = (h.close b).close a := by
+  apply congrArg Heap.mk
+  apply List.ext_getElem?
+  intro i
+  simp only [close,List.getElem?_mapIdx]
+  cases h.blocks[i]? with
+  | none => rfl
+  | some block =>
+    cases a.contains i <;> cases b.contains i <;> by_cases k : block.kind = .stack <;>
+      simp [k]
+
+/-- Reserve a frame one allocation at a time. -/
+theorem close_cons (h : Heap) (first count : Nat) :
+    ((h.close ⟨first+1,count⟩).close ⟨first,1⟩).active =
+      (h.close ⟨first,count+1⟩).active := by
   funext i
   rw [active_close,active_close,active_close]
-  by_cases late : second ≤ i
-  · simp [late, Nat.le_trans le late, Option.filter_filter]
-  · simp [late]
+  by_cases early : i < first
+  · simp [StackSpan.contains,Nat.not_le.mpr early,show ¬first+1 ≤ i by omega]
+  by_cases atFirst : i = first
+  · subst i
+    simp [StackSpan.contains,show ¬first+1 ≤ first by omega]
+  simp [StackSpan.contains,show first ≤ i by omega,show first+1 ≤ i by omega,
+    show ¬i < first+1 by omega,show first+1+count = first+(count+1) by omega]
 
 /-- Retired allocations stay in the history, including when their old
 addresses are reused. All pointers into the dead block become unusable. -/
 def Retired (h : Heap) (p : Loc) : Prop :=
   ∃ id a, p.provenance = .alloc id ∧ h.blocks[id]? = some a ∧ a.contents = none
 
-theorem close_retired {h : Heap} {first i : Nat} {b : Allocation} {addr : Int}
-    (new : first ≤ i) (found : h.blocks[i]? = some b) (owned : b.kind = .stack) :
-    (h.close first).Retired ⟨.alloc i,addr⟩ := by
+theorem close_retired {h : Heap} {span : StackSpan} {i : Nat} {b : Allocation} {addr : Int}
+    (new : span.contains i = true) (found : h.blocks[i]? = some b) (owned : b.kind = .stack) :
+    (h.close span).Retired ⟨.alloc i,addr⟩ := by
   exact ⟨i,{b with contents := none},rfl,by simp [close,List.getElem?_mapIdx,found,new,owned],rfl⟩
 
 private theorem free_block {h h' : Heap} {k p l} (freed : h.free k p l = some h') :

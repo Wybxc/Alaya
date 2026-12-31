@@ -24,7 +24,7 @@ inductive Authorized : Machine → Accounts → Events → Machine → Accounts 
         m (⟨callee, roots j.body⟩ :: ⟨loans, qs⟩ :: gs)
   | pop {loans i c f k ps gs es r qs h} :
       AtPoint loans i.body c h f ps es qs → Returned i.body.cfg.signature qs →
-      Authorized ⟨running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es ⟨.returning r k,h.close f.first⟩ gs
+      Authorized ⟨running i c f k,h⟩ (⟨loans, ps⟩ :: gs) es ⟨.returning r k,h.close f.span⟩ gs
   | resume {loans r i f delivery k ps gs es d h t qs c} :
       (∀ key, ∃ finals, Observations key (observeCells t f) ps (requests loans es) qs finals) →
       Authorized ⟨.returning r (⟨i,f,delivery,c.registers,f.pointers i.body c,f.fields⟩ :: k),h⟩ (⟨loans, ps⟩ :: gs) es

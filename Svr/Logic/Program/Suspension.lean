@@ -43,7 +43,7 @@ theorem PreservesFields.restore {b c s} (keep : PreservesFields f.fields h t)
 
 /-- The guard is the intersection of all active frame restrictions. -/
 def extendFrame (limit g : Frame) : Frame :=
-  ⟨min limit.first g.first,g.fields ++ limit.fields,[]⟩
+  ⟨⟨min limit.first g.first,0⟩,g.fields ++ limit.fields,[]⟩
 
 structure Suspended (f limit : Frame) (xs : Fields) (h : Radium.Heap) : Prop where
   below : limit.first ≤ f.first
@@ -61,7 +61,7 @@ theorem Suspended.advance (stack : Suspended f limit xs h) (keep : PreservesFiel
   {stack with pending := keep.ready stack.pending}
 
 theorem Suspended.pop (stack : Suspended f limit xs h) :
-    PreservesFields xs h (h.close f.first) :=
+    PreservesFields xs h (h.close f.span) :=
   fun x hx _ live => live.close (stack.older x hx)
 
 theorem Suspended.visible (stack : Suspended f limit xs h) : f.fields ⊆ limit.fields :=
@@ -127,7 +127,7 @@ theorem Suspended.localChange (stack : Suspended f limit xs h)
 
 theorem Suspended.closeChange (stack : Suspended f limit xs h) :
     Changes ((Piece.auth h).join (executing h (outside limit h)))
-      ((Piece.auth (h.close f.first)).join (executing (h.close f.first) (outside limit (h.close f.first)))) := by
+      ((Piece.auth (h.close f.span)).join (executing (h.close f.span) (outside limit (h.close f.span)))) := by
   refine Indexed.transition ?_
   intro a allowed ok
   exact ⟨(allowed.1.later stack.below).kept ok,allowed.1.close _,allowed.2⟩

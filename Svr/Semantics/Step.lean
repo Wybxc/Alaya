@@ -379,7 +379,7 @@ def advance (image : Image) (f : Frame) (h : Radium.Heap) (k : Stack) (es : Even
   | .fault => none
   | .ret xs => do
     let out ← operands h addresses xs
-    return (es,⟨.returning (output image.body.cfg.signature regs out) k,h.close f.first⟩)
+    return (es,⟨.returning (output image.body.cfg.signature regs out) k,h.close f.span⟩)
   | .jump e => follow es image f h k e next
   | .clear base width e => do
     let t ← clearFields h ((addresses.drop base).take width)

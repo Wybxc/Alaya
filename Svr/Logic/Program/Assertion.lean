@@ -48,7 +48,7 @@ def Executes (loans : Schedule) (i : Image) (c : Control) (ps : Permissions)
     let stack := ⟨loans,ps⟩ :: gs
     ∀ (E : CoPset) (Φ : Output → SpatialProp) (stage : Stage), stage ∈ scope →
       (∀ r t, Audited start stack ⟨.returning r k,t⟩ gs →
-        Completed fee f.first h t →
+        Completed fee f.span h t →
         PreservesFields saved h t →
         Observed i.body.cfg.signature r.observation →
         Retained i.body.cfg.signature (borrowed i.body f) t r.observation →
@@ -120,7 +120,7 @@ theorem ret {xs : List Scalar} (p : TypedStatement loans i c ps (.ret xs) es qs)
   intro f h k gs hold _ _ _ limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨read,ptr,out⟩ := hold.exit p.checked
   let r := output i.body.cfg.signature (f.pointers i.body c) (values s xs)
-  have step : Step ⟨running i c f k,h⟩ es ⟨.returning r k,h.close f.first⟩ :=
+  have step : Step ⟨running i c f k,h⟩ es ⟨.returning r k,h.close f.span⟩ :=
     p.actual hold (by simp [Semantics.advance,read,r])
   have auth := Authorized.pop (i := i) (gs := gs) (k := k)
     (r := r) (p.covers.atPoint p.permits hold) allowed

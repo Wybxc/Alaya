@@ -98,7 +98,7 @@ structure Reserved (h t : Radium.Heap) (os : List RustType) (xs : Fields) : Prop
   spent : t.high ≤ h.high + objectCost os
   count : t.blocks.length = h.blocks.length + os.length
   grew : h.blocks.length ≤ t.blocks.length
-  restore : (t.close h.blocks.length).active = h.active
+  restore : (t.close ⟨h.blocks.length,os.length⟩).active = h.active
   placed : Placed os xs
 
 theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
@@ -107,12 +107,7 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
   induction os generalizing h with
   | nil =>
     refine ⟨[],h,rfl,⟨rfl,Ready.nil _,by simp [Above],Keeps.refl _ _,Nat.le_refl _,rfl,Nat.le_refl _,?_,.nil⟩⟩
-    funext i
-    by_cases lt : i < h.blocks.length
-    · unfold Radium.Heap.active
-      rw [Radium.Heap.close_old lt]
-    · rw [Radium.Heap.active_close]
-      simp [Radium.Heap.active, List.getElem?_eq_none (Nat.le_of_not_gt lt)]
+    simp
   | cons ty os ih =>
     have nat := valid ty (by simp)
     obtain ⟨p,t,alloc,fresh⟩ := allocate (k := .stack)
@@ -147,8 +142,9 @@ theorem reserve {os : List RustType} (valid : ∀ ty ∈ os, Native ty)
     · have := ok.grew
       rw [fresh.length] at this
       omega
-    · have le : h.blocks.length ≤ t.blocks.length := by rw [fresh.length]; omega
-      rw [← Radium.Heap.close_nested u le,Radium.Heap.close_congr ok.restore,fresh.restore rfl]
+    · have tail := ok.restore
+      rw [fresh.length] at tail
+      rw [List.length_cons,← Radium.Heap.close_cons,Radium.Heap.close_congr tail,fresh.restore rfl]
     · exact .cons ⟨⟨_,fresh.id⟩,fresh.positive,fresh.limit,fresh.owned.aligned⟩ ok.placed
 
 end Svr.Logic.Memory

@@ -33,7 +33,7 @@ theorem Framed.step (frame : Framed F h f) (kept : Keeps h t f.fields)
     intact := fun a ha => kept.asset same (frame.free _ ha) (frame.intact a ha)
     survives := fun a ha => (frame.survives a ha).change same }
 
-theorem Framed.close (frame : Framed F h f) : Intact F (h.close f.first) := by
+theorem Framed.close (frame : Framed F h f) : Intact F (h.close f.span) := by
   intro a ha
   exact (frame.survives a ha).kept (frame.intact a ha)
 
@@ -49,7 +49,7 @@ theorem Entered.protect {b s xs} (entry : Entered b s h xs f t)
       exact ⟨v,entry.saved p (by simp),q⟩
     | allocation i =>
       have lt : i < f.first := prior _ ha
-      rw [Asset.holds,← entry.restore,Heap.active,Heap.close_old lt] at ok
+      rw [Asset.holds,← entry.restore,Heap.active,Heap.close_old (span := f.span) lt] at ok
       exact ok
   · intro a ha
     have ext := free a ha

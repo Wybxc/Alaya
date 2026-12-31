@@ -48,17 +48,17 @@ theorem Survives.change (ok : Survives h m a) (same : t.active = h.active) :
     Survives t m a :=
   ok.transfer (by rw [same]; simp)
 
-theorem Survives.close (ok : Survives h m a) (n : Nat) :
+theorem Survives.close (ok : Survives h m a) (n : StackSpan) :
     Survives (h.close n) m a :=
   ok.transfer fun i _ _ act => by simp [Heap.active_close,act,Option.filter]
 
-theorem Survives.enter (ok : Survives h m a) (restore : (t.close n).active = h.active) :
+theorem Survives.enter {n : StackSpan} (ok : Survives h m a) (restore : (t.close n).active = h.active) :
     Survives t m a := by
   refine ok.transfer fun i x z active => ?_
   rw [← restore,Heap.active_close] at active
   exact (Option.filter_eq_some_iff.mp active).1
 
-private theorem sameBlock {i : Nat} (active : ∃ x z, h.active i = some (x,z,.heap)) (n : Nat) :
+private theorem sameBlock {i : Nat} (active : ∃ x z, h.active i = some (x,z,.heap)) (n : StackSpan) :
     (h.close n).blocks[i]? = h.blocks[i]? := by
   obtain ⟨x,z,p⟩ := active
   obtain ⟨b,eq,live⟩ := Option.bind_eq_some_iff.mp p
@@ -67,7 +67,7 @@ private theorem sameBlock {i : Nat} (active : ∃ x z, h.active i = some (x,z,.h
     simp [Heap.close,List.getElem?_mapIdx,eq,kind]
   · contradiction
 
-theorem Survives.kept (ok : Survives h n a) (live : a.holds h) :
+theorem Survives.kept {n : StackSpan} (ok : Survives h n.first a) (live : a.holds h) :
     a.holds (h.close n) := by
   have lookup (j) (tag : a.provenance = .alloc j) :
       (h.close n).blocks[j]? = h.blocks[j]? := by

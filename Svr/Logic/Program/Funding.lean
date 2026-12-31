@@ -7,7 +7,7 @@ stack peak. Retiring a block may decrease the high address. The identity
 counter includes retired blocks and is never recovered by freeing. -/
 namespace Svr.Logic.Spatial
 open Svr.Semantics Svr.Rust Svr.Spec Memory
-open Svr.Semantics.Radium (Heap)
+open Svr.Semantics.Radium (Heap StackSpan)
 
 def Subactive (t h : Heap) :=
   ∀ i info, t.active i = some info → h.active i = some info
@@ -24,13 +24,13 @@ structure EffectBound (q : HeapEffect) (h base t : Heap) : Prop where
   growth : t.high ≤ h.high + q.units
   history : q.known → t.blocks.length ≤ h.blocks.length + q.count
 
-abbrev Completed (q : HeapEffect) (first : Nat) (h t : Heap) :=
-  EffectBound q h (h.close first) t
+abbrev Completed (q : HeapEffect) (span : StackSpan) (h t : Heap) :=
+  EffectBound q h (h.close span) t
 
-variable {p q : HeapEffect} {n m first : Nat} {h u t v : Heap}
+variable {p q : HeapEffect} {n m : Nat} {span : StackSpan} {h u t v : Heap}
 
-theorem Subactive.close (ok : Subactive t h) (first : Nat) :
-    Subactive (t.close first) (h.close first) := by
+theorem Subactive.close (ok : Subactive t h) (span : StackSpan) :
+    Subactive (t.close span) (h.close span) := by
   intro i a seen
   rw [Heap.active_close] at *
   obtain ⟨same,cond⟩ := Option.filter_eq_some_iff.mp seen
@@ -42,7 +42,7 @@ theorem Subactive.trans (a : Subactive v t) (b : Subactive t h) : Subactive v h 
 theorem Subactive.of_eq (same : t.active = h.active) : Subactive t h :=
   fun i z e => by rwa [← same]
 
-theorem Subactive.closing (h : Heap) (k : Nat) : Subactive (h.close k) h := by
+theorem Subactive.closing (h : Heap) (k : StackSpan) : Subactive (h.close k) h := by
   intro i z e
   rw [Heap.active_close] at e
   exact (Option.filter_eq_some_iff.mp e).1
@@ -85,9 +85,9 @@ theorem Funds.enter {i : Image} {s : Values} {xs : Fields} {frame : Frame}
   rw [entry.count]
   omega
 
-theorem Completed.of_eq (same : t.active = (h.close first).active)
+theorem Completed.of_eq (same : t.active = (h.close span).active)
     (ids : q.known → t.blocks.length ≤ h.blocks.length + q.count) :
-    Completed q first h t := by
+    Completed q span h t := by
   have sub := Subactive.of_eq same
   exact ⟨fun _ => same,fun _ => sub,Nat.le_trans
     (high_mono (sub.trans (Subactive.closing _ _))) (Nat.le_add_right ..),ids⟩
@@ -100,10 +100,10 @@ theorem EffectBound.weaken {base : Heap} (e : EffectBound q h base t) (ok : p.co
   obtain ⟨known,count⟩ := ok.2 k
   exact Nat.le_trans (e.history known) (Nat.add_le_add_left count _)
 
-theorem Completed.before (e : Completed q first t u) (shape : Shape t = Shape h) :
-    Completed q first h u := by
+theorem Completed.before (e : Completed q span t u) (shape : Shape t = Shape h) :
+    Completed q span h u := by
   have same := shape_active shape
-  have close := Heap.close_congr same first
+  have close := Heap.close_congr same span
   refine ⟨fun eq => (e.stable eq).trans close,
     fun z => (e.subset z).trans (.of_eq close),?_,?_⟩
   · rw [← active_high same]
@@ -112,7 +112,7 @@ theorem Completed.before (e : Completed q first t u) (shape : Shape t = Shape h)
     exact e.history
 
 theorem Completed.exit {b : Body} {s : Values} {xs : Fields} {frame : Frame}
-    (e : Completed q frame.first t u)
+    (e : Completed q frame.span t u)
     (ok : p.covers (q.external (objectCost b.cfg.objects))) (entry : Entered b s h xs frame t) :
     EffectBound p h h u := by
   have bound := e.weaken (ok.trans (q.external_covers _))
@@ -152,8 +152,8 @@ theorem Funds.resume (f : Funds (p.sequence q) h n) (e : EffectBound p h h t)
   rw [HeapEffect.prefixCost,ite_eq_right (Nat.ne_of_gt pos)] at ids
   omega
 
-theorem Completed.call (e : Completed q first t u)
-    (child : EffectBound p h h t) : Completed (p.sequence q) first h u := by
+theorem Completed.call (e : Completed q span t u)
+    (child : EffectBound p h h t) : Completed (p.sequence q) span h u := by
   have left := HeapEffect.sequence_left p q
   have right := HeapEffect.sequence_right p q
   refine ⟨?_,?_,?_,?_⟩
@@ -192,8 +192,8 @@ theorem Funds.create (f : Funds (q.spend (Heap.LayoutCost x.layout)) h n)
   · unfold Heap.LayoutCost; omega
   · rw [made.fresh.length]; omega
 
-theorem Completed.create (e : Completed q first t u) (made : x.Created h t bytes) :
-    Completed (q.spend (Heap.LayoutCost x.layout)) first h u := by
+theorem Completed.create (e : Completed q span t u) (made : x.Created h t bytes) :
+    Completed (q.spend (Heap.LayoutCost x.layout)) span h u := by
   have pos : 0 < x.layout.align := Nat.pow_pos (by decide)
   have room := made.fresh.room
   have grow := e.growth
@@ -219,8 +219,8 @@ theorem Funds.release (f : Funds (q.spend 0) h n) (gone : x.Freed h t) : Funds q
   have := gone.high
   omega
 
-theorem Completed.release (e : Completed q first t u) (gone : x.Freed h t) :
-    Completed (q.spend 0) first h u := by
+theorem Completed.release (e : Completed q span t u) (gone : x.Freed h t) :
+    Completed (q.spend 0) span h u := by
   have smaller : Subactive t h := by
     intro i info seen
     by_cases same : i = x.id

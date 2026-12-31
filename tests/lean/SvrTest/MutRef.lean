@@ -29,7 +29,7 @@ example : ¬lang.Reducible (.read right)
 example : ¬lang.Reducible (.read ⟨⟨.alloc 1,17⟩,ty⟩) (physical data) := unreadable rfl
 example : ¬lang.Reducible (.read ⟨⟨.alloc 0,18⟩,ty⟩) (physical data) := unreadable rfl
 
-example : ¬lang.Reducible (.write right 88) ((physical data).close 0) := by
+example : ¬lang.Reducible (.write right 88) ((physical data).close ⟨0,1⟩) := by
   rintro ⟨_,_,_,step⟩
   cases step with
   | write got => cases got

@@ -21,7 +21,7 @@ structure Entered (b : Body) (s : Values) (h : Radium.Heap) (loans : Fields)
   borrowed : f.fields.take b.cfg.signature.ownedTypes.length = loans
   count : t.blocks.length = h.blocks.length + b.cfg.objects.length
   spent : t.high ≤ h.high + objectCost b.cfg.objects
-  restore : (t.close f.first).active = h.active
+  restore : (t.close f.span).active = h.active
   first : f.first = h.blocks.length
   saved : Keeps h t []
   outside : ∀ {a}, Before f.first a → (∀ x ∈ loans, x.region.Apart a) →
@@ -90,7 +90,7 @@ theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCo
     have known := knows_prefix (by rw [len,List.length_append]; omega) read
     rw [len,loanlen] at known
     exact known
-  let f : Frame := ⟨h.blocks.length,loans ++ locals,bases⟩
+  let f : Frame := ⟨⟨h.blocks.length,b.cfg.objects.length⟩,loans ++ locals,bases⟩
   have pre : f.fields.take sg.ownedTypes.length = loans := by
     change (loans ++ locals).take _ = loans
     rw [← loanlen,List.take_left]

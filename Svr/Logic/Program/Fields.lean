@@ -65,7 +65,7 @@ theorem Conditions.ofFields {image : Image} {api : PublicSpec}
     exact ⟨post.1,post.2.1,post.2.2.1⟩
   refine before (Complete.trans (BI.sep_mono_left
     (guardChange (G := outside limit t) (fun _ ha _ =>
-      ⟨(ha.1.1.close f.first).change out.restored,ha.1.2⟩))) BasicUpdate.frame_right) ?_
+      ⟨(ha.1.1.close f.span).change out.restored,ha.1.2⟩))) BasicUpdate.frame_right) ?_
   exact Complete.trans (BI.sep_mono_right (Complete.trans BI.emp_sep.mpr
     (BI.sep_mono_left (Alaya.BI.emptyIntro inferInstance _ post.2.2.2))))
     (kont r t trace (Completed.of_eq out.restored (by simp [HeapEffect.stable,HeapEffect.known])) kept obs out.retained ptr)

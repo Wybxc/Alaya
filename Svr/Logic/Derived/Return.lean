@@ -16,7 +16,7 @@ structure Exit (b : Body) (f : Frame) (h : Radium.Heap)
     (r : Values) (t : Radium.Heap) : Prop where
   retained : Retained b.cfg.signature (borrowed b f) t r
   kept : Preserved f.first f.fields h t
-  restored : t.active = (h.close f.first).active
+  restored : t.active = (h.close f.span).active
 
 structure Delivered (image : Image) (h : Radium.Heap) (loans : Fields)
     (r : Values) (t : Radium.Heap) : Prop where
@@ -41,14 +41,14 @@ theorem Holds.exit {c : Control} {xs : List Scalar} (a : Holds b f h c s)
     operands h f.fields xs = some (values s xs) ∧
     ReturnsValue b.cfg.signature (borrowed b f)
       (output b.cfg.signature (f.pointers b c) (values s xs)) ∧
-    Exit b f h (values s xs) (h.close f.first) := by
+    Exit b f h (values s xs) (h.close f.span) := by
   obtain ⟨read,known,result,tail⟩ := ok
   have size : b.cfg.signature.ownedTypes.length ≤ f.fields.length := by
     rw [a.length]; simp [Body.fields,CFG.fieldTypes]
   have sel := firstFields size
   have live := sel.ready a.ready List.nodup_range
   have lent := Knows.select a.known sel (fun i hi => known i hi)
-  have after : Ready (h.close f.first) (borrowed b f) := by
+  have after : Ready (h.close f.span) (borrowed b f) := by
     refine ⟨?_,live.apart⟩
     intro x hx
     obtain ⟨native,v,r⟩ := live.valid x hx
@@ -64,7 +64,7 @@ theorem Holds.exit {c : Control} {xs : List Scalar} (a : Holds b f h c s)
     refine traverse.mpr ⟨len,?_⟩
     intro j x hx
     obtain ⟨_,v,r⟩ := live.valid x (List.mem_of_getElem? hx)
-    have atClose := r.close (a.old _ (List.mem_of_getElem? hx))
+    have atClose := r.close (span := f.span) (a.old _ (List.mem_of_getElem? hx))
     rw [← all j x hx]
     simp [Field.load,atClose.read,r.read]
   · intro reg v old atH _
