@@ -141,8 +141,7 @@ private theorem combine {a : Asset} (outer : outside limit a) (inner : outside g
       have r : i < g.first := inner.1
       exact show i < min limit.first g.first by omega
   · cases a with
-    | allocation => trivial
-    | bytes =>
+    | allocation | bytes =>
       intro x mem
       exact (List.mem_append.mp mem).elim (inner.2 x) (outer.2 x)
 

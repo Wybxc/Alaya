@@ -20,13 +20,17 @@ def Asset.holds (h : Heap) : Asset → Prop
 def Asset.apart : Asset → Asset → Prop
   | .bytes a _, .bytes b _ => a.Apart b
   | .allocation i .., .allocation j .. => i ≠ j
-  | _, _ => True
+  -- An empty view still needs a live provenance at either endpoint.
+  -- It cannot hide in the frame when the owner returns all bytes and
+  -- consumes the allocation ticket to free the block.
+  | .allocation i .., .bytes a _ | .bytes a _, .allocation i .. =>
+    a.layout.size = 0 → a.loc.provenance ≠ .alloc i
 
 theorem Asset.apart_symm {a b : Asset} (p : a.apart b) : b.apart a := by
   cases a <;> cases b
   · exact Region.Apart.symm p
-  · trivial
-  · trivial
+  · exact p
+  · exact p
   · exact Ne.symm p
 
 /-- One execution thread has the stack reservation. At a call boundary

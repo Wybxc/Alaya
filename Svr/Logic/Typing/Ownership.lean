@@ -21,7 +21,7 @@ def Piece.fields : Fields → List Int → Piece
 
 def Outside (xs : Fields) : Asset → Prop
   | .bytes a _ => ∀ x ∈ xs, x.region.Apart a
-  | .allocation .. => True
+  | .allocation i .. => ∀ x ∈ xs, x.region.layout.size = 0 → x.region.loc.provenance ≠ .alloc i
 
 variable {h t : Radium.Heap} {xs ys : Fields} {x : Field} {z : Int} {zs ws : List Int}
   {σ : Signature} [InG σ HeapRole Piece]
@@ -29,7 +29,7 @@ variable {h t : Radium.Heap} {xs ys : Fields} {x : Field} {z : Int} {zs ws : Lis
 theorem Outside.smaller {a : Asset} (free : Outside xs a) (sub : ys ⊆ xs) : Outside ys a := by
   cases a with
   | bytes => exact fun y hy => free y (sub hy)
-  | allocation => trivial
+  | allocation => exact fun y hy => free y (sub hy)
 
 theorem Keeps.asset (kept : Keeps h t xs) (same : t.active = h.active)
     {a : Asset} (free : Outside xs a) (ok : a.holds h) : a.holds t := by

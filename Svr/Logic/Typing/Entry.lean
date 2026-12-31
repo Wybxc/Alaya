@@ -25,6 +25,7 @@ structure Entered (b : Body) (s : Values) (h : Radium.Heap) (loans : Fields)
   saved : Keeps h t []
   outside : ∀ {a}, Before f.first a → (∀ x ∈ loans, x.region.Apart a) →
     ∀ x ∈ f.fields, x.region.Apart a
+  origins : ∀ x ∈ f.fields, x ∈ loans ∨ ∃ id ≥ f.first, x.loc.provenance = .alloc id
   frame : ∀ {u}, Preserved f.first f.fields t u → Keeps h u loans
 
 variable {b : Body} {s : Values} {h t u : Radium.Heap} {loans xs ys : Fields} {first : Nat}
@@ -100,7 +101,7 @@ theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCo
     · exact Above.apart r.above prior x m
   have unchanged : Keeps h u [] := fun a _ => old a (Above.apart r.above a.bound)
   refine ⟨f,u,by simp [enterFrame,fresh,write,f,sg,← loanlen],rfl,
-    ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,rfl,unchanged,exterior,?_⟩⟩
+    ⟨⟨?_,frame,init,?_,args.placed.append r.placed⟩,pre,?_,?_,rfl,unchanged,exterior,?_,?_⟩⟩
   · change (loans ++ locals).map Field.type = _
     rw [List.map_append,args.types,r.types]
     rfl
@@ -110,6 +111,8 @@ theorem enterWith (bases : Fields) (ok : WellFormed b) (space : Room h (objectCo
     exact a.bound
   · rw [shape_high shape]; exact r.spent
   · exact (Radium.Heap.close_congr (shape_active shape) _).trans r.restore
+  · intro x hx
+    exact (List.mem_append.mp hx).imp_right (r.above x)
   · intro final preserve region bytes a dis
     exact preserve a.bound (unchanged a (by simp)) (exterior a.bound dis)
 

@@ -64,6 +64,13 @@ theorem Entered.protect {b s xs} (entry : Entered b s h xs f t)
     have old := prior a ha
     cases a with
     | bytes => exact entry.outside old ext
-    | allocation => trivial
+    | allocation i =>
+      intro x hx empty
+      rcases entry.origins x hx with mem | ⟨id,le,tag⟩
+      · exact ext x mem empty
+      · have lt : i < f.first := old
+        change x.loc.provenance ≠ .alloc i
+        rw [tag]
+        simp; omega
 
 end Svr.Logic.Memory

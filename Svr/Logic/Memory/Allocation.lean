@@ -37,12 +37,13 @@ private theorem upper_bound (xs : List Allocation) (n limit : Nat) (init : n ≤
   | cons a xs ih =>
     exact ih _ (Nat.max_le.mpr ⟨init,all a (by simp)⟩) (fun b h => all b (by simp [h]))
 
-private theorem high_le (same : t.active = h.active) : t.high ≤ h.high := by
+theorem high_mono (same : ∀ i info, t.active i = some info → h.active i = some info) :
+    t.high ≤ h.high := by
   refine upper_bound _ _ _ (upper_le h.blocks 1).1 ?_
   intro b mem
   obtain ⟨i,eq⟩ := List.mem_iff_getElem?.mp mem
   by_cases live : b.contents.isSome = true
-  · have seen : h.active i = some (b.base,b.size,b.kind) := by rw [← same]; simp [Heap.active,eq,live]
+  · have seen : h.active i = some (b.base,b.size,b.kind) := same i _ (by simp [Heap.active,eq,live])
     obtain ⟨a,lookup,info⟩ := Option.bind_eq_some_iff.mp seen
     split at info
     · rename_i present
@@ -53,7 +54,7 @@ private theorem high_le (same : t.active = h.active) : t.high ≤ h.high := by
   · simp [Allocation.liveLimit,live]
 
 theorem active_high (same : t.active = h.active) : t.high = h.high :=
-  Nat.le_antisymm (high_le same) (high_le same.symm)
+  Nat.le_antisymm (high_mono (fun i z e => by rwa [← same])) (high_mono (fun i z e => by rwa [same]))
 
 theorem Room.restore (room : Room h n) (same : t.active = h.active) : Room t n := by
   unfold Room; rw [active_high same]; exact room
@@ -97,6 +98,7 @@ structure Fresh (h t : Heap) (p : Loc) (l : Layout) (k : Kind) (v : Value) : Pro
   limit : p.addr + (l.size : Int) < IntType.usize.max
   room : t.high ≤ h.high + Heap.LayoutCost l
   restore : k = .stack → (t.close h.blocks.length).active = h.active
+  earlier : ∀ i < h.blocks.length, t.blocks[i]? = h.blocks[i]?
   frame : ∀ {a w}, At h a w → At t a w
 
 theorem allocate {l : Layout} {v : Value} {k : Kind}
@@ -121,7 +123,7 @@ theorem allocate {l : Layout} {v : Value} {k : Kind}
   let t : Heap := ⟨h.blocks ++ [record p.addr k v]⟩
   have own : Block t h.blocks.length p.addr k v := by simp [Block,t]
   refine ⟨p,t,?_, ⟨⟨aligned,width,h.blocks.length,p.addr,k,[],[],rfl,by simp,by simpa using own⟩,
-    own,rfl,by simp [t],pos,last,?_,?_,?_⟩⟩
+    own,rfl,by simp [t],pos,last,?_,?_,?_,?_⟩⟩
   · have hk : (k != .heap || l.size != 0) = true := by simpa
     simp [Heap.allocate,Heap.allocateAt,layout,aligned,width,guard,show 0 < h.address l by omega,last,hk,apart,p,t,record]
   · simp only [t,Heap.high,List.foldl_append,List.foldl_cons,List.foldl_nil]
@@ -138,6 +140,7 @@ theorem allocate {l : Layout} {v : Value} {k : Kind}
       · simp [t,Heap.active,record,last,stack,Option.filter]
       · have high : (h.blocks ++ [record p.addr k v]).length ≤ i := by simp; omega
         simp [t,Heap.active,List.getElem?_eq_none high,List.getElem?_eq_none (Nat.le_of_not_gt lt)]
+  · exact fun i lt => List.getElem?_append_left lt
   · intro a w aw
     obtain ⟨i,x,k,pre,post,tag,offset,atBlock⟩ := aw.backing
     refine ⟨aw.aligned,aw.size,i,x,k,pre,post,tag,offset,?_⟩
