@@ -756,9 +756,11 @@ fn limited(n: u8) -> u8 { n }
 pub fn caller(n: u8) -> u8 { let _ = limited(n); n }
 """, reject="contract verification failed for downstream::caller")
 
+    check("#[alaya::ensures(result == *x)] pub fn read(x:&i32)->i32 { *x }")
     for body, reason in [
         ("fn cycle(x:i32)->i32 { if x == 0 { 0 } else { cycle(x-1) } }", "recursive calls"),
-        ("fn read(x:&i32)->i32 { *x }", "unsupported Rust type"),
+        ("fn read(x:&i32)->i32 { *x }", "contract verification failed for downstream::read"),
+        ("fn float(x:f64)->i32 { x as i32 }", "unsupported Rust type"),
         ("#[alaya::requires(result == 0)] fn wrong(x:i32)->i32 { x }", "not available in a precondition"),
     ]:
         check("#[alaya::ensures(result == 0)] " + body, reject=reason)
