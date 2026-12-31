@@ -158,6 +158,7 @@ the address transported in the pointer itself. Both denote typed bytes. -/
 inductive CellPath where
   | slice (slot : Nat)
   | member (offset : Nat) (type : ScalarType)
+  | buffer (base : Int) (type : ScalarType)
   | allocation (type : ScalarType)
   deriving DecidableEq, Repr, ToExpr
 
@@ -165,21 +166,41 @@ instance (i : Nat) : OfNat CellPath i := ⟨.slice i⟩
 
 def CellPath.element (types : List ScalarType) : CellPath → Option ScalarType
   | .slice i => types[i]?
-  | .member _ ty => some ty
+  | .member _ ty | .buffer _ ty => some ty
   | .allocation _ => none
 
+/-- A slice has an ABI slot and a struct field has a fixed offset.
+A raw buffer carries its own dynamic physical base as an operand. -/
+inductive CellOrigin where
+  | fixed (path : CellPath)
+  | buffer (base : Scalar) (type : ScalarType)
+  deriving ToExpr
+
+def CellOrigin.base : CellOrigin → Scalar
+  | .fixed _ => .num 0
+  | .buffer p _ => p
+
+def CellOrigin.path (addr : Int) : CellOrigin → CellPath
+  | .fixed p => p
+  | .buffer _ t => .buffer addr t
+
+def CellOrigin.element (types : List ScalarType) (o : CellOrigin) := (o.path 0).element types
+
 structure Index where
-  slot : CellPath
+  slot : CellOrigin
   element : ScalarType
   length : Scalar
   index : Scalar
   deriving ToExpr
+
+def Index.path (src : Index) (s : Values) := src.slot.path (src.slot.base.eval s)
 
 def elementAt (root : Field) (i : Int) : Field :=
   {root with loc := root.loc.offset root.type.layout.physical i}
 
 def CellPath.project (xs : Fields) (key : Int) : CellPath → Option Field
   | .slice i => xs[i]?.map (elementAt · key)
+  | .buffer addr ty => some (elementAt ⟨Radium.Handle.location addr,ty⟩ key)
   | .allocation _ => none
   | .member off ty => some ⟨(Radium.Handle.location key).shift off,ty⟩
 

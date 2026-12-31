@@ -455,6 +455,45 @@ pub fn set(x: &mut Option<Box<borrower::Pair<u32>>>, v: u32) -> u32 {
         verify(root, "writer", "contract verification failed for writer::set")
 
 
+def buffers(root):
+    (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["buffer"]\n')
+    program = """#[alaya::module]
+pub mod slot {
+    #[logic]
+    pub fn pre(at:fn(Int, Int, Int)->IProp,p:Int,i:Int,x:Int)->IProp {
+        sep(empty(0 <= i && i < 40),at(p,i,x))
+    }
+    #[logic]
+    pub fn post(at:fn(Int, Int, Int)->IProp,p:Int,i:Int,x:Int,v:Int,r:Int)->IProp {
+        sep(empty(r==x),at(p,i,v))
+    }
+}
+
+#[alaya::spatial(x)]
+#[requires(slot::pre(cells(p),p,i,x))]
+#[ensures(slot::post(cells(p),p,i,x,v,result))]
+pub unsafe fn change(p:*mut u16,i:usize,v:u16)->u16 {
+    let q=p;
+    unsafe { let z=*q.wrapping_add(i); *p.wrapping_add(i)=v; z }
+}
+"""
+    source = package(root, "buffer", program)
+    verify(root, "buffer")
+    for case, reason in [
+        (program.replace("*p.wrapping_add(i)=v;", "*p.wrapping_add(i)=z;"),
+         "contract verification failed for buffer::change"),
+        (program.replace("*q.wrapping_add(i)", "*q.wrapping_add(i+1)"),
+         "no matching cell"),
+        (program.replace("0 <= i && i < 40", "0 <= i"), "unproved bound"),
+        ("pub unsafe fn escape(p:*mut u16)->*mut u16 {p.wrapping_add(1)}",
+         "computed pointer must remain a local offset"),
+        ("pub fn unauthorized(x:&mut u16)->u16 {let p=&raw mut *x; unsafe{*p}}",
+         "raw access requires recovering an exclusive loan"),
+    ]:
+        source.write_text(case)
+        verify(root, "buffer", reason)
+
+
 def equalities(root):
     """Two ghosts are fixed by a chain of equations outside the footprint."""
     (root / "Cargo.toml").write_text('[workspace]\nresolver="3"\nmembers=["equations"]\n')
@@ -487,6 +526,8 @@ pub fn invoke(x:u16) -> u16 { duplicate(x) }
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
+        buffers(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         equalities(Path(tmp))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:

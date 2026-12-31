@@ -38,6 +38,7 @@ inductive Validity where
   | tag (variants : Nat)
   /-- Box or its null niche. The physical value retains provenance. -/
   | address (nullable : Bool)
+  | rawAddress
   deriving DecidableEq, Repr, ToExpr
 
 structure ScalarType where
@@ -52,6 +53,11 @@ def ScalarType.index (length : Nat) : ScalarType := ⟨⟨8,8⟩,false,.tag leng
 def ScalarType.address (nullable : Bool) : ScalarType := ⟨⟨8,8⟩,false,.address nullable⟩
 
 def ScalarType.isAddress (t : ScalarType) : Bool :=
+  match t.validity with
+  | .address _ | .rawAddress => true
+  | _ => false
+
+def ScalarType.isOwner (t : ScalarType) : Bool :=
   match t.validity with
   | .address _ => true
   | _ => false
@@ -72,6 +78,9 @@ inductive RustType where
   /-- Exclusive dynamic parameters carry a data address separately from
   the length in the fixed-size frame. Only the latter is a scalar. -/
   | slice (layout element : Layout) (kind : Integer)
+  /-- A thin data address carries no loan register or implicit permission.
+  The pointed-to bytes have to be supplied by a spatial assertion. -/
+  | dataPtr (layout : Layout) (writable : Bool) (element : ScalarType)
   /-- The nominal pointee is finite even when its definition is recursive.
   Operations on its fields retain their own layouts and byte offsets. -/
   | boxed (layout : Layout) (pointee : String) (nullable : Bool) (payload : Option ScalarType)
@@ -93,6 +102,7 @@ mutual
     | .int a i, .int b j => a == b && i == j
     | .bool a, .bool b | .never a, .never b | .operation a, .operation b => a == b
     | .slice a x i, .slice b y j => a == b && x == y && i == j
+    | .dataPtr a x t, .dataPtr b y u => a == b && x == y && t == u
     | .boxed a p x u, .boxed b q y v => a == b && p == q && x == y && u == v
     | .projected a p x u, .projected b q y v => a == b && p == q && x == y && u == v
     | .enumeration a p n s, .enumeration b q m t => a == b && p == q && n == m && s == t
@@ -133,7 +143,7 @@ instance : LawfulBEq RustType where
   rfl := (same_iff _ _).mpr rfl
 
 def layout : RustType → Layout
-  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .boxed l .. | .projected l .. | .enumeration l .. | .product l .. | .pointer l .. => l
+  | .int l _ | .bool l | .never l | .operation l | .slice l .. | .dataPtr l .. | .boxed l .. | .projected l .. | .enumeration l .. | .product l .. | .pointer l .. => l
 
 def projectedRoot? : RustType → Option RustType
   | .projected _ owner .. => some (.boxed ⟨8,8⟩ owner true none)
@@ -162,6 +172,7 @@ def scalar? : RustType → Option ScalarType
   | .int l kind => some ⟨l,kind.signed,.integer⟩
   | .bool l => some ⟨l,false,.boolean⟩
   | .projected _ _ _ true => some (.address true)
+  | .dataPtr l .. => some ⟨l,false,.rawAddress⟩
   | .boxed l _ nullable _ => some ⟨l,false,.address nullable⟩
   | .enumeration l _ n s => some ⟨l,s,.tag n⟩
   | _ => none
@@ -236,6 +247,7 @@ mutual
     | .operation l => l == ⟨8,8⟩
     | .slice l el k => l == ⟨16,8⟩ && el.valid && el.size == k.bytes
     | .projected l owner el _ => l == ⟨8,8⟩ && !owner.isEmpty && !el.isEmpty
+    | .dataPtr l _ t => l == ⟨8,8⟩ && t.layout.valid && t.layout.size > 0 && !t.isAddress
     | .boxed l name _ payload => l == ⟨8,8⟩ && !name.isEmpty &&
       payload.all (fun ty => ty.layout.valid && ty.layout.size > 0 && !ty.isAddress)
     | .never l => l.valid && l.size == 0

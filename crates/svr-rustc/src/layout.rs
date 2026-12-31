@@ -88,7 +88,7 @@ pub(crate) fn rust_type_in<'tcx>(
                 .collect::<Check<_>>()?,
         ),
         ty::Tuple(xs) => TypeKind::Tuple(xs.iter().enumerate().map(field).collect::<Check<_>>()?),
-        ty::Adt(def, args) if def.is_struct() && args.is_empty() && !def.has_dtor(tcx) => {
+        ty::Adt(def, args) if def.is_struct() && !def.has_dtor(tcx) => {
             let fs = def
                 .non_enum_variant()
                 .fields
@@ -99,7 +99,11 @@ pub(crate) fn rust_type_in<'tcx>(
                 })
                 .collect::<Check<Vec<_>>>()?;
             TypeKind::Struct(
-                path(tcx, def.did()),
+                if args.is_empty() {
+                    path(tcx, def.did())
+                } else {
+                    owned::nominal(tcx, ty)?
+                },
                 fs.into_iter()
                     .enumerate()
                     .map(field)
@@ -135,8 +139,8 @@ pub(crate) fn rust_type_in<'tcx>(
             _ => TypeKind::Mutable(Box::new(rust_type_in(tcx, env, inner)?)),
         },
         ty::Ref(_, inner, _) => TypeKind::Shared(Box::new(rust_type_in(tcx, env, inner)?)),
-        ty::RawPtr(inner, m) if m.is_mut() => {
-            TypeKind::Raw(Box::new(rust_type_in(tcx, env, inner)?))
+        ty::RawPtr(inner, m) if inner.is_integral() || inner.is_bool() => {
+            TypeKind::DataPtr(m.is_mut(), Box::new(rust_type_in(tcx, env, inner)?))
         }
         _ => return Err(format!("unsupported Rust type {ty}")),
     };
@@ -152,6 +156,7 @@ pub(crate) enum Shape {
     Bool,
     Enum(DefId, usize),
     Projected,
+    Data(RustType),
     Boxed {
         nullable: bool,
         record: Option<DefId>,
@@ -197,6 +202,9 @@ impl Shape {
                     signed: matches!(ty.kind(), ty::Int(_)),
                 }
             }
+            ty::RawPtr(inner, _) if inner.is_integral() || inner.is_bool() => {
+                Self::Data(rust_type_in(tcx, env, inner)?)
+            }
             ty::Closure(id, args) => Self::Struct(
                 id,
                 args.as_closure()
@@ -210,7 +218,7 @@ impl Shape {
                     .map(|x| Self::in_env(tcx, env, x))
                     .collect::<Check<_>>()?,
             ),
-            ty::Adt(def, args) if def.is_struct() && args.is_empty() && !def.has_dtor(tcx) => {
+            ty::Adt(def, args) if def.is_struct() && !def.has_dtor(tcx) => {
                 let fs = def
                     .non_enum_variant()
                     .fields
@@ -276,9 +284,11 @@ impl Shape {
             }
             Self::Int { signed: false, .. } | Self::Bool | Self::Enum(..) => Ok(v.to_string()),
             Self::Newtype(_, inner) => inner.literal(v),
-            Self::Projected | Self::Boxed { .. } | Self::Tuple(_) | Self::Struct(..) => {
-                Err("expected a scalar literal".into())
-            }
+            Self::Data(_)
+            | Self::Projected
+            | Self::Boxed { .. }
+            | Self::Tuple(_)
+            | Self::Struct(..) => Err("expected a scalar literal".into()),
         }
     }
 

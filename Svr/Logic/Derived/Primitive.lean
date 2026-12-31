@@ -57,11 +57,11 @@ def Checked (b : Body) (c : Control) : Action → Prop
   | .release _ _ key e =>
     (∀ i ∈ reads key, i ∈ c.storage.initialized) ∧ NoNewFields c e
   | .loadIndex base src e =>
-    (∀ i ∈ reads src.index ++ reads src.length, i ∈ c.storage.initialized) ∧
+    (∀ i ∈ reads src.slot.base ++ (reads src.index ++ reads src.length), i ∈ c.storage.initialized) ∧
     src.slot.element b.cfg.signature.slices = some src.element ∧
     Writes b base [src.element] ∧ InitializedAfter c base 1 e
   | .storeIndex dst v e =>
-    (∀ i ∈ reads dst.index ++ reads dst.length, i ∈ c.storage.initialized) ∧
+    (∀ i ∈ reads dst.slot.base ++ (reads dst.index ++ reads dst.length), i ∈ c.storage.initialized) ∧
     dst.slot.element b.cfg.signature.slices = some dst.element ∧
     (∀ i ∈ reads v, i ∈ c.storage.initialized) ∧ NoNewFields c e
   | .call slot args d =>

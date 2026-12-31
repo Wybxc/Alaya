@@ -50,6 +50,13 @@ private def rustType : Nat → Json → Except String RustType
       | [.str "slice", el] => do
         let .int element k ← rustType fuel el | throw "expected an integer slice element"
         pure (.slice l element k)
+      | [.str "addr", .bool wr, el] => do
+        let t ← rustType fuel el
+        match t with
+        | .int .. | .bool .. =>
+          let some ty := t.scalar? | throw "expected a scalar element"
+          pure (.dataPtr l wr ty)
+        | _ => throw "expected an integer or boolean pointer element"
       | [.str "projected",.str owner,.str value,.bool opt] => pure (.projected l owner value opt)
       | [.str "box",.str path,.bool nullable,inner] => do
         let payload ← match inner with
@@ -184,6 +191,12 @@ private def destination (j : Json) : Except String Destination := do
   if let .ok [.str "ref", h] := arr j then return .reference (← h.getNat?)
   return .value (← place j)
 
+private def indexBase (j : Json) : Except String IndexBase := do
+  match ← arr j with
+  | [.str "slice", h] => return .slice (← h.getNat?)
+  | [.str "buffer", p] => return .buffer (← place p)
+  | _ => throw "invalid indexed storage"
+
 private def memberField (j : Json) : Except String (Nat × RustType) := do
   fields j ["offset","ty"]
   return (← (← j.getObjVal? "offset").getNat?, ← rustType 64 (← j.getObjVal? "ty"))
@@ -203,8 +216,8 @@ private def statement (j : Json) : Except String Statement := do
     let (off,ty) ← memberField f
     return .storeMember (← place owner) off ty (← operand v)
   | [.str "slice_len", dst, h] => return .sliceLen (← place dst) (← h.getNat?)
-  | [.str "load_index", dst, h, i] => return .loadIndex (← place dst) (← h.getNat?) (← operand i)
-  | [.str "store_index", h, i, v] => return .storeIndex (← h.getNat?) (← operand i) (← operand v)
+  | [.str "load_index", dst, h, i] => return .loadIndex (← place dst) (← indexBase h) (← operand i)
+  | [.str "store_index", h, i, v] => return .storeIndex (← indexBase h) (← operand i) (← operand v)
   | [.str "arithmetic", dst, .str key, lhs, rhs, .bool flag] =>
     let op : Arithmetic ← match key with
       | "add" => pure .add
@@ -265,6 +278,13 @@ private def member (j : Json) : Except String Svr.Spec.Member := do
 
 private def observation (j : Json) : Except String (Observation Place ProofTerm) := do
   match ← arr j with
+  | [.str "buffer",f] =>
+    let ty ← rustType 64 f
+    match ty with
+    | .int .. | .bool .. =>
+      let some el := ty.scalar? | throw "invalid buffer element"
+      return .buffer el
+    | _ => throw "expected an integer or boolean buffer element"
   | [.str "allocation",f] =>
     let ty ← rustType 64 f
     let some el := ty.scalar? | throw "expected a scalar allocation"
@@ -476,7 +496,7 @@ private def procedure (f : Json) : Except String Procedure := do
 
 private def header (j : Json) (key : String) : Except String (List (String × Json)) := do
   fields j ["format","libraries",key]
-  unless (← j.getObjVal? "format") == .str "svr/program/15" do throw "wrong program version"
+  unless (← j.getObjVal? "format") == .str "svr/program/16" do throw "wrong program version"
   let libraries ← many library (← j.getObjVal? "libraries")
   unless (libraries.map Prod.fst).Nodup do throw "duplicate proof module"
   return libraries

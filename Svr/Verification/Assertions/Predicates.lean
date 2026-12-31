@@ -101,6 +101,9 @@ def Context.arguments (ctx : Context) (sg : Svr.Rust.Signature) (s : Scope)
     (app : Application) (result : Option Scope := none) : MetaM (Array Expr) := do
   app.args.toArray.mapM fun arg => do
     match arg with
+    | .buffer ty =>
+      return mkLambda `base .default (mkConst ``Int)
+        (mkApp ctx.cells (mkApp2 (mkConst ``CellPath.buffer) (mkBVar 0) (toExpr ty)))
     | .allocation ty => return mkApp ctx.cells (toExpr (CellPath.allocation ty))
     | .member off ty => return mkApp ctx.cells (toExpr (CellPath.member off ty))
     | .cells i => return mkApp ctx.cells (toExpr (CellPath.slice i))

@@ -347,11 +347,37 @@ the first owner stays in the frame. When a callee has no identity bound,
 the caller can still read, write and release, but a later allocation
 requires a stronger callee guarantee.
 
+## Access an initialized raw buffer
+
+In the [buffer example](../../examples/proof-mode/examples/buffer.rs),
+`cells(p)` for `p: *mut u16` supplies a ternary predicate `at(p, i, x)`.
+Its arguments are the pointer observation (including provenance), the
+element index and the stored mathematical value. A raw pointer may be
+copied. The predicate is still exclusive and a copy of the address
+grants no permission to read or write. A raw register originating from
+a reference still has to pass through borrow recovery.
+
+`replace_at` reads through a copy and writes through the original
+pointer. `replace` uses that public contract, preserves the neighboring
+cell and checks the returned base, length and capacity of `Buffer<u16>`.
+The [independent replay](../../tests/differential/programs/Buffer.lean)
+also exercises uninitialized bytes, an out-of-bounds location and a
+pointer with the wrong provenance.
+
+The supported offset is `wrapping_add` in a local used for dereferencing.
+Its temporary stores the original pointer and the offset. A successful
+access requires a nonnegative displacement below the signed address
+limit and a matching cell at the unwrapped address in the same allocation.
+The proof covers direct dereferences and the inherent `read` and `write`
+methods for scalar elements. Forming an escaping computed pointer, a cast
+from an integer or an unchecked `add` is outside this fragment. Both
+`unsafe fn` and `unsafe` blocks must discharge the same access obligations.
+
 ## Current boundary
 
 The general Lean specification accepts assertions on the input and
 return resources. The Rust interface currently specializes it to scalar
-observations, borrowed fields, mutable integer slices and thin owned pointers.
+observations, borrowed fields, mutable integer slices, scalar raw buffers and thin owned pointers.
 It handles indexed accesses, whole-slice arguments and the [length query](../../examples/getting-started/examples/shared.rs) on a mutable slice. SVR checks the temporary reborrow and reads only the descriptor. It infers ghost types from
 exported definitions. The caller must provide enough spatial information
 to infer each ghost. For operation refinement the index map must depend

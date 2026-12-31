@@ -70,6 +70,13 @@ pub enum Arithmetic {
 }
 
 alaya_ir::tagged! {
+    pub enum IndexBase {
+        "slice" => Slice(holder: usize),
+        "buffer" => Buffer(pointer: Place),
+    }
+}
+
+alaya_ir::tagged! {
     pub enum Statement {
         "live" => StorageLive(local: usize),
         "dead" => StorageDead(local: usize),
@@ -79,8 +86,8 @@ alaya_ir::tagged! {
         "read_member" => ReadMember(destination: Place, owner: Place, field: Field),
         "store_member" => StoreMember(owner: Place, field: Field, value: Operand),
         "slice_len" => SliceLen(destination: Place, holder: usize),
-        "load_index" => LoadIndex(destination: Place, holder: usize, index: Operand),
-        "store_index" => StoreIndex(holder: usize, index: Operand, value: Operand),
+        "load_index" => LoadIndex(destination: Place, holder: IndexBase, index: Operand),
+        "store_index" => StoreIndex(holder: IndexBase, index: Operand, value: Operand),
         "arithmetic" => Arithmetic(destination: Place, op: Arithmetic, lhs: Operand, rhs: Operand, with_overflow: bool),
         "raw" => Raw(local: usize, from: Place),
         "recover" => Recover(source: usize, destination: usize),

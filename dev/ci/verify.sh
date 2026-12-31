@@ -62,6 +62,8 @@ proofs() (
     tests_env lean tests/differential/programs/Scan.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example map_into --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/MapInto.lean
+    cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example buffer --release --deny-unverified --no-search --locked
+    tests_env lean tests/differential/programs/Buffer.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example reverse --release --deny-unverified --no-search --locked
     tests_env lean tests/differential/programs/Predicates.lean
     cargo alaya build --manifest-path examples/proof-mode/Cargo.toml --example owned --release --deny-unverified --no-search --locked

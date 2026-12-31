@@ -64,6 +64,7 @@ impl Substitution<'_> {
             }
             TypeKind::Mutable(inner)
             | TypeKind::Shared(inner)
+            | TypeKind::DataPtr(_, inner)
             | TypeKind::Raw(inner)
             | TypeKind::Slice(inner) => self.ty(inner)?,
             TypeKind::Int(_)
@@ -77,7 +78,7 @@ impl Substitution<'_> {
 
     fn application(&mut self, a: &mut Application) -> Result<()> {
         for arg in &mut a.1 {
-            if let Argument::Member(_, ty) | Argument::Allocation(ty) = arg {
+            if let Argument::Member(_, ty) | Argument::Buffer(ty) | Argument::Allocation(ty) = arg {
                 self.ty(ty)?;
             }
         }

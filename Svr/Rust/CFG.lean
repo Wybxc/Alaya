@@ -56,6 +56,11 @@ inductive Destination where
   | reference (holder : Nat)
   deriving ToExpr
 
+inductive IndexBase where
+  | slice (holder : Nat)
+  | buffer (pointer : Place)
+  deriving ToExpr
+
 inductive Statement where
   | live (id : Nat)
   | dead (id : Nat)
@@ -65,8 +70,8 @@ inductive Statement where
   | readMember (dest owner : Place) (offset : Nat) (field : RustType)
   | storeMember (owner : Place) (offset : Nat) (field : RustType) (value : Operand)
   | sliceLen (dest : Place) (holder : Nat)
-  | loadIndex (dest : Place) (holder : Nat) (index : Operand)
-  | storeIndex (holder : Nat) (index value : Operand)
+  | loadIndex (dest : Place) (base : IndexBase) (index : Operand)
+  | storeIndex (base : IndexBase) (index value : Operand)
   | arithmetic (dest : Place) (op : Arithmetic) (lhs rhs : Operand) (withOverflow : Bool)
   | borrow (holder : Nat) (source : Place)
   | borrowPrefix (holder source : Nat)

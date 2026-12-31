@@ -76,6 +76,7 @@ alaya_ir::tagged! {
     /// Program projections and ghost binders that can be passed to an
     /// Alaya definition. The assertion language lives in the proof module.
     pub enum Argument {
+        "buffer" => Buffer(element: crate::types::RustType),
         "cells" => Cells(place: Place),
         "allocation" => Allocation(element: crate::types::RustType),
         "member" => Member(offset: u64, element: crate::types::RustType),

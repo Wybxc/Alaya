@@ -22,7 +22,7 @@ def locate (b : Body) (refs : Refs) (kind : Access) (p : Place) : Decode Located
     throw "exclusive access through a shared reference"
   let width := x.type.scalars.length
   if kind == .write then
-    if !x.type.optionalLoan && x.type.scalars.zipIdx.any (fun (t,i) => t.isAddress && storage.initialized.contains (x.base+i)) then
+    if !x.type.optionalLoan && x.type.scalars.zipIdx.any (fun (t,i) => t.isOwner && storage.initialized.contains (x.base+i)) then
       throw "overwriting an owner requires a checked drop or a move"
     modify fun f => {f with storage := storage.written b.fields.length x.base width}
   else
@@ -78,8 +78,14 @@ private def component (b : Body) (refs : Refs) (ty : RustType) (value : Operand)
     return fields
   match value with
   | .num 0 =>
-    let .boxed _ _ true _ := ty | throw "null Box"
-    return [.num 0]
+    match ty with
+    | .dataPtr .. | .boxed _ _ true _ => return [.num 0]
+    | _ => throw "null Box"
+  | .read (.copy p) =>
+    let x ← locate b refs .read p
+    unless x.type == ty && !ty.scalars.any ScalarType.isOwner do
+      throw "cannot copy an owner or change the raw pointer type"
+    return (List.range' x.base x.type.scalars.length).map Scalar.slot
   | .read (.move p) =>
     let x ← locate b refs .move p
     if x.type == ty then return (List.range' x.base x.type.scalars.length).map Scalar.slot
@@ -95,9 +101,10 @@ def readFor (b : Body) (refs : Refs) (ty : RustType) (args : List Operand) : Dec
   unless ty.scalars.any ScalarType.isAddress do
     return (← args.mapM (readValue b refs)).flatten
   if let .product _ _ fs := ty then
-    if let [.read (.move p)] := args then
+    if let [.read arg] := args then
+      let p := match arg with | .copy p | .move p => p
       let x ← resolve b (← get).storage refs p
-      if x.type == ty then return ← component b refs ty (.read (.move p))
+      if x.type == ty then return ← component b refs ty (.read arg)
     unless fs.length == args.length do throw "expected one operand per field"
     let parts ← (fs.zip args).mapM fun ((_,field),a) => component b refs field a
     return parts.flatten
@@ -131,7 +138,7 @@ def slice (b : Body) (refs : Refs) (h : Nat) (i : Scalar) (kind : Access := .rea
   let (slot,x) ← sliceLocation b refs h
   let some el := x.type.element? | throw "expected a mutable slice"
   emit (.access kind x.view x.base 1)
-  return ⟨.slice slot,el,.slot x.base,i⟩
+  return ⟨.fixed (.slice slot),el,.slot x.base,i⟩
 
 /-- The shadow register of a heap projection names the *lending root*.
 The real pointer observation is stored separately, including the null niche.
@@ -234,10 +241,10 @@ def finish (b : Body) (refs : Refs) : Decode Action := do
     result := (List.range' x.base x.type.scalars.length).map Scalar.slot
   let storage := (← get).storage
   let out := b.cfg.base 0
-  if b.fields.any ScalarType.isAddress then
+  if b.fields.any ScalarType.isOwner then
     for i in storage.initialized do
       if sig.ownedTypes.length ≤ i && (i < out || out + sig.resultWidth ≤ i) &&
-          b.fields[i]?.any ScalarType.isAddress then
+          b.fields[i]?.any ScalarType.isOwner then
         let temporary := b.cfg.locals.zipIdx.any fun (ty,k) =>
           ty.optionalLoan && b.cfg.base (sig.parameters.length+k+1) == i
         unless temporary do throw "live owner at return"

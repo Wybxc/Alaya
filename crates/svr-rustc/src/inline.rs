@@ -298,7 +298,7 @@ fn term(site: &Scope<'_, '_>, e: &Expr) -> Check<(Sort, ProofTerm)> {
                 return Err("dereference a loan to read its value".into());
             }
             let kind = match shape {
-                Shape::Int { .. } | Shape::Boxed { .. } | Shape::Projected => Int,
+                Shape::Int { .. } | Shape::Boxed { .. } | Shape::Data(_) | Shape::Projected => Int,
                 Shape::Bool => Bool,
                 _ => return Err("expected an integer or boolean proof operand".into()),
             };

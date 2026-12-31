@@ -141,16 +141,21 @@ omit m in
 private theorem root {b : Body} {src : Index}
     (types : bases.map Field.type = b.cfg.signature.slices)
     (atSlot : src.slot.element b.cfg.signature.slices = some src.element) (key : Int) :
-    ∃ x, src.slot.project bases key = some x ∧ x.type = src.element := by
-  cases path : src.slot with
+    ∃ x, (src.path s).project bases key = some x ∧ x.type = src.element := by
+  have same : (src.path s).element b.cfg.signature.slices = some src.element := by
+    unfold Index.path
+    cases h : src.slot <;> rw [h] at atSlot
+    · exact atSlot
+    · exact atSlot
+  cases path : src.path s with
   | slice j =>
-    rw [path,CellPath.element,← types,List.getElem?_map] at atSlot
-    obtain ⟨x,hx,ty⟩ := Option.map_eq_some_iff.mp atSlot
+    rw [path,CellPath.element,← types,List.getElem?_map] at same
+    obtain ⟨x,hx,ty⟩ := Option.map_eq_some_iff.mp same
     exact ⟨elementAt x key,by simp [CellPath.project,hx],ty⟩
-  | allocation => rw [path,CellPath.element] at atSlot; contradiction
-  | member off ty =>
-    rw [path,CellPath.element] at atSlot
-    exact ⟨_,rfl,Option.some.inj atSlot⟩
+  | allocation => rw [path,CellPath.element] at same; contradiction
+  | member | buffer =>
+    rw [path,CellPath.element] at same
+    exact ⟨_,rfl,Option.some.inj same⟩
 
 theorem load {dst : Nat} {src : Index} {v : Int}
     (p : TypedStatement loans i c ps (.loadIndex dst src e) es qs)
@@ -158,12 +163,12 @@ theorem load {dst : Nat} {src : Index} {v : Int}
     (next : src.element.lo ≤ v ∧ v ≤ src.element.hi → Continues loans i qs e bases
       (patch i.body.fields.length s (List.range' dst 1) [v]) P K scope fee) :
     Executes loans i c ps bases s
-      (cells bases src.slot (src.index.eval s) v ∗ₙ
-        (cells bases src.slot (src.index.eval s) v -∗ₙ
+      (cells bases (src.path s) (src.index.eval s) v ∗ₙ
+        (cells bases (src.path s) (src.index.eval s) v -∗ₙ
           (Connectives.pure (src.element.lo ≤ v ∧ v ≤ src.element.hi) →ₙ P))) K scope fee := by
   intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨used,slot,write,init⟩ := p.checked
-  obtain ⟨x,hx,ty⟩ := root (src := src) types slot (src.index.eval s)
+  obtain ⟨x,hx,ty⟩ := root (s := s) (src := src) types slot (src.index.eval s)
   have loc := Indexed.resolve (src := src) hold used (by rw [roots,hx]) ty valid
   simp only [cells,hx,TypedPlace.cell_eq,BI.sep_assoc.to_eq]
   refine BI.pure_elim _ (access _) ?_
@@ -198,11 +203,11 @@ theorem store {dst : Index} {value : Scalar} {v : Int}
     (fits : dst.element.lo ≤ value.eval s ∧ value.eval s ≤ dst.element.hi)
     (after : Continues loans i qs e bases s P K scope fee) :
     Executes loans i c ps bases s
-      (cells bases dst.slot (dst.index.eval s) v ∗ₙ
-        (cells bases dst.slot (dst.index.eval s) (value.eval s) -∗ₙ P)) K scope fee := by
+      (cells bases (dst.path s) (dst.index.eval s) v ∗ₙ
+        (cells bases (dst.path s) (dst.index.eval s) (value.eval s) -∗ₙ P)) K scope fee := by
   intro f h k gs hold roots types room limit saved protectedFields extra start stack E Φ stage ok kont
   obtain ⟨used,slot,source,same⟩ := p.checked
-  obtain ⟨x,hx,ty⟩ := root (src := dst) types slot (dst.index.eval s)
+  obtain ⟨x,hx,ty⟩ := root (s := s) (src := dst) types slot (dst.index.eval s)
   have loc := Indexed.resolve (src := dst) hold used (by rw [roots,hx]) ty valid
   have read := hold.known.eval (e := value) (fun j hj => source j hj)
   simp only [cells,hx,TypedPlace.cell_eq,BI.sep_assoc.to_eq]

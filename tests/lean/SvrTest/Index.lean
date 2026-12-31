@@ -14,8 +14,8 @@ private def replaceAt (replacement : Int) : Image :=
   let atIndex : Operand := .read (.copy (.direct 2))
   let body : BasicBlock := ⟨[
     .sliceLen (.direct 3) 1,
-    .loadIndex (.direct 0) 1 atIndex,
-    .storeIndex 1 atIndex (.num replacement)],.ret⟩
+    .loadIndex (.direct 0) (.slice 1) atIndex,
+    .storeIndex (.slice 1) atIndex (.num replacement)],.ret⟩
   .root ⟨"replaceAt",⟨⟨⟨[.slice ⟨16,8⟩ ⟨2,2⟩ .u16,len],element⟩,[len],[body]⟩,[]⟩,[]⟩
 
 private def exercise (i v : Int) : Option (Int × List Int) := do

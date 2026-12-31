@@ -100,14 +100,14 @@ def action (mode : Correctness) (slots : List Procedure) (sig : Svr.Rust.Signatu
   | .loadIndex dst src _ =>
     let j := src.index.eval s
     require (0 ≤ j ∧ j < src.length.eval s) <|
-      read (cell src.slot j) src.element fun v =>
+      read (cell (src.path s) j) src.element fun v =>
         first ds (patch size s (List.range' dst 1) [v])
   | .storeIndex dst value _ =>
     let j := dst.index.eval s
     let z := value.eval s
     require (0 ≤ j ∧ j < dst.length.eval s) <|
       require (dst.element.lo ≤ z ∧ z ≤ dst.element.hi) <|
-        write (cell dst.slot j) z (first ds s)
+        write (cell (dst.path s) j) z (first ds s)
 
 end
 

@@ -1,5 +1,6 @@
 //! Lower the borrow checker's own MIR, before optimization. Index every
 //! statement, including erased bookkeeping. A terminator is at statements.len().
+mod buffers;
 mod closures;
 mod operations;
 mod owned;
@@ -14,10 +15,7 @@ use operations::Operations;
 use rustc_borrowck::consumers::{
     BodyWithBorrowckFacts, TwoPhaseActivation, calculate_borrows_out_of_scope_at_location,
 };
-use rustc_hir::{
-    def::DefKind,
-    def_id::{DefId, LocalDefId},
-};
+use rustc_hir::def_id::{DefId, LocalDefId};
 use rustc_middle::{
     mir::{
         self, AggregateKind, BinOp, Location, Operand as MirOperand, Place, ProjectionElem,
@@ -121,6 +119,7 @@ struct Frame<'a, 'tcx> {
     reservations: HashSet<Location>,
     operations: Operations,
     environments: std::collections::HashMap<u32, crate::spec::contract::Environment<'tcx>>,
+    pointers: buffers::Pointers,
     takes: owned::Takes,
     projections: projections::Projections,
     lengths: slices::Lengths<'tcx>,
@@ -138,9 +137,7 @@ impl<'tcx> Frame<'_, 'tcx> {
         if self.body.local_decls[p.local].ty.is_fn_ptr() {
             return Err("operation arguments can only be copied or called".into());
         }
-        if self.body.local_decls[p.local].ty.is_raw_ptr() {
-            return Err("raw access requires recovering an exclusive loan".into());
-        }
+        self.pointers.check_place(p.local)?;
         let local = p.local.index();
         let mut shape = &self.shapes[local];
         let mut projections = p.projection.iter();
@@ -365,6 +362,9 @@ impl<'tcx> Frame<'_, 'tcx> {
         if let Some(stmt) = self.projection_statement(loc, *dest, r)? {
             return Ok(stmt);
         }
+        if let Some(stmt) = self.buffer_assignment(*dest, r)? {
+            return Ok(stmt);
+        }
         if let Some(stmt) = self.owned_assignment(loc, *dest, r)? {
             return Ok(stmt);
         }
@@ -399,7 +399,7 @@ impl<'tcx> Frame<'_, 'tcx> {
             return Ok(Statement::Marker);
         }
         // Raw pointers are confined to an exclusive, typed projection.
-        // No casts, aliases, arithmetic or loads/stores via raw pointers.
+        // A pointer created from a loan must return through that register.
         if let R::RawPtr(mir::RawPtrKind::Mut, source) = r {
             let (from, ty) = self.place(*source)?;
             if !from.is_indirect()
@@ -412,7 +412,7 @@ impl<'tcx> Frame<'_, 'tcx> {
             return Ok(Statement::Raw(dest.local.index(), from));
         }
         if let R::Ref(_, mir::BorrowKind::Mut { .. } | mir::BorrowKind::Shared, source) = r {
-            if self.body.local_decls[source.local].ty.is_raw_ptr() {
+            if self.pointers.loans.contains(&source.local) {
                 if !matches!(r, R::Ref(_, mir::BorrowKind::Mut { .. }, _))
                     || !matches!(source.projection[..], [ProjectionElem::Deref])
                     || !dest.projection.is_empty()
@@ -606,16 +606,7 @@ pub(super) fn capture<'tcx>(
     if body.tainted_by_errors.is_some() {
         return Err("invalid MIR".into());
     }
-    if tcx.def_kind(id) != DefKind::Closure
-        && tcx
-            .fn_sig(id)
-            .instantiate_identity()
-            .skip_binder()
-            .safety()
-            .is_unsafe()
-    {
-        return Err("unsafe functions need a separate refinement".into());
-    }
+    // Unsafe bodies still have to satisfy the same typed access rules.
     let env = TypingEnv::post_analysis_no_rigid_aliases(tcx, id);
     let environments = crate::spec::contract::environments(tcx, id)?;
     let (specialization, concrete) = specialize::body(tcx, id, body, &environments)?;
@@ -626,6 +617,7 @@ pub(super) fn capture<'tcx>(
             .map_or(t, |env| env.captures)
     };
     let lengths = slices::lengths(tcx, body)?;
+    let pointers = buffers::Pointers::collect(tcx, body)?;
     let projections = projections::Projections::collect(tcx, env, body)?;
     let shapes = body
         .local_decls
@@ -641,11 +633,11 @@ pub(super) fn capture<'tcx>(
                 Shape::in_env(tcx, env, tcx.types.usize)
             } else if let ty::RawPtr(inner, m) = l.ty.kind()
                 && m.is_mut()
-                && local.index() > body.arg_count
+                && pointers.loans.contains(&local)
             {
                 Shape::in_env(tcx, env, inner)
             } else {
-                pointee(tcx, env, model(l.ty))
+                pointee(tcx, env, pointers.view(tcx, local, model(l.ty)))
             }
         })
         .collect::<Check<Vec<_>>>()?;
@@ -677,7 +669,15 @@ pub(super) fn capture<'tcx>(
         } else {
             d.ty
         };
-        rust_type_in(tcx, env, model(t))
+        if pointers.loans.contains(&local)
+            && let ty::RawPtr(inner, _) = t.kind()
+        {
+            return Ok(RustType {
+                kind: svr_ir::types::TypeKind::Raw(Box::new(rust_type_in(tcx, env, inner)?)),
+                layout: svr_ir::types::Layout { size: 8, align: 8 },
+            });
+        }
+        rust_type_in(tcx, env, pointers.view(tcx, local, model(t)))
     });
     let signature = Signature {
         result: types.next().ok_or("missing result local")??,
@@ -724,6 +724,7 @@ pub(super) fn capture<'tcx>(
         operations: Operations::check(body)?,
         environments,
         lengths,
+        pointers,
         takes: Default::default(),
         projections,
     };
@@ -747,6 +748,8 @@ pub(super) fn capture<'tcx>(
         }
         let t = &data.terminator.kind;
         let terminator = if let Some(step) = frame.slice_len(t, &mut expansion)? {
+            step
+        } else if let Some(step) = frame.buffer_call(t, &mut expansion)? {
             step
         } else if let Some(step) = frame.owned_terminator(bb, t, &mut expansion)? {
             step

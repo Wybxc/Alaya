@@ -390,7 +390,6 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
     };
     if sig.constness.is_some()
         || sig.asyncness.is_some()
-        || sig.unsafety.is_some()
         || sig.abi.is_some()
         || sig.variadic.is_some()
         || !sig.generics.params.is_empty()
@@ -398,7 +397,7 @@ fn typed_contract(f: &mut ItemFn) -> Result<()> {
     {
         return Err(Error::new_spanned(
             sig,
-            "expected a safe monomorphic Rust function",
+            "expected a monomorphic Rust function",
         ));
     }
     // Reassignments affect the executable binding. The contract parameter

@@ -3,6 +3,7 @@
 //! One definition per local makes the origin independent of control flow.
 //! rustc checks definite initialization. The verifier sees all call sites.
 use super::*;
+use rustc_hir::def::DefKind;
 use rustc_middle::ty::{TypeVisitableExt, adjustment::PointerCoercion};
 
 #[derive(Clone, Copy)]

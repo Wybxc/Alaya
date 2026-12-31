@@ -141,12 +141,12 @@ impl<'tcx> Frame<'_, 'tcx> {
                 )
             }
             R::Use(value, _) if let Some((h, i)) = self.indexed(dst) => {
-                Statement::StoreIndex(h, i, self.operand(value)?)
+                Statement::StoreIndex(svr_ir::cfg::IndexBase::Slice(h), i, self.operand(value)?)
             }
             R::Use(MirOperand::Move(src) | MirOperand::Copy(src), _)
                 if let Some((h, i)) = self.indexed(*src) =>
             {
-                Statement::LoadIndex(self.place(dst)?.0, h, i)
+                Statement::LoadIndex(self.place(dst)?.0, svr_ir::cfg::IndexBase::Slice(h), i)
             }
             _ => return Ok(None),
         };

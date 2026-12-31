@@ -74,7 +74,11 @@ fn argument(site: &Scope<'_, '_>, e: &Expr) -> Check<Argument> {
                     return Ok(Argument::Member(field.offset, field.ty.clone()));
                 }
             }
-            return Ok(Argument::Cells(local(site, &c.args[0])?.0));
+            let (place, shape, _) = local(site, root)?;
+            if let crate::layout::Shape::Data(ty) = shape {
+                return Ok(Argument::Buffer(ty.clone()));
+            }
+            return Ok(Argument::Cells(place));
         }
         Expr::MethodCall(c)
             if c.attrs.is_empty()

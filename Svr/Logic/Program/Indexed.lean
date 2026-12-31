@@ -89,13 +89,17 @@ theorem unchanged (hold : Holds b f h c s) (apart : Outside f.fields (typed x v)
   simp [Fields.load,atY,eq,read]
 
 theorem resolve {src : Index} (hold : Holds b f h c s)
-    (initialized : ∀ i ∈ reads src.index ++ reads src.length, i ∈ c.storage.initialized)
-    (base : src.slot.project f.bases (src.index.eval s) = some x) (type : x.type = src.element)
+    (initialized : ∀ i ∈ reads src.slot.base ++ (reads src.index ++ reads src.length), i ∈ c.storage.initialized)
+    (base : (src.path s).project f.bases (src.index.eval s) = some x) (type : x.type = src.element)
     (valid : 0 ≤ src.index.eval s ∧ src.index.eval s < src.length.eval s) :
     src.resolve f h f.fields = some x := by
-  have idx := hold.known.eval (e := src.index) (fun j hj => initialized j (List.mem_append_left _ hj))
-  have len := hold.known.eval (e := src.length) (fun j hj => initialized j (List.mem_append_right _ hj))
-  simp [Index.resolve,base,type,idx,len,guard,valid]
+  have addr := hold.known.eval (e := src.slot.base) (fun j hj => initialized j (List.mem_append_left _ hj))
+  have used : ∀ i ∈ reads src.index ++ reads src.length, i ∈ c.storage.initialized :=
+    fun j hj => initialized j (List.mem_append_right _ hj)
+  have idx := hold.known.eval (e := src.index) (fun j hj => used j (List.mem_append_left _ hj))
+  have len := hold.known.eval (e := src.length) (fun j hj => used j (List.mem_append_right _ hj))
+  unfold Index.path at base
+  simp [Index.resolve,addr,base,type,idx,len,guard,valid]
 
 end Indexed
 end Svr.Logic.Spatial

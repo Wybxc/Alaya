@@ -13,7 +13,7 @@ private def changeStorage (b : Body) (pc : Point) (refs : Refs) (id : Nat) (live
   let base := b.cfg.base id
   let width := t.scalars.length
   let old := (← get).storage
-  if !t.optionalLoan && t.scalars.zipIdx.any (fun (ty,i) => ty.isAddress && old.initialized.contains (base+i)) then
+  if !t.optionalLoan && t.scalars.zipIdx.any (fun (ty,i) => ty.isOwner && old.initialized.contains (base+i)) then
     throw "retiring a live owner without a checked drop"
   modify fun f => {f with storage := f.storage.change id base width live}
   if t.pointee?.isSome || t.element?.isSome then
@@ -51,14 +51,27 @@ private def memberIndex (b : Body) (refs : Refs) (p : Place) (off : Nat)
     unless p == .indirect p.local && off == 0 && field.valid && scalarName field == some el do
       throw "wrong field type for projected loan"
     let base ← projectionRoot b refs p.local access
-    return ⟨.member 0 ty,ty,.num ((ScalarType.address false).hi + 1),.slot base⟩
+    return ⟨.fixed (.member 0 ty),ty,.num ((ScalarType.address false).hi + 1),.slot base⟩
   let x ← locate b refs access p
   let .boxed _ _ false payload := x.type | throw "expected a nonnull box"
   if let some inner := payload then
     unless off == 0 && ty == inner do throw "invalid scalar box projection"
   unless field.valid && ty.layout.size > 0 && off % ty.layout.align == 0 &&
       off + ty.layout.size < 2^63 do throw "invalid box field layout"
-  return ⟨.member off ty,ty,.num ((ScalarType.address false).hi + 1),.slot x.base⟩
+  return ⟨.fixed (.member off ty),ty,.num ((ScalarType.address false).hi + 1),.slot x.base⟩
+
+/-- A data pointer is a copyable address. The operation reads it, then
+requires the actual selected cell. The bound is a limit on displacement,
+not permission to access any byte. Physical reads retain provenance. -/
+private def indexed (b : Body) (refs : Refs) (base : IndexBase) (i : Scalar)
+    (kind : Access) : Decode Index := do
+  match base with
+  | .slice h => slice b refs h i kind
+  | .buffer p =>
+    let x ← locate b refs .read p
+    let .dataPtr _ wr ty := x.type | throw "expected a scalar data pointer"
+    unless x.type.valid && (wr || kind == .read) do throw "invalid or read-only data pointer"
+    return ⟨.buffer (.slot x.base) ty,ty,.num (Int.ofNat (2^63 / ty.layout.size)),i⟩
 
 private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Decode Action := do
   let pc : Point := ⟨p.block,p.statement + 1⟩
@@ -105,13 +118,13 @@ private def statement (b : Body) (p : Point) (refs : Refs) (s : Statement) : Dec
     unless dst.type == .int ⟨8,8⟩ .usize do throw "expected a usize length"
     return .assign dst.base dst.type.scalars (.fields [src.length]) (← nextEdge pc refs)
   | .loadIndex dest h index =>
-    let src ← slice b refs h (← operand b refs index)
+    let src ← indexed b refs h (← operand b refs index) .read
     let dst ← locate b refs .write dest
     unless dst.type.scalars == [src.element] do throw "wrong element type in indexed load"
     return .loadIndex dst.base src (← nextEdge pc refs)
   | .storeIndex h index value =>
     let v ← operand b refs value
-    let dst ← slice b refs h (← operand b refs index) .write
+    let dst ← indexed b refs h (← operand b refs index) .write
     return .storeIndex dst v (← nextEdge pc refs)
   | .arithmetic dest op lhs rhs flag =>
     let a ← operand b refs lhs
@@ -243,7 +256,8 @@ def Index.resolve (src : Index) (f : Frame) (h : Radium.Heap) (xs : Fields) : Op
   let i ← evaluate h xs src.index
   let len ← evaluate h xs src.length
   guard (0 ≤ i ∧ i < len)
-  let x ← src.slot.project f.bases i
+  let addr ← evaluate h xs src.slot.base
+  let x ← (src.slot.path addr).project f.bases i
   guard (x.type = src.element)
   return x
 

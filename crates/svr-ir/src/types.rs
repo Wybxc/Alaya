@@ -47,6 +47,7 @@ alaya_ir::tagged! {
         "struct" => Struct(path: String, fields: Vec<Field>),
         "mut" => Mutable(pointee: Box<RustType>),
         "shared" => Shared(pointee: Box<RustType>),
+        "addr" => DataPtr(writable: bool, element: Box<RustType>),
         "raw" => Raw(pointee: Box<RustType>),
     }
 }

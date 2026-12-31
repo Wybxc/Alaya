@@ -75,7 +75,7 @@ def lo (t : ScalarType) : Int :=
 
 def hi (t : ScalarType) : Int :=
   match t.validity with
-  | .address _ | .integer => t.word.max
+  | .address _ | .rawAddress | .integer => t.word.max
   | .boolean => 1
   | .tag n => (n : Int) - 1
 

@@ -352,6 +352,12 @@ BI 引理和数学证明。[循环头](../examples/proof-mode/examples/mixed_loo
 wand 中，每轮必须归还源单元和更新后的目标单元。[独立检查](../tests/differential/programs/MapInto.lean)
 复述两个递归谓词，分开检查循环和闭包实现。
 
+阶段 10 已接通[原始缓冲区](../examples/proof-mode/examples/buffer.rs)的已初始化单元访问。
+`*mut T` 与 `*const T` 保留分配身份，可以复制地址。通过局部 `wrapping_add` 索引、
+直接解引用、`read` 和 `write` 访问标量单元时仍需空间权限。
+[独立检查](../tests/differential/programs/Buffer.lean)覆盖未初始化读取、跨越分配边界和错误来源。
+动态容量、初始化前缀、一般析构与展开仍在后续工作内。
+
 | 阶段 | 工作 | 验收里程碑 |
 | --- | --- | --- |
 | 1 | 统一 WP/TWP 判断、接口和导出 | 默认 WP，显式 total，既有 TWP 证明可弱化 |
